@@ -1,0 +1,654 @@
+import Foundation
+import Observation
+import RushCore
+import SwiftUI
+
+enum SidebarDestination: Hashable {
+    case home
+    case explore
+    case search
+    case library
+    case likedMusic
+    case playlist(PlaylistSummary)
+    case album(PlaylistSummary)
+    case artist(PlaylistSummary)
+}
+
+enum SidePanelMode: String, Hashable, CaseIterable, Identifiable {
+    case lyrics = "Lyrics"
+    case queue = "Queue"
+
+    var id: String { rawValue }
+}
+
+enum LibrarySortMode: String, CaseIterable, Identifiable {
+    case defaultOrder = "Default"
+    case titleAZ = "A–Z"
+    case titleZA = "Z–A"
+
+    var id: String { rawValue }
+}
+
+struct ArtistPageData: Sendable, Hashable {
+    let summary: PlaylistSummary
+    let detail: PlaylistDetail
+    let albums: [PlaylistSummary]
+}
+
+@MainActor
+@Observable
+final class AppState {
+    static let shared = AppState()
+
+    let engine = DualDeckAudioEngine.shared
+
+    // Navigation & Chrome
+    var selectedDestination: SidebarDestination = .home
+    var navigationHistory: [SidebarDestination] = []
+    var isNowPlayingExpanded: Bool = false
+    var nowPlayingPane: SidePanelMode = .lyrics
+    var sidePanel: SidePanelMode? = nil
+    var showQueuePopover: Bool = false
+    var showAccountSwitcher: Bool = false
+    var showLoginSheet: Bool = false
+
+    var palette: ArtworkPalette = .default
+
+    // Browse Data
+    var homeSections: [HomeSection] = []
+    var isLoadingHome: Bool = false
+    var exploreSections: [HomeSection] = []
+    var isLoadingExplore: Bool = false
+    var recentsAsList: Bool {
+        didSet { UserDefaults.standard.set(recentsAsList, forKey: "rush.recentsAsList") }
+    }
+
+    // Account & Auth
+    var isSignedIn: Bool = false
+    var accountInfo: YouTubeAccountInfo?
+    var accounts: [YouTubeAccountInfo] = []
+    var isSwitchingAccount: Bool = false
+    var authErrorMessage: String?
+
+    // Library & Collections
+    var userPlaylists: [PlaylistSummary] = []
+    var likedPlaylist: PlaylistDetail?
+    var likedTrackIds: Set<String> = []
+    var activePlaylistDetail: PlaylistDetail?
+    var isLoadingPlaylist: Bool = false
+    var activeArtistData: ArtistPageData?
+    var isLoadingArtist: Bool = false
+    var librarySortMode: LibrarySortMode = .defaultOrder
+
+    // Search
+    var searchQuery: String = ""
+    var searchFilter: SearchFilter = .all
+    var searchSuggestions: [String] = []
+    var searchResults: SearchResults = SearchResults()
+    var isSearching: Bool = false
+    var recentSearches: [String] = []
+
+    // Lyrics
+    var currentLyrics: LyricDocument?
+    var isLoadingLyrics: Bool = false
+    var lyricsOffsetSeconds: Double = 0.0
+    var defaultLyricsOffsetSeconds: Double {
+        didSet { UserDefaults.standard.set(defaultLyricsOffsetSeconds, forKey: "rush.defaultLyricsOffset") }
+    }
+
+    // Appearance Accessibility Overrides
+    var reduceTransparencyOverride: Bool {
+        didSet { UserDefaults.standard.set(reduceTransparencyOverride, forKey: "rush.reduceTransparency") }
+    }
+    var reduceMotionOverride: Bool {
+        didSet { UserDefaults.standard.set(reduceMotionOverride, forKey: "rush.reduceMotion") }
+    }
+
+    // Integrations Settings
+    var discordEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(discordEnabled, forKey: "rush.discordEnabled")
+            syncIntegrations()
+        }
+    }
+    var discordAppId: String {
+        didSet { UserDefaults.standard.set(discordAppId, forKey: "rush.discordAppId") }
+    }
+    var discordConnected: Bool = false
+
+    var listenBrainzEnabled: Bool {
+        didSet { UserDefaults.standard.set(listenBrainzEnabled, forKey: "rush.lbEnabled") }
+    }
+    var listenBrainzToken: String {
+        didSet { KeychainStore.saveString(listenBrainzToken, forAccount: "rush.lbToken") }
+    }
+
+    var lastFmEnabled: Bool {
+        didSet { UserDefaults.standard.set(lastFmEnabled, forKey: "rush.lastfmEnabled") }
+    }
+    var lastFmApiKey: String {
+        didSet { KeychainStore.saveString(lastFmApiKey, forAccount: "rush.lastfmKey") }
+    }
+    var lastFmApiSecret: String {
+        didSet { KeychainStore.saveString(lastFmApiSecret, forAccount: "rush.lastfmSecret") }
+    }
+    var lastFmSessionKey: String {
+        didSet { KeychainStore.saveString(lastFmSessionKey, forAccount: "rush.lastfmSession") }
+    }
+    var lastFmUsername: String {
+        didSet { UserDefaults.standard.set(lastFmUsername, forKey: "rush.lastfmUser") }
+    }
+
+    private var searchTask: Task<Void, Never>?
+    private var lyricsTask: Task<Void, Never>?
+    private var collectionTask: Task<Void, Never>?
+    private var artistTask: Task<Void, Never>?
+
+    var canGoBack: Bool { !navigationHistory.isEmpty }
+
+    var activeChannel: YouTubeChannel? {
+        accountInfo?.activeChannel
+    }
+
+    var sortedUserPlaylists: [PlaylistSummary] {
+        switch librarySortMode {
+        case .defaultOrder:
+            return userPlaylists
+        case .titleAZ:
+            return userPlaylists.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        case .titleZA:
+            return userPlaylists.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedDescending }
+        }
+    }
+
+    init() {
+        let savedOffset = UserDefaults.standard.double(forKey: "rush.defaultLyricsOffset")
+        self.recentsAsList = UserDefaults.standard.object(forKey: "rush.recentsAsList") as? Bool ?? true
+        self.recentSearches = UserDefaults.standard.stringArray(forKey: "rush.recentSearches") ?? []
+        self.defaultLyricsOffsetSeconds = savedOffset
+        self.lyricsOffsetSeconds = savedOffset
+        self.reduceTransparencyOverride = UserDefaults.standard.bool(forKey: "rush.reduceTransparency")
+        self.reduceMotionOverride = UserDefaults.standard.bool(forKey: "rush.reduceMotion")
+
+        self.discordEnabled = UserDefaults.standard.bool(forKey: "rush.discordEnabled")
+        self.discordAppId = UserDefaults.standard.string(forKey: "rush.discordAppId") ?? DiscordIPCClient.defaultApplicationId
+        self.listenBrainzEnabled = UserDefaults.standard.bool(forKey: "rush.lbEnabled")
+        self.listenBrainzToken = KeychainStore.loadString(forAccount: "rush.lbToken") ?? ""
+        self.lastFmEnabled = UserDefaults.standard.bool(forKey: "rush.lastfmEnabled")
+        self.lastFmApiKey = KeychainStore.loadString(forAccount: "rush.lastfmKey") ?? ""
+        self.lastFmApiSecret = KeychainStore.loadString(forAccount: "rush.lastfmSecret") ?? ""
+        self.lastFmSessionKey = KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? ""
+        self.lastFmUsername = UserDefaults.standard.string(forKey: "rush.lastfmUser") ?? ""
+
+        engine.onTrackChanged = { [weak self] track in
+            self?.handleTrackChanged(track)
+        }
+        engine.onPlaybackStateChanged = { [weak self] track, isPlaying, pos, dur in
+            self?.handlePlaybackStateChanged(track: track, isPlaying: isPlaying, position: pos, duration: dur)
+        }
+
+        Task {
+            await bootstrap()
+        }
+    }
+
+    // MARK: - Lifecycle & Auth Sync
+
+    func bootstrap() async {
+        await syncAuthSnapshot()
+        if isSignedIn {
+            if let refreshed = try? await YouTubeAuthManager.shared.refreshSession() {
+                accountInfo = refreshed
+            }
+            await syncAuthSnapshot()
+        }
+        await refreshDiscordStatus()
+        await loadHome()
+        if isSignedIn {
+            await loadUserLibrary()
+        }
+    }
+
+    func syncAuthSnapshot() async {
+        isSignedIn = await YouTubeAuthManager.shared.isSignedIn
+        accountInfo = await YouTubeAuthManager.shared.accountInfo()
+        accounts = await YouTubeAuthManager.shared.allAccounts()
+    }
+
+    func completeSignIn(_ info: YouTubeAccountInfo) {
+        Task {
+            authErrorMessage = nil
+            accountInfo = info
+            isSignedIn = true
+            accounts = await YouTubeAuthManager.shared.allAccounts()
+            await InnerTubeClient.shared.resetSessionCache()
+            await StreamResolver.shared.clearCache()
+            await loadUserLibrary()
+            await loadHome(force: true)
+        }
+    }
+
+    func completeLogin(session: YouTubeSession) {
+        Task {
+            authErrorMessage = nil
+            if let info = try? await YouTubeAuthManager.shared.signIn(
+                cookie: session.cookie,
+                authUser: session.authUser,
+                pageId: session.pageId,
+                dataSyncId: session.dataSyncId
+            ) {
+                accountInfo = info
+            } else {
+                await YouTubeAuthManager.shared.saveSession(session)
+            }
+            await syncAuthSnapshot()
+            await InnerTubeClient.shared.resetSessionCache()
+            await StreamResolver.shared.clearCache()
+            await loadUserLibrary()
+            await loadHome(force: true)
+        }
+    }
+
+    func switchChannel(_ channel: YouTubeChannel, in account: YouTubeAccountInfo) {
+        Task {
+            isSwitchingAccount = true
+            authErrorMessage = nil
+            defer { isSwitchingAccount = false }
+            do {
+                let updated = try await YouTubeAuthManager.shared.switchChannel(
+                    channelId: channel.id,
+                    accountId: account.id
+                )
+                accountInfo = updated
+                accounts = await YouTubeAuthManager.shared.allAccounts()
+                isSignedIn = true
+                await InnerTubeClient.shared.resetSessionCache()
+                await StreamResolver.shared.clearCache()
+                await loadUserLibrary()
+                await loadHome(force: true)
+            } catch {
+                authErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func switchAccount(_ account: YouTubeAccountInfo) {
+        Task {
+            isSwitchingAccount = true
+            authErrorMessage = nil
+            defer { isSwitchingAccount = false }
+            do {
+                let updated = try await YouTubeAuthManager.shared.switchAccount(accountId: account.id)
+                accountInfo = updated
+                accounts = await YouTubeAuthManager.shared.allAccounts()
+                isSignedIn = true
+                await InnerTubeClient.shared.resetSessionCache()
+                await StreamResolver.shared.clearCache()
+                await loadUserLibrary()
+                await loadHome(force: true)
+            } catch {
+                authErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func refreshAccountSession() {
+        Task {
+            isSwitchingAccount = true
+            authErrorMessage = nil
+            defer { isSwitchingAccount = false }
+            do {
+                if let updated = try await YouTubeAuthManager.shared.refreshSession() {
+                    accountInfo = updated
+                }
+                await syncAuthSnapshot()
+                await loadUserLibrary()
+            } catch {
+                authErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func signOutGoogle(accountId: String? = nil) {
+        Task {
+            if let accountId {
+                await YouTubeAuthManager.shared.signOut(accountId: accountId)
+            } else {
+                await YouTubeAuthManager.shared.signOutAll()
+            }
+            await syncAuthSnapshot()
+            await InnerTubeClient.shared.resetSessionCache()
+            await StreamResolver.shared.clearCache()
+            if !isSignedIn {
+                userPlaylists = []
+                likedPlaylist = nil
+                likedTrackIds = []
+            } else {
+                await loadUserLibrary()
+            }
+            await loadHome(force: true)
+        }
+    }
+
+    // MARK: - Navigation
+
+    func navigate(to destination: SidebarDestination, recordHistory: Bool = true) {
+        if recordHistory && destination != selectedDestination {
+            navigationHistory.append(selectedDestination)
+            if navigationHistory.count > 25 {
+                navigationHistory.removeFirst()
+            }
+        }
+        selectedDestination = destination
+
+        switch destination {
+        case .playlist(let summary), .album(let summary):
+            if activePlaylistDetail?.id != summary.browseId {
+                loadCollectionDetail(summary)
+            }
+        case .artist(let summary):
+            if activeArtistData?.summary.browseId != summary.browseId {
+                loadArtistDetail(summary)
+            }
+        case .explore:
+            if exploreSections.isEmpty {
+                Task { await loadExplore() }
+            }
+        default:
+            break
+        }
+    }
+
+    func goBack() {
+        guard let previous = navigationHistory.popLast() else { return }
+        navigate(to: previous, recordHistory: false)
+    }
+
+    func toggleSidePanel(_ mode: SidePanelMode) {
+        if sidePanel == mode {
+            sidePanel = nil
+        } else {
+            sidePanel = mode
+        }
+    }
+
+    func openPlaylist(_ summary: PlaylistSummary) {
+        if summary.browseId.hasPrefix("UC") {
+            navigate(to: .artist(summary))
+        } else if summary.isAlbum {
+            navigate(to: .album(summary))
+        } else {
+            navigate(to: .playlist(summary))
+        }
+    }
+
+    func openArtist(id: String?, name: String) {
+        guard let id, !id.isEmpty else {
+            navigate(to: .search)
+            performImmediateSearch(name)
+            return
+        }
+        let summary = PlaylistSummary(id: id, title: name, subtitle: "Artist", artworkURL: nil, isAlbum: false, browseId: id)
+        navigate(to: .artist(summary))
+    }
+
+    private func loadCollectionDetail(_ summary: PlaylistSummary) {
+        collectionTask?.cancel()
+        activePlaylistDetail = nil
+        collectionTask = Task {
+            isLoadingPlaylist = true
+            defer { isLoadingPlaylist = false }
+            if let detail = try? await InnerTubeClient.shared.browsePlaylist(id: summary.browseId),
+               !Task.isCancelled {
+                activePlaylistDetail = detail
+                let urls = detail.tracks.prefix(24).compactMap(\.mediumArtworkURL)
+                await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 128)
+            }
+        }
+    }
+
+    private func loadArtistDetail(_ summary: PlaylistSummary) {
+        artistTask?.cancel()
+        activeArtistData = nil
+        artistTask = Task {
+            isLoadingArtist = true
+            defer { isLoadingArtist = false }
+            async let detailReq = InnerTubeClient.shared.browsePlaylist(id: summary.browseId)
+            async let albumsReq = InnerTubeClient.shared.search(query: summary.title, filter: .albums)
+            let detail = (try? await detailReq) ?? PlaylistDetail(
+                id: summary.browseId,
+                title: summary.title,
+                subtitle: summary.subtitle,
+                artworkURL: summary.artworkURL
+            )
+            let albums = (try? await albumsReq)?.albums ?? []
+            guard !Task.isCancelled else { return }
+            activeArtistData = ArtistPageData(summary: summary, detail: detail, albums: albums)
+            let urls = detail.tracks.prefix(20).compactMap(\.mediumArtworkURL) + albums.prefix(12).compactMap(\.highResArtworkURL)
+            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+        }
+    }
+
+    // MARK: - Browse & Library
+
+    func loadHome(force: Bool = false) async {
+        if !force && !homeSections.isEmpty { return }
+        isLoadingHome = true
+        defer { isLoadingHome = false }
+        if let sections = try? await InnerTubeClient.shared.home() {
+            homeSections = sections
+            let urls = sections.flatMap { $0.items.prefix(10).compactMap(\.artworkURL) }
+            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+        }
+    }
+
+    func loadExplore(force: Bool = false) async {
+        if !force && !exploreSections.isEmpty { return }
+        isLoadingExplore = true
+        defer { isLoadingExplore = false }
+        if let sections = try? await InnerTubeClient.shared.explore() {
+            exploreSections = sections
+            let urls = sections.flatMap { $0.items.prefix(10).compactMap(\.artworkURL) }
+            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+        }
+    }
+
+    func loadUserLibrary() async {
+        isSignedIn = await YouTubeAuthManager.shared.isSignedIn
+        guard isSignedIn else {
+            userPlaylists = []
+            likedPlaylist = nil
+            likedTrackIds = []
+            return
+        }
+        async let playlists = InnerTubeClient.shared.userPlaylists()
+        async let liked = InnerTubeClient.shared.likedMusic()
+        userPlaylists = (try? await playlists) ?? []
+        let likedDetail = try? await liked
+        likedPlaylist = likedDetail
+        likedTrackIds = Set(likedDetail?.tracks.map(\.id) ?? [])
+        let urls = userPlaylists.prefix(16).compactMap(\.highResArtworkURL)
+        await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+    }
+
+    func isTrackLiked(_ trackId: String) -> Bool {
+        likedTrackIds.contains(trackId)
+    }
+
+    func toggleLike(track: Track) {
+        guard isSignedIn else {
+            showLoginSheet = true
+            return
+        }
+        let currentlyLiked = likedTrackIds.contains(track.id)
+        if currentlyLiked {
+            likedTrackIds.remove(track.id)
+        } else {
+            likedTrackIds.insert(track.id)
+        }
+        Task {
+            do {
+                try await InnerTubeClient.shared.setLikeStatus(
+                    videoId: track.id,
+                    status: currentlyLiked ? .indifferent : .like
+                )
+            } catch {
+                // Revert optimistic update on failure
+                if currentlyLiked {
+                    likedTrackIds.insert(track.id)
+                } else {
+                    likedTrackIds.remove(track.id)
+                }
+            }
+        }
+    }
+
+    // MARK: - Search
+
+    func updateSearchQuery(_ query: String) {
+        searchQuery = query
+        searchTask?.cancel()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            searchSuggestions = []
+            searchResults = SearchResults()
+            isSearching = false
+            return
+        }
+        searchTask = Task {
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            isSearching = true
+            async let suggestions = InnerTubeClient.shared.searchSuggestions(query: trimmed)
+            async let results = InnerTubeClient.shared.search(query: trimmed, filter: searchFilter)
+            searchSuggestions = (try? await suggestions) ?? []
+            if !Task.isCancelled {
+                let res = (try? await results) ?? SearchResults()
+                searchResults = res
+                isSearching = false
+                let urls = res.tracks.prefix(12).compactMap(\.mediumArtworkURL)
+                    + res.albums.prefix(8).compactMap(\.highResArtworkURL)
+                await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+            }
+        }
+    }
+
+    func performImmediateSearch(_ query: String? = nil) {
+        if let query { searchQuery = query }
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        addRecentSearch(trimmed)
+        searchTask?.cancel()
+        searchTask = Task {
+            isSearching = true
+            defer { isSearching = false }
+            let res = (try? await InnerTubeClient.shared.search(query: trimmed, filter: searchFilter)) ?? SearchResults()
+            if !Task.isCancelled {
+                searchResults = res
+            }
+        }
+    }
+
+    func addRecentSearch(_ query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        recentSearches.removeAll { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        recentSearches.insert(trimmed, at: 0)
+        if recentSearches.count > 12 {
+            recentSearches = Array(recentSearches.prefix(12))
+        }
+        UserDefaults.standard.set(recentSearches, forKey: "rush.recentSearches")
+    }
+
+    func removeRecentSearch(_ query: String) {
+        recentSearches.removeAll { $0 == query }
+        UserDefaults.standard.set(recentSearches, forKey: "rush.recentSearches")
+    }
+
+    func clearRecentSearches() {
+        recentSearches.removeAll()
+        UserDefaults.standard.removeObject(forKey: "rush.recentSearches")
+    }
+
+    // MARK: - Lyrics & Integrations
+
+    func refreshLyrics() {
+        guard let track = engine.currentTrack else { return }
+        lyricsTask?.cancel()
+        lyricsTask = Task {
+            isLoadingLyrics = true
+            defer { isLoadingLyrics = false }
+            let doc = await LyricsRepository.shared.fetchLyrics(for: track)
+            if !Task.isCancelled && engine.currentTrack?.id == track.id {
+                currentLyrics = doc
+            }
+        }
+    }
+
+    func refreshDiscordStatus() async {
+        discordConnected = await DiscordIPCClient.shared.checkLocalDiscordAvailable(applicationId: discordAppId)
+    }
+
+    private func handleTrackChanged(_ track: Track?) {
+        currentLyrics = nil
+        lyricsOffsetSeconds = defaultLyricsOffsetSeconds
+        lyricsTask?.cancel()
+        guard let track else {
+            palette = .default
+            return
+        }
+        Task {
+            palette = await ArtworkColorExtractor.shared.palette(for: track.highResArtworkURL)
+        }
+        lyricsTask = Task {
+            isLoadingLyrics = true
+            defer { isLoadingLyrics = false }
+            let doc = await LyricsRepository.shared.fetchLyrics(for: track)
+            if !Task.isCancelled && engine.currentTrack?.id == track.id {
+                currentLyrics = doc
+            }
+        }
+    }
+
+    private func handlePlaybackStateChanged(track: Track?, isPlaying: Bool, position: TimeInterval, duration: TimeInterval) {
+        let dEnabled = discordEnabled
+        let dAppId = discordAppId
+        let lbEnabled = listenBrainzEnabled
+        let lbToken = listenBrainzToken
+        let lfEnabled = lastFmEnabled
+        let lfKey = lastFmApiKey
+        let lfSecret = lastFmApiSecret
+        let lfSession = lastFmSessionKey
+
+        Task.detached(priority: .utility) {
+            await DiscordIPCClient.shared.updatePresence(
+                track: track,
+                isPlaying: isPlaying,
+                position: position,
+                duration: duration,
+                enabled: dEnabled,
+                applicationId: dAppId
+            )
+            await ScrobbleService.shared.onPlaybackStateChanged(
+                track: track,
+                isPlaying: isPlaying,
+                duration: duration,
+                listenBrainzEnabled: lbEnabled,
+                listenBrainzToken: lbToken,
+                lastFmEnabled: lfEnabled,
+                lastFmApiKey: lfKey,
+                lastFmApiSecret: lfSecret,
+                lastFmSessionKey: lfSession
+            )
+        }
+    }
+
+    private func syncIntegrations() {
+        handlePlaybackStateChanged(
+            track: engine.currentTrack,
+            isPlaying: engine.isPlaying,
+            position: engine.position,
+            duration: engine.duration
+        )
+    }
+}

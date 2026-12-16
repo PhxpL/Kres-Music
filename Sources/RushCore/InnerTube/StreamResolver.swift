@@ -1,0 +1,443 @@
+import Foundation
+
+public actor StreamResolver {
+    public static let shared = StreamResolver()
+
+    private static let allClients: [PlayerClient] = [.ios, .visionOS, .tvHtml5, .androidVR]
+    private static let maxCacheEntries = 64
+
+    private let session: URLSession
+    private var cache: [String: StreamAsset] = [:]
+    private var inFlight: [String: Task<(clientName: String, asset: StreamAsset), Error>] = [:]
+    private var preferredClientName: String?
+
+    public init() {
+        self.session = Self.makeDefaultSession()
+    }
+
+    public init(session: URLSession) {
+        self.session = session
+    }
+
+    private static func makeDefaultSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpMaximumConnectionsPerHost = 8
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 20
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }
+
+    public func clearCache() {
+        cache.removeAll()
+        preferredClientName = nil
+        for (_, task) in inFlight {
+            task.cancel()
+        }
+        inFlight.removeAll()
+    }
+
+    public func resolve(videoId: String, quality: AudioQuality = .high) async throws -> StreamAsset {
+        let cacheKey = "\(videoId)-\(quality.rawValue)"
+        let threshold = Date().addingTimeInterval(60)
+        if let cached = cache[cacheKey], cached.expiresAt > threshold {
+            return cached
+        }
+        if let existingTask = inFlight[cacheKey] {
+            return try await existingTask.value.asset
+        }
+
+        let clients = prioritizedClients()
+        let session = self.session
+        let task = Task<(clientName: String, asset: StreamAsset), Error> {
+            let visitorData = await InnerTubeClient.shared.ensureVisitorData()
+            try Task.checkCancellation()
+            return try await Self.raceClients(
+                clients,
+                videoId: videoId,
+                visitorData: visitorData,
+                quality: quality,
+                session: session
+            )
+        }
+
+        inFlight[cacheKey] = task
+        do {
+            let (winningClientName, asset) = try await task.value
+            inFlight.removeValue(forKey: cacheKey)
+            storeCachedAsset(asset, forKey: cacheKey)
+            preferredClientName = winningClientName
+            return asset
+        } catch {
+            inFlight.removeValue(forKey: cacheKey)
+            throw error
+        }
+    }
+
+    public func prefetch(videoIds: [String], quality: AudioQuality = .high) {
+        let threshold = Date().addingTimeInterval(60)
+        for id in videoIds.prefix(2) {
+            let cacheKey = "\(id)-\(quality.rawValue)"
+            if let cached = cache[cacheKey], cached.expiresAt > threshold {
+                continue
+            }
+            if inFlight[cacheKey] != nil {
+                continue
+            }
+            Task(priority: .utility) {
+                _ = try? await self.resolve(videoId: id, quality: quality)
+            }
+        }
+    }
+
+    private func prioritizedClients() -> [PlayerClient] {
+        guard let preferredClientName,
+              let idx = Self.allClients.firstIndex(where: { $0.clientName == preferredClientName }),
+              idx > 0 else {
+            return Self.allClients
+        }
+        var ordered = Self.allClients
+        let preferred = ordered.remove(at: idx)
+        ordered.insert(preferred, at: 0)
+        return ordered
+    }
+
+    private func storeCachedAsset(_ asset: StreamAsset, forKey key: String) {
+        cache[key] = asset
+        guard cache.count > Self.maxCacheEntries else { return }
+        let now = Date()
+        for (k, v) in cache where v.expiresAt <= now {
+            cache.removeValue(forKey: k)
+        }
+        while cache.count > Self.maxCacheEntries {
+            if let oldestKey = cache.min(by: { $0.value.expiresAt < $1.value.expiresAt })?.key {
+                cache.removeValue(forKey: oldestKey)
+            } else {
+                break
+            }
+        }
+    }
+
+    private enum RaceEvent: Sendable {
+        case clientFinished(clientName: String, Result<StreamAsset?, Error>)
+        case hedgeTimeout
+    }
+
+    private nonisolated static func raceClients(
+        _ clients: [PlayerClient],
+        videoId: String,
+        visitorData: String?,
+        quality: AudioQuality,
+        session: URLSession
+    ) async throws -> (String, StreamAsset) {
+        guard let firstClient = clients.first else {
+            throw InnerTubeError.unplayable("No playable audio stream found for \(videoId)")
+        }
+
+        let result = await withTaskGroup(of: RaceEvent.self, returning: Result<(String, StreamAsset), Error>.self) { group in
+            group.addTask {
+                await Self.attemptClient(
+                    firstClient,
+                    videoId: videoId,
+                    visitorData: visitorData,
+                    quality: quality,
+                    session: session
+                )
+            }
+
+            let remaining = Array(clients.dropFirst())
+            var launchedRemaining = remaining.isEmpty
+            if !launchedRemaining {
+                group.addTask {
+                    try? await Task.sleep(for: .milliseconds(220))
+                    return .hedgeTimeout
+                }
+            }
+
+            var lastError: Error = InnerTubeError.unplayable("No playable audio stream found for \(videoId)")
+
+            while let event = await group.next() {
+                switch event {
+                case .clientFinished(let clientName, .success(let asset)):
+                    if let asset {
+                        group.cancelAll()
+                        return .success((clientName, asset))
+                    }
+                    if !launchedRemaining {
+                        launchedRemaining = true
+                        for client in remaining {
+                            group.addTask {
+                                await Self.attemptClient(
+                                    client,
+                                    videoId: videoId,
+                                    visitorData: visitorData,
+                                    quality: quality,
+                                    session: session
+                                )
+                            }
+                        }
+                    }
+
+                case .clientFinished(_, .failure(let error)):
+                    if !(error is CancellationError) {
+                        lastError = error
+                    }
+                    if !launchedRemaining {
+                        launchedRemaining = true
+                        for client in remaining {
+                            group.addTask {
+                                await Self.attemptClient(
+                                    client,
+                                    videoId: videoId,
+                                    visitorData: visitorData,
+                                    quality: quality,
+                                    session: session
+                                )
+                            }
+                        }
+                    }
+
+                case .hedgeTimeout:
+                    if !launchedRemaining {
+                        launchedRemaining = true
+                        for client in remaining {
+                            group.addTask {
+                                await Self.attemptClient(
+                                    client,
+                                    videoId: videoId,
+                                    visitorData: visitorData,
+                                    quality: quality,
+                                    session: session
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            return .failure(lastError)
+        }
+        return try result.get()
+    }
+
+    private nonisolated static func attemptClient(
+        _ client: PlayerClient,
+        videoId: String,
+        visitorData: String?,
+        quality: AudioQuality,
+        session: URLSession
+    ) async -> RaceEvent {
+        do {
+            try Task.checkCancellation()
+            guard let asset = try await queryPlayer(
+                videoId: videoId,
+                client: client,
+                visitorData: visitorData,
+                quality: quality,
+                session: session
+            ) else {
+                return .clientFinished(clientName: client.clientName, .success(nil))
+            }
+            try Task.checkCancellation()
+            let isReachable: Bool
+            if asset.isHLS {
+                isReachable = true
+            } else {
+                isReachable = await probeStreamURL(asset.url, headers: asset.mediaHeaders, session: session)
+            }
+            return .clientFinished(clientName: client.clientName, .success(isReachable ? asset : nil))
+        } catch {
+            return .clientFinished(clientName: client.clientName, .failure(error))
+        }
+    }
+
+    private nonisolated static func queryPlayer(
+        videoId: String,
+        client: PlayerClient,
+        visitorData: String?,
+        quality: AudioQuality,
+        session: URLSession
+    ) async throws -> StreamAsset? {
+        let host = client.origin ?? YouTubeAuthManager.youtubeOrigin
+        guard let url = URL(string: "\(host)/youtubei/v1/player?prettyPrint=false") else {
+            throw InnerTubeError.invalidURL
+        }
+
+        let cpn = generateCPN()
+        let body: [String: Any] = [
+            "context": client.contextDictionary(visitorData: visitorData),
+            "videoId": videoId,
+            "cpn": cpn,
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        ]
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(client.clientId, forHTTPHeaderField: "X-YouTube-Client-Name")
+        request.setValue(client.clientVersion, forHTTPHeaderField: "X-YouTube-Client-Version")
+        if let origin = client.origin {
+            request.setValue(origin, forHTTPHeaderField: "Origin")
+            request.setValue("\(origin)/", forHTTPHeaderField: "Referer")
+            let authHeaders = await YouTubeAuthManager.shared.authHeaders(origin: host)
+            for (k, v) in authHeaders {
+                request.setValue(v, forHTTPHeaderField: k)
+            }
+        }
+        if let visitorData {
+            request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id")
+        }
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            return nil
+        }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+
+        let playability = json["playabilityStatus"] as? [String: Any]
+        let status = playability?["status"] as? String ?? ""
+        if status != "OK" {
+            let reason = playability?["reason"] as? String ?? "Unplayable (\(status))"
+            throw InnerTubeError.unplayable(reason)
+        }
+
+        let streamingData = json["streamingData"] as? [String: Any]
+        let loudnessDb = ((json["playerConfig"] as? [String: Any])?["audioConfig"] as? [String: Any])?["loudnessDb"] as? Double
+        let adaptive = streamingData?["adaptiveFormats"] as? [[String: Any]] ?? []
+        let formats = streamingData?["formats"] as? [[String: Any]] ?? []
+
+        // Prefer native HLS for Apple clients (AVPlayer plays it directly with zero 403s/throttling)
+        if (client.clientName == "IOS" || client.clientName == "VISIONOS"),
+           let hls = streamingData?["hlsManifestUrl"] as? String,
+           let hlsURL = URL(string: hls) {
+            let bestAudioBitrate = adaptive
+                .filter { ($0["mimeType"] as? String ?? "").lowercased().contains("audio/mp4") }
+                .compactMap { $0["bitrate"] as? Int }
+                .max()
+            return StreamAsset(
+                videoId: videoId,
+                url: hlsURL,
+                mimeType: "application/x-mpegURL",
+                bitrateKbps: (bestAudioBitrate ?? 128_000) / 1000,
+                loudnessDb: loudnessDb,
+                clientName: client.clientName,
+                mediaHeaders: client.mediaHeaders(),
+                isHLS: true
+            )
+        }
+
+        // Prefer AVFoundation-native audio/mp4 (AAC) streams sorted by bitrate under quality ceiling
+        var candidates: [[String: Any]] = []
+        candidates.reserveCapacity(adaptive.count + formats.count)
+        for fmt in adaptive {
+            let mime = (fmt["mimeType"] as? String ?? "").lowercased()
+            if mime.contains("audio/mp4") || mime.contains("audio/m4a") {
+                candidates.append(fmt)
+            }
+        }
+        for fmt in formats {
+            let mime = (fmt["mimeType"] as? String ?? "").lowercased()
+            if mime.contains("audio/mp4") || mime.contains("audio/m4a") {
+                candidates.append(fmt)
+            }
+        }
+
+        let maxBps = quality.maxBitrateKbps == Int.max ? Int.max : quality.maxBitrateKbps * 1000
+        let sorted = candidates.sorted { lhs, rhs in
+            let lb = lhs["bitrate"] as? Int ?? 0
+            let rb = rhs["bitrate"] as? Int ?? 0
+            let lValid = lb <= maxBps
+            let rValid = rb <= maxBps
+            if lValid != rValid { return lValid }
+            return lb > rb
+        }
+
+        for fmt in sorted {
+            try Task.checkCancellation()
+            let bitrate = (fmt["bitrate"] as? Int ?? 128_000) / 1000
+            let mime = fmt["mimeType"] as? String ?? "audio/mp4"
+            if let urlStr = fmt["url"] as? String, let streamURL = URL(string: urlStr) {
+                let matchedClient = PlayerClient.forStreamURL(streamURL)
+                return StreamAsset(
+                    videoId: videoId,
+                    url: streamURL,
+                    mimeType: mime,
+                    bitrateKbps: bitrate,
+                    loudnessDb: loudnessDb,
+                    clientName: matchedClient.clientName,
+                    mediaHeaders: matchedClient.mediaHeaders()
+                )
+            }
+            if let cipher = fmt["signatureCipher"] as? String ?? fmt["cipher"] as? String,
+               let streamURL = await YouTubeCipherSolver.shared.decipherStreamURL(signatureCipher: cipher, playerURLString: nil) {
+                let matchedClient = PlayerClient.forStreamURL(streamURL)
+                return StreamAsset(
+                    videoId: videoId,
+                    url: streamURL,
+                    mimeType: mime,
+                    bitrateKbps: bitrate,
+                    loudnessDb: loudnessDb,
+                    clientName: matchedClient.clientName,
+                    mediaHeaders: matchedClient.mediaHeaders()
+                )
+            }
+        }
+
+        if let hls = streamingData?["hlsManifestUrl"] as? String, let hlsURL = URL(string: hls) {
+            return StreamAsset(
+                videoId: videoId,
+                url: hlsURL,
+                mimeType: "application/x-mpegURL",
+                bitrateKbps: 128,
+                loudnessDb: loudnessDb,
+                clientName: client.clientName,
+                mediaHeaders: client.mediaHeaders(),
+                isHLS: true
+            )
+        }
+
+        return nil
+    }
+
+    private nonisolated static func probeStreamURL(
+        _ url: URL,
+        headers: [String: String],
+        session: URLSession
+    ) async -> Bool {
+        // Probe both start and 1 MB offset: YouTube serves 0..1MB then 403s on throttled/bot-gated URLs.
+        let ranges = ["bytes=0-255", "bytes=1048576-1048831"]
+        for range in ranges {
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 5
+            req.setValue(range, forHTTPHeaderField: "Range")
+            for (k, v) in headers {
+                req.setValue(v, forHTTPHeaderField: k)
+            }
+            guard let (_, response) = try? await session.data(for: req),
+                  let http = response as? HTTPURLResponse else {
+                return false
+            }
+            if http.statusCode == 416 {
+                // Stream shorter than 1 MB; start probe succeeded.
+                continue
+            }
+            guard http.statusCode == 200 || http.statusCode == 206 else {
+                return false
+            }
+        }
+        return true
+    }
+
+    private nonisolated static func generateCPN() -> String {
+        let chars = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        return String((0..<16).map { _ in chars.randomElement()! })
+    }
+}

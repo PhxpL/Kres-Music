@@ -1,0 +1,193 @@
+import AppKit
+import Foundation
+import ImageIO
+
+private final class MemoryImageStore: @unchecked Sendable {
+    private let cache: NSCache<NSString, NSImage>
+
+    init(countLimit: Int, totalCostLimit: Int) {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = countLimit
+        cache.totalCostLimit = totalCostLimit
+        self.cache = cache
+    }
+
+    func image(forKey key: String) -> NSImage? {
+        cache.object(forKey: key as NSString)
+    }
+
+    func insert(_ image: NSImage, forKey key: String, cost: Int) {
+        cache.setObject(image, forKey: key as NSString, cost: max(1, cost))
+    }
+
+    func removeAll() {
+        cache.removeAllObjects()
+    }
+}
+
+actor ImageCache {
+    static let shared = ImageCache()
+
+    private nonisolated let memoryStore = MemoryImageStore(
+        countLimit: 400,
+        totalCostLimit: 128 * 1024 * 1024 // 128 MB decoded bitmap budget
+    )
+
+    private let urlCache: URLCache
+    private let session: URLSession
+    private var inFlightData: [URL: Task<Data?, Never>] = [:]
+    private var inFlightImages: [String: Task<NSImage?, Never>] = [:]
+
+    init() {
+        let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("com.rush.artwork-urlcache", isDirectory: true)
+        let urlCache = URLCache(
+            memoryCapacity: 32 * 1024 * 1024,
+            diskCapacity: 256 * 1024 * 1024,
+            directory: cacheDir
+        )
+        self.urlCache = urlCache
+
+        let config = URLSessionConfiguration.default
+        config.urlCache = urlCache
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        config.httpMaximumConnectionsPerHost = 8
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 30
+        config.waitsForConnectivity = false
+        self.session = URLSession(configuration: config)
+    }
+
+    /// Standard bucketed pixel size so slightly different view frames share cached bitmaps.
+    nonisolated static func bucketPixelSize(for pointSize: CGFloat?, scale: CGFloat) -> Int {
+        guard let pointSize else { return 256 }
+        let rawPixels = Int((pointSize * max(scale, 1)).rounded(.up))
+        if rawPixels <= 128 { return 128 }
+        if rawPixels <= 256 { return 256 }
+        if rawPixels <= 512 { return 512 }
+        return 768
+    }
+
+    private nonisolated static let allBuckets = [128, 256, 512, 768]
+
+    /// Synchronous thread-safe memory-cache lookup for zero-flicker SwiftUI rendering.
+    nonisolated func cachedImage(for url: URL?, maxPixelSize: Int, allowAnyBucketFallback: Bool = false) -> NSImage? {
+        guard let url else { return nil }
+        let exactKey = Self.cacheKey(url: url, maxPixelSize: maxPixelSize)
+        if let exact = memoryStore.image(forKey: exactKey) {
+            return exact
+        }
+        if allowAnyBucketFallback {
+            for bucket in Self.allBuckets where bucket != maxPixelSize {
+                if let fallback = memoryStore.image(forKey: Self.cacheKey(url: url, maxPixelSize: bucket)) {
+                    return fallback
+                }
+            }
+        }
+        return nil
+    }
+
+    func image(for url: URL?, maxPixelSize: Int = 512) async -> NSImage? {
+        guard let url else { return nil }
+        let key = Self.cacheKey(url: url, maxPixelSize: maxPixelSize)
+        if let hit = memoryStore.image(forKey: key) {
+            return hit
+        }
+        if let existingTask = inFlightImages[key] {
+            return await existingTask.value
+        }
+
+        let task = Task<NSImage?, Never> {
+            guard let data = await fetchData(for: url) else {
+                return nil
+            }
+            if Task.isCancelled { return nil }
+            guard let (decoded, cost) = await Self.downsample(data: data, maxPixelSize: maxPixelSize) else {
+                return nil
+            }
+            memoryStore.insert(decoded, forKey: key, cost: cost)
+            return decoded
+        }
+
+        inFlightImages[key] = task
+        let result = await task.value
+        inFlightImages.removeValue(forKey: key)
+        return result
+    }
+
+    func prefetch(urls: [URL], maxPixelSize: Int = 256) {
+        for url in urls {
+            let key = Self.cacheKey(url: url, maxPixelSize: maxPixelSize)
+            if memoryStore.image(forKey: key) != nil || inFlightImages[key] != nil {
+                continue
+            }
+            Task(priority: .utility) {
+                _ = await self.image(for: url, maxPixelSize: maxPixelSize)
+            }
+        }
+    }
+
+    func clearMemoryCache() {
+        memoryStore.removeAll()
+    }
+
+    private func fetchData(for url: URL) async -> Data? {
+        var request = URLRequest(url: url)
+        request.cachePolicy = .returnCacheDataElseLoad
+        if let cached = urlCache.cachedResponse(for: request), !cached.data.isEmpty {
+            return cached.data
+        }
+        if let existing = inFlightData[url] {
+            return await existing.value
+        }
+
+        let session = self.session
+        let urlCache = self.urlCache
+        let task = Task<Data?, Never> {
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard !data.isEmpty else { return nil }
+                if let http = response as? HTTPURLResponse,
+                   (200..<300).contains(http.statusCode),
+                   urlCache.cachedResponse(for: request) == nil {
+                    let cachedResponse = CachedURLResponse(response: response, data: data, storagePolicy: .allowed)
+                    urlCache.storeCachedResponse(cachedResponse, for: request)
+                }
+                return data
+            } catch {
+                return nil
+            }
+        }
+
+        inFlightData[url] = task
+        let data = await task.value
+        inFlightData.removeValue(forKey: url)
+        return data
+    }
+
+    private nonisolated static func cacheKey(url: URL, maxPixelSize: Int) -> String {
+        "\(url.absoluteString)#\(maxPixelSize)"
+    }
+
+    @concurrent
+    private nonisolated static func downsample(data: Data, maxPixelSize: Int) async -> (NSImage, Int)? {
+        let sourceOptions: [CFString: Any] = [
+            kCGImageSourceShouldCache: false
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
+            return nil
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(32, maxPixelSize)
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+            return nil
+        }
+        let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        let byteCost = cgImage.bytesPerRow * cgImage.height
+        return (nsImage, byteCost)
+    }
+}

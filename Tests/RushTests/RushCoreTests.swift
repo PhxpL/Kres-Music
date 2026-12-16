@@ -1,0 +1,495 @@
+import Foundation
+import Network
+import Testing
+@testable import RushCore
+
+@Suite("RushCore Tests")
+struct RushCoreTests {
+
+    // MARK: - Auth, SAPISIDHASH, DataSyncId, Cookies & Account Menu
+
+    @Test("SAPISIDHASH matches Google web auth format and cookie priority")
+    func testSapisidHash() {
+        let cookie = "SID=abc; SAPISID=mysecret123; __Secure-3PAPISID=fallback3p; HSID=xyz"
+        #expect(YouTubeAuthManager.signingSecret(from: cookie) == "mysecret123")
+
+        let secureOnly = "__Secure-1PAPISID=first1p; __Secure-3PAPISID=pref3p"
+        #expect(YouTubeAuthManager.signingSecret(from: secureOnly) == "pref3p")
+
+        let onePOnly = "__Secure-1PAPISID=only1p"
+        #expect(YouTubeAuthManager.signingSecret(from: onePOnly) == "only1p")
+
+        let hash = YouTubeAuthManager.sapisidHash(secret: "mysecret123", origin: "https://music.youtube.com", timestamp: 1700000000)
+        #expect(hash.hasPrefix("SAPISIDHASH 1700000000_"))
+        #expect(hash.count == "SAPISIDHASH 1700000000_".count + 40)
+    }
+
+    @Test("authHeaders includes PageId only for non-blank brand channels")
+    func testAuthHeadersPageId() {
+        let personal = YouTubeSession(cookie: "SAPISID=sec", authUser: "2", pageId: "   ", dataSyncId: "sync1")
+        let personalHeaders = YouTubeAuthManager.authHeaders(for: personal)
+        #expect(personalHeaders["X-Goog-AuthUser"] == "2")
+        #expect(personalHeaders["X-Origin"] == YouTubeAuthManager.musicOrigin)
+        #expect(personalHeaders["X-Goog-PageId"] == nil)
+
+        let brand = YouTubeSession(cookie: "SAPISID=sec", authUser: "0", pageId: "1029384756", dataSyncId: "sync2")
+        let brandHeaders = YouTubeAuthManager.authHeaders(for: brand, origin: YouTubeAuthManager.youtubeOrigin)
+        #expect(brandHeaders["X-Goog-PageId"] == "1029384756")
+        #expect(brandHeaders["X-Origin"] == YouTubeAuthManager.youtubeOrigin)
+    }
+
+    @Test("normalizeDataSyncId extracts delegated half matching BitChord DataSyncId.kt")
+    func testNormalizeDataSyncId() {
+        #expect(YouTubeAuthManager.normalizeDataSyncId(nil) == nil)
+        #expect(YouTubeAuthManager.normalizeDataSyncId("   ") == nil)
+        #expect(YouTubeAuthManager.normalizeDataSyncId("singleToken123") == "singleToken123")
+        #expect(YouTubeAuthManager.normalizeDataSyncId("accountPart||delegatedPart") == "delegatedPart")
+        #expect(YouTubeAuthManager.normalizeDataSyncId("accountPart||") == "accountPart")
+        #expect(YouTubeAuthManager.normalizeDataSyncId("||delegatedOnly") == "delegatedOnly")
+        #expect(YouTubeAuthManager.normalizeDataSyncId("   ||   ") == nil)
+    }
+
+    @Test("Cookie parsing, normalization, domain priority, and authUser extraction")
+    func testCookieParsingAndBuilding() throws {
+        let raw = "Cookie: SID=abc==; HSID=xyz\nSAPISID=secret1; SID=newer==; empty="
+        let parsed = YouTubeAuthManager.parseCookies(from: raw)
+        #expect(parsed["SID"] == "newer==")
+        #expect(parsed["HSID"] == "xyz")
+        #expect(parsed["SAPISID"] == "secret1")
+        #expect(parsed["empty"] == nil)
+
+        let normalized = YouTubeAuthManager.normalizeCookieHeader(raw)
+        #expect(normalized == "SID=newer==; HSID=xyz; SAPISID=secret1")
+
+        let musicCookie = try #require(HTTPCookie(properties: [
+            .domain: "music.youtube.com",
+            .path: "/",
+            .name: "SAPISID",
+            .value: "musicSecret"
+        ]))
+        let googleCookie = try #require(HTTPCookie(properties: [
+            .domain: ".google.com",
+            .path: "/",
+            .name: "SAPISID",
+            .value: "googleSecret"
+        ]))
+        let unrelatedCookie = try #require(HTTPCookie(properties: [
+            .domain: "example.com",
+            .path: "/",
+            .name: "SAPISID",
+            .value: "evil"
+        ]))
+        let expiredCookie = try #require(HTTPCookie(properties: [
+            .domain: ".youtube.com",
+            .path: "/",
+            .name: "OLD",
+            .value: "stale",
+            .expires: Date(timeIntervalSinceNow: -3600)
+        ]))
+        let authUserCookie = try #require(HTTPCookie(properties: [
+            .domain: ".google.com",
+            .path: "/",
+            .name: "AUTHUSER",
+            .value: "3"
+        ]))
+
+        let jarHeader = YouTubeAuthManager.buildCookieHeader(from: [
+            googleCookie,
+            musicCookie,
+            unrelatedCookie,
+            expiredCookie,
+            authUserCookie
+        ])
+        let jarMap = YouTubeAuthManager.parseCookies(from: jarHeader)
+        #expect(jarMap["SAPISID"] == "musicSecret")
+        #expect(jarMap["OLD"] == nil)
+        #expect(YouTubeAuthManager.extractAuthUser(from: [unrelatedCookie, authUserCookie]) == "3")
+    }
+
+    @Test("Account menu & brand channel parsing extracts header, pageId, and normalized dataSyncId")
+    func testAccountMenuAndChannelParsing() {
+        let json: [String: Any] = [
+            "actions": [
+                [
+                    "openPopupAction": [
+                        "popup": [
+                            "multiPageMenuRenderer": [
+                                "header": [
+                                    "activeAccountHeaderRenderer": [
+                                        "accountName": ["runs": [["text": "Rush"], ["text": " Listener"]]],
+                                        "email": ["simpleText": "listener@example.com"],
+                                        "channelHandle": ["simpleText": "@rushlistener"],
+                                        "accountPhoto": [
+                                            "thumbnails": [
+                                                ["url": "//yt3.ggpht.com/small.jpg", "width": 88],
+                                                ["url": "//yt3.ggpht.com/large.jpg", "width": 256]
+                                            ]
+                                        ]
+                                    ]
+                                ],
+                                "sections": [
+                                    [
+                                        "multiPageMenuSectionRenderer": [
+                                            "items": [
+                                                [
+                                                    "accountItem": [
+                                                        "accountName": ["simpleText": "Personal Channel"],
+                                                        "channelHandle": ["simpleText": "@personal"],
+                                                        "isSelected": false,
+                                                        "accountPhoto": ["thumbnails": [["url": "https://yt3.ggpht.com/p.jpg", "width": 120]]],
+                                                        "serviceEndpoint": [
+                                                            "selectActiveIdentityEndpoint": [
+                                                                "supportedTokens": [
+                                                                    ["accountSigninToken": ["signinUrl": "/signin"]],
+                                                                    ["datasyncIdToken": ["datasyncIdToken": "acct1||syncPersonal"]]
+                                                                ]
+                                                            ]
+                                                        ]
+                                                    ]
+                                                ],
+                                                [
+                                                    "accountItem": [
+                                                        "accountName": ["runs": [["text": "Studio Brand"]]],
+                                                        "accountByline": ["simpleText": "Brand account"],
+                                                        "isSelected": true,
+                                                        "accountPhoto": ["thumbnails": [["url": "//yt3.ggpht.com/b.jpg", "width": 160]]],
+                                                        "serviceEndpoint": [
+                                                            "selectActiveIdentityEndpoint": [
+                                                                "supportedTokens": [
+                                                                    ["pageIdToken": ["pageId": "114455667788"]],
+                                                                    ["datasyncIdToken": ["datasyncIdToken": "acct1||syncBrand"]]
+                                                                ]
+                                                            ]
+                                                        ]
+                                                    ]
+                                                ],
+                                                [
+                                                    "accountItem": [
+                                                        "accountName": ["simpleText": "Invalid No Tokens"]
+                                                    ]
+                                                ]
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+
+        let menu = YouTubeAuthManager.parseAccountMenu(json, defaultAuthUser: "1")
+        #expect(menu.account?.name == "Rush Listener")
+        #expect(menu.account?.email == "listener@example.com")
+        #expect(menu.account?.handle == "@rushlistener")
+        #expect(menu.account?.avatarURL?.absoluteString == "https://yt3.ggpht.com/large.jpg")
+
+        #expect(menu.channels.count == 2)
+        #expect(menu.channels[0].name == "Personal Channel")
+        #expect(menu.channels[0].pageId == nil)
+        #expect(menu.channels[0].dataSyncId == "syncPersonal")
+        #expect(menu.channels[0].isBrandAccount == false)
+        #expect(menu.channels[0].authUser == "1")
+
+        #expect(menu.channels[1].name == "Studio Brand")
+        #expect(menu.channels[1].pageId == "114455667788")
+        #expect(menu.channels[1].dataSyncId == "syncBrand")
+        #expect(menu.channels[1].isBrandAccount == true)
+        #expect(menu.channels[1].isSelected == true)
+        #expect(menu.channels[1].avatarURL?.absoluteString == "https://yt3.ggpht.com/b.jpg")
+    }
+
+    // MARK: - PlayerClient & RangeProxy
+
+    @Test("PlayerClient matches stream URL client parameter")
+    func testPlayerClientMatching() {
+        let vrURL = URL(string: "https://rr1---sn.googlevideo.com/videoplayback?c=ANDROID_VR&cver=1.65.10")!
+        let matched = PlayerClient.forStreamURL(vrURL)
+        #expect(matched.clientName == "ANDROID_VR")
+        #expect(matched.mediaHeaders()["Origin"] == nil)
+
+        let webURL = URL(string: "https://rr1---sn.googlevideo.com/videoplayback?c=WEB_REMIX&cver=1.20260707.12.00")!
+        let matchedWeb = PlayerClient.forStreamURL(webURL)
+        #expect(matchedWeb.clientName == "WEB_REMIX")
+        #expect(matchedWeb.mediaHeaders()["Origin"] == "https://music.youtube.com")
+    }
+
+    @Test("RangeProxyServer bypasses HLS and serves ranged slices with read-ahead")
+    func testRangeProxyServerRangedSlicesAndReadAhead() async throws {
+        let hlsURL = URL(string: "https://example.com/playlist.m3u8")!
+        let hlsAsset = StreamAsset(
+            videoId: "hls1",
+            url: hlsURL,
+            mimeType: "application/x-mpegURL",
+            bitrateKbps: 256,
+            loudnessDb: nil,
+            clientName: "IOS",
+            mediaHeaders: [:],
+            isHLS: true
+        )
+        let passthrough = await RangeProxyServer.shared.proxiedURL(for: hlsAsset)
+        #expect(passthrough == hlsURL)
+
+        let totalBytes = 1_100_000
+        let payload = Data((0..<totalBytes).map { UInt8($0 & 0xFF) })
+        let stub = try LocalRangeStubServer(payload: payload)
+        defer { stub.stop() }
+
+        let upstreamURL = try #require(URL(string: "http://127.0.0.1:\(stub.port)/audio.m4a"))
+        let asset = StreamAsset(
+            videoId: "test-range-1",
+            url: upstreamURL,
+            mimeType: "audio/mp4; codecs=\"mp4a.40.2\"",
+            bitrateKbps: 256,
+            loudnessDb: -2.0,
+            clientName: "ANDROID_VR",
+            mediaHeaders: ["User-Agent": "RushTest/1.0"],
+            isHLS: false
+        )
+
+        let proxied = await RangeProxyServer.shared.proxiedURL(for: asset)
+        #expect(proxied.host == "127.0.0.1")
+        #expect(proxied.pathExtension == "m4a")
+
+        var req1 = URLRequest(url: proxied)
+        req1.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+        let (data1, resp1) = try await URLSession.shared.data(for: req1)
+        let http1 = try #require(resp1 as? HTTPURLResponse)
+        #expect(http1.statusCode == 206)
+        #expect(http1.value(forHTTPHeaderField: "Content-Range") == "bytes 0-1023/\(totalBytes)")
+        #expect(data1 == payload[0..<1024])
+
+        // Give background read-ahead a moment to prefetch window 1 (512KB..1MB)
+        try await Task.sleep(for: .milliseconds(150))
+
+        let secondStart = 524_288
+        let secondEnd = secondStart + 2047
+        var req2 = URLRequest(url: proxied)
+        req2.setValue("bytes=\(secondStart)-\(secondEnd)", forHTTPHeaderField: "Range")
+        let (data2, resp2) = try await URLSession.shared.data(for: req2)
+        let http2 = try #require(resp2 as? HTTPURLResponse)
+        #expect(http2.statusCode == 206)
+        #expect(data2 == payload[secondStart...secondEnd])
+
+        // Window 0 + read-ahead Window 1 (and at most Window 2 read-ahead) — Window 1 should not be fetched twice
+        let fetchedStarts = stub.recordedRangeStarts()
+        #expect(fetchedStarts.contains(0))
+        #expect(fetchedStarts.filter { $0 == 524_288 }.count == 1)
+    }
+
+    // MARK: - Crossfade, Lyrics, Discord & Scrobble
+
+    @Test("EqualPowerCrossfade preserves unity power and clamps loudness gain")
+    func testEqualPowerCrossfade() {
+        for progress in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let gains = EqualPowerCrossfade.gains(progress: progress)
+            let power = gains.outgoing * gains.outgoing + gains.incoming * gains.incoming
+            #expect(abs(power - 1.0) < 0.001)
+        }
+        let start = EqualPowerCrossfade.gains(progress: -0.5)
+        #expect(start.outgoing == 1.0 && start.incoming == 0.0)
+        let end = EqualPowerCrossfade.gains(progress: 1.5)
+        #expect(abs(end.outgoing) < 0.0001 && abs(end.incoming - 1.0) < 0.0001)
+
+        #expect(EqualPowerCrossfade.loudnessGain(loudnessDb: 6.0, enabled: false) == 1.0)
+        #expect(EqualPowerCrossfade.loudnessGain(loudnessDb: nil, enabled: true) == 1.0)
+        #expect(EqualPowerCrossfade.loudnessGain(loudnessDb: 40.0, enabled: true) == 0.25)
+        #expect(EqualPowerCrossfade.loudnessGain(loudnessDb: -20.0, enabled: true) == 1.15)
+    }
+
+    @Test("TTMLParser preserves intra-word syllables, duet alignment, and background vocals")
+    func testTTMLParser() {
+        let ttml = """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+          <body><div>
+            <p begin="1.000" end="3.000" ttm:agent="v1">
+              <span begin="1.000" end="1.400">E</span><span begin="1.400" end="1.900">nough</span> <span begin="2.000" end="2.800">now</span>
+              <span ttm:role="x-bg">(oh yeah)</span>
+              <span ttm:role="x-translation">ignored</span>
+            </p>
+            <p begin="9.000" end="11.000" ttm:agent="v2">
+              <span begin="9.000" end="10.000">Answer</span>
+            </p>
+          </div></body>
+        </tt>
+        """
+        let lines = TTMLParser.parse(ttml)
+        #expect(lines.count == 3) // line 1, instrumental gap (>=5s), line 2
+        #expect(lines[0].text == "Enough now")
+        #expect(lines[0].syllables.count == 3)
+        #expect(lines[0].syllables[0].trailingSpace == false)
+        #expect(lines[0].syllables[1].trailingSpace == true)
+        #expect(lines[0].syllables[0].progress(atMs: 1200) == 0.5)
+        #expect(lines[0].backgroundText == "(oh yeah)")
+        #expect(lines[0].alignment == .leading)
+        #expect(lines[1].alignment == .instrumental)
+        #expect(lines[2].alignment == .trailing)
+    }
+
+    @Test("LRCParser parses enhanced word-synced and standard LRC")
+    func testLRCParser() {
+        let lrc = """
+        [ti:Sample]
+        [00:10.50] <00:10.50>Hello <00:11.00>world
+        [00:15.00] Second line
+        """
+        let lines = LRCParser.parse(lrc)
+        #expect(lines.count == 2)
+        #expect(lines[0].startMs == 10500)
+        #expect(lines[0].syllables.count == 2)
+        #expect(lines[0].syllables[0].text == "Hello")
+        #expect(lines[0].syllables[1].text == "world")
+        #expect(lines[1].text == "Second line")
+        #expect(lines[1].startMs == 15000)
+    }
+
+    @Test("DiscordIPCClient encodes little-endian header + payload")
+    func testDiscordIPCFraming() {
+        let payload = "{\"v\":1}"
+        let frame = DiscordIPCClient.encodeFrame(opcode: 0, payload: payload)
+        let header = DiscordIPCClient.decodeFrameHeader(frame)
+        #expect(header?.opcode == 0)
+        #expect(header?.length == UInt32(payload.utf8.count))
+    }
+
+    @Test("ScrobbleService threshold & Last.fm MD5 signature")
+    func testScrobbleHelpers() {
+        #expect(ScrobbleService.scrobbleThresholdSeconds(forDuration: 20) == nil)
+        #expect(ScrobbleService.scrobbleThresholdSeconds(forDuration: 29) == nil)
+        #expect(ScrobbleService.scrobbleThresholdSeconds(forDuration: 30) == 15.0)
+        #expect(ScrobbleService.scrobbleThresholdSeconds(forDuration: 200) == 100)
+        #expect(ScrobbleService.scrobbleThresholdSeconds(forDuration: 600) == 240)
+        let sig = ScrobbleService.lastFmSignature(params: ["a": "1", "b": "2", "format": "json"], secret: "sec")
+        #expect(sig.count == 32)
+    }
+}
+
+// MARK: - Local Loopback HTTP Stub for RangeProxyServer Verification
+
+private final class LocalRangeStubServer: @unchecked Sendable {
+    private(set) var port: UInt16 = 0
+    private let payload: Data
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "com.rush.tests.rangestub")
+    private let lock = NSLock()
+    private var rangeStarts: [Int] = []
+
+    init(payload: Data) throws {
+        self.payload = payload
+        let params = NWParameters.tcp
+        let listener = try NWListener(using: params, on: .any)
+        self.listener = listener
+
+        final class StartBox: @unchecked Sendable {
+            var port: UInt16 = 0
+            var error: Error?
+            var signalled = false
+        }
+        let box = StartBox()
+        let sem = DispatchSemaphore(value: 0)
+
+        listener.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                guard !box.signalled else { return }
+                box.signalled = true
+                box.port = listener.port?.rawValue ?? 0
+                sem.signal()
+            case .failed(let error):
+                guard !box.signalled else { return }
+                box.signalled = true
+                box.error = error
+                sem.signal()
+            default:
+                break
+            }
+        }
+        listener.newConnectionHandler = { [weak self] conn in
+            self?.handle(conn)
+        }
+        listener.start(queue: queue)
+        sem.wait()
+
+        if let startError = box.error {
+            throw startError
+        }
+        self.port = box.port
+    }
+
+    func stop() {
+        listener.cancel()
+    }
+
+    func recordedRangeStarts() -> [Int] {
+        lock.lock()
+        defer { lock.unlock() }
+        return rangeStarts
+    }
+
+    private func handle(_ conn: NWConnection) {
+        conn.start(queue: queue)
+        receiveLoop(conn, buffer: Data())
+    }
+
+    private func receiveLoop(_ conn: NWConnection, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                conn.cancel()
+                return
+            }
+            var next = buffer
+            if let data { next.append(data) }
+            if let endRange = next.range(of: Data("\r\n\r\n".utf8)) {
+                let headerText = String(data: next[..<endRange.lowerBound], encoding: .utf8) ?? ""
+                let leftover = Data(next[endRange.upperBound...])
+                self.respond(to: headerText, leftover: leftover, on: conn)
+                return
+            }
+            if isComplete || error != nil {
+                conn.cancel()
+                return
+            }
+            self.receiveLoop(conn, buffer: next)
+        }
+    }
+
+    private func respond(to headerText: String, leftover: Data, on conn: NWConnection) {
+        let lines = headerText.components(separatedBy: "\r\n")
+        var start = 0
+        var end = payload.count - 1
+        for line in lines.dropFirst() where line.lowercased().hasPrefix("range:") {
+            let spec = line.dropFirst("range:".count)
+                .trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: "bytes=", with: "")
+            let parts = spec.split(separator: "-", omittingEmptySubsequences: false)
+            if let s = parts.first.flatMap({ Int($0) }) { start = max(0, s) }
+            if parts.count > 1, let e = Int(parts[1]) { end = min(payload.count - 1, e) }
+        }
+
+        lock.lock()
+        rangeStarts.append(start)
+        lock.unlock()
+
+        let slice = Data(payload[start...end])
+        let headers = [
+            "HTTP/1.1 206 Partial Content",
+            "Content-Type: audio/mp4",
+            "Content-Range: bytes \(start)-\(end)/\(payload.count)",
+            "Content-Length: \(slice.count)",
+            "Connection: keep-alive",
+            "",
+            ""
+        ].joined(separator: "\r\n")
+
+        var packet = Data(headers.utf8)
+        packet.append(slice)
+        conn.send(content: packet, completion: .contentProcessed { [weak self] err in
+            if err == nil {
+                self?.receiveLoop(conn, buffer: leftover)
+            } else {
+                conn.cancel()
+            }
+        })
+    }
+}
