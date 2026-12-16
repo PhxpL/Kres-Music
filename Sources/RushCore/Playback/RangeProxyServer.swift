@@ -63,7 +63,8 @@ public actor RangeProxyServer {
         }
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
-        let newListener = try NWListener(using: params, on: .any)
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
+        let newListener = try NWListener(using: params)
         let queue = self.listenerQueue
         let resolvedPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
             final class Box: @unchecked Sendable {
