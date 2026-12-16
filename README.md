@@ -10,6 +10,12 @@ No Electron, no JVM, no ads — just native `AVFoundation` playback, word-synced
 
 ---
 
+## Preview
+
+![KresMusic Preview](docs/preview.png)
+
+---
+
 ## Features
 
 - **Native macOS 26+ Liquid Glass UI:** Top floating Liquid Glass player bar (neutral transparent when idle, song-color-tinted when playing), full-width content scrolling underneath, floating Liquid Glass Lyrics/Queue drawer, and a `3×3` `MeshGradient` Now Playing view.
