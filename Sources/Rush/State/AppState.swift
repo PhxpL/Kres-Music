@@ -45,6 +45,7 @@ final class AppState {
     // Navigation & Chrome
     var selectedDestination: SidebarDestination = .home
     var navigationHistory: [SidebarDestination] = []
+    var navigationForwardHistory: [SidebarDestination] = []
     var isNowPlayingExpanded: Bool = false
     var nowPlayingPane: SidePanelMode = .lyrics
     var sidePanel: SidePanelMode? = nil
@@ -52,6 +53,8 @@ final class AppState {
     var showAccountSwitcher: Bool = false
     var showLoginSheet: Bool = false
     var showAudioLabsSheet: Bool = false
+    var showTrackInfoSheet: Bool = false
+    var trackInfoTarget: Track? = nil
     var isMiniPlayerVisible: Bool = false
 
     var palette: ArtworkPalette = .default
@@ -74,8 +77,12 @@ final class AppState {
 
     // Library & Collections
     var userPlaylists: [PlaylistSummary] = []
+    var pinnedPlaylistIds: [String] = [] {
+        didSet { UserDefaults.standard.set(pinnedPlaylistIds, forKey: "rush.pinnedPlaylistIds") }
+    }
     var likedPlaylist: PlaylistDetail?
     var likedTrackIds: Set<String> = []
+    var isLoadingLibrary: Bool = false
     var activePlaylistDetail: PlaylistDetail?
     var isLoadingPlaylist: Bool = false
     var activeArtistData: ArtistPageData?
@@ -101,6 +108,15 @@ final class AppState {
     // Appearance & Liquid Glass Optical Tuning (`rust-glass` Theme::glass_tint, default 0.35)
     var glassTintLevel: Double {
         didSet { UserDefaults.standard.set(glassTintLevel, forKey: "rush.glassTintLevel") }
+    }
+    var translucentWindowEnabled: Bool {
+        didSet { UserDefaults.standard.set(translucentWindowEnabled, forKey: "rush.translucentWindow") }
+    }
+    var songReactiveBackdropEnabled: Bool {
+        didSet { UserDefaults.standard.set(songReactiveBackdropEnabled, forKey: "rush.songReactiveBackdrop") }
+    }
+    var backdropTransparency: Double {
+        didSet { UserDefaults.standard.set(backdropTransparency, forKey: "rush.backdropTransparency") }
     }
     var reduceTransparencyOverride: Bool {
         didSet { UserDefaults.standard.set(reduceTransparencyOverride, forKey: "rush.reduceTransparency") }
@@ -189,9 +205,35 @@ final class AppState {
     private var artistTask: Task<Void, Never>?
 
     var canGoBack: Bool { !navigationHistory.isEmpty }
+    var canGoForward: Bool { !navigationForwardHistory.isEmpty }
 
     var activeChannel: YouTubeChannel? {
         accountInfo?.activeChannel
+    }
+
+    func isPlaylistPinned(_ playlistId: String) -> Bool {
+        pinnedPlaylistIds.contains(playlistId)
+    }
+
+    func togglePinPlaylist(_ playlist: PlaylistSummary) {
+        if let idx = pinnedPlaylistIds.firstIndex(of: playlist.id) {
+            pinnedPlaylistIds.remove(at: idx)
+        } else {
+            pinnedPlaylistIds.insert(playlist.id, at: 0)
+        }
+    }
+
+    var orderedSidebarPlaylists: [PlaylistSummary] {
+        let pinnedSet = Set(pinnedPlaylistIds)
+        let pinned = pinnedPlaylistIds.compactMap { pid in userPlaylists.first(where: { $0.id == pid }) }
+        let rest = userPlaylists.filter { !pinnedSet.contains($0.id) }
+        return pinned + rest
+    }
+
+    func openTrackInfo(_ track: Track?) {
+        guard let track = track ?? engine.currentTrack else { return }
+        trackInfoTarget = track
+        showTrackInfoSheet = true
     }
 
     var sortedUserPlaylists: [PlaylistSummary] {
@@ -221,9 +263,13 @@ final class AppState {
         let savedOffset = UserDefaults.standard.double(forKey: "rush.defaultLyricsOffset")
         self.recentsAsList = UserDefaults.standard.object(forKey: "rush.recentsAsList") as? Bool ?? true
         self.recentSearches = UserDefaults.standard.stringArray(forKey: "rush.recentSearches") ?? []
+        self.pinnedPlaylistIds = UserDefaults.standard.stringArray(forKey: "rush.pinnedPlaylistIds") ?? []
         self.defaultLyricsOffsetSeconds = savedOffset
         self.lyricsOffsetSeconds = savedOffset
         self.glassTintLevel = UserDefaults.standard.object(forKey: "rush.glassTintLevel") as? Double ?? RustGlassMaterial.defaultGlassTint
+        self.translucentWindowEnabled = UserDefaults.standard.object(forKey: "rush.translucentWindow") as? Bool ?? true
+        self.songReactiveBackdropEnabled = UserDefaults.standard.object(forKey: "rush.songReactiveBackdrop") as? Bool ?? true
+        self.backdropTransparency = UserDefaults.standard.object(forKey: "rush.backdropTransparency") as? Double ?? 0.42
         self.reduceTransparencyOverride = UserDefaults.standard.bool(forKey: "rush.reduceTransparency")
         self.reduceMotionOverride = UserDefaults.standard.bool(forKey: "rush.reduceMotion")
 
@@ -411,6 +457,52 @@ final class AppState {
         }
     }
 
+    /// Advanced User: paste a YouTube Music `Cookie` / `SAPISID` token directly in Settings
+    /// to authenticate and immediately hydrate `likedTrackIds` (favorite songs) across the entire app.
+    func signInWithDirectToken(
+        cookie rawCookie: String,
+        authUser: String = "0",
+        pageId: String? = nil
+    ) async throws -> (accountName: String, likedCount: Int) {
+        authErrorMessage = nil
+        let normalized = YouTubeAuthManager.normalizeCookieHeader(rawCookie)
+        guard !normalized.isEmpty else {
+            throw NSError(
+                domain: "KresMusicAuth",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Paste a valid YouTube Music Cookie header (must contain SAPISID or __Secure-3PAPISID)."]
+            )
+        }
+        let cleanAuthUser = authUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanPageId = pageId?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let info = try await YouTubeAuthManager.shared.signIn(
+            cookie: normalized,
+            authUser: cleanAuthUser.isEmpty ? "0" : cleanAuthUser,
+            pageId: (cleanPageId?.isEmpty == false) ? cleanPageId : nil,
+            dataSyncId: nil
+        )
+        accountInfo = info
+        isSignedIn = true
+        accounts = await YouTubeAuthManager.shared.allAccounts()
+
+        await InnerTubeClient.shared.resetSessionCache()
+        await StreamResolver.shared.clearCache()
+        await loadUserLibrary()
+        pushRemoteState()
+        Task { await loadHome(force: true) }
+
+        return (accountName: info.name, likedCount: likedTrackIds.count)
+    }
+
+    /// Re-fetches Liked Music immediately so newly favorited songs sync across the app.
+    func syncFavoritesNow() async -> Int {
+        guard isSignedIn else { return 0 }
+        await loadUserLibrary()
+        pushRemoteState()
+        return likedTrackIds.count
+    }
+
     func switchChannel(_ channel: YouTubeChannel, in account: YouTubeAccountInfo) {
         Task {
             isSwitchingAccount = true
@@ -497,6 +589,7 @@ final class AppState {
     func navigate(to destination: SidebarDestination, recordHistory: Bool = true) {
         if recordHistory && destination != selectedDestination {
             navigationHistory.append(selectedDestination)
+            navigationForwardHistory.removeAll()
             if navigationHistory.count > 25 {
                 navigationHistory.removeFirst()
             }
@@ -523,7 +616,14 @@ final class AppState {
 
     func goBack() {
         guard let previous = navigationHistory.popLast() else { return }
+        navigationForwardHistory.append(selectedDestination)
         navigate(to: previous, recordHistory: false)
+    }
+
+    func goForward() {
+        guard let nextDest = navigationForwardHistory.popLast() else { return }
+        navigationHistory.append(selectedDestination)
+        navigate(to: nextDest, recordHistory: false)
     }
 
     func toggleSidePanel(_ mode: SidePanelMode) {
@@ -616,6 +716,8 @@ final class AppState {
     }
 
     func loadUserLibrary() async {
+        isLoadingLibrary = true
+        defer { isLoadingLibrary = false }
         isSignedIn = await YouTubeAuthManager.shared.isSignedIn
         guard isSignedIn else {
             userPlaylists = []
@@ -631,6 +733,27 @@ final class AppState {
         likedTrackIds = Set(likedDetail?.tracks.map(\.id) ?? [])
         let urls = userPlaylists.prefix(16).compactMap(\.highResArtworkURL)
         await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+    }
+
+    /// Refreshes whichever page is currently visible (triggered by Cmd+R or pull-to-refresh).
+    func refreshCurrentPage() {
+        switch selectedDestination {
+        case .home:
+            Task { await loadHome(force: true) }
+        case .explore:
+            Task { await loadExplore(force: true) }
+        case .search:
+            let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                performImmediateSearch()
+            }
+        case .library, .likedMusic:
+            Task { await loadUserLibrary() }
+        case .playlist(let summary), .album(let summary):
+            loadCollectionDetail(summary)
+        case .artist(let summary):
+            loadArtistDetail(summary)
+        }
     }
 
     func isTrackLiked(_ trackId: String) -> Bool {

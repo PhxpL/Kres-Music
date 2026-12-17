@@ -1,6 +1,7 @@
 import AppKit
 import RushCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct FloatingGlassPlayerBar: View {
     let namespace: Namespace.ID
@@ -60,19 +61,35 @@ struct FloatingGlassPlayerBar: View {
                 .buttonStyle(RushPressStyle(pressedScale: 0.985))
 
                 if let track = engine.currentTrack {
-                    let liked = appState.isTrackLiked(track.id)
-                    RustGlassInnerButton(
-                        kind: liked ? .filled : .subtle,
-                        shape: .circle,
-                        help: liked ? "Unlike Song" : "Like Song"
-                    ) {
-                        appState.toggleLike(track: track)
-                    } label: {
-                        Image(systemName: liked ? "heart.fill" : "heart")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.78))
-                            .frame(width: 34, height: 34)
-                            .contentShape(Circle())
+                    HStack(spacing: 4) {
+                        let liked = appState.isTrackLiked(track.id)
+                        RustGlassInnerButton(
+                            kind: liked ? .filled : .subtle,
+                            shape: .circle,
+                            help: liked ? "Unlike Song" : "Like Song"
+                        ) {
+                            appState.toggleLike(track: track)
+                        } label: {
+                            Image(systemName: liked ? "heart.fill" : "heart")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.78))
+                                .frame(width: 34, height: 34)
+                                .contentShape(Circle())
+                        }
+
+                        Menu {
+                            TrackContextMenu(track: track, queue: engine.queue)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .frame(width: 30, height: 30)
+                                .contentShape(Circle())
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .frame(width: 30, height: 30)
+                        .help("More Track Options (Cmd+I for Info)")
                     }
                 }
 
@@ -92,9 +109,11 @@ struct FloatingGlassPlayerBar: View {
                             .contentShape(Circle())
                     }
 
-                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Previous (Cmd+Left)") {
-                        engine.previous()
-                    } label: {
+                    RushHoldSeekButton(
+                        helpText: "Previous (Hold to Rewind · Opt+Cmd+Left)",
+                        onTap: { engine.previous() },
+                        onHoldStep: { engine.seekBy(-4) }
+                    ) {
                         Image(systemName: "backward.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
@@ -105,7 +124,7 @@ struct FloatingGlassPlayerBar: View {
                     RustGlassInnerButton(
                         kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
                         shape: .rounded(13),
-                        help: "Play / Pause"
+                        help: "Play / Pause (Space)"
                     ) {
                         engine.togglePlayPause()
                     } label: {
@@ -123,9 +142,11 @@ struct FloatingGlassPlayerBar: View {
                         .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
 
-                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Next (Cmd+Right)") {
-                        engine.next()
-                    } label: {
+                    RushHoldSeekButton(
+                        helpText: "Next (Hold to Fast-Forward · Opt+Cmd+Right)",
+                        onTap: { engine.next() },
+                        onHoldStep: { engine.seekBy(4) }
+                    ) {
                         Image(systemName: "forward.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
@@ -263,6 +284,7 @@ struct FloatingGlassPlayerBar: View {
                     HStack(spacing: 6) {
                         Button {
                             engine.volume = engine.volume > 0 ? 0 : 0.85
+                            RushHaptics.alignment()
                         } label: {
                             Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 .font(.system(size: 12, weight: .semibold))
@@ -275,7 +297,11 @@ struct FloatingGlassPlayerBar: View {
                         RustGlassDropletSlider(
                             value: Binding(
                                 get: { Double(engine.volume) },
-                                set: { engine.volume = Float($0) }
+                                set: { newVal in
+                                    let oldVal = Double(engine.volume)
+                                    engine.volume = Float(newVal)
+                                    RushHaptics.fireIfCrossedDetent(from: oldVal, to: newVal, detents: [0.0, 0.5, 1.0])
+                                }
                             ),
                             range: 0...1,
                             scale: 0.78,
@@ -286,6 +312,12 @@ struct FloatingGlassPlayerBar: View {
                         .frame(width: 78)
                     }
                     .padding(.leading, 2)
+                    .scrollWheelVolume(
+                        volume: Binding(
+                            get: { engine.volume },
+                            set: { engine.volume = $0 }
+                        )
+                    )
 
                     RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Expand Now Playing (Cmd+L)") {
                         guard hasTrack else { return }
@@ -318,6 +350,12 @@ struct FloatingGlassPlayerBar: View {
                 interactive: false,
                 reduceTransparency: reduceTransparency,
                 castsShadow: true
+            )
+            .trackpadSwipeSkip(
+                enabled: hasTrack,
+                reduceMotion: reduceMotion,
+                onNext: { engine.next() },
+                onPrevious: { engine.previous() }
             )
             .glassEffectID("playerSurface", in: namespace)
         }
@@ -458,8 +496,13 @@ private extension AudioQuality {
 }
 
 /// Shared Queue View styled for `Surface::Glass` (no nested `.glassEffect` inside already-glass panels).
+/// Supports drag-and-drop reordering of Up Next items and horizontal swipe actions (Play Next / Remove).
 struct QueuePanelView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @State private var draggedIndex: Int?
+
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
 
     var body: some View {
         let engine = appState.engine
@@ -481,6 +524,7 @@ struct QueuePanelView: View {
                             QueueTrackRow(
                                 track: current,
                                 isCurrent: true,
+                                isDraggable: false,
                                 accent: appState.palette.accent,
                                 isPlaying: engine.isPlaying
                             ) {
@@ -489,18 +533,103 @@ struct QueuePanelView: View {
                         }
 
                         let upcomingStart = engine.currentIndex + 1
-                        if upcomingStart < engine.queue.count {
+                        HStack(spacing: 8) {
                             sectionHeader("Up Next")
-                                .padding(.top, 10)
+                            Spacer()
+                            RustGlassInnerButton(
+                                kind: engine.isAutoPlayEnabled ? .filled : .subtle,
+                                shape: .capsule,
+                                help: engine.isAutoPlayEnabled ? "AutoPlay On — Plays similar songs when queue ends" : "AutoPlay Off"
+                            ) {
+                                engine.isAutoPlayEnabled.toggle()
+                                RushHaptics.alignment()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "infinity")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                    Text("AutoPlay")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                }
+                                .foregroundStyle(engine.isAutoPlayEnabled ? appState.palette.accent : .white.opacity(0.66))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .contentShape(Capsule())
+                            }
+
+                            if upcomingStart < engine.queue.count {
+                                RustGlassInnerButton(
+                                    kind: .subtle,
+                                    shape: .capsule,
+                                    help: "Clear Upcoming Queue"
+                                ) {
+                                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                        engine.clearUpcomingQueue()
+                                    }
+                                    RushHaptics.alignment()
+                                } label: {
+                                    Text("Clear")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.72))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .contentShape(Capsule())
+                                }
+                            }
+                        }
+                        .padding(.top, 10)
+                        .padding(.trailing, 6)
+
+                        if upcomingStart < engine.queue.count {
+
                             ForEach(upcomingStart..<engine.queue.count, id: \.self) { idx in
                                 let track = engine.queue[idx]
-                                QueueTrackRow(
-                                    track: track,
-                                    isCurrent: false,
-                                    accent: appState.palette.accent,
-                                    isPlaying: false
+                                RushSwipeActionRow(
+                                    leading: RushSwipeActionConfig(
+                                        title: "Play Next",
+                                        systemImage: "text.insert",
+                                        tint: appState.palette.accent
+                                    ) {
+                                        if idx != upcomingStart {
+                                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                                engine.moveQueueItem(from: idx, to: upcomingStart)
+                                            }
+                                        }
+                                    },
+                                    trailing: RushSwipeActionConfig(
+                                        title: "Remove",
+                                        systemImage: "trash.fill",
+                                        tint: RushTheme.destructive
+                                    ) {
+                                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                            engine.removeFromQueue(at: idx)
+                                        }
+                                    },
+                                    reduceMotion: reduceMotion
                                 ) {
-                                    engine.play(track: track, inQueue: engine.queue)
+                                    QueueTrackRow(
+                                        track: track,
+                                        isCurrent: false,
+                                        isDraggable: true,
+                                        accent: appState.palette.accent,
+                                        isPlaying: false
+                                    ) {
+                                        engine.play(track: track, inQueue: engine.queue)
+                                    }
+                                    .opacity(draggedIndex == idx ? 0.45 : 1.0)
+                                    .onDrag {
+                                        draggedIndex = idx
+                                        RushHaptics.alignment()
+                                        return NSItemProvider(object: "\(idx)" as NSString)
+                                    }
+                                    .onDrop(
+                                        of: [.text],
+                                        delegate: QueueReorderDropDelegate(
+                                            targetIndex: idx,
+                                            draggedIndex: $draggedIndex,
+                                            reduceMotion: reduceMotion,
+                                            engine: engine
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -510,15 +639,36 @@ struct QueuePanelView: View {
                                 .padding(.top, 10)
                             ForEach(0..<engine.currentIndex, id: \.self) { idx in
                                 let track = engine.queue[idx]
-                                QueueTrackRow(
-                                    track: track,
-                                    isCurrent: false,
-                                    accent: appState.palette.accent,
-                                    isPlaying: false
+                                RushSwipeActionRow(
+                                    leading: RushSwipeActionConfig(
+                                        title: "Play Next",
+                                        systemImage: "text.insert",
+                                        tint: appState.palette.accent
+                                    ) {
+                                        engine.playNext(track)
+                                    },
+                                    trailing: RushSwipeActionConfig(
+                                        title: "Remove",
+                                        systemImage: "trash.fill",
+                                        tint: RushTheme.destructive
+                                    ) {
+                                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                            engine.removeFromQueue(at: idx)
+                                        }
+                                    },
+                                    reduceMotion: reduceMotion
                                 ) {
-                                    engine.play(track: track, inQueue: engine.queue)
+                                    QueueTrackRow(
+                                        track: track,
+                                        isCurrent: false,
+                                        isDraggable: false,
+                                        accent: appState.palette.accent,
+                                        isPlaying: false
+                                    ) {
+                                        engine.play(track: track, inQueue: engine.queue)
+                                    }
+                                    .opacity(0.68)
                                 }
-                                .opacity(0.68)
                             }
                         }
                     }
@@ -537,9 +687,35 @@ struct QueuePanelView: View {
     }
 }
 
+private struct QueueReorderDropDelegate: DropDelegate {
+    let targetIndex: Int
+    @Binding var draggedIndex: Int?
+    let reduceMotion: Bool
+    let engine: DualDeckAudioEngine
+
+    func dropEntered(info: DropInfo) {
+        guard let from = draggedIndex, from != targetIndex else { return }
+        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+            engine.moveQueueItem(from: from, to: targetIndex)
+            draggedIndex = targetIndex
+        }
+        RushHaptics.alignment()
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggedIndex = nil
+        return true
+    }
+}
+
 private struct QueueTrackRow: View {
     let track: Track
     let isCurrent: Bool
+    let isDraggable: Bool
     let accent: Color
     let isPlaying: Bool
     let onSelect: () -> Void
@@ -573,6 +749,10 @@ private struct QueueTrackRow: View {
                     Image(systemName: "speaker.wave.2.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(accent)
+                } else if isDraggable && isHovering {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.65))
                 } else {
                     Text(formatTimeDuration(track.durationSeconds))
                         .font(.system(size: 11, weight: .medium))

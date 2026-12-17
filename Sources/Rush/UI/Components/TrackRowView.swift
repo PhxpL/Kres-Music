@@ -1,3 +1,4 @@
+import AppKit
 import RushCore
 import SwiftUI
 
@@ -12,6 +13,11 @@ struct TrackRowView: View {
 
     @State private var isHovering = false
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     private var isCurrent: Bool {
         appState.engine.currentTrack?.id == track.id
@@ -23,6 +29,23 @@ struct TrackRowView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            RushSwipeActionRow(
+                leading: RushSwipeActionConfig(
+                    title: "Play Next",
+                    systemImage: "text.insert",
+                    tint: appState.palette.accent
+                ) {
+                    appState.engine.playNext(track)
+                },
+                trailing: RushSwipeActionConfig(
+                    title: isLiked ? "Unlike" : "Like",
+                    systemImage: isLiked ? "heart.slash.fill" : "heart.fill",
+                    tint: RushTheme.playingAccent
+                ) {
+                    appState.toggleLike(track: track)
+                },
+                reduceMotion: reduceMotion
+            ) {
             Button {
                 appState.engine.play(track: track, inQueue: queue)
             } label: {
@@ -40,6 +63,8 @@ struct TrackRowView: View {
                             ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 7, targetSize: 44)
                                 .frame(width: 44, height: 44)
                                 .rushHairlineBorder(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .scaleEffect(isHovering && !reduceMotion ? 1.04 : 1.0)
+                                .animation(RushMotion.hover, value: isHovering)
 
                             if isCurrent || isHovering {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -140,10 +165,15 @@ struct TrackRowView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(rowBackground)
-                )
+                .background {
+                    TrackRowLiquidGlassSelection(
+                        isCurrent: isCurrent,
+                        isHovering: isHovering,
+                        showZebra: showZebra && (index.map { $0 % 2 == 1 } ?? false),
+                        cornerRadius: 10,
+                        reduceTransparency: reduceTransparency
+                    )
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(RushPressStyle(pressedScale: 0.985, pressedOpacity: 0.94))
@@ -155,25 +185,13 @@ struct TrackRowView: View {
             .contextMenu {
                 TrackContextMenu(track: track, queue: queue)
             }
+            }
 
             if showHairline {
                 RushHairline()
                     .padding(.leading, showArtwork ? 68 : (index != nil ? 48 : 12))
             }
         }
-    }
-
-    private var rowBackground: Color {
-        if isCurrent {
-            return RushTheme.elevatedHover
-        }
-        if isHovering {
-            return RushTheme.elevatedSurface
-        }
-        if showZebra, let index, index % 2 == 1 {
-            return RushTheme.zebraStripe
-        }
-        return .clear
     }
 }
 
@@ -184,6 +202,11 @@ struct CompactTrackRowView: View {
 
     @State private var isHovering = false
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     private var isCurrent: Bool {
         appState.engine.currentTrack?.id == track.id
@@ -198,6 +221,8 @@ struct CompactTrackRowView: View {
                     ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 7, targetSize: 48)
                         .frame(width: 48, height: 48)
                         .rushHairlineBorder(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .scaleEffect(isHovering && !reduceMotion ? 1.04 : 1.0)
+                        .animation(RushMotion.hover, value: isHovering)
 
                     if isCurrent || isHovering {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -239,10 +264,15 @@ struct CompactTrackRowView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isHovering || isCurrent ? RushTheme.elevatedSurface : .clear)
-            )
+            .background {
+                TrackRowLiquidGlassSelection(
+                    isCurrent: isCurrent,
+                    isHovering: isHovering,
+                    showZebra: false,
+                    cornerRadius: 10,
+                    reduceTransparency: reduceTransparency
+                )
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.97))
@@ -253,6 +283,92 @@ struct CompactTrackRowView: View {
         }
         .contextMenu {
             TrackContextMenu(track: track, queue: queue)
+        }
+    }
+}
+
+/// Song-reactive Liquid Glass selection & hover box for track rows.
+/// Uses clear refractive glass tinted with the active song's backdrop palette instead of an opaque dark bar.
+private struct TrackRowLiquidGlassSelection: View {
+    let isCurrent: Bool
+    let isHovering: Bool
+    let showZebra: Bool
+    let cornerRadius: CGFloat
+    let reduceTransparency: Bool
+
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        if isCurrent || isHovering {
+            let hasSongColor = appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
+            let intensity = 0.72 + (min(max(appState.glassTintLevel, 0.0), 1.0) * 0.56)
+            let baseAlpha = (isCurrent ? 0.22 : 0.14) * intensity
+            let secondaryAlpha = (isCurrent ? 0.14 : 0.08) * intensity
+            let glassTint: Color = hasSongColor
+                ? appState.palette.accent.opacity(min(0.36, baseAlpha))
+                : Color.white.opacity(isCurrent ? 0.13 : 0.08)
+
+            if reduceTransparency {
+                shape
+                    .fill(
+                        hasSongColor
+                            ? appState.palette.accent.opacity(isCurrent ? 0.24 : 0.16)
+                            : Color.white.opacity(isCurrent ? 0.14 : 0.09)
+                    )
+                    .overlay {
+                        shape.strokeBorder(
+                            hasSongColor
+                                ? appState.palette.accent.opacity(isCurrent ? 0.42 : 0.28)
+                                : Color.white.opacity(0.22),
+                            lineWidth: 0.75
+                        )
+                    }
+            } else {
+                ZStack {
+                    if hasSongColor {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    appState.palette.accent.opacity(min(0.26, baseAlpha * 0.85)),
+                                    appState.palette.secondaryAccent.opacity(min(0.18, secondaryAlpha * 0.85))
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    } else {
+                        shape.fill(Color.white.opacity(isCurrent ? 0.09 : 0.05))
+                    }
+                }
+                .rustGlassMaterial(
+                    .blob,
+                    in: shape,
+                    tint: glassTint,
+                    interactive: false,
+                    reduceTransparency: false,
+                    castsShadow: isCurrent
+                )
+                .overlay {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                (hasSongColor ? appState.palette.accent : Color.white).opacity(isCurrent ? 0.36 : 0.22),
+                                Color.white.opacity(isCurrent ? 0.16 : 0.10),
+                                (hasSongColor ? appState.palette.secondaryAccent : Color.white).opacity(isCurrent ? 0.24 : 0.14)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.7
+                    )
+                }
+            }
+        } else if showZebra {
+            shape.fill(RushTheme.zebraStripe)
+        } else {
+            Color.clear
         }
     }
 }
@@ -298,6 +414,15 @@ struct TrackContextMenu: View {
             Button(liked ? "Remove from Liked Songs" : "Like Song", systemImage: liked ? "heart.slash" : "heart") {
                 appState.toggleLike(track: track)
             }
+        }
+        Divider()
+        Button("Song Info…", systemImage: "info.circle") {
+            appState.openTrackInfo(track)
+        }
+        Button("Copy Song Title", systemImage: "doc.on.doc") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("\(track.title) — \(track.artistDisplay)", forType: .string)
+            RushHaptics.alignment()
         }
     }
 }

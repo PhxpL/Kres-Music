@@ -17,7 +17,7 @@ struct HomeAndExploreView: View {
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
-        ScrollView {
+        RushPullToRefreshScrollView(isRefreshing: isLoading, onRefresh: onRefresh) {
             VStack(alignment: .leading, spacing: 26) {
                 HStack(alignment: .center) {
                     Text(title)
@@ -72,7 +72,7 @@ struct HomeAndExploreView: View {
             }
             .padding(.bottom, 36)
         }
-        .background(RushTheme.baseBackground)
+        .background(Color.clear)
     }
 
     private var signInBanner: some View {

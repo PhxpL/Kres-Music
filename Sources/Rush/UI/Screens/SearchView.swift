@@ -11,88 +11,129 @@ struct SearchView: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
+    private var hasSongColor: Bool {
+        appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
+    }
+
+    private var glassIntensity: Double {
+        0.72 + (min(max(appState.glassTintLevel, 0.0), 1.0) * 0.56)
+    }
+
+    private var activeThemeAccent: Color {
+        hasSongColor ? appState.palette.accent : RushTheme.playingAccent
+    }
+
+    private var searchBarTint: Color {
+        hasSongColor
+            ? appState.palette.accent.opacity(min(0.28, 0.16 * glassIntensity))
+            : Color.white.opacity(0.09)
+    }
+
     var body: some View {
         @Bindable var state = appState
 
-        ScrollView {
+        RushPullToRefreshScrollView(
+            isRefreshing: appState.isSearching,
+            onRefresh: {
+                if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    appState.performImmediateSearch()
+                }
+            }
+        ) {
             VStack(alignment: .leading, spacing: 22) {
-                // Header, Glass Search Input & Filter Pills
+                // Header, Idle-Now-Playing-Matched Liquid Glass Search Input & Filter Pills
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Search")
                         .font(RushTheme.pageTitle(28))
                         .foregroundStyle(.white)
 
-                    GlassEffectContainer(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(RushTheme.secondaryText)
+                    VStack(alignment: .leading, spacing: 12) {
+                        let searchShape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.76))
 
-                                TextField("Songs, albums, artists, or playlists…", text: $state.searchQuery)
-                                    .textFieldStyle(.plain)
-                                    .font(.system(size: 15, weight: .regular))
-                                    .focused($searchFieldFocused)
-                                    .onChange(of: state.searchQuery) { _, newValue in
-                                        appState.updateSearchQuery(newValue)
-                                    }
-                                    .onSubmit {
-                                        appState.performImmediateSearch()
-                                    }
+                            TextField("Songs, albums, artists, or playlists…", text: $state.searchQuery)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 15, weight: .regular))
+                                .foregroundStyle(.white)
+                                .focused($searchFieldFocused)
+                                .onChange(of: state.searchQuery) { _, newValue in
+                                    appState.updateSearchQuery(newValue)
+                                }
+                                .onSubmit {
+                                    appState.performImmediateSearch()
+                                }
 
-                                if !state.searchQuery.isEmpty {
+                            if !state.searchQuery.isEmpty {
+                                Button {
+                                    appState.updateSearchQuery("")
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(.white.opacity(0.76))
+                                }
+                                .buttonStyle(RushPressStyle())
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .rustGlassMaterial(
+                            hasSongColor ? .regular : .clear,
+                            in: searchShape,
+                            tint: hasSongColor ? appState.palette.subtleGlassTint : nil,
+                            interactive: false,
+                            reduceTransparency: reduceTransparency,
+                            castsShadow: false
+                        )
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(SearchFilter.allCases) { filter in
+                                    let selected = state.searchFilter == filter
                                     Button {
-                                        appState.updateSearchQuery("")
+                                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                            state.searchFilter = filter
+                                        }
+                                        if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                            appState.performImmediateSearch()
+                                        }
                                     } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .font(.system(size: 14))
-                                            .foregroundStyle(RushTheme.secondaryText)
+                                        Text(filter.rawValue)
+                                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                            .foregroundStyle(selected ? .white : .white.opacity(0.84))
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 7)
+                                            .background {
+                                                if selected {
+                                                    Capsule()
+                                                        .fill(
+                                                            hasSongColor
+                                                                ? appState.palette.accent.opacity(0.85)
+                                                                : Color.white.opacity(0.22)
+                                                        )
+                                                        .overlay {
+                                                            Capsule()
+                                                                .strokeBorder(Color.white.opacity(0.38), lineWidth: 0.7)
+                                                        }
+                                                }
+                                            }
+                                            .rustGlassMaterial(
+                                                hasSongColor ? .regular : .clear,
+                                                in: Capsule(),
+                                                tint: selected
+                                                    ? (hasSongColor ? appState.palette.accent.opacity(0.28) : Color.white.opacity(0.10))
+                                                    : (hasSongColor ? appState.palette.subtleGlassTint : nil),
+                                                interactive: false,
+                                                reduceTransparency: reduceTransparency,
+                                                castsShadow: false
+                                            )
                                     }
                                     .buttonStyle(RushPressStyle())
                                 }
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .rushChromeGlass(
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                                interactive: true,
-                                reduceTransparency: reduceTransparency
-                            )
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(SearchFilter.allCases) { filter in
-                                        let selected = state.searchFilter == filter
-                                        Button {
-                                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                                state.searchFilter = filter
-                                            }
-                                            if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                                appState.performImmediateSearch()
-                                            }
-                                        } label: {
-                                            Text(filter.rawValue)
-                                                .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                                                .foregroundStyle(selected ? .black : .white)
-                                                .padding(.horizontal, 13)
-                                                .padding(.vertical, 7)
-                                                .background {
-                                                    if selected {
-                                                        Capsule()
-                                                            .fill(.white)
-                                                            .glassEffectID("searchFilterPill", in: filterNamespace)
-                                                    }
-                                                }
-                                        }
-                                        .buttonStyle(RushPressStyle())
-                                        .rushChromeGlass(
-                                            in: Capsule(),
-                                            interactive: !selected,
-                                            reduceTransparency: reduceTransparency
-                                        )
-                                    }
-                                }
-                            }
+                            .padding(.vertical, 2)
                         }
                     }
                 }
@@ -125,7 +166,73 @@ struct SearchView: View {
             }
             .padding(.bottom, 36)
         }
-        .background(RushTheme.baseBackground)
+        .background(Color.clear)
+    }
+
+    @ViewBuilder
+    private func searchGlassSurface(cornerRadius: CGFloat, emphasized: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let primaryAlpha = (emphasized ? 0.20 : 0.13) * glassIntensity
+        let secondaryAlpha = (emphasized ? 0.13 : 0.08) * glassIntensity
+        let glassTint: Color = hasSongColor
+            ? appState.palette.accent.opacity(min(0.32, primaryAlpha))
+            : Color.white.opacity(emphasized ? 0.11 : 0.07)
+
+        if reduceTransparency {
+            shape
+                .fill(
+                    hasSongColor
+                        ? appState.palette.accent.opacity(emphasized ? 0.22 : 0.15)
+                        : Color.white.opacity(emphasized ? 0.13 : 0.08)
+                )
+                .overlay {
+                    shape.strokeBorder(
+                        hasSongColor
+                            ? appState.palette.accent.opacity(emphasized ? 0.40 : 0.26)
+                            : Color.white.opacity(0.20),
+                        lineWidth: 0.75
+                    )
+                }
+        } else {
+            ZStack {
+                if hasSongColor {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                appState.palette.accent.opacity(min(0.24, primaryAlpha * 0.85)),
+                                appState.palette.secondaryAccent.opacity(min(0.16, secondaryAlpha * 0.85))
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                } else {
+                    shape.fill(Color.white.opacity(emphasized ? 0.08 : 0.05))
+                }
+            }
+            .rustGlassMaterial(
+                .blob,
+                in: shape,
+                tint: glassTint,
+                interactive: false,
+                reduceTransparency: false,
+                castsShadow: emphasized
+            )
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            (hasSongColor ? appState.palette.accent : Color.white).opacity(emphasized ? 0.34 : 0.20),
+                            Color.white.opacity(emphasized ? 0.16 : 0.10),
+                            (hasSongColor ? appState.palette.secondaryAccent : Color.white).opacity(emphasized ? 0.22 : 0.12)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.7
+                )
+            }
+        }
     }
 
     @ViewBuilder
@@ -148,7 +255,7 @@ struct SearchView: View {
                         appState.clearRecentSearches()
                     }
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(RushTheme.secondaryText)
+                    .foregroundStyle(.white.opacity(0.72))
                     .buttonStyle(RushPressStyle())
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
@@ -162,7 +269,7 @@ struct SearchView: View {
                                 HStack(spacing: 12) {
                                     Image(systemName: "clock.arrow.circlepath")
                                         .font(.system(size: 14))
-                                        .foregroundStyle(RushTheme.secondaryText)
+                                        .foregroundStyle(.white.opacity(0.65))
                                     Text(query)
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(.white)
@@ -177,7 +284,7 @@ struct SearchView: View {
                             } label: {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(RushTheme.secondaryText)
+                                    .foregroundStyle(.white.opacity(0.65))
                                     .frame(width: 24, height: 24)
                             }
                             .buttonStyle(RushPressStyle())
@@ -191,14 +298,16 @@ struct SearchView: View {
                         }
                     }
                 }
-                .rushElevatedCard(cornerRadius: 12)
+                .background {
+                    searchGlassSurface(cornerRadius: 14)
+                }
                 .padding(.horizontal, RushTheme.pageGutter)
             }
         }
     }
 
     private var suggestionsSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(appState.searchSuggestions.prefix(4).enumerated()), id: \.element) { idx, suggestion in
                 HStack(spacing: 10) {
                     Button {
@@ -207,7 +316,7 @@ struct SearchView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
                                 .font(.system(size: 12))
-                                .foregroundStyle(RushTheme.secondaryText)
+                                .foregroundStyle(.white.opacity(0.65))
                             Text(suggestion)
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(.white)
@@ -222,14 +331,14 @@ struct SearchView: View {
                     } label: {
                         Image(systemName: "arrow.up.left")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(RushTheme.secondaryText)
+                            .foregroundStyle(.white.opacity(0.65))
                             .frame(width: 24, height: 24)
                     }
                     .buttonStyle(RushPressStyle())
                     .help("Fill search field")
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 7)
+                .padding(.vertical, 8)
 
                 if idx < min(appState.searchSuggestions.count, 4) - 1 {
                     RushHairline()
@@ -237,7 +346,9 @@ struct SearchView: View {
                 }
             }
         }
-        .rushElevatedCard(cornerRadius: 12)
+        .background {
+            searchGlassSurface(cornerRadius: 14)
+        }
         .padding(.horizontal, RushTheme.pageGutter)
     }
 
@@ -301,39 +412,46 @@ struct SearchView: View {
                         .lineLimit(1)
                     Text("Song • \(track.artistDisplay)")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(RushTheme.secondaryText)
+                        .foregroundStyle(.white.opacity(0.72))
                         .lineLimit(1)
                 }
 
                 Spacer()
 
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Button {
-                            appState.engine.play(track: track, inQueue: appState.searchResults.tracks)
-                        } label: {
-                            Label("Play", systemImage: "play.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .tint(RushTheme.playingAccent)
+                HStack(spacing: 8) {
+                    RustGlassInnerButton(
+                        kind: .prominent(activeThemeAccent),
+                        shape: .rounded(11),
+                        help: "Play Top Result"
+                    ) {
+                        appState.engine.play(track: track, inQueue: appState.searchResults.tracks)
+                    } label: {
+                        Label("Play", systemImage: "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                    }
 
-                        Button {
-                            appState.engine.playNext(track)
-                        } label: {
-                            Label("Play Next", systemImage: "text.insert")
-                                .font(.system(size: 12, weight: .semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glass)
+                    RustGlassInnerButton(
+                        kind: .filled,
+                        shape: .rounded(11),
+                        help: "Add to Play Next"
+                    ) {
+                        appState.engine.playNext(track)
+                    } label: {
+                        Label("Play Next", systemImage: "text.insert")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
                     }
                 }
             }
             .padding(14)
-            .rushElevatedCard(cornerRadius: 14)
+            .background {
+                searchGlassSurface(cornerRadius: 16, emphasized: true)
+            }
         }
     }
 }
@@ -359,7 +477,7 @@ private struct SearchArtistCarousel: View {
                                 ArtworkImage(url: artist.highResArtworkURL, cornerRadius: 68, targetSize: 136)
                                     .frame(width: 136, height: 136)
                                     .clipShape(Circle())
-                                    .background(RushTheme.elevatedSurface, in: Circle())
+                                    .background(Color.white.opacity(0.06), in: Circle())
                                     .rushHairlineBorder(Circle())
 
                                 Text(artist.title)
@@ -406,7 +524,7 @@ private struct SearchSummaryCarousel: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 ArtworkImage(url: item.highResArtworkURL, cornerRadius: 10, targetSize: 156)
                                     .frame(width: 156, height: 156)
-                                    .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                                 Text(item.title)

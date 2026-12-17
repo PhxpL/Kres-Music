@@ -1,3 +1,4 @@
+import AppKit
 import RushCore
 import SwiftUI
 
@@ -11,9 +12,15 @@ struct ImmersiveNowPlayingView: View {
     @State private var isDraggingSeek = false
     @State private var dragPosition: TimeInterval = 0
     @State private var showAudioPopover = false
+    @State private var dismissDragOffset: CGFloat = 0
+    @State private var dismissThresholdCrossed = false
+    @State private var artworkPulse = false
+    @State private var isHoveringArtist = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+
+    private let playerColumnWidth: CGFloat = 364
 
     var body: some View {
         @Bindable var state = appState
@@ -26,143 +33,306 @@ struct ImmersiveNowPlayingView: View {
             VStack(spacing: 0) {
                 topChromeBar(engine: engine)
 
-                // Landscape 2-column layout (maxWidth 1160)
-                HStack(spacing: 48) {
+                // Balanced 2-column landscape layout (Apple Music macOS 26 proportions)
+                HStack(spacing: 56) {
                     leftPlayerColumn(engine: engine)
-                        .frame(maxWidth: 400)
+                        .frame(width: playerColumnWidth)
 
                     rightContentColumn(state: state)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: 1160)
-                .padding(.horizontal, 40)
-                .padding(.vertical, 24)
+                .frame(maxWidth: 1180)
+                .padding(.horizontal, 48)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .scaleEffect(reduceMotion ? 1.0 : max(0.92, 1.0 - (dismissDragOffset / 1600.0)))
+        .offset(y: reduceMotion ? 0 : dismissDragOffset)
+        .opacity(max(0.55, 1.0 - Double(dismissDragOffset / 520.0)))
+        .gesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .global)
+                .onChanged { value in
+                    let dy = value.translation.height
+                    let dx = value.translation.width
+                    guard dy > 0, dy > abs(dx) * 1.35 else { return }
+                    dismissDragOffset = RushGesturePhysics.rubberBand(dy, limit: 220, coefficient: 0.72)
+                    let crossed = dy >= 110
+                    if crossed && !dismissThresholdCrossed {
+                        dismissThresholdCrossed = true
+                        RushHaptics.alignment()
+                    } else if !crossed && dismissThresholdCrossed {
+                        dismissThresholdCrossed = false
+                    }
+                }
+                .onEnded { value in
+                    let dy = value.translation.height
+                    let predictedDy = value.predictedEndTranslation.height
+                    if dy >= 110 || predictedDy >= 220 {
+                        withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
+                            appState.isNowPlayingExpanded = false
+                            dismissDragOffset = 0
+                            dismissThresholdCrossed = false
+                        }
+                    } else {
+                        dismissThresholdCrossed = false
+                        withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
+                            dismissDragOffset = 0
+                        }
+                    }
+                }
+        )
     }
+
+    // MARK: - Top Liquid Glass Chrome Bar
 
     @ViewBuilder
     private func topChromeBar(engine: DualDeckAudioEngine) -> some View {
         let chromeTint = appState.palette.subtleGlassTint
-        let selectedTint = appState.palette.accent.opacity(0.34)
 
-        GlassEffectContainer(spacing: 10) {
+        GlassEffectContainer(spacing: 12) {
             HStack(spacing: 12) {
+                // Minimize button
                 Button {
-                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                    withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                         appState.isNowPlayingExpanded = false
                     }
                 } label: {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
+                        .foregroundStyle(.white.opacity(0.92))
+                        .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
                 .buttonStyle(RushPressStyle())
-                .rushChromeGlass(in: Circle(), tint: chromeTint, interactive: true, reduceTransparency: reduceTransparency)
+                .rustGlassMaterial(
+                    .regular,
+                    in: Circle(),
+                    tint: chromeTint,
+                    interactive: true,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: false
+                )
                 .help("Minimize Player (Esc / Cmd+L)")
 
+                // Understated audio quality indicator (tapping opens Audio & Quality popover)
                 if let asset = engine.currentAsset {
-                    HStack(spacing: 6) {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(appState.palette.accent)
-                        Text("\(asset.clientName) • \(asset.bitrateKbps) kbps AAC")
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
+                    Button {
+                        showAudioPopover.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(appState.palette.accent)
+                            Text("AAC · \(asset.bitrateKbps) kbps")
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.84))
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .contentShape(Capsule())
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .rushChromeGlass(in: Capsule(), tint: chromeTint, reduceTransparency: reduceTransparency)
+                    .buttonStyle(RushPressStyle(pressedScale: 0.97))
+                    .rustGlassMaterial(
+                        .clear,
+                        in: Capsule(),
+                        tint: chromeTint,
+                        interactive: true,
+                        reduceTransparency: reduceTransparency,
+                        castsShadow: false
+                    )
+                    .help("Stream: \(asset.clientName) · \(asset.bitrateKbps) kbps AAC")
                 }
 
                 Spacer()
 
-                // Audio Quality / Crossfade quick controls
-                Button {
-                    showAudioPopover.toggle()
-                } label: {
-                    Label("Audio", systemImage: "slider.horizontal.3")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(RushPressStyle())
-                .rushChromeGlass(in: Capsule(), tint: chromeTint, interactive: true, reduceTransparency: reduceTransparency)
-                .popover(isPresented: $showAudioPopover) {
-                    AudioQuickControlsPopover()
-                        .environment(appState)
-                }
-
-                // Lyrics / Queue glass segmented morph blended with song color
+                // Unified Output & Audio Labs pill (zero nested glass)
                 HStack(spacing: 4) {
+                    AirPlayRoutePickerView(
+                        activeTintColor: NSColor(appState.palette.accent),
+                        buttonTintColor: NSColor.white.withAlphaComponent(0.84)
+                    )
+                    .frame(width: 28, height: 28)
+                    .help("AirPlay Audio Output")
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.16))
+                        .frame(width: 0.75, height: 14)
+
+                    RustGlassInnerButton(
+                        kind: (showAudioPopover || engine.dspSettings.isAnyProcessingActive) ? .filled : .subtle,
+                        shape: .capsule,
+                        help: "Audio Labs, EQ, Speed & Quality"
+                    ) {
+                        showAudioPopover.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text("Audio")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(
+                            engine.dspSettings.isAnyProcessingActive
+                                ? appState.palette.accent
+                                : .white.opacity(showAudioPopover ? 1.0 : 0.86)
+                        )
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .contentShape(Capsule())
+                    }
+                    .popover(isPresented: $showAudioPopover) {
+                        AudioQuickControlsPopover()
+                            .environment(appState)
+                            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .rustGlassMaterial(
+                    .regular,
+                    in: Capsule(),
+                    tint: chromeTint,
+                    interactive: false,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: false
+                )
+
+                // Unified Liquid Glass Segmented Switcher (single glass capsule + smooth Surface::Glass fill thumb)
+                HStack(spacing: 2) {
                     ForEach(SidePanelMode.allCases) { mode in
-                        let selected = appState.nowPlayingPane == mode
+                        let isSelected = appState.nowPlayingPane == mode
                         Button {
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                            withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                                 appState.nowPlayingPane = mode
                             }
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: mode == .lyrics ? "quote.bubble" : "list.bullet")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.system(size: 11.5, weight: .semibold))
                                 Text(mode.rawValue)
-                                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
                             }
-                            .foregroundStyle(selected ? .white : .white.opacity(0.72))
+                            .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .frame(height: 28)
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(appState.palette.accent.opacity(0.30))
+                                        .overlay {
+                                            Capsule().fill(Color.white.opacity(0.14))
+                                        }
+                                        .overlay {
+                                            Capsule().strokeBorder(
+                                                LinearGradient(
+                                                    colors: [Color.white.opacity(0.42), Color.white.opacity(0.10), Color.white.opacity(0.24)],
+                                                    startPoint: .topLeading,
+                                                    endPoint: .bottomTrailing
+                                                ),
+                                                lineWidth: 0.65
+                                            )
+                                        }
+                                        .matchedGeometryEffect(id: "nowPlayingPaneThumb", in: paneNamespace)
+                                }
+                            }
                             .contentShape(Capsule())
                         }
-                        .buttonStyle(RushPressStyle())
-                        .background {
-                            if selected {
-                                Color.clear
-                                    .rushChromeGlass(in: Capsule(), tint: selectedTint, reduceTransparency: reduceTransparency)
-                                    .glassEffectID("nowPlayingPaneThumb", in: paneNamespace)
-                            }
-                        }
+                        .buttonStyle(RushPressStyle(pressedScale: 0.97))
                     }
                 }
                 .padding(3)
-                .rushChromeGlass(in: Capsule(), tint: chromeTint, reduceTransparency: reduceTransparency)
+                .rustGlassMaterial(
+                    .regular,
+                    in: Capsule(),
+                    tint: chromeTint,
+                    interactive: false,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: false
+                )
             }
             .frame(height: 38)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 32)
             .padding(.top, 36) // Clears macOS window traffic lights cleanly
-            .padding(.bottom, 10)
+            .padding(.bottom, 8)
         }
     }
+
+    // MARK: - Left Player Column
 
     @ViewBuilder
     private func leftPlayerColumn(engine: DualDeckAudioEngine) -> some View {
         let chromeTint = appState.palette.subtleGlassTint
+        let hasTrack = engine.currentTrack != nil
 
-        VStack(spacing: 20) {
+        VStack(spacing: 22) {
             Spacer(minLength: 0)
 
-            // Solid Artwork Card (content layer stays crisp & unfrosted)
-            let poseScale: CGFloat = reduceMotion ? 1.0 : (isDraggingSeek ? 0.96 : (engine.isPlaying ? 1.0 : 0.93))
-            ArtworkImage(url: engine.currentTrack?.highResArtworkURL, cornerRadius: 18, targetSize: 680)
-                .frame(width: 344, height: 344)
-                .rushHairlineBorder(RoundedRectangle(cornerRadius: 18, style: .continuous), color: RushTheme.strongHairline)
-                .scaleEffect(poseScale)
-                .shadow(color: .black.opacity(0.55), radius: 28, y: 14)
-                .animation(RushMotion.ui(reduceMotion: reduceMotion), value: engine.isPlaying)
-                .animation(RushMotion.press(reduceMotion: reduceMotion), value: isDraggingSeek)
+            // Hero Artwork Card (double-click to play/pause, two-finger horizontal swipe to skip)
+            let poseScale: CGFloat = reduceMotion ? 1.0 : (artworkPulse ? 0.955 : (isDraggingSeek ? 0.965 : (engine.isPlaying ? 1.0 : 0.935)))
+            let artShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
-            // Title, Artist & Song-Tinted Glass Like Button
+            ArtworkImage(url: engine.currentTrack?.highResArtworkURL, cornerRadius: 20, targetSize: 728)
+                .frame(width: playerColumnWidth, height: playerColumnWidth)
+                .overlay {
+                    artShape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.32),
+                                Color.white.opacity(0.08),
+                                Color.white.opacity(0.18)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.75
+                    )
+                    .allowsHitTesting(false)
+                }
+                .scaleEffect(poseScale)
+                .shadow(color: .black.opacity(0.28), radius: 8, y: 4)
+                .shadow(color: .black.opacity(0.48), radius: 34, y: 18)
+                .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: engine.isPlaying)
+                .animation(RushMotion.press(reduceMotion: reduceMotion), value: isDraggingSeek)
+                .animation(RushMotion.press(reduceMotion: reduceMotion), value: artworkPulse)
+                .contentShape(artShape)
+                .onTapGesture(count: 2) {
+                    engine.togglePlayPause()
+                    RushHaptics.generic()
+                    guard !reduceMotion else { return }
+                    artworkPulse = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                        artworkPulse = false
+                    }
+                }
+                .trackpadSwipeSkip(
+                    enabled: hasTrack,
+                    reduceMotion: reduceMotion,
+                    onNext: { engine.next() },
+                    onPrevious: { engine.previous() }
+                )
+                .help("Double-click to Play/Pause · Two-finger swipe to Skip")
+
+            // Track Metadata & Like Control
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(engine.currentTrack?.title ?? "Not Playing")
-                        .font(.system(size: 21, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(engine.currentTrack?.title ?? "Not Playing")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+
+                        if engine.currentTrack?.isExplicit == true {
+                            Text("E")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.82))
+                                .padding(.horizontal, 4.5)
+                                .padding(.vertical, 2)
+                                .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        }
+                    }
 
                     if let track = engine.currentTrack,
                        let artist = track.artists.first,
@@ -172,15 +342,21 @@ struct ImmersiveNowPlayingView: View {
                             appState.openArtist(id: artistId, name: track.artistDisplay)
                         } label: {
                             Text(track.artistDisplay)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.75))
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.white.opacity(isHoveringArtist ? 0.96 : 0.74))
+                                .underline(isHoveringArtist, color: .white.opacity(0.45))
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
+                        .onHover { hovering in
+                            withAnimation(RustGlassTuning.snap(reduceMotion: reduceMotion)) {
+                                isHoveringArtist = hovering
+                            }
+                        }
                     } else {
                         Text(engine.currentTrack?.artistDisplay ?? "")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.74))
                             .lineLimit(1)
                     }
                 }
@@ -188,50 +364,82 @@ struct ImmersiveNowPlayingView: View {
                 Spacer(minLength: 8)
 
                 if let track = engine.currentTrack {
-                    let liked = appState.isTrackLiked(track.id)
-                    Button {
-                        appState.toggleLike(track: track)
-                    } label: {
-                        Image(systemName: liked ? "heart.fill" : "heart")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(liked ? appState.palette.accent : .white)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Circle())
+                    HStack(spacing: 8) {
+                        let liked = appState.isTrackLiked(track.id)
+                        Button {
+                            appState.toggleLike(track: track)
+                            RushHaptics.alignment()
+                        } label: {
+                            Image(systemName: liked ? "heart.fill" : "heart")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.86))
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(RushPressStyle())
+                        .rustGlassMaterial(
+                            .clear,
+                            in: Circle(),
+                            tint: liked ? appState.palette.accent.opacity(0.28) : chromeTint,
+                            interactive: true,
+                            reduceTransparency: reduceTransparency,
+                            castsShadow: false
+                        )
+                        .help(liked ? "Unlike Song" : "Like Song")
+
+                        Menu {
+                            TrackContextMenu(track: track, queue: engine.queue)
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.86))
+                                .frame(width: 36, height: 36)
+                                .contentShape(Circle())
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .frame(width: 36, height: 36)
+                        .rustGlassMaterial(
+                            .clear,
+                            in: Circle(),
+                            tint: chromeTint,
+                            interactive: true,
+                            reduceTransparency: reduceTransparency,
+                            castsShadow: false
+                        )
+                        .help("More Track Options")
                     }
-                    .buttonStyle(RushPressStyle())
-                    .rushChromeGlass(
-                        in: Circle(),
-                        tint: liked ? appState.palette.accent.opacity(0.28) : chromeTint,
-                        interactive: true,
-                        reduceTransparency: reduceTransparency
-                    )
                 }
             }
-            .frame(width: 344)
 
-            // Interactive Scrubber with tabular elapsed / remaining
+            // Droplet Lens Scrubber with tabular elapsed / remaining
             VStack(spacing: 5) {
                 let dur = max(1.0, engine.duration)
                 let displayedPos = isDraggingSeek ? dragPosition : engine.position
                 let remaining = max(0, engine.duration - displayedPos)
 
-                Slider(
+                RustGlassDropletSlider(
                     value: Binding(
                         get: { displayedPos },
                         set: { newVal in
-                            isDraggingSeek = true
                             dragPosition = newVal
                         }
                     ),
-                    in: 0...dur,
+                    range: 0...dur,
+                    scale: 0.90,
+                    accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride,
                     onEditingChanged: { editing in
-                        if !editing {
+                        if editing {
+                            dragPosition = engine.position
+                            isDraggingSeek = true
+                        } else {
                             engine.seek(to: dragPosition)
                             isDraggingSeek = false
                         }
                     }
                 )
-                .tint(appState.palette.accent)
 
                 HStack {
                     Text(formatTimeDuration(displayedPos))
@@ -240,90 +448,148 @@ struct ImmersiveNowPlayingView: View {
                 }
                 .font(.system(size: 11, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.72))
+                .foregroundStyle(.white.opacity(0.68))
             }
-            .frame(width: 344)
 
-            // Song-Tinted Liquid Glass Transport Bar (morphs from FloatingGlassPlayerBar)
-            GlassEffectContainer(spacing: 14) {
-                HStack(spacing: 14) {
-                    Button { engine.toggleShuffle() } label: {
+            // Unified Song-Tinted Liquid Glass Transport Capsule (Surface::Glass inner buttons — zero nested glass)
+            GlassEffectContainer(spacing: 12) {
+                HStack(spacing: 10) {
+                    RustGlassInnerButton(
+                        kind: engine.isShuffleEnabled ? .filled : .subtle,
+                        shape: .circle,
+                        help: "Shuffle"
+                    ) {
+                        engine.toggleShuffle()
+                    } label: {
                         Image(systemName: "shuffle")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(engine.isShuffleEnabled ? appState.palette.accent : .white.opacity(0.80))
+                            .foregroundStyle(engine.isShuffleEnabled ? appState.palette.accent : .white.opacity(0.76))
                             .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .rushChromeGlass(in: Circle(), tint: chromeTint, interactive: true, reduceTransparency: reduceTransparency)
 
-                    Button { engine.previous() } label: {
+                    RushHoldSeekButton(
+                        helpText: "Previous (Hold to Rewind)",
+                        onTap: { engine.previous() },
+                        onHoldStep: { engine.seekBy(-4) }
+                    ) {
                         Image(systemName: "backward.fill")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.system(size: 19, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .rushChromeGlass(in: Circle(), tint: chromeTint, interactive: true, reduceTransparency: reduceTransparency)
 
-                    Button { engine.togglePlayPause() } label: {
-                        Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 22, weight: .bold))
-                            .frame(width: 56, height: 56)
+                    RustGlassInnerButton(
+                        kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
+                        shape: .circle,
+                        help: "Play / Pause (Space)"
+                    ) {
+                        engine.togglePlayPause()
+                    } label: {
+                        Group {
+                            if engine.isLoading {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 21, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .offset(x: engine.isPlaying ? 0 : 1.5)
+                            }
+                        }
+                        .frame(width: 54, height: 54)
+                        .contentShape(Circle())
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(appState.palette.accent)
 
-                    Button { engine.next() } label: {
+                    RushHoldSeekButton(
+                        helpText: "Next (Hold to Fast-Forward)",
+                        onTap: { engine.next() },
+                        onHoldStep: { engine.seekBy(4) }
+                    ) {
                         Image(systemName: "forward.fill")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.system(size: 19, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .rushChromeGlass(in: Circle(), tint: chromeTint, interactive: true, reduceTransparency: reduceTransparency)
 
-                    Button { engine.cycleRepeatMode() } label: {
+                    RustGlassInnerButton(
+                        kind: engine.repeatMode == .off ? .subtle : .filled,
+                        shape: .circle,
+                        help: "Repeat"
+                    ) {
+                        engine.cycleRepeatMode()
+                    } label: {
                         Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.80) : appState.palette.accent)
+                            .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.palette.accent)
                             .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .rushChromeGlass(in: Circle(), tint: chromeTint, interactive: true, reduceTransparency: reduceTransparency)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
-                .rushChromeGlass(in: Capsule(), tint: appState.palette.glassTint, reduceTransparency: reduceTransparency)
+                .rustGlassMaterial(
+                    .regular,
+                    in: Capsule(),
+                    tint: appState.palette.glassTint,
+                    interactive: false,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: true
+                )
                 .glassEffectID("playerSurface", in: namespace)
             }
 
-            // Volume Row
+            // Droplet Volume Row (with mute toggle, scroll-wheel volume & Force Touch detents)
             HStack(spacing: 10) {
-                Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.72))
-                Slider(
+                Button {
+                    engine.volume = engine.volume > 0 ? 0 : 0.85
+                    RushHaptics.alignment()
+                } label: {
+                    Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(engine.volume == 0 ? "Unmute" : "Mute")
+
+                RustGlassDropletSlider(
                     value: Binding(
                         get: { Double(engine.volume) },
-                        set: { engine.volume = Float($0) }
+                        set: { newVal in
+                            let oldVal = Double(engine.volume)
+                            engine.volume = Float(newVal)
+                            RushHaptics.fireIfCrossedDetent(from: oldVal, to: newVal, detents: [0.0, 0.5, 1.0])
+                        }
                     ),
-                    in: 0...1
+                    range: 0...1,
+                    scale: 0.80,
+                    accent: .white,
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride
                 )
-                .tint(.white)
-                .controlSize(.small)
+
                 Image(systemName: "speaker.wave.3.fill")
-                    .font(.system(size: 11))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.72))
+                    .frame(width: 22, height: 22)
             }
-            .frame(width: 280)
+            .frame(width: 288)
+            .scrollWheelVolume(
+                volume: Binding(
+                    get: { engine.volume },
+                    set: { engine.volume = $0 }
+                )
+            )
 
             Spacer(minLength: 0)
         }
     }
+
+    // MARK: - Right Content Column
 
     @ViewBuilder
     private func rightContentColumn(state: AppState) -> some View {
@@ -332,28 +598,44 @@ struct ImmersiveNowPlayingView: View {
             case .lyrics:
                 WordSyncedLyricsView(compact: false)
             case .queue:
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Playing Queue")
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Playing Next")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                         Spacer()
                         Text("\(appState.engine.queue.count) songs")
                             .font(.system(size: 12, weight: .medium))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.68))
+                            .foregroundStyle(.white.opacity(0.64))
                     }
                     .padding(.horizontal, 10)
+
                     QueuePanelView()
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0.0),
+                                    .init(color: .black, location: 0.03),
+                                    .init(color: .black, location: 0.94),
+                                    .init(color: .clear, location: 1.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
                 }
-                .padding(18)
-                .rushChromeGlass(
-                    in: RoundedRectangle(cornerRadius: 22, style: .continuous),
+                .padding(20)
+                .rustGlassMaterial(
+                    .regular,
+                    in: RoundedRectangle(cornerRadius: 24, style: .continuous),
                     tint: appState.palette.subtleGlassTint,
-                    reduceTransparency: reduceTransparency
+                    interactive: false,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: true
                 )
             }
         }
-        .animation(RushMotion.ui(reduceMotion: reduceMotion), value: state.nowPlayingPane)
+        .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: state.nowPlayingPane)
     }
 }

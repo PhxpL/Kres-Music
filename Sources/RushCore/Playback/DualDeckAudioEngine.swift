@@ -74,6 +74,9 @@ public final class DualDeckAudioEngine {
     }
     public var repeatMode: RepeatMode = .off
     public var isShuffleEnabled: Bool = false
+    public var isAutoPlayEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(isAutoPlayEnabled, forKey: "rush.autoPlayEnabled") }
+    }
 
     private var originalQueue: [Track] = []
     private var activeDeck = AVPlayer()
@@ -109,6 +112,7 @@ public final class DualDeckAudioEngine {
            let q = AudioQuality(rawValue: rawQ) {
             self.audioQuality = q
         }
+        self.isAutoPlayEnabled = UserDefaults.standard.object(forKey: "rush.autoPlayEnabled") as? Bool ?? true
         activeDeck.defaultRate = playbackRate
         standbyDeck.defaultRate = playbackRate
         NowPlayingBridge.shared.configure(
@@ -195,6 +199,42 @@ public final class DualDeckAudioEngine {
         queue.append(track)
     }
 
+    public func removeFromQueue(at index: Int) {
+        guard queue.indices.contains(index), index != currentIndex else { return }
+        queue.remove(at: index)
+        if index < currentIndex {
+            currentIndex = max(0, currentIndex - 1)
+        }
+        standbyPreparedForTrackId = nil
+        notifyObservers(force: true)
+    }
+
+    public func clearUpcomingQueue() {
+        let nextIdx = currentIndex + 1
+        guard nextIdx < queue.count else { return }
+        queue.removeSubrange(nextIdx..<queue.count)
+        originalQueue = queue
+        standbyPreparedForTrackId = nil
+        notifyObservers(force: true)
+    }
+
+    public func moveQueueItem(from sourceIndex: Int, to destinationIndex: Int) {
+        guard queue.indices.contains(sourceIndex),
+              queue.indices.contains(destinationIndex),
+              sourceIndex != destinationIndex,
+              sourceIndex != currentIndex,
+              destinationIndex != currentIndex else { return }
+        let item = queue.remove(at: sourceIndex)
+        queue.insert(item, at: destinationIndex)
+        if sourceIndex < currentIndex && destinationIndex >= currentIndex {
+            currentIndex -= 1
+        } else if sourceIndex > currentIndex && destinationIndex <= currentIndex {
+            currentIndex += 1
+        }
+        standbyPreparedForTrackId = nil
+        notifyObservers(force: true)
+    }
+
     public func toggleShuffle() {
         isShuffleEnabled.toggle()
         guard let current = currentTrack else { return }
@@ -253,6 +293,16 @@ public final class DualDeckAudioEngine {
         notifyObservers(force: true)
     }
 
+    public func seekBy(_ delta: TimeInterval) {
+        guard currentTrack != nil else { return }
+        seek(to: position + delta)
+    }
+
+    public func stop() {
+        pause()
+        seek(to: 0)
+    }
+
     public func next() {
         guard !queue.isEmpty else { return }
         if repeatMode == .one {
@@ -265,6 +315,9 @@ public final class DualDeckAudioEngine {
             currentIndex = nextIdx
         } else if repeatMode == .all {
             currentIndex = 0
+        } else if isAutoPlayEnabled, let seed = currentTrack {
+            Task { await appendAutoPlayAndAdvance(from: seed) }
+            return
         } else {
             pause()
             seek(to: 0)
@@ -276,6 +329,23 @@ public final class DualDeckAudioEngine {
         } else {
             Task { await loadAndPlay(track: target) }
         }
+    }
+
+    private func appendAutoPlayAndAdvance(from seed: Track) async {
+        let existingIds = Set(queue.map(\.id))
+        if let (radioTracks, _) = try? await InnerTubeClient.shared.nextQueue(videoId: seed.id) {
+            let extras = radioTracks.filter { !existingIds.contains($0.id) }
+            if !extras.isEmpty {
+                let nextIdx = queue.count
+                queue.append(contentsOf: extras)
+                originalQueue.append(contentsOf: extras)
+                currentIndex = nextIdx
+                await loadAndPlay(track: queue[currentIndex])
+                return
+            }
+        }
+        pause()
+        seek(to: 0)
     }
 
     public func previous() {
@@ -338,12 +408,12 @@ public final class DualDeckAudioEngine {
             attachObservers(to: activeDeck, item: item)
             notifyObservers(force: true)
 
-            // Prefetch upcoming tracks & auto-populate radio queue if at end
-            if queue.count <= 1 {
+            // Prefetch upcoming tracks & auto-populate radio queue if AutoPlay is enabled
+            if queue.count <= 1 && isAutoPlayEnabled {
                 Task {
                     if let (radioTracks, _) = try? await InnerTubeClient.shared.nextQueue(videoId: track.id) {
                         let extras = radioTracks.filter { $0.id != track.id }
-                        if !extras.isEmpty && self.queue.count <= 1 {
+                        if !extras.isEmpty && self.queue.count <= 1 && self.isAutoPlayEnabled {
                             self.queue.append(contentsOf: extras)
                             self.originalQueue = self.queue
                         }

@@ -23,11 +23,23 @@ struct RushApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .toolbar) {
+                Button("Refresh Page") {
+                    appState.refreshCurrentPage()
+                }
+                .keyboardShortcut("r", modifiers: .command)
+            }
             CommandMenu("Playback") {
                 Button(appState.engine.isPlaying ? "Pause" : "Play") {
                     appState.engine.togglePlayPause()
                 }
                 .keyboardShortcut("p", modifiers: .command)
+
+                Button("Stop") {
+                    appState.engine.stop()
+                }
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(appState.engine.currentTrack == nil)
 
                 Button("Next Track") {
                     appState.engine.next()
@@ -38,6 +50,18 @@ struct RushApp: App {
                     appState.engine.previous()
                 }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
+
+                Button("Seek Forward 10s") {
+                    appState.engine.seekBy(10)
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .disabled(appState.engine.currentTrack == nil)
+
+                Button("Seek Backward 10s") {
+                    appState.engine.seekBy(-10)
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .disabled(appState.engine.currentTrack == nil)
 
                 Divider()
 
@@ -52,6 +76,14 @@ struct RushApp: App {
                 .keyboardShortcut(.downArrow, modifiers: .command)
 
                 Divider()
+
+                Toggle(
+                    "AutoPlay",
+                    isOn: Binding(
+                        get: { appState.engine.isAutoPlayEnabled },
+                        set: { appState.engine.isAutoPlayEnabled = $0 }
+                    )
+                )
 
                 Toggle("Private Session", isOn: $appState.isPrivateSession)
                     .keyboardShortcut("p", modifiers: [.command, .shift])
@@ -68,6 +100,19 @@ struct RushApp: App {
 
                 Divider()
 
+                Button("Song Info…") {
+                    appState.openTrackInfo(appState.engine.currentTrack)
+                }
+                .keyboardShortcut("i", modifiers: .command)
+                .disabled(appState.engine.currentTrack == nil)
+
+                Button("Toggle Queue Panel") {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                        appState.toggleSidePanel(.queue)
+                    }
+                }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+
                 Button("Toggle Now Playing & Lyrics") {
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
                         appState.isNowPlayingExpanded.toggle()
@@ -75,17 +120,32 @@ struct RushApp: App {
                 }
                 .keyboardShortcut("l", modifiers: .command)
 
+                Button("Toggle Full Screen Player") {
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        appState.isNowPlayingExpanded.toggle()
+                    }
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+
                 Button("Search") {
                     appState.navigate(to: .search)
                     appState.isNowPlayingExpanded = false
                 }
                 .keyboardShortcut("f", modifiers: .command)
 
+                Divider()
+
                 Button("Back") {
                     appState.goBack()
                 }
                 .keyboardShortcut("[", modifiers: .command)
                 .disabled(!appState.canGoBack)
+
+                Button("Forward") {
+                    appState.goForward()
+                }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(!appState.canGoForward)
             }
         }
 

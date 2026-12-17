@@ -287,12 +287,19 @@ private struct VerticalEQSlider: View {
                     .onChanged { drag in
                         let clampedY = max(0, min(height, drag.location.y))
                         let newNorm = 1.0 - (clampedY / height)
-                        let db = ((newNorm * 24.0) - 12.0).rounded()
-                        value = max(-12.0, min(12.0, db))
+                        let db = max(-12.0, min(12.0, ((newNorm * 24.0) - 12.0).rounded()))
+                        if db != value {
+                            let old = value
+                            value = db
+                            if db == 0.0 && old != 0.0 {
+                                RushHaptics.alignment()
+                            }
+                        }
                     }
             )
             .onTapGesture(count: 2) {
                 value = 0.0
+                RushHaptics.alignment()
             }
         }
     }

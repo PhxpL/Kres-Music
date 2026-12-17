@@ -11,7 +11,10 @@ struct LibraryView: View {
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
-        ScrollView {
+        RushPullToRefreshScrollView(
+            isRefreshing: appState.isLoadingLibrary,
+            onRefresh: { appState.refreshCurrentPage() }
+        ) {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .center) {
                     Text("Library")
@@ -149,7 +152,7 @@ struct LibraryView: View {
             }
             .padding(.bottom, 36)
         }
-        .background(RushTheme.baseBackground)
+        .background(Color.clear)
     }
 
     private func libraryShortcutCard(
@@ -202,14 +205,26 @@ struct PlaylistDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
+    enum PlaylistTrackSort: String, CaseIterable, Identifiable {
+        case defaultOrder = "Default"
+        case title = "Title"
+        case artist = "Artist"
+        case duration = "Duration"
+        var id: String { rawValue }
+    }
+
     @State private var isFiltering = false
     @State private var filterText = ""
+    @State private var sortMode: PlaylistTrackSort = .defaultOrder
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
-        ScrollView {
+        RushPullToRefreshScrollView(
+            isRefreshing: isLoading || appState.isLoadingLibrary,
+            onRefresh: { appState.refreshCurrentPage() }
+        ) {
             if isLoading && detail == nil {
                 ProgressView(isAlbum ? "Loading album…" : "Loading playlist…")
                     .frame(maxWidth: .infinity, minHeight: 360)
@@ -306,6 +321,33 @@ struct PlaylistDetailView: View {
                                     .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
                                     .help("Filter tracks in this list")
 
+                                    Menu {
+                                        ForEach(PlaylistTrackSort.allCases) { mode in
+                                            Button {
+                                                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                                    sortMode = mode
+                                                }
+                                            } label: {
+                                                if sortMode == mode {
+                                                    Label(mode.rawValue, systemImage: "checkmark")
+                                                } else {
+                                                    Text(mode.rawValue)
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        Image(systemName: "arrow.up.arrow.down")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(sortMode == .defaultOrder ? .white : appState.palette.accent)
+                                            .frame(width: 32, height: 32)
+                                            .contentShape(Circle())
+                                    }
+                                    .menuStyle(.borderlessButton)
+                                    .menuIndicator(.hidden)
+                                    .frame(width: 32, height: 32)
+                                    .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
+                                    .help("Sort tracks (\(sortMode.rawValue))")
+
                                     Button {
                                         for track in detail.tracks {
                                             appState.engine.addToQueue(track)
@@ -378,16 +420,25 @@ struct PlaylistDetailView: View {
                 .frame(maxWidth: .infinity, minHeight: 360)
             }
         }
-        .background(RushTheme.baseBackground)
+        .background(Color.clear)
     }
 
     private func filteredTracks(in tracks: [Track]) -> [Track] {
         let trimmed = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return tracks }
-        return tracks.filter {
+        let base = trimmed.isEmpty ? tracks : tracks.filter {
             $0.title.localizedCaseInsensitiveContains(trimmed)
                 || $0.artistDisplay.localizedCaseInsensitiveContains(trimmed)
                 || ($0.album?.name.localizedCaseInsensitiveContains(trimmed) ?? false)
+        }
+        switch sortMode {
+        case .defaultOrder:
+            return base
+        case .title:
+            return base.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        case .artist:
+            return base.sorted { $0.artistDisplay.localizedCaseInsensitiveCompare($1.artistDisplay) == .orderedAscending }
+        case .duration:
+            return base.sorted { ($0.durationSeconds ?? 0) < ($1.durationSeconds ?? 0) }
         }
     }
 
@@ -409,7 +460,10 @@ struct ArtistDetailView: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
-        ScrollView {
+        RushPullToRefreshScrollView(
+            isRefreshing: isLoading,
+            onRefresh: { appState.refreshCurrentPage() }
+        ) {
             if isLoading && data == nil {
                 ProgressView("Loading artist…")
                     .frame(maxWidth: .infinity, minHeight: 360)
@@ -580,6 +634,6 @@ struct ArtistDetailView: View {
                 .frame(maxWidth: .infinity, minHeight: 360)
             }
         }
-        .background(RushTheme.baseBackground)
+        .background(Color.clear)
     }
 }

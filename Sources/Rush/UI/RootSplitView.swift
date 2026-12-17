@@ -6,6 +6,7 @@ struct RootSplitView: View {
     @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+    @AppStorage("kres.sidebar.playlistsExpanded") private var isPlaylistsExpanded: Bool = true
     @Namespace private var playerNamespace
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -23,7 +24,7 @@ struct RootSplitView: View {
         )
 
         ZStack {
-            RushTheme.baseBackground
+            SongReactiveTranslucentBackdrop()
                 .ignoresSafeArea()
 
             NavigationSplitView {
@@ -44,29 +45,88 @@ struct RootSplitView: View {
                             .tag(SidebarDestination.likedMusic)
                     }
 
-                    Section("Playlists") {
-                        if appState.userPlaylists.isEmpty {
-                            Label(appState.isSignedIn ? "No playlists yet" : "Sign in to sync", systemImage: "music.note.list")
-                                .foregroundStyle(RushTheme.secondaryText)
-                        } else {
-                            ForEach(appState.userPlaylists) { playlist in
-                                Label(playlist.title, systemImage: "music.note.list")
+                    Section {
+                        if isPlaylistsExpanded {
+                            if appState.userPlaylists.isEmpty {
+                                Label(appState.isSignedIn ? "No playlists yet" : "Sign in to sync", systemImage: "music.note.list")
+                                    .foregroundStyle(RushTheme.secondaryText)
+                            } else {
+                                ForEach(appState.orderedSidebarPlaylists) { playlist in
+                                    let pinned = appState.isPlaylistPinned(playlist.id)
+                                    HStack(spacing: 6) {
+                                        Label(playlist.title, systemImage: "music.note.list")
+                                            .lineLimit(1)
+                                        if pinned {
+                                            Spacer(minLength: 4)
+                                            Image(systemName: "pin.fill")
+                                                .font(.system(size: 9, weight: .semibold))
+                                                .foregroundStyle(appState.palette.accent)
+                                        }
+                                    }
                                     .tag(SidebarDestination.playlist(playlist))
+                                    .contextMenu {
+                                        Button(pinned ? "Unpin Playlist" : "Pin to Top", systemImage: pinned ? "pin.slash" : "pin") {
+                                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                                appState.togglePinPlaylist(playlist)
+                                            }
+                                            RushHaptics.alignment()
+                                        }
+                                        Button("Open Playlist", systemImage: "arrow.right.circle") {
+                                            appState.openPlaylist(playlist)
+                                        }
+                                    }
+                                }
                             }
                         }
+                    } header: {
+                        Button {
+                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                isPlaylistsExpanded.toggle()
+                            }
+                            RushHaptics.alignment()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("Playlists")
+                                if !appState.userPlaylists.isEmpty {
+                                    Text("\(appState.userPlaylists.count)")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(Color.white.opacity(0.08), in: Capsule())
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .rotationEffect(.degrees(isPlaylistsExpanded ? 0 : -90))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(isPlaylistsExpanded ? "Collapse Playlists" : "Expand Playlists")
                     }
                 }
+                .scrollContentBackground(.hidden)
                 .navigationSplitViewColumnWidth(min: 204, ideal: RushTheme.sidebarWidth, max: 276)
                 .safeAreaInset(edge: .bottom) {
                     sidebarAccountChrome
                 }
             } detail: {
                 ZStack(alignment: .trailing) {
-                    RushTheme.baseBackground
+                    Color.clear
                         .ignoresSafeArea()
 
                     destinationContent
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .trackpadSwipeNavigate(
+                            canGoBack: appState.canGoBack && !appState.isNowPlayingExpanded,
+                            canGoForward: appState.canGoForward && !appState.isNowPlayingExpanded,
+                            reduceMotion: reduceMotion,
+                            onBack: { appState.goBack() },
+                            onForward: { appState.goForward() }
+                        )
 
                     if let panel = appState.sidePanel {
                         SidePanelColumn(mode: panel) {
@@ -88,35 +148,25 @@ struct RootSplitView: View {
                 }
                 .toolbar(appState.isNowPlayingExpanded ? .hidden : .visible, for: .windowToolbar)
                 .toolbar {
-                    ToolbarItem(placement: .navigation) {
+                    ToolbarItemGroup(placement: .navigation) {
                         Button {
                             appState.goBack()
                         } label: {
                             Image(systemName: "chevron.left")
                         }
                         .disabled(!appState.canGoBack)
-                        .help("Back")
+                        .help("Back (Cmd+[)")
+
+                        Button {
+                            appState.goForward()
+                        } label: {
+                            Image(systemName: "chevron.right")
+                        }
+                        .disabled(!appState.canGoForward)
+                        .help("Forward (Cmd+])")
                     }
 
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button {
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                appState.toggleSidePanel(.lyrics)
-                            }
-                        } label: {
-                            Image(systemName: appState.sidePanel == .lyrics ? "quote.bubble.fill" : "quote.bubble")
-                        }
-                        .help("Lyrics Panel")
-
-                        Button {
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                appState.toggleSidePanel(.queue)
-                            }
-                        } label: {
-                            Image(systemName: "list.bullet")
-                        }
-                        .help("Queue Panel")
-
+                    ToolbarItem(placement: .primaryAction) {
                         Button {
                             appState.showAccountSwitcher.toggle()
                         } label: {
@@ -137,11 +187,21 @@ struct RootSplitView: View {
                     .transition(.opacity)
             }
         }
+        .spacebarPlayPause {
+            appState.engine.togglePlayPause()
+        }
         .sheet(isPresented: $state.showLoginSheet) {
             YouTubeLoginSheet { accountInfo in
                 appState.completeSignIn(accountInfo)
             }
             .environment(appState)
+        }
+        .sheet(isPresented: $state.showTrackInfoSheet) {
+            if let track = appState.trackInfoTarget ?? appState.engine.currentTrack {
+                TrackInfoSheet(track: track)
+                    .environment(appState)
+                    .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+            }
         }
         .onKeyPress(.escape) {
             if appState.showAccountSwitcher {

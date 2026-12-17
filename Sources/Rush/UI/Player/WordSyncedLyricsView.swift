@@ -8,11 +8,13 @@ struct WordSyncedLyricsView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
+    @State private var isHoveringFooter = false
+
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: compact ? 8 : 10) {
             if appState.isLoadingLyrics {
                 Spacer()
                 ProgressView("Fetching lyrics…")
@@ -26,8 +28,8 @@ struct WordSyncedLyricsView: View {
 
                     ScrollViewReader { proxy in
                         ScrollView(showsIndicators: false) {
-                            LazyVStack(alignment: .leading, spacing: compact ? 16 : 22) {
-                                Color.clear.frame(height: compact ? 32 : 56)
+                            LazyVStack(alignment: .leading, spacing: compact ? 16 : 24) {
+                                Color.clear.frame(height: compact ? 36 : 72)
 
                                 ForEach(Array(doc.lines.enumerated()), id: \.element.id) { idx, line in
                                     let isActive = idx == activeIndex
@@ -49,17 +51,31 @@ struct WordSyncedLyricsView: View {
                                     .onTapGesture {
                                         if doc.isSynced {
                                             appState.engine.seek(to: Double(line.startMs) / 1000.0)
+                                            RushHaptics.alignment()
                                         }
                                     }
                                 }
 
-                                Color.clear.frame(height: compact ? 64 : 110)
+                                Color.clear.frame(height: compact ? 72 : 140)
                             }
-                            .padding(.horizontal, compact ? 4 : 12)
+                            .padding(.horizontal, compact ? 4 : 10)
                         }
+                        // Smooth Apple Music scroll-edge dissolve so lyrics never clip sharply
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0.0),
+                                    .init(color: .black, location: compact ? 0.06 : 0.08),
+                                    .init(color: .black, location: compact ? 0.89 : 0.85),
+                                    .init(color: .clear, location: 1.0)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
                         .onChange(of: activeIndex) { _, newIdx in
                             guard let newIdx, newIdx < doc.lines.count else { return }
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                            withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                                 proxy.scrollTo(doc.lines[newIdx].id, anchor: .center)
                             }
                         }
@@ -82,59 +98,82 @@ struct WordSyncedLyricsView: View {
     @ViewBuilder
     private func lyricsFooter(for doc: LyricDocument) -> some View {
         let tint = appState.palette.subtleGlassTint
-        GlassEffectContainer(spacing: 6) {
-            HStack(spacing: 6) {
-                HStack(spacing: 5) {
+        let hasOffset = abs(appState.lyricsOffsetSeconds) >= 0.05
+
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                // Consolidated Source + Reload capsule (zero nested glass)
+                HStack(spacing: 6) {
                     Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(appState.palette.accent)
                     Text(doc.source.rawValue)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white.opacity(0.90))
                         .lineLimit(1)
                     if !compact {
-                        Text(doc.isWordSynced ? "• Word-Synced" : (doc.isSynced ? "• Synced" : "• Plain"))
+                        Text(doc.isWordSynced ? "· Word-Synced" : (doc.isSynced ? "· Synced" : "· Plain"))
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.70))
+                            .foregroundStyle(.white.opacity(0.62))
                             .lineLimit(1)
+                    }
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.16))
+                        .frame(width: 0.75, height: 12)
+                        .padding(.leading, 2)
+
+                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Reload Lyrics") {
+                        appState.refreshLyrics()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.84))
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .rushChromeGlass(in: Capsule(), tint: tint, reduceTransparency: reduceTransparency)
-
-                Button {
-                    appState.refreshLyrics()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(RushPressStyle())
-                .rushChromeGlass(in: Circle(), tint: tint, interactive: true, reduceTransparency: reduceTransparency)
-                .help("Reload Lyrics")
+                .padding(.leading, 11)
+                .padding(.trailing, 4)
+                .padding(.vertical, 3)
+                .rustGlassMaterial(
+                    .clear,
+                    in: Capsule(),
+                    tint: tint,
+                    interactive: false,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: false
+                )
 
                 Spacer(minLength: 4)
 
+                // Consolidated Sync Offset stepper capsule (zero nested glass)
                 if doc.isSynced {
-                    HStack(spacing: 4) {
-                        Button {
+                    HStack(spacing: 2) {
+                        RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Earlier by 0.2s") {
                             appState.lyricsOffsetSeconds -= 0.2
                         } label: {
                             Text("-0.2s")
                                 .font(.system(size: 11, weight: .semibold))
                                 .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.84))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
+                                .padding(.vertical, 4.5)
+                                .contentShape(Capsule())
                         }
-                        .buttonStyle(RushPressStyle())
-                        .rushChromeGlass(in: Capsule(), tint: tint, interactive: true, reduceTransparency: reduceTransparency)
 
-                        Button {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.15))
+                            .frame(width: 0.75, height: 11)
+
+                        RustGlassInnerButton(
+                            kind: hasOffset ? .filled : .subtle,
+                            shape: .capsule,
+                            help: "Reset Timing Offset"
+                        ) {
                             appState.lyricsOffsetSeconds = 0
                         } label: {
                             Text(String(format: "%+.1fs", appState.lyricsOffsetSeconds))
@@ -142,32 +181,49 @@ struct WordSyncedLyricsView: View {
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(abs(appState.lyricsOffsetSeconds) < 0.05 ? .white.opacity(0.72) : .white)
+                                .foregroundStyle(hasOffset ? .white : .white.opacity(0.68))
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
+                                .padding(.vertical, 4.5)
+                                .contentShape(Capsule())
                         }
-                        .buttonStyle(RushPressStyle())
-                        .rushChromeGlass(in: Capsule(), tint: tint, interactive: true, reduceTransparency: reduceTransparency)
-                        .help("Reset Timing Offset")
 
-                        Button {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.15))
+                            .frame(width: 0.75, height: 11)
+
+                        RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Later by 0.2s") {
                             appState.lyricsOffsetSeconds += 0.2
                         } label: {
                             Text("+0.2s")
                                 .font(.system(size: 11, weight: .semibold))
                                 .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.84))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
+                                .padding(.vertical, 4.5)
+                                .contentShape(Capsule())
                         }
-                        .buttonStyle(RushPressStyle())
-                        .rushChromeGlass(in: Capsule(), tint: tint, interactive: true, reduceTransparency: reduceTransparency)
                     }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 3)
+                    .rustGlassMaterial(
+                        .clear,
+                        in: Capsule(),
+                        tint: tint,
+                        interactive: false,
+                        reduceTransparency: reduceTransparency,
+                        castsShadow: false
+                    )
                 }
             }
-            .padding(.horizontal, compact ? 4 : 12)
-            .padding(.bottom, 4)
+            .padding(.horizontal, compact ? 4 : 10)
+            .padding(.bottom, 2)
+            .opacity(compact || isHoveringFooter || hasOffset ? 1.0 : 0.74)
+            .animation(RustGlassTuning.snap(reduceMotion: reduceMotion), value: isHoveringFooter)
+            .onHover { hovering in
+                isHoveringFooter = hovering
+            }
         }
     }
 
@@ -201,8 +257,10 @@ private struct LyricLineRow: View {
     let compact: Bool
     let reduceMotion: Bool
 
+    @State private var isHovered = false
+
     private var fontSize: CGFloat {
-        compact ? 21 : 28
+        compact ? 21 : 30
     }
 
     private var backingFontSize: CGFloat {
@@ -212,16 +270,18 @@ private struct LyricLineRow: View {
     private var focusOpacity: Double {
         guard isSynced else { return 0.90 }
         if isActive { return 1.0 }
+        let base: Double
         switch distance {
-        case 1: return isPast ? 0.44 : 0.72
-        case 2: return isPast ? 0.36 : 0.54
-        default: return isPast ? 0.30 : 0.42
+        case 1: base = isPast ? 0.38 : 0.64
+        case 2: base = isPast ? 0.28 : 0.46
+        default: base = isPast ? 0.22 : 0.34
         }
+        return isHovered ? min(0.92, base + 0.24) : base
     }
 
     private var focusBlur: CGFloat {
-        guard isSynced, !reduceMotion, !isActive, distance > 1 else { return 0 }
-        return min(2.0, CGFloat(distance - 1) * 0.65)
+        guard isSynced, !reduceMotion, !isActive, !isHovered, distance > 1 else { return 0 }
+        return min(1.25, CGFloat(distance - 1) * 0.42)
     }
 
     var body: some View {
@@ -259,11 +319,16 @@ private struct LyricLineRow: View {
         }
         .frame(maxWidth: .infinity, alignment: frameAlignment)
         .scaleEffect(
-            reduceMotion ? 1.0 : (isActive ? 1.0 : 0.98),
+            reduceMotion ? 1.0 : (isActive ? 1.0 : (isHovered && isSynced ? 0.992 : 0.975)),
             anchor: line.alignment == .trailing ? .trailing : .leading
         )
         .blur(radius: focusBlur)
-        .animation(RushMotion.ui(reduceMotion: reduceMotion), value: isActive)
+        .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: isActive)
+        .animation(RustGlassTuning.snap(reduceMotion: reduceMotion), value: isHovered)
+        .onHover { hovering in
+            guard isSynced else { return }
+            isHovered = hovering
+        }
     }
 }
 

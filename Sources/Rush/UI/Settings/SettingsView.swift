@@ -9,6 +9,13 @@ struct SettingsView: View {
     @State private var lastFmUserInput = ""
     @State private var lastFmPassInput = ""
     @State private var lastFmStatus = ""
+    @State private var showAdvancedTokenEditor = false
+    @State private var directTokenInput = ""
+    @State private var directAuthUserInput = "0"
+    @State private var directPageIdInput = ""
+    @State private var isSyncingToken = false
+    @State private var directTokenStatus = ""
+    @State private var directTokenIsError = false
 
     private func matches(_ keywords: String...) -> Bool {
         let trimmed = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -58,9 +65,15 @@ struct SettingsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if matches("account", "google", "youtube", "channel", "sign in", "sign out", "brand") {
+                    if matches("account", "google", "youtube", "channel", "sign in", "sign out", "brand", "token", "cookie", "favorite", "liked", "advanced") {
                         settingsSection("Account & Channels") {
                             accountSection(state: state)
+                        }
+                    }
+
+                    if matches("appearance", "accessibility", "reduce motion", "reduce transparency", "glass", "liquid", "low", "high", "translucent", "transparent", "background", "color") {
+                        settingsSection("Appearance & Liquid Glass") {
+                            appearanceSection(state: state)
                         }
                     }
 
@@ -91,12 +104,6 @@ struct SettingsView: View {
                     if matches("lyrics", "offset", "timing", "source", "betterlyrics", "lrclib", "lrc.red") {
                         settingsSection("Lyrics") {
                             lyricsSection(state: state)
-                        }
-                    }
-
-                    if matches("appearance", "accessibility", "reduce motion", "reduce transparency", "glass") {
-                        settingsSection("Appearance & Accessibility") {
-                            appearanceSection(state: state)
                         }
                     }
 
@@ -224,6 +231,114 @@ struct SettingsView: View {
                 }
                 .padding(14)
             }
+
+            RushHairline()
+
+            // Advanced User: Direct Cookie / SAPISID Token Auth + Instant Favorites Sync
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("Advanced: Direct Token / Cookie Sync")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                            if appState.isSignedIn {
+                                Text("\(appState.likedTrackIds.count) favorites synced")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(appState.palette.accent)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(appState.palette.accent.opacity(0.16), in: Capsule())
+                            }
+                        }
+                        Text("Paste your YouTube Music Cookie header (with SAPISID) to instantly recognize & sync all favorite songs")
+                            .font(.system(size: 11))
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+
+                    Spacer()
+
+                    if appState.isSignedIn {
+                        Button("Sync Favorites") {
+                            isSyncingToken = true
+                            directTokenIsError = false
+                            Task {
+                                let count = await appState.syncFavoritesNow()
+                                isSyncingToken = false
+                                directTokenStatus = "Synced \(count) favorite songs."
+                            }
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .disabled(isSyncingToken)
+                    }
+
+                    Button(showAdvancedTokenEditor ? "Hide" : "Paste Token") {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            showAdvancedTokenEditor.toggle()
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                }
+
+                if showAdvancedTokenEditor {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SecureField("Paste Cookie header (e.g. SAPISID=...; __Secure-3PAPISID=...; SID=...)", text: $directTokenInput)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, design: .monospaced))
+
+                        HStack(spacing: 10) {
+                            TextField("AuthUser (default 0)", text: $directAuthUserInput)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 140)
+                            TextField("Brand Page ID (optional)", text: $directPageIdInput)
+                                .textFieldStyle(.roundedBorder)
+                            Spacer()
+                            Button {
+                                isSyncingToken = true
+                                directTokenIsError = false
+                                directTokenStatus = "Authenticating & syncing favorites…"
+                                Task {
+                                    do {
+                                        let result = try await appState.signInWithDirectToken(
+                                            cookie: directTokenInput,
+                                            authUser: directAuthUserInput,
+                                            pageId: directPageIdInput
+                                        )
+                                        directTokenInput = ""
+                                        directTokenIsError = false
+                                        directTokenStatus = "Connected as \(result.accountName) · \(result.likedCount) favorite songs synced instantly."
+                                    } catch {
+                                        directTokenIsError = true
+                                        directTokenStatus = error.localizedDescription
+                                    }
+                                    isSyncingToken = false
+                                }
+                            } label: {
+                                if isSyncingToken {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Text("Connect & Sync Favorites")
+                                }
+                            }
+                            .buttonStyle(.glassProminent)
+                            .tint(appState.palette.accent)
+                            .disabled(isSyncingToken || directTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+
+                if !directTokenStatus.isEmpty {
+                    Text(directTokenStatus)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(directTokenIsError ? RushTheme.destructive : .green)
+                }
+            }
+            .padding(14)
         }
     }
 
@@ -510,20 +625,56 @@ struct SettingsView: View {
         @Bindable var bindableState = state
 
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
+            // Liquid Glass Intensity: Low -> High
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Glass: Clear to Tinted")
+                        Text("Liquid Glass Intensity (Low → High)")
                             .font(.system(size: 13, weight: .medium))
-                        Text("Adjusts Liquid Glass density across bars, drawers, and controls")
+                        Text("Controls Liquid Glass optical density, frosting, and tint across floating bars & drawers")
                             .font(.system(size: 11))
                             .foregroundStyle(RushTheme.secondaryText)
                     }
                     Spacer()
-                    Text("\(Int((bindableState.glassTintLevel * 100).rounded()))%")
+                    Text(glassStrengthLabel(bindableState.glassTintLevel))
                         .font(.system(size: 12, weight: .semibold))
                         .monospacedDigit()
+                        .foregroundStyle(bindableState.palette.accent)
+                }
+
+                HStack(spacing: 8) {
+                    Text("Low")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(RushTheme.secondaryText)
+
+                    RustGlassDropletSlider(
+                        value: $bindableState.glassTintLevel,
+                        range: 0.0...1.0,
+                        scale: 1.0,
+                        accent: bindableState.palette.accent,
+                        reduceTransparencyOverride: bindableState.reduceTransparencyOverride,
+                        reduceMotionOverride: bindableState.reduceMotionOverride
+                    )
+
+                    Text("High")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+
+                HStack(spacing: 8) {
+                    ForEach([("Low", 0.15), ("Medium", 0.48), ("High", 0.88)], id: \.0) { preset in
+                        let isSelected = abs(bindableState.glassTintLevel - preset.1) < 0.08
+                        Button(preset.0) {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                bindableState.glassTintLevel = preset.1
+                            }
+                            RushHaptics.alignment()
+                        }
+                        .buttonStyle(.glass)
+                        .tint(isSelected ? bindableState.palette.accent : nil)
+                        .controlSize(.small)
+                    }
+                    Spacer()
                     if abs(bindableState.glassTintLevel - RustGlassMaterial.defaultGlassTint) > 0.02 {
                         Button("Reset") {
                             bindableState.glassTintLevel = RustGlassMaterial.defaultGlassTint
@@ -532,17 +683,73 @@ struct SettingsView: View {
                         .controlSize(.small)
                     }
                 }
-
-                RustGlassDropletSlider(
-                    value: $bindableState.glassTintLevel,
-                    range: 0.0...1.0,
-                    scale: 1.0,
-                    accent: bindableState.palette.accent,
-                    reduceTransparencyOverride: bindableState.reduceTransparencyOverride,
-                    reduceMotionOverride: bindableState.reduceMotionOverride
-                )
             }
             .padding(14)
+
+            RushHairline()
+
+            // Semi-Transparent Window Background
+            Toggle(isOn: $bindableState.translucentWindowEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Semi-Transparent Window Background")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("Use macOS behind-window frosted vibrancy so your desktop softly shows through")
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+            }
+            .toggleStyle(.switch)
+            .padding(14)
+
+            if bindableState.translucentWindowEnabled {
+                RushHairline()
+
+                Toggle(isOn: $bindableState.songReactiveBackdropEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Song-Reactive Translucent Color")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Smoothly shift the semi-transparent background hue to match the playing song's artwork")
+                            .font(.system(size: 11))
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+                }
+                .toggleStyle(.switch)
+                .padding(14)
+
+                RushHairline()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Background Transparency")
+                            .font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Text("\(Int((bindableState.backdropTransparency * 100).rounded()))%")
+                            .font(.system(size: 12, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+                    HStack(spacing: 8) {
+                        Text("Deeper")
+                            .font(.system(size: 11))
+                            .foregroundStyle(RushTheme.secondaryText)
+                        Slider(
+                            value: Binding(
+                                get: { bindableState.backdropTransparency },
+                                set: { newVal in
+                                    let oldVal = bindableState.backdropTransparency
+                                    bindableState.backdropTransparency = newVal
+                                    RushHaptics.fireIfCrossedDetent(from: oldVal, to: newVal, detents: [0.42, 0.50])
+                                }
+                            ),
+                            in: 0.15...0.85
+                        )
+                        Text("More See-Through")
+                            .font(.system(size: 11))
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+                }
+                .padding(14)
+            }
 
             RushHairline()
 
@@ -572,6 +779,13 @@ struct SettingsView: View {
             .toggleStyle(.switch)
             .padding(14)
         }
+    }
+
+    private func glassStrengthLabel(_ value: Double) -> String {
+        let pct = Int((value * 100).rounded())
+        if value < 0.30 { return "Low (\(pct)%)" }
+        if value < 0.68 { return "Medium (\(pct)%)" }
+        return "High (\(pct)%)"
     }
 
     @ViewBuilder

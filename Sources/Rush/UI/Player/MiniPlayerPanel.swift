@@ -81,6 +81,7 @@ private struct MiniPlayerContentView: View {
     @State private var isHovering = false
     @State private var isDraggingSeek = false
     @State private var dragPosition: TimeInterval = 0
+    @State private var isCompactStrip = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -153,9 +154,39 @@ private struct MiniPlayerContentView: View {
                                 .contentShape(Circle())
                         }
 
+                        if let track = engine.currentTrack {
+                            let liked = appState.isTrackLiked(track.id)
+                            RustGlassInnerButton(
+                                kind: liked ? .filled : .subtle,
+                                shape: .circle,
+                                help: liked ? "Unlike Song" : "Like Song"
+                            ) {
+                                appState.toggleLike(track: track)
+                                RushHaptics.alignment()
+                            } label: {
+                                Image(systemName: liked ? "heart.fill" : "heart")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.76))
+                                    .frame(width: 26, height: 26)
+                                    .contentShape(Circle())
+                            }
+                        }
+
                         Spacer(minLength: 4)
 
                         if isHovering {
+                            RustGlassInnerButton(kind: .subtle, shape: .circle, help: isCompactStrip ? "Show Scrubber" : "Compact Strip") {
+                                withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+                                    isCompactStrip.toggle()
+                                }
+                            } label: {
+                                Image(systemName: isCompactStrip ? "chevron.down" : "chevron.up")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.82))
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Circle())
+                            }
+
                             RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Show Main Window") {
                                 NSApp.activate(ignoringOtherApps: true)
                                 NSApp.windows.first(where: { !($0 is NSPanel) })?.makeKeyAndOrderFront(nil)
@@ -182,40 +213,42 @@ private struct MiniPlayerContentView: View {
                 }
             }
 
-            // Droplet scrubber
-            let dur = max(1.0, engine.duration)
-            let displayedPos = isDraggingSeek ? dragPosition : engine.position
-            HStack(spacing: 8) {
-                Text(formatTimeDuration(displayedPos))
-                    .font(.system(size: 10, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.68))
+            // Droplet scrubber (collapsible into compact strip)
+            if !isCompactStrip {
+                let dur = max(1.0, engine.duration)
+                let displayedPos = isDraggingSeek ? dragPosition : engine.position
+                HStack(spacing: 8) {
+                    Text(formatTimeDuration(displayedPos))
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.68))
 
-                RustGlassDropletSlider(
-                    value: Binding(
-                        get: { displayedPos },
-                        set: { dragPosition = $0 }
-                    ),
-                    range: 0...dur,
-                    scale: 0.72,
-                    accent: hasTrack ? appState.palette.accent : .white.opacity(0.7),
-                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                    reduceMotionOverride: appState.reduceMotionOverride,
-                    onEditingChanged: { editing in
-                        if editing {
-                            dragPosition = engine.position
-                            isDraggingSeek = true
-                        } else {
-                            engine.seek(to: dragPosition)
-                            isDraggingSeek = false
+                    RustGlassDropletSlider(
+                        value: Binding(
+                            get: { displayedPos },
+                            set: { dragPosition = $0 }
+                        ),
+                        range: 0...dur,
+                        scale: 0.72,
+                        accent: hasTrack ? appState.palette.accent : .white.opacity(0.7),
+                        reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                        reduceMotionOverride: appState.reduceMotionOverride,
+                        onEditingChanged: { editing in
+                            if editing {
+                                dragPosition = engine.position
+                                isDraggingSeek = true
+                            } else {
+                                engine.seek(to: dragPosition)
+                                isDraggingSeek = false
+                            }
                         }
-                    }
-                )
+                    )
 
-                Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
-                    .font(.system(size: 10, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.68))
+                    Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.68))
+                }
             }
         }
         .padding(.horizontal, 14)
@@ -228,6 +261,18 @@ private struct MiniPlayerContentView: View {
             interactive: false,
             reduceTransparency: reduceTransparency,
             castsShadow: true
+        )
+        .trackpadSwipeSkip(
+            enabled: hasTrack,
+            reduceMotion: reduceMotion,
+            onNext: { engine.next() },
+            onPrevious: { engine.previous() }
+        )
+        .scrollWheelVolume(
+            volume: Binding(
+                get: { engine.volume },
+                set: { engine.volume = $0 }
+            )
         )
         .padding(6)
         .onHover { hovering in
