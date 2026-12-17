@@ -96,7 +96,10 @@ final class AppState {
         didSet { UserDefaults.standard.set(defaultLyricsOffsetSeconds, forKey: "rush.defaultLyricsOffset") }
     }
 
-    // Appearance Accessibility Overrides
+    // Appearance & Liquid Glass Optical Tuning (`rust-glass` Theme::glass_tint, default 0.35)
+    var glassTintLevel: Double {
+        didSet { UserDefaults.standard.set(glassTintLevel, forKey: "rush.glassTintLevel") }
+    }
     var reduceTransparencyOverride: Bool {
         didSet { UserDefaults.standard.set(reduceTransparencyOverride, forKey: "rush.reduceTransparency") }
     }
@@ -167,6 +170,7 @@ final class AppState {
         self.recentSearches = UserDefaults.standard.stringArray(forKey: "rush.recentSearches") ?? []
         self.defaultLyricsOffsetSeconds = savedOffset
         self.lyricsOffsetSeconds = savedOffset
+        self.glassTintLevel = UserDefaults.standard.object(forKey: "rush.glassTintLevel") as? Double ?? RustGlassMaterial.defaultGlassTint
         self.reduceTransparencyOverride = UserDefaults.standard.bool(forKey: "rush.reduceTransparency")
         self.reduceMotionOverride = UserDefaults.standard.bool(forKey: "rush.reduceMotion")
 

@@ -317,6 +317,42 @@ struct SettingsView: View {
         @Bindable var bindableState = state
 
         VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Glass: Clear to Tinted")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Adjusts Liquid Glass density across bars, drawers, and controls")
+                            .font(.system(size: 11))
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+                    Spacer()
+                    Text("\(Int((bindableState.glassTintLevel * 100).rounded()))%")
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(RushTheme.secondaryText)
+                    if abs(bindableState.glassTintLevel - RustGlassMaterial.defaultGlassTint) > 0.02 {
+                        Button("Reset") {
+                            bindableState.glassTintLevel = RustGlassMaterial.defaultGlassTint
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                    }
+                }
+
+                RustGlassDropletSlider(
+                    value: $bindableState.glassTintLevel,
+                    range: 0.0...1.0,
+                    scale: 1.0,
+                    accent: bindableState.palette.accent,
+                    reduceTransparencyOverride: bindableState.reduceTransparencyOverride,
+                    reduceMotionOverride: bindableState.reduceMotionOverride
+                )
+            }
+            .padding(14)
+
+            RushHairline()
+
             Toggle(isOn: $bindableState.reduceTransparencyOverride) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Reduce Transparency")

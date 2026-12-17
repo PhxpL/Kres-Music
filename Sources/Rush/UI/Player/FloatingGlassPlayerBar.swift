@@ -16,14 +16,15 @@ struct FloatingGlassPlayerBar: View {
 
     var body: some View {
         let engine = appState.engine
+        let hasTrack = engine.currentTrack != nil
         let barShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
         GlassEffectContainer(spacing: 14) {
             HStack(spacing: 18) {
-                // Track Info (bigger artwork & typography, opens Landscape Now Playing)
+                // Track Info (opens Landscape Now Playing)
                 Button {
-                    guard engine.currentTrack != nil else { return }
-                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                    guard hasTrack else { return }
+                    withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                         appState.isNowPlayingExpanded = true
                     }
                 } label: {
@@ -31,7 +32,7 @@ struct FloatingGlassPlayerBar: View {
                         ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 12, targetSize: 116)
                             .frame(width: 58, height: 58)
                             .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
-                            .shadow(color: .black.opacity(0.32), radius: 8, y: 4)
+                            .shadow(color: .black.opacity(0.30), radius: 7, y: 3)
 
                         VStack(alignment: .leading, spacing: 3) {
                             Text(engine.currentTrack?.title ?? "Not Playing")
@@ -47,50 +48,56 @@ struct FloatingGlassPlayerBar: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(RushPressStyle(pressedScale: 0.98))
+                .buttonStyle(RushPressStyle(pressedScale: 0.985))
 
                 if let track = engine.currentTrack {
                     let liked = appState.isTrackLiked(track.id)
-                    Button {
+                    RustGlassInnerButton(
+                        kind: liked ? .filled : .subtle,
+                        shape: .circle,
+                        help: liked ? "Unlike Song" : "Like Song"
+                    ) {
                         appState.toggleLike(track: track)
                     } label: {
                         Image(systemName: liked ? "heart.fill" : "heart")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.75))
+                            .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.78))
                             .frame(width: 34, height: 34)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .help(liked ? "Unlike Song" : "Like Song")
                 }
 
-                // Transport Controls (larger hit targets)
-                HStack(spacing: 8) {
-                    Button {
+                // Transport Controls (`Surface::Glass` inner buttons — zero nested glass passes)
+                HStack(spacing: 6) {
+                    RustGlassInnerButton(
+                        kind: engine.isShuffleEnabled ? .filled : .subtle,
+                        shape: .circle,
+                        help: "Shuffle"
+                    ) {
                         engine.toggleShuffle()
                     } label: {
                         Image(systemName: "shuffle")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(engine.isShuffleEnabled ? appState.palette.accent : .white.opacity(0.75))
+                            .foregroundStyle(engine.isShuffleEnabled ? appState.palette.accent : .white.opacity(0.76))
                             .frame(width: 34, height: 34)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .help("Shuffle")
 
-                    Button {
+                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Previous (Cmd+Left)") {
                         engine.previous()
                     } label: {
                         Image(systemName: "backward.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .help("Previous (Cmd+Left)")
 
-                    Button {
+                    RustGlassInnerButton(
+                        kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
+                        shape: .rounded(13),
+                        help: "Play / Pause"
+                    ) {
                         engine.togglePlayPause()
                     } label: {
                         Group {
@@ -100,60 +107,64 @@ struct FloatingGlassPlayerBar: View {
                             } else {
                                 Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(.white)
                             }
                         }
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 38)
+                        .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(engine.currentTrack != nil ? appState.palette.accent : Color.white.opacity(0.24))
-                    .help("Play / Pause")
 
-                    Button {
+                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Next (Cmd+Right)") {
                         engine.next()
                     } label: {
                         Image(systemName: "forward.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .help("Next (Cmd+Right)")
 
-                    Button {
+                    RustGlassInnerButton(
+                        kind: engine.repeatMode == .off ? .subtle : .filled,
+                        shape: .circle,
+                        help: "Repeat"
+                    ) {
                         engine.cycleRepeatMode()
                     } label: {
                         Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.75) : appState.palette.accent)
+                            .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.palette.accent)
                             .frame(width: 34, height: 34)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .help("Repeat")
                 }
 
-                // Scrubber with tabular timestamps
-                VStack(spacing: 4) {
+                // Droplet Lens Scrubber with tabular timestamps (`rust-glass` Slider)
+                VStack(spacing: 3) {
                     let dur = max(1.0, engine.duration)
                     let displayedPos = isDraggingSeek ? dragPosition : engine.position
-                    Slider(
+                    RustGlassDropletSlider(
                         value: Binding(
                             get: { displayedPos },
                             set: { newVal in
-                                isDraggingSeek = true
                                 dragPosition = newVal
                             }
                         ),
-                        in: 0...dur,
+                        range: 0...dur,
+                        scale: 0.84,
+                        accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
+                        reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                        reduceMotionOverride: appState.reduceMotionOverride,
                         onEditingChanged: { editing in
-                            if !editing {
+                            if editing {
+                                dragPosition = engine.position
+                                isDraggingSeek = true
+                            } else {
                                 engine.seek(to: dragPosition)
                                 isDraggingSeek = false
                             }
                         }
                     )
-                    .tint(appState.palette.accent)
 
                     HStack {
                         Text(formatTimeDuration(displayedPos))
@@ -166,51 +177,58 @@ struct FloatingGlassPlayerBar: View {
                 }
                 .frame(minWidth: 180, maxWidth: .infinity)
 
-                // Utility & Volume Chrome
-                HStack(spacing: 8) {
-                    Button {
+                // Utility & Volume Chrome (`Surface::Glass` inner buttons + Droplet Volume Slider)
+                HStack(spacing: 6) {
+                    RustGlassInnerButton(
+                        kind: showAudioControlsPopover ? .filled : .subtle,
+                        shape: .circle,
+                        help: "Audio Quality & Crossfade"
+                    ) {
                         showAudioControlsPopover.toggle()
                     } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(showAudioControlsPopover ? .white : .white.opacity(0.75))
+                            .foregroundStyle(showAudioControlsPopover ? .white : .white.opacity(0.78))
                             .frame(width: 34, height: 34)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .help("Audio Quality & Crossfade")
                     .popover(isPresented: $showAudioControlsPopover) {
                         AudioQuickControlsPopover()
                             .environment(appState)
+                            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                     }
 
-                    Button {
-                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                    RustGlassInnerButton(
+                        kind: appState.sidePanel == .lyrics ? .filled : .subtle,
+                        shape: .circle,
+                        help: "Toggle Lyrics Side Panel"
+                    ) {
+                        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                             appState.toggleSidePanel(.lyrics)
                         }
                     } label: {
                         Image(systemName: appState.sidePanel == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(appState.sidePanel == .lyrics ? appState.palette.accent : .white.opacity(0.75))
+                            .foregroundStyle(appState.sidePanel == .lyrics ? appState.palette.accent : .white.opacity(0.78))
                             .frame(width: 34, height: 34)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .help("Toggle Lyrics Side Panel")
 
-                    Button {
-                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                    RustGlassInnerButton(
+                        kind: appState.sidePanel == .queue ? .filled : .subtle,
+                        shape: .circle,
+                        help: "Toggle Queue Side Panel"
+                    ) {
+                        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                             appState.toggleSidePanel(.queue)
                         }
                     } label: {
                         Image(systemName: "list.bullet")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(appState.sidePanel == .queue ? appState.palette.accent : .white.opacity(0.75))
+                            .foregroundStyle(appState.sidePanel == .queue ? appState.palette.accent : .white.opacity(0.78))
                             .frame(width: 34, height: 34)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .help("Toggle Queue Side Panel")
 
                     HStack(spacing: 6) {
                         Button {
@@ -218,44 +236,44 @@ struct FloatingGlassPlayerBar: View {
                         } label: {
                             Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.75))
+                                .foregroundStyle(.white.opacity(0.78))
                                 .frame(width: 24, height: 24)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
-                        Slider(
+                        RustGlassDropletSlider(
                             value: Binding(
                                 get: { Double(engine.volume) },
                                 set: { engine.volume = Float($0) }
                             ),
-                            in: 0...1
+                            range: 0...1,
+                            scale: 0.78,
+                            accent: .white,
+                            reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                            reduceMotionOverride: appState.reduceMotionOverride
                         )
-                        .tint(.white)
-                        .frame(width: 78)
-                        .controlSize(.small)
+                        .frame(width: 82)
                     }
                     .padding(.leading, 2)
 
-                    Button {
-                        guard engine.currentTrack != nil else { return }
-                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Expand Now Playing (Cmd+L)") {
+                        guard hasTrack else { return }
+                        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                             appState.isNowPlayingExpanded = true
                         }
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.82))
+                            .foregroundStyle(.white.opacity(hasTrack ? 0.85 : 0.35))
                             .frame(width: 34, height: 34)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(RushPressStyle())
-                    .disabled(engine.currentTrack == nil)
-                    .help("Expand Now Playing (Cmd+L)")
+                    .disabled(!hasTrack)
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 13)
+            .padding(.vertical, 12)
             // Hit-shield background absorbs stray clicks inside the bar so nothing behind can ever be clicked
             .background {
                 barShape
@@ -264,14 +282,16 @@ struct FloatingGlassPlayerBar: View {
                     .onTapGesture {}
             }
             .contentShape(barShape)
-            .rushChromeGlass(
+            // Single GPU Liquid Glass pass (`CLEAR` when idle, song-tinted `REGULAR` when playing)
+            .rustGlassMaterial(
+                hasTrack ? .regular : .clear,
                 in: barShape,
-                tint: engine.currentTrack != nil ? appState.palette.subtleGlassTint : nil,
-                interactive: true,
-                reduceTransparency: reduceTransparency
+                tint: hasTrack ? appState.palette.subtleGlassTint : nil,
+                interactive: false,
+                reduceTransparency: reduceTransparency,
+                castsShadow: true
             )
             .glassEffectID("playerSurface", in: namespace)
-            .shadow(color: .black.opacity(0.26), radius: 14, y: 6)
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
@@ -316,9 +336,15 @@ struct AudioQuickControlsPopover: View {
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.72))
                 }
-                Slider(value: $engine.crossfadeSeconds, in: 0...12, step: 1)
-                    .tint(appState.palette.accent)
-                    .controlSize(.small)
+                RustGlassDropletSlider(
+                    value: $engine.crossfadeSeconds,
+                    range: 0...12,
+                    step: 1,
+                    scale: 0.88,
+                    accent: appState.palette.accent,
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride
+                )
             }
 
             Toggle(isOn: $engine.loudnessNormalization) {
@@ -344,11 +370,13 @@ struct AudioQuickControlsPopover: View {
             }
         }
         .padding(16)
-        .frame(width: 290)
-        .rushChromeGlass(
+        .frame(width: 296)
+        .rustGlassMaterial(
+            .thick,
             in: RoundedRectangle(cornerRadius: 16, style: .continuous),
             tint: appState.palette.subtleGlassTint,
-            reduceTransparency: reduceTransparency
+            reduceTransparency: reduceTransparency,
+            castsShadow: false
         )
     }
 }
@@ -363,12 +391,9 @@ private extension AudioQuality {
     }
 }
 
-/// Shared Queue View styled for Liquid Glass panels (side panel & Immersive Now Playing).
+/// Shared Queue View styled for `Surface::Glass` (no nested `.glassEffect` inside already-glass panels).
 struct QueuePanelView: View {
     @Environment(AppState.self) private var appState
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
-
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
         let engine = appState.engine
@@ -391,9 +416,7 @@ struct QueuePanelView: View {
                                 track: current,
                                 isCurrent: true,
                                 accent: appState.palette.accent,
-                                glassTint: appState.palette.glassTint,
-                                isPlaying: engine.isPlaying,
-                                reduceTransparency: reduceTransparency
+                                isPlaying: engine.isPlaying
                             ) {
                                 engine.play(track: current, inQueue: engine.queue)
                             }
@@ -409,9 +432,7 @@ struct QueuePanelView: View {
                                     track: track,
                                     isCurrent: false,
                                     accent: appState.palette.accent,
-                                    glassTint: appState.palette.subtleGlassTint,
-                                    isPlaying: false,
-                                    reduceTransparency: reduceTransparency
+                                    isPlaying: false
                                 ) {
                                     engine.play(track: track, inQueue: engine.queue)
                                 }
@@ -427,9 +448,7 @@ struct QueuePanelView: View {
                                     track: track,
                                     isCurrent: false,
                                     accent: appState.palette.accent,
-                                    glassTint: appState.palette.subtleGlassTint,
-                                    isPlaying: false,
-                                    reduceTransparency: reduceTransparency
+                                    isPlaying: false
                                 ) {
                                     engine.play(track: track, inQueue: engine.queue)
                                 }
@@ -456,9 +475,7 @@ private struct QueueTrackRow: View {
     let track: Track
     let isCurrent: Bool
     let accent: Color
-    let glassTint: Color
     let isPlaying: Bool
-    let reduceTransparency: Bool
     let onSelect: () -> Void
 
     @Environment(AppState.self) private var appState
@@ -501,18 +518,28 @@ private struct QueueTrackRow: View {
             .padding(.vertical, 8)
             .contentShape(rowShape)
         }
-        .buttonStyle(RushPressStyle(pressedScale: 0.98))
+        .buttonStyle(RushPressStyle(pressedScale: 0.985))
+        // `Surface::Glass` inner platter (`button.rs:207` — crisp fill + specular rim, no nested `.glassEffect`)
         .background {
             if isCurrent {
-                Color.clear
-                    .rushChromeGlass(
-                        in: rowShape,
-                        tint: glassTint,
-                        reduceTransparency: reduceTransparency
-                    )
+                rowShape
+                    .fill(accent.opacity(0.20))
+                    .overlay {
+                        rowShape.fill(Color.white.opacity(isHovering ? 0.08 : 0.04))
+                    }
+                    .overlay {
+                        rowShape.strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.38), Color.white.opacity(0.10), Color.white.opacity(0.22)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.65
+                        )
+                    }
             } else if isHovering {
                 rowShape
-                    .fill(Color.white.opacity(0.08))
+                    .fill(Color.white.opacity(0.09))
                     .rushHairlineBorder(rowShape)
             }
         }

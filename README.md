@@ -80,6 +80,7 @@ KresMusic is built on the shoulders of awesome open-source projects and APIs:
 - **[BetterLyrics](https://github.com/boidu/BetterLyrics)** — Apple Music TTML word-synced lyrics API.
 - **[lrc.red](https://lrc.red)** — ISRC-indexed Apple Music TTML lyrics catalog.
 - **[LRCLIB](https://lrclib.net)** (`tranxuanthang/lrclib`) — Open-source synced & plain lyrics database.
+- **[rust-glass](https://github.com/MasterKPG/rust-glass)** by **MasterKPG** (MIT or Apache-2.0) — Liquid Glass material presets (`REGULAR`, `CLEAR`, `THICK`, `LENS`, `BLOB`), spring tunings, rubber-band physics, droplet-lens slider/segmented behavior, and the glass-tint setting, ported to SwiftUI in `RustGlassEngine.swift`.
 - **[Last.fm](https://www.last.fm/api)** & **[ListenBrainz](https://listenbrainz.org)** — Scrobbling APIs.
 
 ---

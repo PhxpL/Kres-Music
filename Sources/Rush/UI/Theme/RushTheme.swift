@@ -71,23 +71,23 @@ enum RushTheme {
 // MARK: - Apple Fluid Motion & Accessibility Springs
 
 enum RushMotion {
-    /// Default UI spring: critically damped (response 0.35, bounce 0)
+    /// `RustGlassTuning.smooth` (0.38, 0.86) — default UI motion
     static func ui(reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeOut(duration: 0.16) : .spring(response: 0.35, dampingFraction: 1.0)
+        RustGlassTuning.smooth(reduceMotion: reduceMotion)
     }
 
-    /// Momentum / sheet / flick spring: slight bounce (~0.18)
+    /// `RustGlassTuning.bouncy` / momentum sheet spring
     static func momentum(reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.38, dampingFraction: 0.82)
     }
 
-    /// Instant pointer-down press feedback spring
+    /// `RustGlassTuning.pressDown` (0.24, 0.78)
     static func press(reduceMotion: Bool) -> Animation {
-        reduceMotion ? .linear(duration: 0.08) : .spring(response: 0.22, dampingFraction: 1.0)
+        RustGlassTuning.pressDown(reduceMotion: reduceMotion)
     }
 
-    /// Subtle hover feedback
-    static let hover: Animation = .easeOut(duration: 0.12)
+    /// `RustGlassTuning.snap` (0.22, 1.0) — fast zero-overshoot hover
+    static let hover: Animation = RustGlassTuning.snap(reduceMotion: false)
 }
 
 // MARK: - Instant Pointer-Down Press ButtonStyles
@@ -140,33 +140,23 @@ extension View {
             }
     }
 
-    /// Applies macOS 26 Liquid Glass strictly for functional chrome, with Reduce Transparency fallback.
-    @ViewBuilder
+    /// Applies `rust-glass-0.4.0` optical Liquid Glass strictly for functional chrome, with Reduce Transparency fallback.
     func rushChromeGlass<S: InsettableShape>(
         in shape: S,
+        material: RustGlassMaterial = .regular,
         tint: Color? = nil,
         interactive: Bool = false,
-        reduceTransparency: Bool = false
+        reduceTransparency: Bool = false,
+        castsShadow: Bool = false
     ) -> some View {
-        if reduceTransparency {
-            self
-                .background(RushTheme.elevatedSurface, in: shape)
-                .overlay {
-                    shape.strokeBorder(RushTheme.strongHairline, lineWidth: RushTheme.hairlineWidth)
-                }
-        } else {
-            let baseGlass: Glass = {
-                var g = Glass.regular
-                if let tint {
-                    g = g.tint(tint)
-                }
-                if interactive {
-                    g = g.interactive()
-                }
-                return g
-            }()
-            self.glassEffect(baseGlass, in: shape)
-        }
+        rustGlassMaterial(
+            material,
+            in: shape,
+            tint: tint,
+            interactive: interactive,
+            reduceTransparency: reduceTransparency,
+            castsShadow: castsShadow
+        )
     }
 
     /// Hairline stroke border helper.

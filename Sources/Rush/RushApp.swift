@@ -14,6 +14,7 @@ struct RushApp: App {
         WindowGroup("KresMusic") {
             RootSplitView()
                 .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                 .frame(minWidth: 960, minHeight: 620)
                 .background(RushTheme.baseBackground)
                 .preferredColorScheme(.dark)
@@ -64,6 +65,7 @@ struct RushApp: App {
         Settings {
             SettingsView()
                 .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                 .preferredColorScheme(.dark)
         }
     }
