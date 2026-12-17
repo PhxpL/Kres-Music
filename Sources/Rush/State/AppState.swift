@@ -51,6 +51,8 @@ final class AppState {
     var showQueuePopover: Bool = false
     var showAccountSwitcher: Bool = false
     var showLoginSheet: Bool = false
+    var showAudioLabsSheet: Bool = false
+    var isMiniPlayerVisible: Bool = false
 
     var palette: ArtworkPalette = .default
 
@@ -106,6 +108,45 @@ final class AppState {
     var reduceMotionOverride: Bool {
         didSet { UserDefaults.standard.set(reduceMotionOverride, forKey: "rush.reduceMotion") }
     }
+
+    // Desktop UX, Privacy & Remote Control
+    var isPrivateSession: Bool = false {
+        didSet {
+            syncIntegrations()
+            pushRemoteState()
+        }
+    }
+    var trackNotificationsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(trackNotificationsEnabled, forKey: "rush.trackNotifications")
+            if trackNotificationsEnabled {
+                Task { _ = await PlaybackNotificationService.shared.requestAuthorizationIfNeeded() }
+            }
+        }
+    }
+    var showMenuBarExtra: Bool {
+        didSet { UserDefaults.standard.set(showMenuBarExtra, forKey: "rush.showMenuBarExtra") }
+    }
+    var remoteServerEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(remoteServerEnabled, forKey: "rush.remoteEnabled")
+            syncRemoteServer()
+        }
+    }
+    var remoteServerAllowLAN: Bool {
+        didSet {
+            UserDefaults.standard.set(remoteServerAllowLAN, forKey: "rush.remoteAllowLAN")
+            syncRemoteServer()
+        }
+    }
+    var remotePairingToken: String {
+        didSet {
+            UserDefaults.standard.set(remotePairingToken, forKey: "rush.remoteToken")
+            let tok = remotePairingToken
+            Task { await RemoteControlServer.shared.updateToken(tok) }
+        }
+    }
+    var remoteLANIP: String? = nil
 
     // Integrations Settings
     var discordEnabled: Bool {
@@ -164,6 +205,18 @@ final class AppState {
         }
     }
 
+    var remoteWebURLString: String {
+        var comps = URLComponents()
+        comps.scheme = "http"
+        comps.host = remoteServerAllowLAN ? (remoteLANIP ?? "127.0.0.1") : "127.0.0.1"
+        comps.port = 26369
+        comps.path = "/"
+        if remoteServerAllowLAN {
+            comps.queryItems = [URLQueryItem(name: "token", value: remotePairingToken)]
+        }
+        return comps.string ?? ""
+    }
+
     init() {
         let savedOffset = UserDefaults.standard.double(forKey: "rush.defaultLyricsOffset")
         self.recentsAsList = UserDefaults.standard.object(forKey: "rush.recentsAsList") as? Bool ?? true
@@ -173,6 +226,12 @@ final class AppState {
         self.glassTintLevel = UserDefaults.standard.object(forKey: "rush.glassTintLevel") as? Double ?? RustGlassMaterial.defaultGlassTint
         self.reduceTransparencyOverride = UserDefaults.standard.bool(forKey: "rush.reduceTransparency")
         self.reduceMotionOverride = UserDefaults.standard.bool(forKey: "rush.reduceMotion")
+
+        self.trackNotificationsEnabled = UserDefaults.standard.bool(forKey: "rush.trackNotifications")
+        self.showMenuBarExtra = UserDefaults.standard.object(forKey: "rush.showMenuBarExtra") as? Bool ?? true
+        self.remoteServerEnabled = UserDefaults.standard.bool(forKey: "rush.remoteEnabled")
+        self.remoteServerAllowLAN = UserDefaults.standard.bool(forKey: "rush.remoteAllowLAN")
+        self.remotePairingToken = UserDefaults.standard.string(forKey: "rush.remoteToken") ?? RemoteControlServer.generateToken()
 
         self.discordEnabled = UserDefaults.standard.bool(forKey: "rush.discordEnabled")
         self.discordAppId = UserDefaults.standard.string(forKey: "rush.discordAppId") ?? DiscordIPCClient.defaultApplicationId
@@ -196,9 +255,108 @@ final class AppState {
         }
     }
 
+    // MARK: - Mini Player & Web Remote
+
+    func toggleMiniPlayer() {
+        MiniPlayerWindowController.shared.toggle(appState: self)
+    }
+
+    func regenerateRemoteToken() {
+        remotePairingToken = RemoteControlServer.generateToken()
+    }
+
+    func syncRemoteServer() {
+        let cfg = RemoteControlConfig(
+            isEnabled: remoteServerEnabled,
+            allowLAN: remoteServerAllowLAN,
+            port: 26369,
+            pairingToken: remotePairingToken
+        )
+        let htmlData = loadBundledWebRemoteHTML()
+        Task {
+            remoteLANIP = await RemoteControlServer.shared.localLANIPAddress()
+            await RemoteControlServer.shared.configure(config: cfg, webRemoteHTML: htmlData) { [weak self] cmd in
+                await MainActor.run { self?.handleRemoteCommand(cmd) }
+            }
+            pushRemoteState()
+        }
+    }
+
+    private func loadBundledWebRemoteHTML() -> Data? {
+        if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "WebRemote"),
+           let data = try? Data(contentsOf: url) {
+            return data
+        }
+        let devPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("WebRemote/index.html")
+        return try? Data(contentsOf: devPath)
+    }
+
+    private func handleRemoteCommand(_ command: RemoteCommand) {
+        switch command {
+        case .play: engine.resume()
+        case .pause: engine.pause()
+        case .playPause: engine.togglePlayPause()
+        case .next: engine.next()
+        case .previous: engine.previous()
+        case .seek(let t): engine.seek(to: t)
+        case .setVolume(let v): engine.volume = Float(v)
+        case .toggleShuffle: engine.toggleShuffle()
+        case .cycleRepeat: engine.cycleRepeatMode()
+        case .toggleLike:
+            if let track = engine.currentTrack { toggleLike(track: track) }
+        case .togglePrivateSession:
+            isPrivateSession.toggle()
+        case .setPlaybackRate(let r):
+            engine.playbackRate = Float(r)
+        case .playQueueIndex(let idx):
+            if idx >= 0 && idx < engine.queue.count {
+                engine.play(track: engine.queue[idx], inQueue: engine.queue)
+            }
+        case .getQueue, .getLyrics, .getState:
+            pushRemoteState()
+        }
+    }
+
+    private func pushRemoteState() {
+        guard remoteServerEnabled else { return }
+        let track = engine.currentTrack
+        let repeatLabel: String = switch engine.repeatMode {
+        case .off: "off"
+        case .all: "all"
+        case .one: "one"
+        }
+        let snap = RemotePlaybackSnapshot(
+            trackId: track?.id,
+            title: track?.title ?? "Not Playing",
+            artist: track?.artistDisplay ?? "KresMusic",
+            album: track?.album?.name,
+            artworkURL: track?.highResArtworkURL?.absoluteString,
+            isPlaying: engine.isPlaying,
+            position: engine.position,
+            duration: engine.duration,
+            volume: Double(engine.volume),
+            playbackRate: Double(engine.playbackRate),
+            isShuffle: engine.isShuffleEnabled,
+            repeatMode: repeatLabel,
+            isPrivateSession: isPrivateSession,
+            isLiked: track.map { isTrackLiked($0.id) } ?? false
+        )
+        let q = engine.queue
+        let qIdx = engine.currentIndex
+        let lyr = currentLyrics
+        Task {
+            await RemoteControlServer.shared.updateQueue(q, currentIndex: qIdx)
+            await RemoteControlServer.shared.updateLyrics(lyr)
+            await RemoteControlServer.shared.broadcastState(snap)
+        }
+    }
+
     // MARK: - Lifecycle & Auth Sync
 
     func bootstrap() async {
+        ShortcutManager.shared.registerHandlers(appState: self)
+        syncRemoteServer()
         await syncAuthSnapshot()
         if isSignedIn {
             if let refreshed = try? await YouTubeAuthManager.shared.refreshSession() {
@@ -490,6 +648,7 @@ final class AppState {
         } else {
             likedTrackIds.insert(track.id)
         }
+        pushRemoteState()
         Task {
             do {
                 try await InnerTubeClient.shared.setLikeStatus(
@@ -503,6 +662,7 @@ final class AppState {
                 } else {
                     likedTrackIds.remove(track.id)
                 }
+                pushRemoteState()
             }
         }
     }
@@ -585,6 +745,7 @@ final class AppState {
             let doc = await LyricsRepository.shared.fetchLyrics(for: track)
             if !Task.isCancelled && engine.currentTrack?.id == track.id {
                 currentLyrics = doc
+                pushRemoteState()
             }
         }
     }
@@ -599,7 +760,12 @@ final class AppState {
         lyricsTask?.cancel()
         guard let track else {
             palette = .default
+            pushRemoteState()
             return
+        }
+        let notifEnabled = trackNotificationsEnabled
+        Task {
+            await PlaybackNotificationService.shared.notifyTrackChanged(track, enabled: notifEnabled)
         }
         Task {
             palette = await ArtworkColorExtractor.shared.palette(for: track.highResArtworkURL)
@@ -610,16 +776,21 @@ final class AppState {
             let doc = await LyricsRepository.shared.fetchLyrics(for: track)
             if !Task.isCancelled && engine.currentTrack?.id == track.id {
                 currentLyrics = doc
+                pushRemoteState()
             }
         }
+        pushRemoteState()
     }
 
     private func handlePlaybackStateChanged(track: Track?, isPlaying: Bool, position: TimeInterval, duration: TimeInterval) {
-        let dEnabled = discordEnabled
+        pushRemoteState()
+
+        let privateMode = isPrivateSession
+        let dEnabled = discordEnabled && !privateMode
         let dAppId = discordAppId
-        let lbEnabled = listenBrainzEnabled
+        let lbEnabled = listenBrainzEnabled && !privateMode
         let lbToken = listenBrainzToken
-        let lfEnabled = lastFmEnabled
+        let lfEnabled = lastFmEnabled && !privateMode
         let lfKey = lastFmApiKey
         let lfSecret = lastFmApiSecret
         let lfSession = lastFmSessionKey

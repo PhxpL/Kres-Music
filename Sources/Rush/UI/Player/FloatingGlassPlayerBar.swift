@@ -1,3 +1,4 @@
+import AppKit
 import RushCore
 import SwiftUI
 
@@ -35,16 +36,24 @@ struct FloatingGlassPlayerBar: View {
                             .shadow(color: .black.opacity(0.30), radius: 7, y: 3)
 
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(engine.currentTrack?.title ?? "Not Playing")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(engine.currentTrack?.title ?? "Not Playing")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                if appState.isPrivateSession {
+                                    Image(systemName: "eye.slash.fill")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.78))
+                                        .help("Private Session Active (Discord & Scrobbling paused)")
+                                }
+                            }
                             Text(engine.currentTrack?.artistDisplay ?? "Select a track to start KresMusic")
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.72))
                                 .lineLimit(1)
                         }
-                        .frame(minWidth: 170, maxWidth: 240, alignment: .leading)
+                        .frame(minWidth: 160, maxWidth: 230, alignment: .leading)
                     }
                     .contentShape(Rectangle())
                 }
@@ -175,20 +184,27 @@ struct FloatingGlassPlayerBar: View {
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.72))
                 }
-                .frame(minWidth: 180, maxWidth: .infinity)
+                .frame(minWidth: 160, maxWidth: .infinity)
 
-                // Utility & Volume Chrome (`Surface::Glass` inner buttons + Droplet Volume Slider)
+                // Utility & Volume Chrome (`Surface::Glass` inner buttons + AirPlay + Mini Player + Droplet Volume Slider)
                 HStack(spacing: 6) {
+                    AirPlayRoutePickerView(
+                        activeTintColor: NSColor(appState.palette.accent),
+                        buttonTintColor: NSColor.white.withAlphaComponent(0.80)
+                    )
+                    .frame(width: 28, height: 28)
+                    .help("AirPlay Audio Output")
+
                     RustGlassInnerButton(
-                        kind: showAudioControlsPopover ? .filled : .subtle,
+                        kind: (showAudioControlsPopover || engine.dspSettings.isAnyProcessingActive) ? .filled : .subtle,
                         shape: .circle,
-                        help: "Audio Quality & Crossfade"
+                        help: "Audio Labs, EQ, Speed & Quality"
                     ) {
                         showAudioControlsPopover.toggle()
                     } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(showAudioControlsPopover ? .white : .white.opacity(0.78))
+                            .foregroundStyle(engine.dspSettings.isAnyProcessingActive ? appState.palette.accent : (showAudioControlsPopover ? .white : .white.opacity(0.78)))
                             .frame(width: 34, height: 34)
                             .contentShape(Circle())
                     }
@@ -196,6 +212,20 @@ struct FloatingGlassPlayerBar: View {
                         AudioQuickControlsPopover()
                             .environment(appState)
                             .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                    }
+
+                    RustGlassInnerButton(
+                        kind: appState.isMiniPlayerVisible ? .filled : .subtle,
+                        shape: .circle,
+                        help: "Toggle Mini Player (Cmd+Shift+M)"
+                    ) {
+                        appState.toggleMiniPlayer()
+                    } label: {
+                        Image(systemName: "pip")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(appState.isMiniPlayerVisible ? appState.palette.accent : .white.opacity(0.78))
+                            .frame(width: 34, height: 34)
+                            .contentShape(Circle())
                     }
 
                     RustGlassInnerButton(
@@ -253,7 +283,7 @@ struct FloatingGlassPlayerBar: View {
                             reduceTransparencyOverride: appState.reduceTransparencyOverride,
                             reduceMotionOverride: appState.reduceMotionOverride
                         )
-                        .frame(width: 82)
+                        .frame(width: 78)
                     }
                     .padding(.leading, 2)
 
@@ -274,7 +304,6 @@ struct FloatingGlassPlayerBar: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            // Hit-shield background absorbs stray clicks inside the bar so nothing behind can ever be clicked
             .background {
                 barShape
                     .fill(Color.black.opacity(0.001))
@@ -282,7 +311,6 @@ struct FloatingGlassPlayerBar: View {
                     .onTapGesture {}
             }
             .contentShape(barShape)
-            // Single GPU Liquid Glass pass (`CLEAR` when idle, song-tinted `REGULAR` when playing)
             .rustGlassMaterial(
                 hasTrack ? .regular : .clear,
                 in: barShape,
@@ -296,6 +324,11 @@ struct FloatingGlassPlayerBar: View {
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 10)
+        .sheet(isPresented: Binding(get: { appState.showAudioLabsSheet }, set: { appState.showAudioLabsSheet = $0 })) {
+            AudioLabsSheet()
+                .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+        }
     }
 }
 
@@ -347,6 +380,27 @@ struct AudioQuickControlsPopover: View {
                 )
             }
 
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Playback Speed")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Text(String(format: "%.2gx", engine.playbackRate))
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.72))
+                }
+                RustGlassDropletSlider(
+                    value: Binding(get: { Double(engine.playbackRate) }, set: { engine.playbackRate = Float($0) }),
+                    range: 0.5...2.0,
+                    step: 0.05,
+                    scale: 0.88,
+                    accent: appState.palette.accent,
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride
+                )
+            }
+
             Toggle(isOn: $engine.loudnessNormalization) {
                 Text("Loudness Normalization (-14 LUFS)")
                     .font(.system(size: 12, weight: .medium))
@@ -354,6 +408,18 @@ struct AudioQuickControlsPopover: View {
             .toggleStyle(.switch)
             .tint(appState.palette.accent)
             .controlSize(.small)
+
+            Button {
+                appState.showAudioLabsSheet = true
+            } label: {
+                Label(
+                    engine.dspSettings.isAnyProcessingActive ? "Audio Labs (DSP Active)" : "Open Audio Labs & EQ",
+                    systemImage: "waveform.badge.magnifyingglass"
+                )
+                .font(.system(size: 12, weight: .semibold))
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
 
             if let asset = engine.currentAsset {
                 RushHairline()
@@ -519,7 +585,6 @@ private struct QueueTrackRow: View {
             .contentShape(rowShape)
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.985))
-        // `Surface::Glass` inner platter (`button.rs:207` — crisp fill + specular rim, no nested `.glassEffect`)
         .background {
             if isCurrent {
                 rowShape

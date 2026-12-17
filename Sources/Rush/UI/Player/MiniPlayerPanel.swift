@@ -1,0 +1,239 @@
+import AppKit
+import RushCore
+import SwiftUI
+
+@MainActor
+final class MiniPlayerWindowController {
+    static let shared = MiniPlayerWindowController()
+
+    private var panel: NSPanel?
+
+    var isVisible: Bool {
+        panel?.isVisible ?? false
+    }
+
+    func toggle(appState: AppState) {
+        if let panel, panel.isVisible {
+            panel.orderOut(nil)
+            appState.isMiniPlayerVisible = false
+        } else {
+            show(appState: appState)
+        }
+    }
+
+    func show(appState: AppState) {
+        if let panel {
+            panel.orderFrontRegardless()
+            appState.isMiniPlayerVisible = true
+            return
+        }
+
+        let contentView = MiniPlayerContentView()
+            .environment(appState)
+            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+            .preferredColorScheme(.dark)
+
+        let hosting = NSHostingView(rootView: contentView)
+        let newPanel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 356, height: 132),
+            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        newPanel.titleVisibility = .hidden
+        newPanel.titlebarAppearsTransparent = true
+        newPanel.isMovableByWindowBackground = true
+        newPanel.isOpaque = false
+        newPanel.backgroundColor = .clear
+        newPanel.hasShadow = true
+        newPanel.level = .floating
+        newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        newPanel.standardWindowButton(.closeButton)?.isHidden = true
+        newPanel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        newPanel.standardWindowButton(.zoomButton)?.isHidden = true
+        newPanel.contentView = hosting
+
+        if let screen = NSScreen.main {
+            let visible = screen.visibleFrame
+            let origin = NSPoint(
+                x: visible.maxX - 356 - 24,
+                y: visible.minY + 24
+            )
+            newPanel.setFrameOrigin(origin)
+        }
+
+        newPanel.orderFrontRegardless()
+        self.panel = newPanel
+        appState.isMiniPlayerVisible = true
+    }
+
+    func hide(appState: AppState) {
+        panel?.orderOut(nil)
+        appState.isMiniPlayerVisible = false
+    }
+}
+
+private struct MiniPlayerContentView: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+
+    @State private var isHovering = false
+    @State private var isDraggingSeek = false
+    @State private var dragPosition: TimeInterval = 0
+
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+
+    var body: some View {
+        let engine = appState.engine
+        let hasTrack = engine.currentTrack != nil
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 12, targetSize: 112)
+                    .frame(width: 56, height: 56)
+                    .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
+                    .shadow(color: .black.opacity(0.32), radius: 6, y: 3)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(engine.currentTrack?.title ?? "Not Playing")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+
+                        if appState.isPrivateSession {
+                            Image(systemName: "eye.slash.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .help("Private Session Active")
+                        }
+                    }
+
+                    Text(engine.currentTrack?.artistDisplay ?? "KresMusic Mini Player")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.70))
+                        .lineLimit(1)
+
+                    // Compact transport controls (monochrome + single prominent play/pause per Apple HIG Liquid Glass)
+                    HStack(spacing: 6) {
+                        RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Previous") {
+                            engine.previous()
+                        } label: {
+                            Image(systemName: "backward.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+
+                        RustGlassInnerButton(
+                            kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
+                            shape: .circle,
+                            help: engine.isPlaying ? "Pause" : "Play"
+                        ) {
+                            engine.togglePlayPause()
+                        } label: {
+                            Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .contentShape(Circle())
+                        }
+
+                        RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Next") {
+                            engine.next()
+                        } label: {
+                            Image(systemName: "forward.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+
+                        Spacer(minLength: 4)
+
+                        if isHovering {
+                            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Show Main Window") {
+                                NSApp.activate(ignoringOtherApps: true)
+                                NSApp.windows.first(where: { !($0 is NSPanel) })?.makeKeyAndOrderFront(nil)
+                            } label: {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.82))
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Circle())
+                            }
+
+                            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Close Mini Player") {
+                                MiniPlayerWindowController.shared.hide(appState: appState)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.82))
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Circle())
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            }
+
+            // Droplet scrubber
+            let dur = max(1.0, engine.duration)
+            let displayedPos = isDraggingSeek ? dragPosition : engine.position
+            HStack(spacing: 8) {
+                Text(formatTimeDuration(displayedPos))
+                    .font(.system(size: 10, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.68))
+
+                RustGlassDropletSlider(
+                    value: Binding(
+                        get: { displayedPos },
+                        set: { dragPosition = $0 }
+                    ),
+                    range: 0...dur,
+                    scale: 0.72,
+                    accent: hasTrack ? appState.palette.accent : .white.opacity(0.7),
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride,
+                    onEditingChanged: { editing in
+                        if editing {
+                            dragPosition = engine.position
+                            isDraggingSeek = true
+                        } else {
+                            engine.seek(to: dragPosition)
+                            isDraggingSeek = false
+                        }
+                    }
+                )
+
+                Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
+                    .font(.system(size: 10, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.68))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: 344)
+        .rustGlassMaterial(
+            hasTrack ? .regular : .clear,
+            in: shape,
+            tint: hasTrack ? appState.palette.subtleGlassTint : nil,
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            castsShadow: true
+        )
+        .padding(6)
+        .onHover { hovering in
+            withAnimation(reduceMotion ? .easeOut(duration: 0.14) : .snappy(duration: 0.22)) {
+                isHovering = hovering
+            }
+        }
+    }
+}

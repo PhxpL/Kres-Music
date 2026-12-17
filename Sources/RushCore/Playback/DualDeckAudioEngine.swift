@@ -34,7 +34,34 @@ public final class DualDeckAudioEngine {
     public private(set) var errorMessage: String?
 
     public var volume: Float = 0.85 {
-        didSet { applyDeckVolumes() }
+        didSet {
+            let clamped = min(max(volume, 0.0), 1.0)
+            if clamped != volume { volume = clamped; return }
+            applyDeckVolumes()
+            notifyObservers(force: false)
+        }
+    }
+    public var playbackRate: Float = 1.0 {
+        didSet {
+            let clamped = min(max(playbackRate, 0.5), 2.0)
+            if clamped != playbackRate { playbackRate = clamped; return }
+            UserDefaults.standard.set(playbackRate, forKey: "rush.playbackRate")
+            activeDeck.defaultRate = playbackRate
+            if isPlaying { activeDeck.rate = playbackRate }
+            notifyObservers(force: true)
+        }
+    }
+    public var dspSettings: AudioDSPSettings = AudioDSPSettings.load() {
+        didSet {
+            let wasActive = oldValue.isAnyProcessingActive
+            let nowActive = dspSettings.isAnyProcessingActive
+            AudioDSPProcessor.shared.updateSettings(dspSettings)
+            if nowActive && !wasActive, let track = currentTrack, currentAsset?.isHLS == true {
+                let resumeAt = position
+                let wasPlaying = isPlaying
+                Task { await reloadCurrentTrackForDSP(track: track, resumeAt: resumeAt, shouldPlay: wasPlaying) }
+            }
+        }
     }
     public var crossfadeSeconds: Double = 0 { // 0 = Gapless
         didSet { UserDefaults.standard.set(crossfadeSeconds, forKey: "rush.crossfadeSeconds") }
@@ -74,10 +101,16 @@ public final class DualDeckAudioEngine {
 
     public init() {
         self.crossfadeSeconds = UserDefaults.standard.double(forKey: "rush.crossfadeSeconds")
+        let savedRate = UserDefaults.standard.float(forKey: "rush.playbackRate")
+        self.playbackRate = savedRate >= 0.5 ? min(savedRate, 2.0) : 1.0
+        self.dspSettings = AudioDSPSettings.load()
+        AudioDSPProcessor.shared.updateSettings(self.dspSettings)
         if let rawQ = UserDefaults.standard.string(forKey: "rush.audioQuality"),
            let q = AudioQuality(rawValue: rawQ) {
             self.audioQuality = q
         }
+        activeDeck.defaultRate = playbackRate
+        standbyDeck.defaultRate = playbackRate
         NowPlayingBridge.shared.configure(
             onPlay: { [weak self] in self?.resume() },
             onPause: { [weak self] in self?.pause() },
@@ -88,19 +121,35 @@ public final class DualDeckAudioEngine {
         )
     }
 
+    public func volumeUp(step: Float = 0.08) {
+        volume = min(1.0, volume + step)
+    }
+
+    public func volumeDown(step: Float = 0.08) {
+        volume = max(0.0, volume - step)
+    }
+
     public func interpolatedPosition(at date: Date = Date()) -> TimeInterval {
         guard isPlaying, activeDeck.timeControlStatus == .playing || position > 0 else { return position }
-        let delta = date.timeIntervalSince(lastAnchorTimestamp)
+        let delta = date.timeIntervalSince(lastAnchorTimestamp) * Double(playbackRate)
         let est = lastAnchorPosition + max(0, delta)
         return duration > 0 ? min(est, duration) : est
     }
 
-    private func makePlayerItem(playbackURL: URL, asset: StreamAsset) -> AVPlayerItem {
+    private func makePlayerItem(playbackURL: URL, asset: StreamAsset) async -> AVPlayerItem {
+        let item: AVPlayerItem
         if asset.isHLS && !asset.mediaHeaders.isEmpty {
             let avAsset = AVURLAsset(url: playbackURL, options: ["AVURLAssetHTTPHeaderFieldsKey": asset.mediaHeaders])
-            return AVPlayerItem(asset: avAsset)
+            item = AVPlayerItem(asset: avAsset)
+        } else {
+            let avAsset = AVURLAsset(url: playbackURL)
+            item = AVPlayerItem(asset: avAsset)
+            if !asset.isHLS, let mix = await AudioDSPProcessor.shared.makeAudioMix(for: avAsset) {
+                item.audioMix = mix
+            }
         }
-        return AVPlayerItem(url: playbackURL)
+        item.audioTimePitchAlgorithm = .spectral
+        return item
     }
 
     public func play(track: Track, inQueue newQueue: [Track]? = nil) {
@@ -159,6 +208,7 @@ public final class DualDeckAudioEngine {
             currentIndex = queue.firstIndex(where: { $0.id == current.id }) ?? 0
         }
         standbyPreparedForTrackId = nil
+        notifyObservers(force: true)
     }
 
     public func cycleRepeatMode() {
@@ -167,6 +217,7 @@ public final class DualDeckAudioEngine {
         case .all: repeatMode = .one
         case .one: repeatMode = .off
         }
+        notifyObservers(force: true)
     }
 
     public func togglePlayPause() {
@@ -184,8 +235,9 @@ public final class DualDeckAudioEngine {
 
     public func resume() {
         guard currentTrack != nil else { return }
-        activeDeck.play()
-        if isCrossfading { standbyDeck.play() }
+        activeDeck.defaultRate = playbackRate
+        activeDeck.playImmediately(atRate: playbackRate)
+        if isCrossfading { standbyDeck.playImmediately(atRate: playbackRate) }
         isPlaying = true
         lastAnchorTimestamp = Date()
         notifyObservers(force: true)
@@ -267,17 +319,19 @@ public final class DualDeckAudioEngine {
         )
 
         do {
-            let asset = try await StreamResolver.shared.resolve(videoId: track.id, quality: audioQuality)
+            let needMP4 = dspSettings.isAnyProcessingActive
+            let asset = try await StreamResolver.shared.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: needMP4)
             guard currentTrack?.id == track.id else { return }
 
             let playbackURL = await RangeProxyServer.shared.proxiedURL(for: asset)
-            let item = makePlayerItem(playbackURL: playbackURL, asset: asset)
+            let item = await makePlayerItem(playbackURL: playbackURL, asset: asset)
             activeDeck.replaceCurrentItem(with: item)
             activeLoudnessDb = asset.loudnessDb
             currentAsset = asset
             applyDeckVolumes()
 
-            activeDeck.play()
+            activeDeck.defaultRate = playbackRate
+            activeDeck.playImmediately(atRate: playbackRate)
             isPlaying = true
             isLoading = false
             lastAnchorTimestamp = Date()
@@ -297,7 +351,7 @@ public final class DualDeckAudioEngine {
                 }
             } else {
                 let upcoming = Array(queue.dropFirst(currentIndex + 1).prefix(2)).map(\.id)
-                await StreamResolver.shared.prefetch(videoIds: upcoming, quality: audioQuality)
+                await StreamResolver.shared.prefetch(videoIds: upcoming, quality: audioQuality, preferProgressiveMP4: needMP4)
             }
         } catch {
             isLoading = false
@@ -307,6 +361,31 @@ public final class DualDeckAudioEngine {
         }
     }
 
+    private func reloadCurrentTrackForDSP(track: Track, resumeAt: TimeInterval, shouldPlay: Bool) async {
+        guard let asset = try? await StreamResolver.shared.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: true),
+              !asset.isHLS,
+              currentTrack?.id == track.id else { return }
+        cancelCrossfade()
+        cleanupActiveObservers()
+        let playbackURL = await RangeProxyServer.shared.proxiedURL(for: asset)
+        let item = await makePlayerItem(playbackURL: playbackURL, asset: asset)
+        activeDeck.replaceCurrentItem(with: item)
+        activeLoudnessDb = asset.loudnessDb
+        currentAsset = asset
+        applyDeckVolumes()
+        attachObservers(to: activeDeck, item: item)
+        if resumeAt > 0.5 {
+            let cmTime = CMTime(seconds: resumeAt, preferredTimescale: 600)
+            await activeDeck.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        if shouldPlay {
+            activeDeck.defaultRate = playbackRate
+            activeDeck.playImmediately(atRate: playbackRate)
+            isPlaying = true
+        }
+        notifyObservers(force: true)
+    }
+
     private func prepareStandbyNextIfNeeded() {
         guard let nextTrack = peekNextTrack(),
               standbyPreparedForTrackId != nextTrack.id else { return }
@@ -314,16 +393,17 @@ public final class DualDeckAudioEngine {
 
         Task {
             do {
-                let asset = try await StreamResolver.shared.resolve(videoId: nextTrack.id, quality: audioQuality)
+                let needMP4 = dspSettings.isAnyProcessingActive
+                let asset = try await StreamResolver.shared.resolve(videoId: nextTrack.id, quality: audioQuality, preferProgressiveMP4: needMP4)
                 guard standbyPreparedForTrackId == nextTrack.id else { return }
                 let url = await RangeProxyServer.shared.proxiedURL(for: asset)
-                let item = makePlayerItem(playbackURL: url, asset: asset)
+                let item = await makePlayerItem(playbackURL: url, asset: asset)
                 standbyDeck.replaceCurrentItem(with: item)
                 standbyDeck.volume = 0
                 standbyTrack = nextTrack
                 standbyAsset = asset
                 standbyLoudnessDb = asset.loudnessDb
-                standbyDeck.preroll(atRate: 1.0) { _ in }
+                standbyDeck.preroll(atRate: playbackRate) { _ in }
             } catch {
                 standbyPreparedForTrackId = nil
             }
@@ -340,7 +420,8 @@ public final class DualDeckAudioEngine {
         isCrossfading = true
         crossfadeStartDate = Date()
         standbyDeck.volume = 0
-        standbyDeck.play()
+        standbyDeck.defaultRate = playbackRate
+        standbyDeck.playImmediately(atRate: playbackRate)
 
         crossfadeTimer?.invalidate()
         crossfadeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
@@ -383,7 +464,8 @@ public final class DualDeckAudioEngine {
         currentTrack = track
         currentAsset = asset
         applyDeckVolumes()
-        activeDeck.play()
+        activeDeck.defaultRate = playbackRate
+        activeDeck.playImmediately(atRate: playbackRate)
         isPlaying = true
         position = activeDeck.currentTime().seconds.isFinite ? activeDeck.currentTime().seconds : 0
         duration = track.durationSeconds ?? 0

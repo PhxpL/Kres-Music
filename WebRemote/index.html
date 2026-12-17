@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>KresMusic Remote</title>
+<style>
+  :root {
+    --bg: #0b0b10;
+    --glass-fill: rgba(255, 255, 255, 0.085);
+    --glass-fill-hover: rgba(255, 255, 255, 0.14);
+    --glass-border: rgba(255, 255, 255, 0.22);
+    --glass-rim: rgba(255, 255, 255, 0.42);
+    --accent: #fa2d48;
+    --text: #ffffff;
+    --muted: rgba(255, 255, 255, 0.66);
+    --spring: cubic-bezier(0.22, 1.32, 0.36, 1);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+    overflow-x: hidden;
+  }
+  /* Dynamic ambient artwork backdrop */
+  .backdrop {
+    position: fixed; inset: -18%; z-index: 0;
+    background: radial-gradient(circle at 20% 20%, rgba(250,45,72,0.28), transparent 52%),
+                radial-gradient(circle at 80% 75%, rgba(88,101,242,0.26), transparent 55%),
+                #0b0b10;
+    filter: blur(56px) saturate(1.35);
+    transform: scale(1.1);
+    transition: background-image 0.8s ease;
+    background-size: cover; background-position: center;
+  }
+  .backdrop-scrim {
+    position: fixed; inset: 0; z-index: 1;
+    background: linear-gradient(180deg, rgba(11,11,16,0.58) 0%, rgba(11,11,16,0.82) 100%);
+  }
+
+  .shell {
+    position: relative; z-index: 2;
+    max-width: 440px; margin: 0 auto;
+    padding: max(20px, env(safe-area-inset-top)) 18px max(28px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 16px;
+  }
+
+  /* Liquid Glass Card (inspired by bilalgursen/liquid-glass GlassCard) */
+  .glass-card {
+    position: relative;
+    border-radius: 26px;
+    background: var(--glass-fill);
+    backdrop-filter: blur(26px) saturate(1.85);
+    -webkit-backdrop-filter: blur(26px) saturate(1.85);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-rim),
+      inset 0 -1px 0 rgba(255,255,255,0.06),
+      0 20px 44px rgba(0,0,0,0.45);
+    padding: 18px;
+  }
+
+  /* Header & GlassBadge */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .brand { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+  .glass-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px; border-radius: 999px;
+    font-size: 11px; font-weight: 600;
+    background: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,255,255,0.20);
+    backdrop-filter: blur(16px);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #ff453a; }
+  .dot.ok { background: #30d158; box-shadow: 0 0 8px #30d158; }
+
+  /* GlassTabs (Travel lens) */
+  .glass-tabs {
+    position: relative; display: grid; grid-template-columns: repeat(3, 1fr);
+    padding: 4px; border-radius: 999px;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.16);
+    backdrop-filter: blur(20px);
+  }
+  .glass-lens {
+    position: absolute; top: 4px; bottom: 4px; left: 4px;
+    width: calc((100% - 8px) / 3);
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.26), rgba(255,255,255,0.12));
+    border: 1px solid rgba(255,255,255,0.34);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 4px 14px rgba(0,0,0,0.28);
+    transition: transform 0.42s var(--spring);
+    pointer-events: none;
+  }
+  .glass-tab {
+    position: relative; z-index: 1;
+    border: none; background: transparent; color: var(--muted);
+    font-size: 13px; font-weight: 600; padding: 9px 0; cursor: pointer;
+    transition: color 0.2s ease;
+  }
+  .glass-tab.active { color: #fff; }
+
+  /* Artwork + Track Info */
+  .art-wrap {
+    width: 100%; aspect-ratio: 1 / 1; max-width: 280px; margin: 4px auto 14px;
+    border-radius: 20px; overflow: hidden;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.22);
+    box-shadow: 0 22px 46px rgba(0,0,0,0.52);
+    transition: transform 0.55s var(--spring);
+  }
+  .art-wrap.paused { transform: scale(0.92); }
+  .art-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .track-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .track-title { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-artist { font-size: 14px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* GlassButton (Press swell) */
+  .glass-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(255,255,255,0.10);
+    color: #fff; border-radius: 999px; cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.34);
+    transition: transform 0.34s var(--spring), background 0.2s ease, box-shadow 0.25s ease;
+  }
+  .glass-btn:hover { background: var(--glass-fill-hover); transform: scale(1.06); }
+  .glass-btn:active { transform: scale(0.93); }
+  .glass-btn.prominent {
+    background: var(--accent); border-color: rgba(255,255,255,0.38);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), 0 10px 26px rgba(250,45,72,0.42);
+  }
+  .glass-btn.active { color: var(--accent); background: rgba(250,45,72,0.20); border-color: rgba(250,45,72,0.5); }
+
+  .transport {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin: 14px 0 8px;
+  }
+  .btn-sm { width: 42px; height: 42px; font-size: 16px; }
+  .btn-md { width: 52px; height: 52px; font-size: 20px; }
+  .btn-lg { width: 66px; height: 66px; font-size: 26px; }
+
+  /* RangeSlider (Slide droplet lens) */
+  .slider-block { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .time-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+    border-radius: 999px; background: rgba(255,255,255,0.18); outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 24px; height: 18px; border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.92), rgba(255,255,255,0.68));
+    border: 1px solid rgba(255,255,255,0.9);
+    box-shadow: 0 3px 12px rgba(0,0,0,0.45);
+    cursor: pointer; transition: transform 0.25s var(--spring);
+  }
+  input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.25, 1.15); }
+
+  /* Queue & Lyrics lists */
+  .pane { display: none; }
+  .pane.active { display: block; }
+  .list { display: flex; flex-direction: column; gap: 8px; max-height: 460px; overflow-y: auto; }
+  .q-item {
+    display: flex; align-items: center; gap: 11px; padding: 9px 10px;
+    border-radius: 14px; background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.10); cursor: pointer;
+    transition: transform 0.25s var(--spring), background 0.2s;
+  }
+  .q-item:hover { background: rgba(255,255,255,0.11); }
+  .q-item.current { background: rgba(250,45,72,0.18); border-color: rgba(250,45,72,0.45); }
+  .q-item img { width: 42px; height: 42px; border-radius: 9px; object-fit: cover; }
+  .lyric-line {
+    font-size: 17px; font-weight: 600; line-height: 1.45;
+    padding: 6px 8px; border-radius: 10px; color: rgba(255,255,255,0.48);
+    transition: color 0.25s, transform 0.35s var(--spring);
+  }
+  .lyric-line.active { color: #fff; transform: scale(1.02); }
+
+  /* Pairing Modal */
+  .pair-box { display: flex; gap: 8px; margin-top: 10px; }
+  .pair-box input {
+    flex: 1; padding: 10px 14px; border-radius: 14px;
+    border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08);
+    color: #fff; font-size: 15px; outline: none;
+  }
+</style>
+</head>
+<body>
+  <div class="backdrop" id="backdrop"></div>
+  <div class="backdrop-scrim"></div>
+
+  <main class="shell">
+    <div class="topbar">
+      <div class="brand">KresMusic Remote</div>
+      <div class="glass-badge"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
+    </div>
+
+    <div class="glass-card" id="pairCard" style="display:none;">
+      <div style="font-size:14px;font-weight:600;">Pairing PIN Required</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;">Enter the 6-digit PIN from KresMusic Settings → Remote.</div>
+      <div class="pair-box">
+        <input id="pinInput" type="text" inputmode="numeric" placeholder="6-digit PIN">
+        <button class="glass-btn prominent" style="padding:0 18px;" id="pinConnect">Connect</button>
+      </div>
+    </div>
+
+    <div class="glass-tabs" role="tablist">
+      <div class="glass-lens" id="tabLens"></div>
+      <button class="glass-tab active" data-tab="0">Now Playing</button>
+      <button class="glass-tab" data-tab="1">Queue</button>
+      <button class="glass-tab" data-tab="2">Lyrics</button>
+    </div>
+
+    <section class="glass-card pane active" id="pane-0">
+      <div class="art-wrap paused" id="artWrap">
+        <img id="artImg" src="" alt="" style="display:none;">
+      </div>
+
+      <div class="track-row">
+        <div style="min-width:0;flex:1;">
+          <div class="track-title" id="trackTitle">Not Playing</div>
+          <div class="track-artist" id="trackArtist">Open KresMusic on your Mac</div>
+        </div>
+        <button class="glass-btn btn-sm" id="likeBtn" title="Like">♥</button>
+      </div>
+
+      <div class="slider-block">
+        <input type="range" id="seekSlider" min="0" max="100" value="0" step="0.5">
+        <div class="time-row"><span id="posLabel">0:00</span><span id="durLabel">--:--</span></div>
+      </div>
+
+      <div class="transport">
+        <button class="glass-btn btn-sm" id="shuffleBtn" title="Shuffle">⇄</button>
+        <button class="glass-btn btn-md" id="prevBtn" title="Previous">⏮</button>
+        <button class="glass-btn btn-lg prominent" id="playBtn" title="Play/Pause">▶</button>
+        <button class="glass-btn btn-md" id="nextBtn" title="Next">⏭</button>
+        <button class="glass-btn btn-sm" id="repeatBtn" title="Repeat">↻</button>
+      </div>
+
+      <div class="slider-block" style="margin-top:14px;">
+        <div class="time-row"><span>Volume</span><span id="volLabel">85%</span></div>
+        <input type="range" id="volSlider" min="0" max="1" value="0.85" step="0.01">
+      </div>
+    </section>
+
+    <section class="glass-card pane" id="pane-1">
+      <div class="list" id="queueList"><div style="color:var(--muted);font-size:13px;">Queue is empty.</div></div>
+    </section>
+
+    <section class="glass-card pane" id="pane-2">
+      <div class="list" id="lyricsList"><div style="color:var(--muted);font-size:13px;">No lyrics available for this track.</div></div>
+    </section>
+  </main>
+
+<script>
+(() => {
+  const qs = new URLSearchParams(location.search);
+  let token = qs.get('token') || localStorage.getItem('kresmusic_token') || '';
+  if (token) localStorage.setItem('kresmusic_token', token);
+
+  let ws = null;
+  let state = { position: 0, duration: 0, isPlaying: false };
+  let lyrics = [];
+  let isSeeking = false;
+
+  const $ = id => document.getElementById(id);
+  const fmt = s => {
+    if (!isFinite(s) || s < 0) return '0:00';
+    const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+    return `${m}:${sec < 10 ? '0' : ''}${sec}`;
+  };
+
+  // GlassTabs lens travel
+  const tabs = document.querySelectorAll('.glass-tab');
+  tabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.tab);
+      tabs.forEach(t => t.classList.toggle('active', Number(t.dataset.tab) === idx));
+      $('tabLens').style.transform = `translateX(${idx * 100}%)`;
+      [0,1,2].forEach(i => $(`pane-${i}`).classList.toggle('active', i === idx));
+      if (idx === 1) send({ action: 'get-queue' });
+      if (idx === 2) send({ action: 'get-lyrics' });
+    });
+  });
+
+  function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+  }
+
+  function renderState(s) {
+    state = s || state;
+    $('trackTitle').textContent = state.title || 'Not Playing';
+    $('trackArtist').textContent = state.artist || 'KresMusic';
+    $('playBtn').textContent = state.isPlaying ? '⏸' : '▶';
+    $('artWrap').classList.toggle('paused', !state.isPlaying);
+    $('likeBtn').classList.toggle('active', !!state.isLiked);
+    $('shuffleBtn').classList.toggle('active', !!state.isShuffle);
+    $('repeatBtn').classList.toggle('active', state.repeatMode && state.repeatMode !== 'off');
+
+    if (state.artworkURL) {
+      $('artImg').src = state.artworkURL;
+      $('artImg').style.display = 'block';
+      $('backdrop').style.backgroundImage = `url("${state.artworkURL}")`;
+    } else {
+      $('artImg').style.display = 'none';
+    }
+
+    if (!isSeeking) {
+      const dur = Math.max(1, state.duration || 1);
+      $('seekSlider').max = dur;
+      $('seekSlider').value = Math.min(dur, state.position || 0);
+      $('posLabel').textContent = fmt(state.position || 0);
+      $('durLabel').textContent = state.duration > 0 ? fmt(state.duration) : '--:--';
+    }
+    if (typeof state.volume === 'number') {
+      $('volSlider').value = state.volume;
+      $('volLabel').textContent = `${Math.round(state.volume * 100)}%`;
+    }
+    highlightLyric(state.position || 0);
+  }
+
+  function renderQueue(items) {
+    const el = $('queueList');
+    if (!items || !items.length) {
+      el.innerHTML = '<div style="color:var(--muted);font-size:13px;">Queue is empty.</div>';
+      return;
+    }
+    el.innerHTML = items.map(it => `
+      <div class="q-item ${it.isCurrent ? 'current' : ''}" data-idx="${it.index}">
+        ${it.artworkURL ? `<img src="${it.artworkURL}" alt="">` : ''}
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.title)}</div>
+          <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.artist)}</div>
+        </div>
+      </div>
+    `).join('');
+    el.querySelectorAll('.q-item').forEach(row => {
+      row.addEventListener('click', () => send({ action: 'play-queue-index', index: Number(row.dataset.idx) }));
+    });
+  }
+
+  function renderLyrics(data) {
+    lyrics = (data && data.lines) ? data.lines : [];
+    const el = $('lyricsList');
+    if (!lyrics.length) {
+      el.innerHTML = '<div style="color:var(--muted);font-size:13px;">No lyrics available.</div>';
+      return;
+    }
+    el.innerHTML = lyrics.map((l, i) => `<div class="lyric-line" id="ly-${i}">${escapeHtml(l.text)}</div>`).join('');
+    highlightLyric(state.position || 0);
+  }
+
+  function highlightLyric(pos) {
+    if (!lyrics.length) return;
+    let activeIdx = -1;
+    for (let i = 0; i < lyrics.length; i++) {
+      if (pos >= lyrics[i].time) activeIdx = i;
+      else break;
+    }
+    lyrics.forEach((_, i) => {
+      const node = $(`ly-${i}`);
+      if (node) node.classList.toggle('active', i === activeIdx);
+    });
+  }
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const url = `${proto}://${location.host}/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    ws = new WebSocket(url);
+    ws.onopen = () => {
+      $('statusDot').classList.add('ok');
+      $('statusText').textContent = 'Connected';
+      $('pairCard').style.display = 'none';
+      send({ action: 'get-currentmediaitem' });
+    };
+    ws.onmessage = e => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.type === 'playbackStateUpdate') renderState(msg.data);
+        else if (msg.type === 'queue') renderQueue(msg.data);
+        else if (msg.type === 'lyrics') renderLyrics(msg.data);
+      } catch {}
+    };
+    ws.onclose = () => {
+      $('statusDot').classList.remove('ok');
+      $('statusText').textContent = 'Disconnected';
+      if (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+        $('pairCard').style.display = 'block';
+      }
+      setTimeout(connect, 2500);
+    };
+  }
+
+  $('playBtn').onclick = () => send({ action: 'playpause' });
+  $('nextBtn').onclick = () => send({ action: 'next' });
+  $('prevBtn').onclick = () => send({ action: 'previous' });
+  $('shuffleBtn').onclick = () => send({ action: 'shuffle' });
+  $('repeatBtn').onclick = () => send({ action: 'repeat' });
+  $('likeBtn').onclick = () => send({ action: 'toggle-like' });
+  $('seekSlider').oninput = e => { isSeeking = true; $('posLabel').textContent = fmt(Number(e.target.value)); };
+  $('seekSlider').onchange = e => { isSeeking = false; send({ action: 'seek', time: Number(e.target.value) }); };
+  $('volSlider').oninput = e => {
+    const v = Number(e.target.value);
+    $('volLabel').textContent = `${Math.round(v * 100)}%`;
+    send({ action: 'volume', volume: v });
+  };
+  $('pinConnect').onclick = () => {
+    token = $('pinInput').value.trim();
+    localStorage.setItem('kresmusic_token', token);
+    if (ws) ws.close();
+    connect();
+  };
+
+  connect();
+})();
+</script>
+</body>
+</html>

@@ -1,3 +1,5 @@
+import AppKit
+import CoreImage.CIFilterBuiltins
 import RushCore
 import SwiftUI
 
@@ -19,7 +21,6 @@ struct SettingsView: View {
         @Bindable var engine = appState.engine
 
         VStack(spacing: 0) {
-            // BitChord-1.8 Settings Header + Search Filter
             HStack(spacing: 12) {
                 Text("Settings")
                     .font(RushTheme.pageTitle(24))
@@ -63,9 +64,27 @@ struct SettingsView: View {
                         }
                     }
 
-                    if matches("audio", "quality", "crossfade", "gapless", "loudness", "normalization", "playback", "bitrate") {
+                    if matches("audio", "quality", "crossfade", "gapless", "loudness", "normalization", "playback", "bitrate", "eq", "equalizer", "spatial", "speed") {
                         settingsSection("Playback & Audio") {
                             playbackSection(engine: engine)
+                        }
+                    }
+
+                    if matches("desktop", "mini player", "menu bar", "notification", "private", "privacy") {
+                        settingsSection("Desktop, Privacy & Notifications") {
+                            desktopSection(state: state)
+                        }
+                    }
+
+                    if matches("shortcut", "hotkey", "keybind", "keyboard") {
+                        settingsSection("Global Keyboard Shortcuts") {
+                            shortcutsSection()
+                        }
+                    }
+
+                    if matches("remote", "websocket", "phone", "lan", "qr", "stream deck", "raycast") {
+                        settingsSection("WebSocket API & Web Remote") {
+                            remoteSection(state: state)
                         }
                     }
 
@@ -93,7 +112,7 @@ struct SettingsView: View {
             }
         }
         .background(RushTheme.baseBackground)
-        .frame(width: 640, height: 560)
+        .frame(width: 660, height: 600)
     }
 
     private func settingsSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -261,7 +280,181 @@ struct SettingsView: View {
             }
             .toggleStyle(.switch)
             .padding(14)
+
+            RushHairline()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Audio Labs (10-Band EQ, Spatial & Speed)")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("Parametric EQ, Vibrant Bass, Auto Headroom & custom .wav IRs")
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+                Spacer()
+                Button("Open Audio Labs…") {
+                    appState.showAudioLabsSheet = true
+                }
+                .buttonStyle(.glass)
+            }
+            .padding(14)
         }
+    }
+
+    @ViewBuilder
+    private func desktopSection(state: AppState) -> some View {
+        @Bindable var bindableState = state
+
+        VStack(spacing: 0) {
+            Toggle(isOn: $bindableState.isPrivateSession) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Private Session")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("Temporarily pause Discord Rich Presence and Last.fm / ListenBrainz scrobbling")
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+            }
+            .toggleStyle(.switch)
+            .padding(14)
+
+            RushHairline()
+
+            Toggle(isOn: $bindableState.trackNotificationsEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Track-Change Notifications")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("Show macOS banner with album art when tracks change in the background")
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+            }
+            .toggleStyle(.switch)
+            .padding(14)
+
+            RushHairline()
+
+            Toggle(isOn: $bindableState.showMenuBarExtra) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Menu Bar Mini-Controller")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("Keep quick playback controls in the macOS menu bar")
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+            }
+            .toggleStyle(.switch)
+            .padding(14)
+        }
+    }
+
+    @ViewBuilder
+    private func shortcutsSection() -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(GlobalShortcutAction.allCases.enumerated()), id: \.element.id) { idx, action in
+                if idx > 0 { RushHairline() }
+                HStack {
+                    Text(action.label)
+                        .font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    ShortcutRecorderButton(action: action)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func remoteSection(state: AppState) -> some View {
+        @Bindable var bindableState = state
+
+        VStack(alignment: .leading, spacing: 0) {
+            Toggle(isOn: $bindableState.remoteServerEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Enable Local WebSocket API & Web Remote")
+                        .font(.system(size: 13, weight: .medium))
+                    Text("Listens on port 26369 (127.0.0.1 by default) for Stream Deck, Raycast & Web Remote")
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+            }
+            .toggleStyle(.switch)
+            .padding(14)
+
+            if state.remoteServerEnabled {
+                RushHairline()
+
+                Toggle(isOn: $bindableState.remoteServerAllowLAN) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Allow Phone Control over Local Wi-Fi (LAN)")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Binds to local Wi-Fi protected by a 6-digit pairing PIN")
+                            .font(.system(size: 11))
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+                }
+                .toggleStyle(.switch)
+                .padding(14)
+
+                RushHairline()
+
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Remote URL")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(RushTheme.secondaryText)
+                        Text(state.remoteWebURLString)
+                            .font(.system(size: 12, design: .monospaced))
+                            .textSelection(.enabled)
+                            .foregroundStyle(.white)
+
+                        if state.remoteServerAllowLAN {
+                            HStack(spacing: 8) {
+                                Text("Pairing PIN: \(state.remotePairingToken)")
+                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(appState.palette.accent)
+                                Button("Rotate PIN") {
+                                    state.regenerateRemoteToken()
+                                }
+                                .buttonStyle(.glass)
+                                .controlSize(.small)
+                            }
+                        }
+
+                        Button("Copy URL") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(state.remoteWebURLString, forType: .string)
+                        }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                    }
+
+                    Spacer()
+
+                    if let qr = makeQRCodeImage(from: state.remoteWebURLString) {
+                        Image(nsImage: qr)
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: 112, height: 112)
+                            .padding(6)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+                .padding(14)
+            }
+        }
+    }
+
+    private func makeQRCodeImage(from text: String) -> NSImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        let context = CIContext()
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: 120, height: 120))
     }
 
     @ViewBuilder

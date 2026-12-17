@@ -39,8 +39,8 @@ public actor StreamResolver {
         inFlight.removeAll()
     }
 
-    public func resolve(videoId: String, quality: AudioQuality = .high) async throws -> StreamAsset {
-        let cacheKey = "\(videoId)-\(quality.rawValue)"
+    public func resolve(videoId: String, quality: AudioQuality = .high, preferProgressiveMP4: Bool = false) async throws -> StreamAsset {
+        let cacheKey = "\(videoId)-\(quality.rawValue)-\(preferProgressiveMP4 ? "mp4" : "auto")"
         let threshold = Date().addingTimeInterval(60)
         if let cached = cache[cacheKey], cached.expiresAt > threshold {
             return cached
@@ -59,6 +59,7 @@ public actor StreamResolver {
                 videoId: videoId,
                 visitorData: visitorData,
                 quality: quality,
+                preferProgressiveMP4: preferProgressiveMP4,
                 session: session
             )
         }
@@ -76,10 +77,10 @@ public actor StreamResolver {
         }
     }
 
-    public func prefetch(videoIds: [String], quality: AudioQuality = .high) {
+    public func prefetch(videoIds: [String], quality: AudioQuality = .high, preferProgressiveMP4: Bool = false) {
         let threshold = Date().addingTimeInterval(60)
         for id in videoIds.prefix(2) {
-            let cacheKey = "\(id)-\(quality.rawValue)"
+            let cacheKey = "\(id)-\(quality.rawValue)-\(preferProgressiveMP4 ? "mp4" : "auto")"
             if let cached = cache[cacheKey], cached.expiresAt > threshold {
                 continue
             }
@@ -87,7 +88,7 @@ public actor StreamResolver {
                 continue
             }
             Task(priority: .utility) {
-                _ = try? await self.resolve(videoId: id, quality: quality)
+                _ = try? await self.resolve(videoId: id, quality: quality, preferProgressiveMP4: preferProgressiveMP4)
             }
         }
     }
@@ -130,6 +131,7 @@ public actor StreamResolver {
         videoId: String,
         visitorData: String?,
         quality: AudioQuality,
+        preferProgressiveMP4: Bool,
         session: URLSession
     ) async throws -> (String, StreamAsset) {
         guard let firstClient = clients.first else {
@@ -143,6 +145,7 @@ public actor StreamResolver {
                     videoId: videoId,
                     visitorData: visitorData,
                     quality: quality,
+                    preferProgressiveMP4: preferProgressiveMP4,
                     session: session
                 )
             }
@@ -174,6 +177,7 @@ public actor StreamResolver {
                                     videoId: videoId,
                                     visitorData: visitorData,
                                     quality: quality,
+                                    preferProgressiveMP4: preferProgressiveMP4,
                                     session: session
                                 )
                             }
@@ -193,6 +197,7 @@ public actor StreamResolver {
                                     videoId: videoId,
                                     visitorData: visitorData,
                                     quality: quality,
+                                    preferProgressiveMP4: preferProgressiveMP4,
                                     session: session
                                 )
                             }
@@ -209,6 +214,7 @@ public actor StreamResolver {
                                     videoId: videoId,
                                     visitorData: visitorData,
                                     quality: quality,
+                                    preferProgressiveMP4: preferProgressiveMP4,
                                     session: session
                                 )
                             }
@@ -227,6 +233,7 @@ public actor StreamResolver {
         videoId: String,
         visitorData: String?,
         quality: AudioQuality,
+        preferProgressiveMP4: Bool,
         session: URLSession
     ) async -> RaceEvent {
         do {
@@ -236,6 +243,7 @@ public actor StreamResolver {
                 client: client,
                 visitorData: visitorData,
                 quality: quality,
+                preferProgressiveMP4: preferProgressiveMP4,
                 session: session
             ) else {
                 return .clientFinished(clientName: client.clientName, .success(nil))
@@ -258,6 +266,7 @@ public actor StreamResolver {
         client: PlayerClient,
         visitorData: String?,
         quality: AudioQuality,
+        preferProgressiveMP4: Bool,
         session: URLSession
     ) async throws -> StreamAsset? {
         let host = client.origin ?? YouTubeAuthManager.youtubeOrigin
@@ -313,8 +322,9 @@ public actor StreamResolver {
         let adaptive = streamingData?["adaptiveFormats"] as? [[String: Any]] ?? []
         let formats = streamingData?["formats"] as? [[String: Any]] ?? []
 
-        // Prefer native HLS for Apple clients (AVPlayer plays it directly with zero 403s/throttling)
-        if (client.clientName == "IOS" || client.clientName == "VISIONOS"),
+        // Prefer native HLS for Apple clients unless progressive audio/mp4 is needed for real-time DSP tap
+        if !preferProgressiveMP4,
+           (client.clientName == "IOS" || client.clientName == "VISIONOS"),
            let hls = streamingData?["hlsManifestUrl"] as? String,
            let hlsURL = URL(string: hls) {
             let bestAudioBitrate = adaptive

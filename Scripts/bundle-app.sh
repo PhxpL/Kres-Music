@@ -4,12 +4,22 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+    export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+elif [ -z "${SDKROOT:-}" ] && [ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]; then
+    export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+fi
+
+SWIFT_BUILD_FLAGS=()
+if [ -n "${SWIFT_BUILD_EXTRA_FLAGS:-}" ]; then
+    # shellcheck disable=SC2206
+    SWIFT_BUILD_FLAGS=(${SWIFT_BUILD_EXTRA_FLAGS})
+fi
 
 echo "Building Rush (arm64 Release)..."
-swift build -c release --arch arm64
+swift build -c release --arch arm64 ${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"}
 
-BIN_PATH="$(swift build -c release --arch arm64 --show-bin-path)/Rush"
+BIN_PATH="$(swift build -c release --arch arm64 ${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"} --show-bin-path)/Rush"
 APP_DIR="$ROOT_DIR/build/KresMusic.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
@@ -20,6 +30,10 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$BIN_PATH" "$MACOS_DIR/Rush"
 chmod +x "$MACOS_DIR/Rush"
+
+if [ -d "$ROOT_DIR/WebRemote" ]; then
+    cp -R "$ROOT_DIR/WebRemote" "$RESOURCES_DIR/WebRemote"
+fi
 
 cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -41,9 +55,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>LSApplicationCategoryType</key>
@@ -52,6 +66,8 @@ cat > "$CONTENTS_DIR/Info.plist" << 'PLIST'
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>KresMusic uses your local network when Web Remote LAN control is enabled so your phone can control playback.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>

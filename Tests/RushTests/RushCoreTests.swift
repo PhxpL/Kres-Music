@@ -363,6 +363,49 @@ struct RushCoreTests {
         let sig = ScrobbleService.lastFmSignature(params: ["a": "1", "b": "2", "format": "json"], secret: "sec")
         #expect(sig.count == 32)
     }
+
+    // MARK: - Audio DSP & Remote Control Server
+
+    @Test("AudioDSPSettings computes intelliGainComp headroom attenuation and active state")
+    func testAudioDSPSettingsAndHeadroom() {
+        var settings = AudioDSPSettings()
+        #expect(settings.isAnyProcessingActive == false)
+        #expect(settings.computedHeadroomAttenuationDb() == 0.0)
+        #expect(AudioDSPProcessor.buildBiquadCoefficients(settings: settings, sampleRate: 48_000).isEmpty)
+
+        settings.isEQEnabled = true
+        settings.preset = .bassBoost
+        settings.bandGains = EQPreset.bassBoost.defaultGains
+        #expect(settings.isAnyProcessingActive == true)
+        let bassAtten = settings.computedHeadroomAttenuationDb(sampleRate: 48_000)
+        #expect(bassAtten < -3.0 && bassAtten >= -18.0)
+
+        let coeffs = AudioDSPProcessor.buildBiquadCoefficients(settings: settings, sampleRate: 48_000)
+        #expect(coeffs.count >= 8)
+
+        settings.vibrantBass = 6.0
+        let vibrantAtten = settings.computedHeadroomAttenuationDb(sampleRate: 48_000)
+        #expect(vibrantAtten < bassAtten)
+
+        settings.autoHeadroomComp = false
+        #expect(settings.computedHeadroomAttenuationDb() == 0.0)
+
+        var spatialOnly = AudioDSPSettings()
+        spatialOnly.isSpatialEnabled = true
+        spatialOnly.spatialPreset = .concertHall
+        #expect(spatialOnly.isAnyProcessingActive == true)
+        #expect(spatialOnly.computedHeadroomAttenuationDb() < 0.0)
+    }
+
+    @Test("RemoteControlServer generates valid 6-digit pairing tokens")
+    func testRemoteControlPairingToken() {
+        for _ in 0..<20 {
+            let token = RemoteControlServer.generateToken()
+            let allDigits = token.allSatisfy(\.isNumber)
+            #expect(token.count == 6)
+            #expect(allDigits)
+        }
+    }
 }
 
 // MARK: - Local Loopback HTTP Stub for RangeProxyServer Verification

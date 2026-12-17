@@ -4,4 +4,8 @@ build/
 *.xcuserstate
 *.swp
 .swiftpm/
+.claude/
 BitChord-1.8/
+Cider-main/
+Cider-main.zip
+trailerkit/

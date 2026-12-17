@@ -1,0 +1,557 @@
+import CryptoKit
+import Foundation
+import Network
+
+public struct RemoteControlConfig: Sendable, Equatable {
+    public var isEnabled: Bool
+    public var allowLAN: Bool
+    public var port: UInt16
+    public var pairingToken: String
+
+    public init(isEnabled: Bool, allowLAN: Bool, port: UInt16 = 26369, pairingToken: String) {
+        self.isEnabled = isEnabled
+        self.allowLAN = allowLAN
+        self.port = port
+        self.pairingToken = pairingToken
+    }
+}
+
+public struct RemotePlaybackSnapshot: Codable, Sendable {
+    public var trackId: String?
+    public var title: String
+    public var artist: String
+    public var album: String?
+    public var artworkURL: String?
+    public var isPlaying: Bool
+    public var position: Double
+    public var duration: Double
+    public var volume: Double
+    public var playbackRate: Double
+    public var isShuffle: Bool
+    public var repeatMode: String
+    public var isPrivateSession: Bool
+    public var isLiked: Bool
+
+    public init(
+        trackId: String?,
+        title: String,
+        artist: String,
+        album: String?,
+        artworkURL: String?,
+        isPlaying: Bool,
+        position: Double,
+        duration: Double,
+        volume: Double,
+        playbackRate: Double,
+        isShuffle: Bool,
+        repeatMode: String,
+        isPrivateSession: Bool,
+        isLiked: Bool
+    ) {
+        self.trackId = trackId
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.artworkURL = artworkURL
+        self.isPlaying = isPlaying
+        self.position = position
+        self.duration = duration
+        self.volume = volume
+        self.playbackRate = playbackRate
+        self.isShuffle = isShuffle
+        self.repeatMode = repeatMode
+        self.isPrivateSession = isPrivateSession
+        self.isLiked = isLiked
+    }
+}
+
+public enum RemoteCommand: Sendable {
+    case play
+    case pause
+    case playPause
+    case next
+    case previous
+    case seek(Double)
+    case setVolume(Double)
+    case toggleShuffle
+    case cycleRepeat
+    case toggleLike
+    case togglePrivateSession
+    case setPlaybackRate(Double)
+    case playQueueIndex(Int)
+    case getQueue
+    case getLyrics
+    case getState
+}
+
+/// Zero-dependency Apple `Network.framework` HTTP + WebSocket server.
+/// - Serves the bundled `bilalgursen/liquid-glass` Web Remote over HTTP (`GET /`).
+/// - Upgrades `/ws` (or `/` with Upgrade: websocket) to RFC 6455 WebSocket with Cider-compatible JSON actions.
+/// - Defaults to `127.0.0.1` (off by default); opt-in LAN mode binds `0.0.0.0` and requires the rotating pairing token.
+public actor RemoteControlServer {
+    public static let shared = RemoteControlServer()
+
+    private let queue = DispatchQueue(label: "com.kresmusic.remote-server", qos: .userInitiated)
+    private var listener: NWListener?
+    private var config = RemoteControlConfig(isEnabled: false, allowLAN: false, port: 26369, pairingToken: RemoteControlServer.generateToken())
+    private var webSockets: [ObjectIdentifier: NWConnection] = [:]
+    private var latestSnapshot: RemotePlaybackSnapshot?
+    private var latestQueueJSON: [[String: Any]] = []
+    private var latestLyricsJSON: [String: Any] = [:]
+    private var commandHandler: (@Sendable (RemoteCommand) async -> Void)?
+    private var webRemoteHTML: Data?
+
+    public static func generateToken() -> String {
+        let digits = (0..<6).map { _ in String(Int.random(in: 0...9)) }.joined()
+        return digits
+    }
+
+    public func configure(
+        config: RemoteControlConfig,
+        webRemoteHTML: Data?,
+        onCommand: @escaping @Sendable (RemoteCommand) async -> Void
+    ) {
+        self.webRemoteHTML = webRemoteHTML
+        self.commandHandler = onCommand
+        let needsRestart = (self.config.isEnabled != config.isEnabled)
+            || (self.config.allowLAN != config.allowLAN)
+            || (self.config.port != config.port)
+        self.config = config
+
+        if !config.isEnabled {
+            stop()
+        } else if needsRestart || listener == nil {
+            stop()
+            start()
+        }
+    }
+
+    public func updateToken(_ token: String) {
+        config.pairingToken = token
+    }
+
+    public func broadcastState(_ snapshot: RemotePlaybackSnapshot) {
+        latestSnapshot = snapshot
+        guard !webSockets.isEmpty else { return }
+        guard let payloadData = try? JSONEncoder().encode(snapshot),
+              let payloadObj = try? JSONSerialization.jsonObject(with: payloadData) else { return }
+        let envelope: [String: Any] = [
+            "status": 0,
+            "type": "playbackStateUpdate",
+            "message": "OK",
+            "data": payloadObj
+        ]
+        broadcastJSON(envelope)
+    }
+
+    public func updateQueue(_ tracks: [Track], currentIndex: Int) {
+        latestQueueJSON = tracks.enumerated().map { idx, t in
+            [
+                "index": idx,
+                "id": t.id,
+                "title": t.title,
+                "artist": t.artistDisplay,
+                "artworkURL": t.mediumArtworkURL?.absoluteString ?? "",
+                "duration": t.durationSeconds ?? 0,
+                "isCurrent": idx == currentIndex
+            ]
+        }
+    }
+
+    public func updateLyrics(_ doc: LyricDocument?) {
+        guard let doc else {
+            latestLyricsJSON = ["lines": [], "source": "None"]
+            return
+        }
+        latestLyricsJSON = [
+            "source": doc.source.rawValue,
+            "isSynced": doc.isSynced,
+            "lines": doc.lines.map { line in
+                [
+                    "time": Double(line.startMs) / 1000.0,
+                    "text": line.text
+                ]
+            }
+        ]
+    }
+
+    public func localLANIPAddress() -> String? {
+        var address: String?
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+
+        for ptr in sequence(first: firstAddr, next: { $0.pointee.ifa_next }) {
+            let interface = ptr.pointee
+            let addrFamily = interface.ifa_addr.pointee.sa_family
+            if addrFamily == UInt8(AF_INET) {
+                let name = String(cString: interface.ifa_name)
+                if name == "en0" || name == "en1" {
+                    var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    getnameinfo(
+                        interface.ifa_addr,
+                        socklen_t(interface.ifa_addr.pointee.sa_len),
+                        &hostname,
+                        socklen_t(hostname.count),
+                        nil,
+                        0,
+                        NI_NUMERICHOST
+                    )
+                    let trimmed = hostname.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+                    let ip = String(decoding: trimmed, as: UTF8.self)
+                    if !ip.isEmpty && !ip.hasPrefix("127.") {
+                        address = ip
+                        if name == "en0" { break }
+                    }
+                }
+            }
+        }
+        return address
+    }
+
+    // MARK: - Listener Lifecycle
+
+    private func start() {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        if !config.allowLAN {
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(
+                host: .ipv4(.loopback),
+                port: NWEndpoint.Port(rawValue: config.port) ?? 26369
+            )
+        }
+
+        do {
+            let newListener: NWListener
+            if config.allowLAN {
+                newListener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: config.port) ?? 26369)
+            } else {
+                newListener = try NWListener(using: params)
+            }
+            newListener.newConnectionHandler = { [weak self] conn in
+                Task { await self?.handleConnection(conn) }
+            }
+            newListener.start(queue: queue)
+            listener = newListener
+        } catch {
+            listener = nil
+        }
+    }
+
+    public func stop() {
+        listener?.cancel()
+        listener = nil
+        for (_, conn) in webSockets {
+            conn.cancel()
+        }
+        webSockets.removeAll()
+    }
+
+    // MARK: - Connection Handling (HTTP + RFC 6455 WebSocket Upgrade)
+
+    private func handleConnection(_ conn: NWConnection) {
+        conn.start(queue: queue)
+        readHTTPRequest(conn: conn, buffer: Data())
+    }
+
+    private nonisolated func readHTTPRequest(conn: NWConnection, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                conn.cancel()
+                return
+            }
+            var acc = buffer
+            if let data { acc.append(data) }
+            if let headerEnd = acc.range(of: Data("\r\n\r\n".utf8)) {
+                let headerData = acc[..<headerEnd.lowerBound]
+                if let headerText = String(data: headerData, encoding: .utf8) {
+                    Task { await self.dispatchHTTP(headerText: headerText, conn: conn) }
+                    return
+                }
+            }
+            if isComplete || error != nil || acc.count > 32_768 {
+                conn.cancel()
+                return
+            }
+            self.readHTTPRequest(conn: conn, buffer: acc)
+        }
+    }
+
+    private func dispatchHTTP(headerText: String, conn: NWConnection) {
+        let lines = headerText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else {
+            conn.cancel()
+            return
+        }
+        let parts = requestLine.split(separator: " ")
+        guard parts.count >= 2 else {
+            conn.cancel()
+            return
+        }
+        let rawPath = String(parts[1])
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            if let colon = line.firstIndex(of: ":") {
+                let k = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let v = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                headers[k] = v
+            }
+        }
+
+        // Check WebSocket upgrade
+        if headers["upgrade"]?.lowercased() == "websocket", let wsKey = headers["sec-websocket-key"] {
+            if config.allowLAN && !isAuthorized(rawPath: rawPath, headers: headers, conn: conn) {
+                sendHTTP(conn: conn, status: "401 Unauthorized", contentType: "application/json", body: Data("{\"error\":\"Invalid pairing token\"}".utf8))
+                return
+            }
+            completeWebSocketHandshake(conn: conn, wsKey: wsKey)
+            return
+        }
+
+        // Serve Web Remote UI
+        if rawPath == "/" || rawPath.hasPrefix("/?") || rawPath == "/index.html" {
+            let body = webRemoteHTML ?? Data(Self.fallbackRemoteHTML.utf8)
+            sendHTTP(conn: conn, status: "200 OK", contentType: "text/html; charset=utf-8", body: body)
+            return
+        }
+
+        if rawPath.hasPrefix("/api/state") {
+            if config.allowLAN && !isAuthorized(rawPath: rawPath, headers: headers, conn: conn) {
+                sendHTTP(conn: conn, status: "401 Unauthorized", contentType: "application/json", body: Data("{\"error\":\"Invalid pairing token\"}".utf8))
+                return
+            }
+            let data = (try? JSONEncoder().encode(latestSnapshot)) ?? Data("{}".utf8)
+            sendHTTP(conn: conn, status: "200 OK", contentType: "application/json", body: data)
+            return
+        }
+
+        sendHTTP(conn: conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+    }
+
+    private func isAuthorized(rawPath: String, headers: [String: String], conn: NWConnection) -> Bool {
+        // Localhost connections are always authorized
+        if case .hostPort(let host, _) = conn.endpoint {
+            let hostStr = "\(host)"
+            if hostStr == "127.0.0.1" || hostStr == "::1" || hostStr == "localhost" {
+                return true
+            }
+        }
+        if let tokenHeader = headers["x-kresmusic-token"], tokenHeader == config.pairingToken {
+            return true
+        }
+        if let comps = URLComponents(string: "http://localhost\(rawPath)"),
+           let token = comps.queryItems?.first(where: { $0.name == "token" })?.value,
+           token == config.pairingToken {
+            return true
+        }
+        return false
+    }
+
+    private func sendHTTP(conn: NWConnection, status: String, contentType: String, body: Data) {
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        var payload = Data(header.utf8)
+        payload.append(body)
+        conn.send(content: payload, completion: .contentProcessed { _ in
+            conn.cancel()
+        })
+    }
+
+    private func completeWebSocketHandshake(conn: NWConnection, wsKey: String) {
+        let magic = wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        let accept = Data(Insecure.SHA1.hash(data: Data(magic.utf8))).base64EncodedString()
+        let response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n"
+
+        let id = ObjectIdentifier(conn)
+        webSockets[id] = conn
+
+        conn.send(content: Data(response.utf8), completion: .contentProcessed { [weak self] err in
+            guard let self else { return }
+            if err != nil {
+                Task { await self.removeWebSocket(id: id) }
+                return
+            }
+            Task {
+                await self.sendInitialState(to: conn)
+                self.readWebSocketFrame(conn: conn, id: id, buffer: Data())
+            }
+        })
+    }
+
+    private func sendInitialState(to conn: NWConnection) {
+        if let snap = latestSnapshot,
+           let payloadData = try? JSONEncoder().encode(snap),
+           let payloadObj = try? JSONSerialization.jsonObject(with: payloadData) {
+            sendJSON(to: conn, object: [
+                "status": 0,
+                "type": "playbackStateUpdate",
+                "message": "OK",
+                "data": payloadObj
+            ])
+        }
+        sendJSON(to: conn, object: ["status": 0, "type": "queue", "message": "OK", "data": latestQueueJSON])
+        sendJSON(to: conn, object: ["status": 0, "type": "lyrics", "message": "OK", "data": latestLyricsJSON])
+    }
+
+    private func removeWebSocket(id: ObjectIdentifier) {
+        webSockets[id]?.cancel()
+        webSockets.removeValue(forKey: id)
+    }
+
+    private nonisolated func readWebSocketFrame(conn: NWConnection, id: ObjectIdentifier, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 2, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                conn.cancel()
+                return
+            }
+            if error != nil {
+                Task { await self.removeWebSocket(id: id) }
+                return
+            }
+            var acc = buffer
+            if let data { acc.append(data) }
+
+            while acc.count >= 2 {
+                let b0 = acc[acc.startIndex]
+                let b1 = acc[acc.startIndex + 1]
+                let opcode = b0 & 0x0F
+                let isMasked = (b1 & 0x80) != 0
+                var payloadLen = Int(b1 & 0x7F)
+                var offset = 2
+
+                if payloadLen == 126 {
+                    guard acc.count >= 4 else { break }
+                    payloadLen = Int(acc[acc.startIndex + 2]) << 8 | Int(acc[acc.startIndex + 3])
+                    offset = 4
+                } else if payloadLen == 127 {
+                    guard acc.count >= 10 else { break }
+                    var len64: UInt64 = 0
+                    for i in 0..<8 {
+                        len64 = (len64 << 8) | UInt64(acc[acc.startIndex + 2 + i])
+                    }
+                    payloadLen = Int(min(len64, 1_048_576))
+                    offset = 10
+                }
+
+                let maskLen = isMasked ? 4 : 0
+                guard acc.count >= offset + maskLen + payloadLen else { break }
+
+                var payload = Data(acc[(acc.startIndex + offset + maskLen)..<(acc.startIndex + offset + maskLen + payloadLen)])
+                if isMasked {
+                    let maskStart = acc.startIndex + offset
+                    for i in 0..<payload.count {
+                        payload[i] ^= acc[maskStart + (i % 4)]
+                    }
+                }
+                acc.removeFirst(offset + maskLen + payloadLen)
+
+                if opcode == 0x8 { // Close
+                    Task { await self.removeWebSocket(id: id) }
+                    return
+                } else if opcode == 0x9 { // Ping -> Pong
+                    let pong = Self.encodeWebSocketFrame(opcode: 0xA, payload: payload)
+                    conn.send(content: pong, completion: .idempotent)
+                } else if opcode == 0x1, let text = String(data: payload, encoding: .utf8) {
+                    Task { await self.handleWebSocketText(text, conn: conn) }
+                }
+            }
+
+            if isComplete {
+                Task { await self.removeWebSocket(id: id) }
+                return
+            }
+            self.readWebSocketFrame(conn: conn, id: id, buffer: acc)
+        }
+    }
+
+    private func handleWebSocketText(_ text: String, conn: NWConnection) async {
+        guard let data = text.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let action = (json["action"] as? String)?.lowercased() else {
+            return
+        }
+
+        switch action {
+        case "play":
+            await commandHandler?(.play)
+        case "pause":
+            await commandHandler?(.pause)
+        case "playpause":
+            await commandHandler?(.playPause)
+        case "next":
+            await commandHandler?(.next)
+        case "previous":
+            await commandHandler?(.previous)
+        case "seek":
+            if let time = json["time"] as? Double {
+                await commandHandler?(.seek(time))
+            }
+        case "volume":
+            if let vol = json["volume"] as? Double {
+                await commandHandler?(.setVolume(vol))
+            }
+        case "shuffle":
+            await commandHandler?(.toggleShuffle)
+        case "repeat":
+            await commandHandler?(.cycleRepeat)
+        case "like", "toggle-like":
+            await commandHandler?(.toggleLike)
+        case "private", "toggle-private":
+            await commandHandler?(.togglePrivateSession)
+        case "rate", "playback-rate":
+            if let rate = json["rate"] as? Double {
+                await commandHandler?(.setPlaybackRate(rate))
+            }
+        case "play-queue-index":
+            if let idx = json["index"] as? Int {
+                await commandHandler?(.playQueueIndex(idx))
+            }
+        case "get-queue":
+            sendJSON(to: conn, object: ["status": 0, "type": "queue", "message": "OK", "data": latestQueueJSON])
+        case "get-lyrics":
+            sendJSON(to: conn, object: ["status": 0, "type": "lyrics", "message": "OK", "data": latestLyricsJSON])
+        case "get-currentmediaitem", "get-status":
+            sendInitialState(to: conn)
+        default:
+            break
+        }
+    }
+
+    private func broadcastJSON(_ obj: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+        let frame = Self.encodeWebSocketFrame(opcode: 0x1, payload: data)
+        for (_, conn) in webSockets {
+            conn.send(content: frame, completion: .idempotent)
+        }
+    }
+
+    private func sendJSON(to conn: NWConnection, object: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
+        let frame = Self.encodeWebSocketFrame(opcode: 0x1, payload: data)
+        conn.send(content: frame, completion: .idempotent)
+    }
+
+    private nonisolated static func encodeWebSocketFrame(opcode: UInt8, payload: Data) -> Data {
+        var frame = Data()
+        frame.append(0x80 | opcode)
+        if payload.count < 126 {
+            frame.append(UInt8(payload.count))
+        } else if payload.count < 65_536 {
+            frame.append(126)
+            frame.append(UInt8((payload.count >> 8) & 0xFF))
+            frame.append(UInt8(payload.count & 0xFF))
+        } else {
+            frame.append(127)
+            let len = UInt64(payload.count)
+            for shift in stride(from: 56, through: 0, by: -8) {
+                frame.append(UInt8((len >> shift) & 0xFF))
+            }
+        }
+        frame.append(payload)
+        return frame
+    }
+
+    private static let fallbackRemoteHTML = """
+    <!doctype html><html><body style="background:#0b0b0e;color:#fff;font-family:-apple-system,sans-serif;padding:24px;">
+    <h2>KresMusic Web Remote</h2><p>WebRemote/index.html resource not found in bundle.</p></body></html>
+    """
+}

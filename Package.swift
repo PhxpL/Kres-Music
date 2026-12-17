@@ -22,12 +22,14 @@ let package = Package(
             path: "Sources/RushCore",
             linkerSettings: [
                 .linkedFramework("AVFoundation"),
+                .linkedFramework("Accelerate"),
                 .linkedFramework("CoreMedia"),
                 .linkedFramework("MediaPlayer"),
                 .linkedFramework("Network"),
                 .linkedFramework("JavaScriptCore"),
                 .linkedFramework("Security"),
-                .linkedFramework("CryptoKit")
+                .linkedFramework("CryptoKit"),
+                .linkedFramework("UserNotifications")
             ]
         ),
         .executableTarget(
@@ -36,6 +38,9 @@ let package = Package(
             path: "Sources/Rush",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("AVKit"),
+                .linkedFramework("Carbon"),
+                .linkedFramework("CoreImage"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("WebKit")
             ]
