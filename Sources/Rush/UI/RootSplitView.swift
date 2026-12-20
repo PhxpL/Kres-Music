@@ -7,6 +7,9 @@ struct RootSplitView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @AppStorage("kres.sidebar.playlistsExpanded") private var isPlaylistsExpanded: Bool = true
+    @State private var isCompactWidth: Bool = false
+    @State private var isSidebarExpanded: Bool = true
+    @State private var userToggledSidebar: Bool = false
     @Namespace private var playerNamespace
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -14,169 +17,77 @@ struct RootSplitView: View {
 
     var body: some View {
         @Bindable var state = appState
-
-        let selectionBinding = Binding<SidebarDestination?>(
-            get: { appState.selectedDestination },
-            set: { newValue in
-                guard let newValue else { return }
-                appState.navigate(to: newValue)
-            }
-        )
+        let showExpanded = userToggledSidebar ? isSidebarExpanded : !isCompactWidth
+        let sidebarWidth: CGFloat = showExpanded ? RushTheme.sidebarWidth : 60
 
         ZStack {
             SongReactiveTranslucentBackdrop()
                 .ignoresSafeArea()
 
-            NavigationSplitView {
-                List(selection: selectionBinding) {
-                    Section("Discover") {
-                        Label("Home", systemImage: "house")
-                            .tag(SidebarDestination.home)
-                        Label("Explore", systemImage: "safari")
-                            .tag(SidebarDestination.explore)
-                        Label("Search", systemImage: "magnifyingglass")
-                            .tag(SidebarDestination.search)
-                    }
-
-                    Section("Library") {
-                        Label("Library", systemImage: "square.stack")
-                            .tag(SidebarDestination.library)
-                        Label("Liked Music", systemImage: "heart.fill")
-                            .tag(SidebarDestination.likedMusic)
-                    }
-
-                    Section {
-                        if isPlaylistsExpanded {
-                            if appState.userPlaylists.isEmpty {
-                                Label(appState.isSignedIn ? "No playlists yet" : "Sign in to sync", systemImage: "music.note.list")
-                                    .foregroundStyle(RushTheme.secondaryText)
-                            } else {
-                                ForEach(appState.orderedSidebarPlaylists) { playlist in
-                                    let pinned = appState.isPlaylistPinned(playlist.id)
-                                    HStack(spacing: 6) {
-                                        Label(playlist.title, systemImage: "music.note.list")
-                                            .lineLimit(1)
-                                        if pinned {
-                                            Spacer(minLength: 4)
-                                            Image(systemName: "pin.fill")
-                                                .font(.system(size: 9, weight: .semibold))
-                                                .foregroundStyle(appState.palette.accent)
-                                        }
-                                    }
-                                    .tag(SidebarDestination.playlist(playlist))
-                                    .contextMenu {
-                                        Button(pinned ? "Unpin Playlist" : "Pin to Top", systemImage: pinned ? "pin.slash" : "pin") {
-                                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                                appState.togglePinPlaylist(playlist)
-                                            }
-                                            RushHaptics.alignment()
-                                        }
-                                        Button("Open Playlist", systemImage: "arrow.right.circle") {
-                                            appState.openPlaylist(playlist)
-                                        }
-                                    }
-                                }
-                            }
+            HStack(spacing: 0) {
+                if !appState.isNowPlayingExpanded {
+                    collapsibleSidebar(isExpanded: showExpanded)
+                        .frame(width: sidebarWidth)
+                        .background(Color.black.opacity(reduceTransparency ? 0.55 : 0.22))
+                        .overlay(alignment: .trailing) {
+                            Rectangle()
+                                .fill(RushTheme.hairline)
+                                .frame(width: 0.5)
                         }
-                    } header: {
-                        Button {
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                isPlaylistsExpanded.toggle()
-                            }
-                            RushHaptics.alignment()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("Playlists")
-                                if !appState.userPlaylists.isEmpty {
-                                    Text("\(appState.userPlaylists.count)")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.white.opacity(0.08), in: Capsule())
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                    .rotationEffect(.degrees(isPlaylistsExpanded ? 0 : -90))
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(isPlaylistsExpanded ? "Collapse Playlists" : "Expand Playlists")
-                    }
+                        .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: showExpanded)
                 }
-                .scrollContentBackground(.hidden)
-                .navigationSplitViewColumnWidth(min: 204, ideal: RushTheme.sidebarWidth, max: 276)
-                .safeAreaInset(edge: .bottom) {
-                    sidebarAccountChrome
-                }
-            } detail: {
-                ZStack(alignment: .trailing) {
-                    Color.clear
-                        .ignoresSafeArea()
 
-                    destinationContent
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .trackpadSwipeNavigate(
-                            canGoBack: appState.canGoBack && !appState.isNowPlayingExpanded,
-                            canGoForward: appState.canGoForward && !appState.isNowPlayingExpanded,
-                            reduceMotion: reduceMotion,
-                            onBack: { appState.goBack() },
-                            onForward: { appState.goForward() }
-                        )
-
-                    if let panel = appState.sidePanel {
-                        SidePanelColumn(mode: panel) {
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                appState.sidePanel = nil
-                            }
+                detailContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if !appState.isNowPlayingExpanded {
+                            FloatingGlassPlayerBar(namespace: playerNamespace)
+                                .zIndex(15)
+                                .transition(.opacity)
                         }
-                        .frame(width: RushTheme.sidePanelWidth + 20)
-                        .zIndex(10)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if !appState.isNowPlayingExpanded {
-                        FloatingGlassPlayerBar(namespace: playerNamespace)
-                            .zIndex(15)
-                            .transition(.opacity)
+            }
+            .toolbar(appState.isNowPlayingExpanded ? .hidden : .visible, for: .windowToolbar)
+            .toolbar {
+                ToolbarItemGroup(placement: .navigation) {
+                    Button {
+                        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+                            userToggledSidebar = true
+                            isSidebarExpanded = !showExpanded
+                        }
+                        RushHaptics.alignment()
+                    } label: {
+                        Image(systemName: "sidebar.left")
                     }
-                }
-                .toolbar(appState.isNowPlayingExpanded ? .hidden : .visible, for: .windowToolbar)
-                .toolbar {
-                    ToolbarItemGroup(placement: .navigation) {
-                        Button {
-                            appState.goBack()
-                        } label: {
-                            Image(systemName: "chevron.left")
-                        }
-                        .disabled(!appState.canGoBack)
-                        .help("Back (Cmd+[)")
+                    .help(showExpanded ? "Collapse Sidebar" : "Expand Sidebar")
 
-                        Button {
-                            appState.goForward()
-                        } label: {
-                            Image(systemName: "chevron.right")
-                        }
-                        .disabled(!appState.canGoForward)
-                        .help("Forward (Cmd+])")
+                    Button {
+                        appState.goBack()
+                    } label: {
+                        Image(systemName: "chevron.left")
                     }
+                    .disabled(!appState.canGoBack)
+                    .help("Back (Cmd+[)")
 
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            appState.showAccountSwitcher.toggle()
-                        } label: {
-                            toolbarAvatarView
-                        }
-                        .help("Accounts & Channels")
-                        .popover(isPresented: $state.showAccountSwitcher) {
-                            AccountSwitcherPopover()
-                                .environment(appState)
-                        }
+                    Button {
+                        appState.goForward()
+                    } label: {
+                        Image(systemName: "chevron.right")
+                    }
+                    .disabled(!appState.canGoForward)
+                    .help("Forward (Cmd+])")
+                }
+
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        appState.showAccountSwitcher.toggle()
+                    } label: {
+                        toolbarAvatarView
+                    }
+                    .help("Accounts & Channels")
+                    .popover(isPresented: $state.showAccountSwitcher) {
+                        AccountSwitcherPopover()
+                            .environment(appState)
                     }
                 }
             }
@@ -187,6 +98,15 @@ struct RootSplitView: View {
                     .transition(.opacity)
             }
         }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width < 780
+        } action: { oldCollapsed, newCollapsed in
+            isCompactWidth = newCollapsed
+            if oldCollapsed != newCollapsed {
+                userToggledSidebar = false
+                isSidebarExpanded = !newCollapsed
+            }
+        }
         .spacebarPlayPause {
             appState.engine.togglePlayPause()
         }
@@ -195,12 +115,20 @@ struct RootSplitView: View {
                 appState.completeSignIn(accountInfo)
             }
             .environment(appState)
+            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        }
+        .sheet(isPresented: $state.showAudioLabsSheet) {
+            AudioLabsSheet()
+                .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
         }
         .sheet(isPresented: $state.showTrackInfoSheet) {
             if let track = appState.trackInfoTarget ?? appState.engine.currentTrack {
                 TrackInfoSheet(track: track)
                     .environment(appState)
                     .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                    .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
             }
         }
         .onKeyPress(.escape) {
@@ -222,6 +150,260 @@ struct RootSplitView: View {
             }
             return .ignored
         }
+    }
+
+    private var detailContent: some View {
+        ZStack(alignment: .trailing) {
+            Color.clear
+                .ignoresSafeArea()
+
+            destinationContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .trackpadSwipeNavigate(
+                    canGoBack: appState.canGoBack && !appState.isNowPlayingExpanded,
+                    canGoForward: appState.canGoForward && !appState.isNowPlayingExpanded,
+                    reduceMotion: reduceMotion,
+                    onBack: { appState.goBack() },
+                    onForward: { appState.goForward() }
+                )
+
+            if let panel = appState.sidePanel {
+                SidePanelColumn(mode: panel) {
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                        appState.sidePanel = nil
+                    }
+                }
+                .frame(maxWidth: RushTheme.sidePanelWidth + 20)
+                .zIndex(10)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func collapsibleSidebar(isExpanded: Bool) -> some View {
+        VStack(spacing: 0) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 16 : 6) {
+                    sidebarSection(title: "Discover", isExpanded: isExpanded) {
+                        sidebarNavButton(title: "Home", systemImage: "house", destination: .home, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Explore", systemImage: "safari", destination: .explore, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Search", systemImage: "magnifyingglass", destination: .search, isExpanded: isExpanded)
+                    }
+
+                    if !isExpanded {
+                        Rectangle()
+                            .fill(RushTheme.hairline)
+                            .frame(width: 28, height: 0.5)
+                            .padding(.vertical, 4)
+                    }
+
+                    sidebarSection(title: "Library", isExpanded: isExpanded) {
+                        sidebarNavButton(title: "Library", systemImage: "square.stack", destination: .library, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Liked Music", systemImage: "heart.fill", destination: .likedMusic, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Downloads", systemImage: "arrow.down.circle", destination: .downloads, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Local Library", systemImage: "folder", destination: .localLibrary, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Replay", systemImage: "chart.bar", destination: .replay, isExpanded: isExpanded)
+                    }
+
+                    if isExpanded {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Button {
+                                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                    isPlaylistsExpanded.toggle()
+                                }
+                                RushHaptics.alignment()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text("Playlists")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(RushTheme.secondaryText)
+                                    if !appState.userPlaylists.isEmpty {
+                                        Text("\(appState.userPlaylists.count)")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Color.white.opacity(0.08), in: Capsule())
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .rotationEffect(.degrees(isPlaylistsExpanded ? 0 : -90))
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(isPlaylistsExpanded ? "Collapse Playlists" : "Expand Playlists")
+
+                            if isPlaylistsExpanded {
+                                if appState.userPlaylists.isEmpty {
+                                    Label(appState.isSignedIn ? "No playlists yet" : "Sign in to sync", systemImage: "music.note.list")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(RushTheme.secondaryText)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                } else {
+                                    LazyVStack(alignment: .leading, spacing: 2) {
+                                        ForEach(appState.orderedSidebarPlaylists) { playlist in
+                                            let pinned = appState.isPlaylistPinned(playlist.id)
+                                            let selected = appState.selectedDestination == .playlist(playlist)
+                                            Button {
+                                                appState.navigate(to: .playlist(playlist))
+                                            } label: {
+                                                HStack(spacing: 8) {
+                                                    Image(systemName: "music.note.list")
+                                                        .font(.system(size: 12, weight: .medium))
+                                                        .foregroundStyle(selected ? appState.palette.accent : RushTheme.secondaryText)
+                                                        .frame(width: 18)
+                                                    Text(playlist.title)
+                                                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                                                        .foregroundStyle(selected ? .white : .white.opacity(0.84))
+                                                        .lineLimit(1)
+                                                    Spacer(minLength: 4)
+                                                    if pinned {
+                                                        Image(systemName: "pin.fill")
+                                                            .font(.system(size: 9, weight: .semibold))
+                                                            .foregroundStyle(appState.palette.accent)
+                                                    }
+                                                }
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .background(selected ? Color.white.opacity(0.11) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+                                            .contextMenu {
+                                                Button(pinned ? "Unpin Playlist" : "Pin to Top", systemImage: pinned ? "pin.slash" : "pin") {
+                                                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                                        appState.togglePinPlaylist(playlist)
+                                                    }
+                                                    RushHaptics.alignment()
+                                                }
+                                                Button("Open Playlist", systemImage: "arrow.right.circle") {
+                                                    appState.openPlaylist(playlist)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, isExpanded ? 10 : 8)
+                .padding(.vertical, 12)
+            }
+
+            Rectangle()
+                .fill(RushTheme.hairline)
+                .frame(height: 0.5)
+
+            if isExpanded {
+                sidebarAccountChrome
+            } else {
+                compactSidebarFooter
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sidebarSection<Content: View>(title: String, isExpanded: Bool, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 2 : 4) {
+            if isExpanded {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(RushTheme.secondaryText)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 2)
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: isExpanded ? .leading : .center)
+    }
+
+    @ViewBuilder
+    private func sidebarNavButton(
+        title: String,
+        systemImage: String,
+        destination: SidebarDestination,
+        isExpanded: Bool
+    ) -> some View {
+        let isSelected = appState.selectedDestination == destination
+        Button {
+            appState.navigate(to: destination)
+        } label: {
+            if isExpanded {
+                HStack(spacing: 10) {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? appState.palette.accent : .white.opacity(0.76))
+                        .frame(width: 18)
+                    Text(title)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(0.86))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    isSelected ? appState.palette.accent.opacity(0.18) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .contentShape(Rectangle())
+            } else {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? appState.palette.accent : .white.opacity(0.78))
+                    .frame(width: 38, height: 38)
+                    .background(
+                        isSelected ? appState.palette.accent.opacity(0.20) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+    }
+
+    private var compactSidebarFooter: some View {
+        VStack(spacing: 8) {
+            Button {
+                if appState.isSignedIn {
+                    appState.showAccountSwitcher.toggle()
+                } else {
+                    appState.showLoginSheet = true
+                }
+            } label: {
+                accountAvatarBadge(size: 28)
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(RushPressStyle())
+            .help(activeDisplayName)
+
+            Button {
+                openSettings()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 38, height: 38)
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(RushPressStyle())
+            .help("Settings (Cmd+,)")
+        }
+        .padding(.vertical, 10)
     }
 
     @ViewBuilder
@@ -251,9 +433,15 @@ struct RootSplitView: View {
         case .likedMusic:
             PlaylistDetailView(
                 detail: appState.likedPlaylist,
-                isLoading: appState.isLoadingPlaylist,
+                isLoading: appState.isLoadingLibrary,
                 isAlbum: false
             )
+        case .downloads:
+            DownloadsView()
+        case .localLibrary:
+            LocalLibraryView()
+        case .replay:
+            ReplayView()
         case .playlist(let summary):
             PlaylistDetailView(
                 detail: appState.activePlaylistDetail,
@@ -261,7 +449,7 @@ struct RootSplitView: View {
                 isAlbum: summary.isAlbum
             )
             .onAppear {
-                if appState.activePlaylistDetail?.id != summary.browseId {
+                if !appState.isLoadingPlaylist && appState.activePlaylistDetail?.id != summary.browseId {
                     appState.openPlaylist(summary)
                 }
             }
@@ -272,7 +460,7 @@ struct RootSplitView: View {
                 isAlbum: true
             )
             .onAppear {
-                if appState.activePlaylistDetail?.id != summary.browseId {
+                if !appState.isLoadingPlaylist && appState.activePlaylistDetail?.id != summary.browseId {
                     appState.openPlaylist(summary)
                 }
             }
@@ -282,7 +470,7 @@ struct RootSplitView: View {
                 isLoading: appState.isLoadingArtist
             )
             .onAppear {
-                if appState.activeArtistData?.summary.browseId != summary.browseId {
+                if !appState.isLoadingArtist && appState.activeArtistData?.summary.browseId != summary.browseId {
                     appState.openArtist(id: summary.browseId, name: summary.title)
                 }
             }
@@ -424,95 +612,92 @@ private struct SidePanelColumn: View {
     var body: some View {
         let panelShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         let chromeTint = appState.palette.subtleGlassTint
-        let selectedTint = appState.palette.accent.opacity(0.32)
+        let selectedTint = appState.palette.accent.opacity(0.30)
 
-        ZStack {
-            // Subtle song-color aura behind the floating glass drawer so Liquid Glass refracts song hues
-            if !reduceTransparency {
-                panelShape
-                    .fill(appState.palette.accent.opacity(0.08))
-                    .blur(radius: 24)
-                    .padding(6)
-            }
-
-            VStack(spacing: 0) {
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        // Unified Liquid Glass Segmented Switcher (Lyrics | Queue)
-                        HStack(spacing: 4) {
-                            ForEach(SidePanelMode.allCases) { tab in
-                                let selected = mode == tab
-                                Button {
-                                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                        appState.sidePanel = tab
-                                    }
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: tab == .lyrics ? "quote.bubble" : "list.bullet")
-                                            .font(.system(size: 11, weight: .semibold))
-                                        Text(tab.rawValue)
-                                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                                    }
-                                    .foregroundStyle(selected ? .white : .white.opacity(0.70))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .contentShape(Capsule())
-                                }
-                                .buttonStyle(RushPressStyle())
-                                .background {
-                                    if selected {
-                                        Color.clear
-                                            .rushChromeGlass(in: Capsule(), tint: selectedTint, reduceTransparency: reduceTransparency)
-                                            .glassEffectID("sidePanelTabThumb", in: sideTabNamespace)
-                                    }
+        VStack(spacing: 0) {
+            // Surface::Glass inner controls — zero nested .glassEffect inside the outer glass panel
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    ForEach(SidePanelMode.allCases) { tab in
+                        let selected = mode == tab
+                        Button {
+                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                appState.sidePanel = tab
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: tab == .lyrics ? "quote.bubble" : "list.bullet")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(tab.rawValue)
+                                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                            }
+                            .foregroundStyle(selected ? .white : .white.opacity(0.70))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background {
+                                if selected {
+                                    Capsule()
+                                        .fill(selectedTint)
+                                        .overlay {
+                                            Capsule().fill(Color.white.opacity(0.12))
+                                        }
+                                        .overlay {
+                                            Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.65)
+                                        }
+                                        .matchedGeometryEffect(id: "sidePanelTabThumb", in: sideTabNamespace)
                                 }
                             }
-                        }
-                        .padding(3)
-                        .rushChromeGlass(in: Capsule(), tint: chromeTint, reduceTransparency: reduceTransparency)
-
-                        Spacer()
-
-                        Button(action: onClose) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.85))
-                                .frame(width: 28, height: 28)
-                                .contentShape(Circle())
+                            .contentShape(Capsule())
                         }
                         .buttonStyle(RushPressStyle())
-                        .rushChromeGlass(in: Circle(), tint: chromeTint, interactive: true, reduceTransparency: reduceTransparency)
-                        .help("Close Panel")
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 14)
-                .padding(.bottom, 10)
-
-                RushHairline()
-                    .padding(.horizontal, 14)
-
-                Group {
-                    switch mode {
-                    case .lyrics:
-                        WordSyncedLyricsView(compact: true)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                    case .queue:
-                        QueuePanelView()
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 10)
-                    }
+                .padding(3)
+                .background(Color.white.opacity(0.08), in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(RushTheme.hairline, lineWidth: RushTheme.hairlineWidth)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                Spacer(minLength: 4)
+
+                RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Close Panel") {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                }
             }
-            .rushChromeGlass(
-                in: panelShape,
-                tint: chromeTint,
-                reduceTransparency: reduceTransparency
-            )
-            .shadow(color: .black.opacity(0.36), radius: 18, y: 8)
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+
+            RushHairline()
+                .padding(.horizontal, 14)
+
+            Group {
+                switch mode {
+                case .lyrics:
+                    WordSyncedLyricsView(compact: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                case .queue:
+                    QueuePanelView()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 10)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .rushChromeGlass(
+            in: panelShape,
+            tint: chromeTint,
+            reduceTransparency: reduceTransparency,
+            castsShadow: true
+        )
         .padding(.trailing, 16)
         .padding(.bottom, 16)
         .padding(.top, 4)

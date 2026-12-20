@@ -1,0 +1,10 @@
+[package]
+name = "kres-canvas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kres-net = { path = "../kres-net" }
+reqwest.workspace = true
+serde.workspace = true

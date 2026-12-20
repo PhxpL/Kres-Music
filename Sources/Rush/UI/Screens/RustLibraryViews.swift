@@ -1,0 +1,401 @@
+import AppKit
+import KresCoreBindings
+import SwiftUI
+
+/// Shared opaque grouped card surface for the **content layer** (per Apple Liquid Glass HIG:
+/// never put Liquid Glass on content cards).
+private struct OpaqueContentCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+        )
+    }
+}
+
+/// Virtualized opaque grouped card using `LazyVStack` so long Download / Local Library lists
+/// only materialize visible rows instead of thousands of SwiftUI views eagerly on MainActor.
+private struct LazyOpaqueContentCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+        )
+    }
+}
+
+// MARK: - Downloads View
+
+struct DownloadsView: View {
+    @Environment(AppState.self) private var appState
+    @State private var rustCore = RustCoreBridge.shared
+    @State private var downloads: [FfiDownloadRecord] = []
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Downloads")
+                            .font(RushTheme.pageTitle(26))
+                            .foregroundStyle(.white)
+                        Text("Tracks saved locally for offline playback.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+                    Spacer()
+                    Button {
+                        Task {
+                            downloads = await rustCore.listDownloadsAsync()
+                        }
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.glass)
+                }
+
+                if downloads.isEmpty {
+                    ContentUnavailableView(
+                        "No Offline Downloads",
+                        systemImage: "arrow.down.circle",
+                        description: Text("Downloaded tracks will appear here with embedded metadata and lyrics.")
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 280)
+                } else {
+                    LazyOpaqueContentCard {
+                        ForEach(downloads.indices, id: \.self) { idx in
+                            let item = downloads[idx]
+                            HStack(spacing: 12) {
+                                Image(systemName: "arrow.down.circle.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(appState.palette.accent)
+                                    .frame(width: 28)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text(subtitle(for: item))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(RushTheme.secondaryText)
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Button(role: .destructive) {
+                                    let targetId = item.trackId
+                                    Task {
+                                        await rustCore.deleteDownloadAsync(trackId: targetId)
+                                        downloads = await rustCore.listDownloadsAsync()
+                                    }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(RushTheme.destructive)
+                                .help("Remove Download")
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+
+                            if idx + 1 < downloads.count {
+                                Divider()
+                                    .opacity(0.14)
+                                    .padding(.leading, 54)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(28)
+        }
+        .task(id: appState.rustLibraryRefreshToken) {
+            downloads = await rustCore.listDownloadsAsync()
+        }
+    }
+
+    private func subtitle(for item: FfiDownloadRecord) -> String {
+        let mb = Double(item.sizeBytes) / (1024.0 * 1024.0)
+        let codec = item.codec?.uppercased() ?? "AUDIO"
+        let bitrate = item.bitrateKbps.map { " · \($0) kbps" } ?? ""
+        return "\(codec)\(bitrate) · \(String(format: "%.1f MB", mb))"
+    }
+}
+
+// MARK: - Local Library View
+
+struct LocalLibraryView: View {
+    @Environment(AppState.self) private var appState
+    @State private var rustCore = RustCoreBridge.shared
+    @State private var tracks: [FfiLocalTrack] = []
+    @State private var statusMessage: String = ""
+    @State private var isScanning: Bool = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Local Library")
+                            .font(RushTheme.pageTitle(26))
+                            .foregroundStyle(.white)
+                        Text("FLAC, ALAC, M4A, MP3, Opus, and WAV files indexed on your Mac.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+                    Spacer()
+                    Button {
+                        pickAndScanFolder()
+                    } label: {
+                        if isScanning {
+                            HStack(spacing: 6) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Scanning…")
+                            }
+                        } else {
+                            Label("Add Folder…", systemImage: "folder.badge.plus")
+                        }
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(appState.palette.accent)
+                    .disabled(isScanning)
+                }
+
+                if !statusMessage.isEmpty {
+                    Text(statusMessage)
+                        .font(.system(size: 12))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+
+                if tracks.isEmpty {
+                    ContentUnavailableView(
+                        "No Local Music Indexed",
+                        systemImage: "folder",
+                        description: Text("Add a folder like ~/Music to play your local files alongside YouTube Music.")
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 280)
+                } else {
+                    LazyOpaqueContentCard {
+                        ForEach(tracks.indices, id: \.self) { idx in
+                            let track = tracks[idx]
+                            HStack(spacing: 12) {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(appState.palette.accent)
+                                    .frame(width: 28)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(track.title)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Text(track.artist ?? "Unknown Artist")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(RushTheme.secondaryText)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                if let codec = track.codec?.uppercased() {
+                                    Text(codec)
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.white.opacity(0.76))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(Color.white.opacity(0.10), in: Capsule())
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+
+                            if idx + 1 < tracks.count {
+                                Divider()
+                                    .opacity(0.14)
+                                    .padding(.leading, 54)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(28)
+        }
+        .task(id: appState.rustLibraryRefreshToken) {
+            tracks = await rustCore.listLocalTracksAsync()
+        }
+    }
+
+    private func pickAndScanFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Index Folder"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        isScanning = true
+        statusMessage = "Scanning \(url.lastPathComponent)…"
+        let folderPath = url.path
+        let folderName = url.lastPathComponent
+        Task {
+            defer { isScanning = false }
+            do {
+                let count = try await rustCore.scanLocalFolderAsync(folderPath)
+                tracks = await rustCore.listLocalTracksAsync()
+                statusMessage = "Indexed \(count) audio file\(count == 1 ? "" : "s") from \(folderName)."
+            } catch {
+                statusMessage = "Scan failed: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+// MARK: - Replay View
+
+struct ReplayView: View {
+    @Environment(AppState.self) private var appState
+    @State private var rustCore = RustCoreBridge.shared
+    @State private var windowDays: UInt32 = 30
+    @State private var summary: FfiReplaySummary?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Replay")
+                            .font(RushTheme.pageTitle(26))
+                            .foregroundStyle(.white)
+                        Text("Your listening history stored locally on this Mac.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(RushTheme.secondaryText)
+                    }
+                    Spacer()
+                    Picker("Range", selection: $windowDays) {
+                        Text("7 days").tag(UInt32(7))
+                        Text("30 days").tag(UInt32(30))
+                        Text("All time").tag(UInt32(0))
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
+
+                if let summary, summary.totalPlays > 0 {
+                    HStack(spacing: 14) {
+                        statCard(title: "Qualified plays", value: "\(summary.totalPlays)")
+                        statCard(title: "Minutes listened", value: "\(summary.totalMinutes)")
+                        statCard(title: "Top artists", value: "\(summary.topArtists.count)")
+                    }
+
+                    if !summary.topTracks.isEmpty {
+                        Text("Top tracks")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.88))
+                        OpaqueContentCard {
+                            ForEach(Array(summary.topTracks.enumerated()), id: \.element.key) { idx, entry in
+                                replayRow(rank: idx + 1, entry: entry)
+                                if idx + 1 < summary.topTracks.count {
+                                    Divider().opacity(0.14).padding(.leading, 44)
+                                }
+                            }
+                        }
+                    }
+
+                    if !summary.topArtists.isEmpty {
+                        Text("Top artists")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.88))
+                        OpaqueContentCard {
+                            ForEach(Array(summary.topArtists.enumerated()), id: \.element.key) { idx, entry in
+                                replayRow(rank: idx + 1, entry: entry)
+                                if idx + 1 < summary.topArtists.count {
+                                    Divider().opacity(0.14).padding(.leading, 44)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    ContentUnavailableView(
+                        "No Replay Data Yet",
+                        systemImage: "chart.bar",
+                        description: Text("Listen for at least 30 seconds (with Private Session off) to build your stats.")
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 280)
+                }
+            }
+            .padding(28)
+        }
+        .task(id: "\(windowDays)-\(appState.rustLibraryRefreshToken)") {
+            summary = await rustCore.computeReplayAsync(days: windowDays, limit: 20)
+        }
+    }
+
+    private func statCard(title: String, value: String) -> some View {
+        OpaqueContentCard {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(RushTheme.secondaryText)
+                Text(value)
+                    .font(.system(size: 24, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func replayRow(rank: Int, entry: FfiReplayEntry) -> some View {
+        HStack(spacing: 12) {
+            Text("\(rank)")
+                .font(.system(size: 12, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(RushTheme.secondaryText)
+                .frame(width: 22)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let sub = entry.subtitle, !sub.isEmpty {
+                    Text(sub)
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            Text("\(entry.playCount) play\(entry.playCount == 1 ? "" : "s") · \(entry.totalMs / 60_000)m")
+                .font(.system(size: 11, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(RushTheme.secondaryText)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+}

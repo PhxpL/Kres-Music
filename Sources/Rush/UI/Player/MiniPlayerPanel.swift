@@ -28,9 +28,8 @@ final class MiniPlayerWindowController {
             return
         }
 
-        let contentView = MiniPlayerContentView()
+        let contentView = MiniPlayerRootView()
             .environment(appState)
-            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
             .preferredColorScheme(.dark)
 
         let hosting = NSHostingView(rootView: contentView)
@@ -71,6 +70,26 @@ final class MiniPlayerWindowController {
         panel?.orderOut(nil)
         appState.isMiniPlayerVisible = false
     }
+
+    func updateCompactHeight(isCompact: Bool, animated: Bool) {
+        guard let panel else { return }
+        let targetHeight: CGFloat = isCompact ? 92 : 132
+        var frame = panel.frame
+        guard abs(frame.size.height - targetHeight) > 0.5 else { return }
+        frame.size.height = targetHeight
+        panel.setFrame(frame, display: true, animate: animated)
+    }
+}
+
+/// Live-tracks `AppState` theme & accessibility environment keys inside the cached `NSPanel`.
+private struct MiniPlayerRootView: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        MiniPlayerContentView()
+            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+    }
 }
 
 private struct MiniPlayerContentView: View {
@@ -79,8 +98,6 @@ private struct MiniPlayerContentView: View {
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     @State private var isHovering = false
-    @State private var isDraggingSeek = false
-    @State private var dragPosition: TimeInterval = 0
     @State private var isCompactStrip = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -93,7 +110,7 @@ private struct MiniPlayerContentView: View {
 
         VStack(spacing: 10) {
             HStack(spacing: 12) {
-                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 12, targetSize: 112)
+                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 12, targetSize: 56)
                     .frame(width: 56, height: 56)
                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
                     .shadow(color: .black.opacity(0.32), radius: 6, y: 3)
@@ -176,9 +193,11 @@ private struct MiniPlayerContentView: View {
 
                         if isHovering {
                             RustGlassInnerButton(kind: .subtle, shape: .circle, help: isCompactStrip ? "Show Scrubber" : "Compact Strip") {
+                                let nextCompact = !isCompactStrip
                                 withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                                    isCompactStrip.toggle()
+                                    isCompactStrip = nextCompact
                                 }
+                                MiniPlayerWindowController.shared.updateCompactHeight(isCompact: nextCompact, animated: !reduceMotion)
                             } label: {
                                 Image(systemName: isCompactStrip ? "chevron.down" : "chevron.up")
                                     .font(.system(size: 10, weight: .semibold))
@@ -189,7 +208,7 @@ private struct MiniPlayerContentView: View {
 
                             RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Show Main Window") {
                                 NSApp.activate(ignoringOtherApps: true)
-                                NSApp.windows.first(where: { !($0 is NSPanel) })?.makeKeyAndOrderFront(nil)
+                                NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
                             } label: {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                                     .font(.system(size: 10, weight: .semibold))
@@ -213,42 +232,14 @@ private struct MiniPlayerContentView: View {
                 }
             }
 
-            // Droplet scrubber (collapsible into compact strip)
+            // Droplet scrubber (collapsible into compact strip, isolated from parent body on 4Hz position ticks)
             if !isCompactStrip {
-                let dur = max(1.0, engine.duration)
-                let displayedPos = isDraggingSeek ? dragPosition : engine.position
-                HStack(spacing: 8) {
-                    Text(formatTimeDuration(displayedPos))
-                        .font(.system(size: 10, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.68))
-
-                    RustGlassDropletSlider(
-                        value: Binding(
-                            get: { displayedPos },
-                            set: { dragPosition = $0 }
-                        ),
-                        range: 0...dur,
-                        scale: 0.72,
-                        accent: hasTrack ? appState.palette.accent : .white.opacity(0.7),
-                        reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                        reduceMotionOverride: appState.reduceMotionOverride,
-                        onEditingChanged: { editing in
-                            if editing {
-                                dragPosition = engine.position
-                                isDraggingSeek = true
-                            } else {
-                                engine.seek(to: dragPosition)
-                                isDraggingSeek = false
-                            }
-                        }
-                    )
-
-                    Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
-                        .font(.system(size: 10, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.68))
-                }
+                MiniPlayerScrubberRow(
+                    engine: engine,
+                    accent: hasTrack ? appState.palette.accent : .white.opacity(0.7),
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride
+                )
             }
         }
         .padding(.horizontal, 14)
@@ -279,6 +270,53 @@ private struct MiniPlayerContentView: View {
             withAnimation(reduceMotion ? .easeOut(duration: 0.14) : .snappy(duration: 0.22)) {
                 isHovering = hovering
             }
+        }
+    }
+}
+
+private struct MiniPlayerScrubberRow: View {
+    let engine: DualDeckAudioEngine
+    let accent: Color
+    let reduceTransparencyOverride: Bool
+    let reduceMotionOverride: Bool
+
+    @State private var isDraggingSeek = false
+    @State private var dragPosition: TimeInterval = 0
+
+    var body: some View {
+        let dur = max(1.0, engine.duration)
+        let displayedPos = isDraggingSeek ? dragPosition : engine.position
+        HStack(spacing: 8) {
+            Text(formatTimeDuration(displayedPos))
+                .font(.system(size: 10, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.68))
+
+            RustGlassDropletSlider(
+                value: Binding(
+                    get: { displayedPos },
+                    set: { dragPosition = $0 }
+                ),
+                range: 0...dur,
+                scale: 0.72,
+                accent: accent,
+                reduceTransparencyOverride: reduceTransparencyOverride,
+                reduceMotionOverride: reduceMotionOverride,
+                onEditingChanged: { editing in
+                    if editing {
+                        dragPosition = engine.position
+                        isDraggingSeek = true
+                    } else {
+                        engine.seek(to: dragPosition)
+                        isDraggingSeek = false
+                    }
+                }
+            )
+
+            Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
+                .font(.system(size: 10, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.68))
         }
     }
 }

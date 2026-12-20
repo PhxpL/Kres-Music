@@ -36,6 +36,8 @@ public struct ArtworkPalette: Sendable, Equatable {
 public actor ArtworkColorExtractor {
     public static let shared = ArtworkColorExtractor()
     private var cache: [URL: ArtworkPalette] = [:]
+    private var cacheOrder: [URL] = []
+    private let maxCacheEntries = 256
 
     public func palette(for url: URL?) async -> ArtworkPalette {
         guard let url else { return .default }
@@ -47,6 +49,13 @@ public actor ArtworkColorExtractor {
         }
 
         let extracted = Self.extractPalette(from: cgImage)
+        if cache[url] == nil {
+            if cacheOrder.count >= maxCacheEntries {
+                let evicted = cacheOrder.removeFirst()
+                cache.removeValue(forKey: evicted)
+            }
+            cacheOrder.append(url)
+        }
         cache[url] = extracted
         return extracted
     }
@@ -92,21 +101,19 @@ public actor ArtworkColorExtractor {
                 let r = rSum / count
                 let g = gSum / count
                 let b = bSum / count
-                let nsColor = NSColor(calibratedRed: r, green: g, blue: b, alpha: 1.0)
-                var h: CGFloat = 0, s: CGFloat = 0, br: CGFloat = 0, a: CGFloat = 0
-                nsColor.getHue(&h, saturation: &s, brightness: &br, alpha: &a)
+                let (h, s, br) = Self.rgbToHSB(r: r, g: g, b: b)
 
                 // Rich dark backdrop tones: vivid saturation, clamped brightness (0.10...0.38) so white text exceeds 4.5:1 contrast
-                let boostedSat = min(0.95, max(0.32, Double(s) * 1.38 + 0.08))
+                let boostedSat = min(0.95, max(0.32, s * 1.38 + 0.08))
                 let rowDepthFactor = row == 2 ? 0.30 : (row == 0 ? 0.44 : 0.48)
-                let darkBri = min(0.40, max(0.09, Double(br) * rowDepthFactor + 0.05))
-                gridColors.append(Color(hue: Double(h), saturation: boostedSat, brightness: darkBri))
+                let darkBri = min(0.40, max(0.09, br * rowDepthFactor + 0.05))
+                gridColors.append(Color(hue: h, saturation: boostedSat, brightness: darkBri))
 
-                let accentScore = Double(s) * (0.4 + Double(br) * 0.6)
+                let accentScore = s * (0.4 + br * 0.6)
                 let candidate = Color(
-                    hue: Double(h),
-                    saturation: min(0.92, max(0.45, Double(s) * 1.25 + 0.15)),
-                    brightness: min(0.92, max(0.68, Double(br) * 0.9 + 0.22))
+                    hue: h,
+                    saturation: min(0.92, max(0.45, s * 1.25 + 0.15)),
+                    brightness: min(0.92, max(0.68, br * 0.9 + 0.22))
                 )
                 if accentScore > bestAccent.score {
                     secondAccent = bestAccent
@@ -122,5 +129,26 @@ public actor ArtworkColorExtractor {
             secondaryAccent: secondAccent.color,
             meshColors: gridColors.count == 9 ? gridColors : ArtworkPalette.default.meshColors
         )
+    }
+
+    private static func rgbToHSB(r: Double, g: Double, b: Double) -> (h: Double, s: Double, b: Double) {
+        let maxC = max(r, max(g, b))
+        let minC = min(r, min(g, b))
+        let delta = maxC - minC
+        let brightness = maxC
+        let saturation = maxC > 0.0001 ? (delta / maxC) : 0.0
+        var hue = 0.0
+        if delta > 0.0001 {
+            if maxC == r {
+                hue = ((g - b) / delta).truncatingRemainder(dividingBy: 6.0)
+            } else if maxC == g {
+                hue = ((b - r) / delta) + 2.0
+            } else {
+                hue = ((r - g) / delta) + 4.0
+            }
+            hue /= 6.0
+            if hue < 0 { hue += 1.0 }
+        }
+        return (hue, saturation, brightness)
     }
 }

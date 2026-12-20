@@ -16,7 +16,7 @@ struct TrackInfoSheet: View {
 
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 16) {
-                ArtworkImage(url: track.highResArtworkURL, cornerRadius: 14, targetSize: 200)
+                ArtworkImage(url: track.mediumArtworkURL ?? track.highResArtworkURL, cornerRadius: 14, targetSize: 96)
                     .frame(width: 96, height: 96)
                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 14, style: .continuous), color: RushTheme.strongHairline)
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
@@ -124,6 +124,8 @@ struct TrackInfoSheet: View {
             Text(value)
                 .font(.system(size: 12, weight: .semibold, design: monospaced ? .monospaced : .default))
                 .foregroundStyle(.white.opacity(0.92))
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
                 .textSelection(.enabled)
         }
     }

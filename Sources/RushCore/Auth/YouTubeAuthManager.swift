@@ -190,6 +190,7 @@ public actor YouTubeAuthManager {
     private var activeAccountId: String?
     private var cookiesByAccountId: [String: String] = [:]
     private var cachedSession: YouTubeSession?
+    private var authGeneration: UInt64 = 0
 
     public init() {
         if let state = KeychainStore.load(PersistedAuthState.self, forAccount: Self.accountsStateKey) {
@@ -408,6 +409,7 @@ public actor YouTubeAuthManager {
             lastValidatedAt: account.lastValidatedAt
         )
 
+        authGeneration &+= 1
         accounts[accountIndex] = account
         activeAccountId = account.id
         rebuildAndPersistState()
@@ -420,6 +422,7 @@ public actor YouTubeAuthManager {
         guard let account = accounts.first(where: { $0.id == accountId }) else {
             throw YouTubeAuthError.accountNotFound(accountId)
         }
+        authGeneration &+= 1
         activeAccountId = account.id
         rebuildAndPersistState()
         await InnerTubeClient.shared.resetSessionCache()
@@ -429,6 +432,7 @@ public actor YouTubeAuthManager {
     /// Validates the active session against music.youtube.com, heals rotated personal `dataSyncId`
     /// tokens, and refreshes account metadata & brand channels from `/youtubei/v1/account/account_menu`.
     public func refreshSession() async throws -> YouTubeAccountInfo? {
+        let startGeneration = authGeneration
         guard let currentAccount = accountInfo(),
               let cookie = cookiesByAccountId[currentAccount.id],
               Self.signingSecret(from: cookie) != nil else {
@@ -530,6 +534,9 @@ public actor YouTubeAuthManager {
             lastValidatedAt: Date()
         )
 
+        guard authGeneration == startGeneration else {
+            return accountInfo()
+        }
         upsertAndActivate(account: updatedAccount, cookie: cookie)
         await InnerTubeClient.shared.adoptSessionScope(scope)
         return updatedAccount
@@ -544,6 +551,7 @@ public actor YouTubeAuthManager {
     }
 
     public func signOut(accountId: String) async {
+        authGeneration &+= 1
         accounts.removeAll { $0.id == accountId }
         cookiesByAccountId.removeValue(forKey: accountId)
         KeychainStore.delete(forAccount: Self.cookieAccountKey(for: accountId))
@@ -561,6 +569,7 @@ public actor YouTubeAuthManager {
     }
 
     public func signOutAll() async {
+        authGeneration &+= 1
         for account in accounts {
             KeychainStore.delete(forAccount: Self.cookieAccountKey(for: account.id))
         }
@@ -879,6 +888,7 @@ public actor YouTubeAuthManager {
     }
 
     private func upsertAndActivate(account: YouTubeAccountInfo, cookie: String) {
+        authGeneration &+= 1
         accounts.removeAll { $0.id == account.id }
         accounts.append(account)
         activeAccountId = account.id
@@ -1083,19 +1093,27 @@ public actor YouTubeAuthManager {
 
     private nonisolated static func findAllDictionaries(forKey key: String, in node: Any) -> [[String: Any]] {
         var results: [[String: Any]] = []
+        collectDictionaries(forKey: key, in: node, into: &results)
+        return results
+    }
+
+    private nonisolated static func collectDictionaries(
+        forKey key: String,
+        in node: Any,
+        into results: inout [[String: Any]]
+    ) {
         if let dict = node as? [String: Any] {
             if let match = dict[key] as? [String: Any] {
                 results.append(match)
             }
             for value in dict.values {
-                results.append(contentsOf: findAllDictionaries(forKey: key, in: value))
+                collectDictionaries(forKey: key, in: value, into: &results)
             }
         } else if let array = node as? [Any] {
             for item in array {
-                results.append(contentsOf: findAllDictionaries(forKey: key, in: item))
+                collectDictionaries(forKey: key, in: item, into: &results)
             }
         }
-        return results
     }
 
     private nonisolated static func findFirstString(forKey key: String, in node: Any) -> String? {

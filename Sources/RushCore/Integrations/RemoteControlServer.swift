@@ -91,7 +91,18 @@ public enum RemoteCommand: Sendable {
 public actor RemoteControlServer {
     public static let shared = RemoteControlServer()
 
+    private static let headerTerminator = Data("\r\n\r\n".utf8)
+    private static let maxWebSocketPayloadBytes = 1_048_576
+
+    private struct StateEnvelope: Encodable {
+        let status = 0
+        let type = "playbackStateUpdate"
+        let message = "OK"
+        let data: RemotePlaybackSnapshot
+    }
+
     private let queue = DispatchQueue(label: "com.kresmusic.remote-server", qos: .userInitiated)
+    private let jsonEncoder = JSONEncoder()
     private var listener: NWListener?
     private var config = RemoteControlConfig(isEnabled: false, allowLAN: false, port: 26369, pairingToken: RemoteControlServer.generateToken())
     private var webSockets: [ObjectIdentifier: NWConnection] = [:]
@@ -133,15 +144,8 @@ public actor RemoteControlServer {
     public func broadcastState(_ snapshot: RemotePlaybackSnapshot) {
         latestSnapshot = snapshot
         guard !webSockets.isEmpty else { return }
-        guard let payloadData = try? JSONEncoder().encode(snapshot),
-              let payloadObj = try? JSONSerialization.jsonObject(with: payloadData) else { return }
-        let envelope: [String: Any] = [
-            "status": 0,
-            "type": "playbackStateUpdate",
-            "message": "OK",
-            "data": payloadObj
-        ]
-        broadcastJSON(envelope)
+        guard let data = try? jsonEncoder.encode(StateEnvelope(data: snapshot)) else { return }
+        broadcastTextPayload(data)
     }
 
     public func updateQueue(_ tracks: [Track], currentIndex: Int) {
@@ -183,14 +187,15 @@ public actor RemoteControlServer {
 
         for ptr in sequence(first: firstAddr, next: { $0.pointee.ifa_next }) {
             let interface = ptr.pointee
-            let addrFamily = interface.ifa_addr.pointee.sa_family
+            guard let ifaAddr = interface.ifa_addr else { continue }
+            let addrFamily = ifaAddr.pointee.sa_family
             if addrFamily == UInt8(AF_INET) {
                 let name = String(cString: interface.ifa_name)
                 if name == "en0" || name == "en1" {
                     var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                     getnameinfo(
-                        interface.ifa_addr,
-                        socklen_t(interface.ifa_addr.pointee.sa_len),
+                        ifaAddr,
+                        socklen_t(ifaAddr.pointee.sa_len),
                         &hostname,
                         socklen_t(hostname.count),
                         nil,
@@ -262,12 +267,15 @@ public actor RemoteControlServer {
             }
             var acc = buffer
             if let data { acc.append(data) }
-            if let headerEnd = acc.range(of: Data("\r\n\r\n".utf8)) {
+            if let headerEnd = acc.range(of: Self.headerTerminator) {
                 let headerData = acc[..<headerEnd.lowerBound]
+                let leftover = headerEnd.upperBound < acc.endIndex ? Data(acc[headerEnd.upperBound...]) : Data()
                 if let headerText = String(data: headerData, encoding: .utf8) {
-                    Task { await self.dispatchHTTP(headerText: headerText, conn: conn) }
+                    Task { await self.dispatchHTTP(headerText: headerText, leftover: leftover, conn: conn) }
                     return
                 }
+                conn.cancel()
+                return
             }
             if isComplete || error != nil || acc.count > 32_768 {
                 conn.cancel()
@@ -277,7 +285,7 @@ public actor RemoteControlServer {
         }
     }
 
-    private func dispatchHTTP(headerText: String, conn: NWConnection) {
+    private func dispatchHTTP(headerText: String, leftover: Data, conn: NWConnection) {
         let lines = headerText.components(separatedBy: "\r\n")
         guard let requestLine = lines.first else {
             conn.cancel()
@@ -304,7 +312,7 @@ public actor RemoteControlServer {
                 sendHTTP(conn: conn, status: "401 Unauthorized", contentType: "application/json", body: Data("{\"error\":\"Invalid pairing token\"}".utf8))
                 return
             }
-            completeWebSocketHandshake(conn: conn, wsKey: wsKey)
+            completeWebSocketHandshake(conn: conn, wsKey: wsKey, initialBuffer: leftover)
             return
         }
 
@@ -320,7 +328,7 @@ public actor RemoteControlServer {
                 sendHTTP(conn: conn, status: "401 Unauthorized", contentType: "application/json", body: Data("{\"error\":\"Invalid pairing token\"}".utf8))
                 return
             }
-            let data = (try? JSONEncoder().encode(latestSnapshot)) ?? Data("{}".utf8)
+            let data = (try? jsonEncoder.encode(latestSnapshot)) ?? Data("{}".utf8)
             sendHTTP(conn: conn, status: "200 OK", contentType: "application/json", body: data)
             return
         }
@@ -331,8 +339,11 @@ public actor RemoteControlServer {
     private func isAuthorized(rawPath: String, headers: [String: String], conn: NWConnection) -> Bool {
         // Localhost connections are always authorized
         if case .hostPort(let host, _) = conn.endpoint {
+            if host == .ipv4(.loopback) || host == .ipv6(.loopback) {
+                return true
+            }
             let hostStr = "\(host)"
-            if hostStr == "127.0.0.1" || hostStr == "::1" || hostStr == "localhost" {
+            if hostStr == "127.0.0.1" || hostStr == "::1" || hostStr == "localhost" || hostStr == "::ffff:127.0.0.1" {
                 return true
             }
         }
@@ -356,7 +367,7 @@ public actor RemoteControlServer {
         })
     }
 
-    private func completeWebSocketHandshake(conn: NWConnection, wsKey: String) {
+    private func completeWebSocketHandshake(conn: NWConnection, wsKey: String, initialBuffer: Data) {
         let magic = wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         let accept = Data(Insecure.SHA1.hash(data: Data(magic.utf8))).base64EncodedString()
         let response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n"
@@ -372,21 +383,15 @@ public actor RemoteControlServer {
             }
             Task {
                 await self.sendInitialState(to: conn)
-                self.readWebSocketFrame(conn: conn, id: id, buffer: Data())
+                self.readWebSocketFrame(conn: conn, id: id, buffer: initialBuffer)
             }
         })
     }
 
     private func sendInitialState(to conn: NWConnection) {
         if let snap = latestSnapshot,
-           let payloadData = try? JSONEncoder().encode(snap),
-           let payloadObj = try? JSONSerialization.jsonObject(with: payloadData) {
-            sendJSON(to: conn, object: [
-                "status": 0,
-                "type": "playbackStateUpdate",
-                "message": "OK",
-                "data": payloadObj
-            ])
+           let data = try? jsonEncoder.encode(StateEnvelope(data: snap)) {
+            sendTextPayload(data, to: conn)
         }
         sendJSON(to: conn, object: ["status": 0, "type": "queue", "message": "OK", "data": latestQueueJSON])
         sendJSON(to: conn, object: ["status": 0, "type": "lyrics", "message": "OK", "data": latestLyricsJSON])
@@ -398,7 +403,7 @@ public actor RemoteControlServer {
     }
 
     private nonisolated func readWebSocketFrame(conn: NWConnection, id: ObjectIdentifier, buffer: Data) {
-        conn.receive(minimumIncompleteLength: 2, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
             guard let self else {
                 conn.cancel()
                 return
@@ -409,6 +414,10 @@ public actor RemoteControlServer {
             }
             var acc = buffer
             if let data { acc.append(data) }
+            if acc.count > Self.maxWebSocketPayloadBytes + 16 {
+                Task { await self.removeWebSocket(id: id) }
+                return
+            }
 
             while acc.count >= 2 {
                 let b0 = acc[acc.startIndex]
@@ -428,7 +437,11 @@ public actor RemoteControlServer {
                     for i in 0..<8 {
                         len64 = (len64 << 8) | UInt64(acc[acc.startIndex + 2 + i])
                     }
-                    payloadLen = Int(min(len64, 1_048_576))
+                    if len64 > UInt64(Self.maxWebSocketPayloadBytes) {
+                        Task { await self.removeWebSocket(id: id) }
+                        return
+                    }
+                    payloadLen = Int(len64)
                     offset = 10
                 }
 
@@ -443,6 +456,7 @@ public actor RemoteControlServer {
                     }
                 }
                 acc.removeFirst(offset + maskLen + payloadLen)
+                if acc.isEmpty { acc = Data() }
 
                 if opcode == 0x8 { // Close
                     Task { await self.removeWebSocket(id: id) }
@@ -482,11 +496,11 @@ public actor RemoteControlServer {
         case "previous":
             await commandHandler?(.previous)
         case "seek":
-            if let time = json["time"] as? Double {
+            if let time = Self.jsonDouble(json["time"]), time.isFinite {
                 await commandHandler?(.seek(time))
             }
         case "volume":
-            if let vol = json["volume"] as? Double {
+            if let vol = Self.jsonDouble(json["volume"]), vol.isFinite {
                 await commandHandler?(.setVolume(vol))
             }
         case "shuffle":
@@ -498,11 +512,11 @@ public actor RemoteControlServer {
         case "private", "toggle-private":
             await commandHandler?(.togglePrivateSession)
         case "rate", "playback-rate":
-            if let rate = json["rate"] as? Double {
+            if let rate = Self.jsonDouble(json["rate"]), rate.isFinite {
                 await commandHandler?(.setPlaybackRate(rate))
             }
         case "play-queue-index":
-            if let idx = json["index"] as? Int {
+            if let idx = Self.jsonInt(json["index"]) {
                 await commandHandler?(.playQueueIndex(idx))
             }
         case "get-queue":
@@ -516,18 +530,42 @@ public actor RemoteControlServer {
         }
     }
 
-    private func broadcastJSON(_ obj: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
+    private nonisolated static func jsonDouble(_ value: Any?) -> Double? {
+        if let d = value as? Double { return d }
+        if let i = value as? Int { return Double(i) }
+        return nil
+    }
+
+    private nonisolated static func jsonInt(_ value: Any?) -> Int? {
+        if let i = value as? Int { return i }
+        if let d = value as? Double, d.isFinite { return Int(d) }
+        return nil
+    }
+
+    private func broadcastTextPayload(_ data: Data) {
         let frame = Self.encodeWebSocketFrame(opcode: 0x1, payload: data)
-        for (_, conn) in webSockets {
-            conn.send(content: frame, completion: .idempotent)
+        for (id, conn) in webSockets {
+            conn.send(content: frame, completion: .contentProcessed { [weak self] error in
+                if error != nil {
+                    Task { await self?.removeWebSocket(id: id) }
+                }
+            })
         }
+    }
+
+    private func sendTextPayload(_ data: Data, to conn: NWConnection) {
+        let id = ObjectIdentifier(conn)
+        let frame = Self.encodeWebSocketFrame(opcode: 0x1, payload: data)
+        conn.send(content: frame, completion: .contentProcessed { [weak self] error in
+            if error != nil {
+                Task { await self?.removeWebSocket(id: id) }
+            }
+        })
     }
 
     private func sendJSON(to conn: NWConnection, object: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
-        let frame = Self.encodeWebSocketFrame(opcode: 0x1, payload: data)
-        conn.send(content: frame, completion: .idempotent)
+        sendTextPayload(data, to: conn)
     }
 
     private nonisolated static func encodeWebSocketFrame(opcode: UInt8, payload: Data) -> Data {

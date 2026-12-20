@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 public actor DiscordIPCClient {
     public static let shared = DiscordIPCClient()
@@ -7,50 +8,139 @@ public actor DiscordIPCClient {
     public static let defaultApplicationId = "1411019391843172514"
     private static let opHandshake: UInt32 = 0
     private static let opFrame: UInt32 = 1
-    private static let opClose: UInt32 = 2
 
-    private var fd: Int32 = -1
-    private var lastKey: String?
-    private var connectedAppId: String?
+    /// Serializes blocking POSIX AF_UNIX socket I/O off Swift's cooperative concurrency pool.
+    private final class SocketBridge: @unchecked Sendable {
+        private let ioQueue = DispatchQueue(label: "com.rush.discord.ipc", qos: .utility)
+        private let connectedFlag = OSAllocatedUnfairLock(initialState: false)
+        private var fd: Int32 = -1
+        private var connectedAppId: String?
 
-    public var isConnected: Bool {
-        fd >= 0
+        var isConnected: Bool {
+            connectedFlag.withLock { $0 }
+        }
+
+        deinit {
+            if fd >= 0 {
+                Darwin.close(fd)
+                fd = -1
+            }
+        }
+
+        func connect(applicationId: String) async -> Bool {
+            await withCheckedContinuation { continuation in
+                ioQueue.async {
+                    let ok = self.connectSync(applicationId: applicationId)
+                    continuation.resume(returning: ok)
+                }
+            }
+        }
+
+        func disconnect() async {
+            await withCheckedContinuation { continuation in
+                ioQueue.async {
+                    self.disconnectSync()
+                    continuation.resume()
+                }
+            }
+        }
+
+        func sendFrame(applicationId: String, payloadData: Data) async -> Bool {
+            await withCheckedContinuation { continuation in
+                ioQueue.async {
+                    guard self.connectSync(applicationId: applicationId) else {
+                        continuation.resume(returning: false)
+                        return
+                    }
+                    let frame = DiscordIPCClient.encodeFrame(opcode: DiscordIPCClient.opFrame, body: payloadData)
+                    if DiscordIPCClient.writeAll(fd: self.fd, data: frame) {
+                        _ = DiscordIPCClient.readFrame(fd: self.fd)
+                        continuation.resume(returning: true)
+                    } else {
+                        self.disconnectSync()
+                        continuation.resume(returning: false)
+                    }
+                }
+            }
+        }
+
+        func sendClearFrame(payloadData: Data) async {
+            await withCheckedContinuation { continuation in
+                ioQueue.async {
+                    guard self.fd >= 0 else {
+                        continuation.resume()
+                        return
+                    }
+                    let frame = DiscordIPCClient.encodeFrame(opcode: DiscordIPCClient.opFrame, body: payloadData)
+                    if !DiscordIPCClient.writeAll(fd: self.fd, data: frame) {
+                        self.disconnectSync()
+                    }
+                    continuation.resume()
+                }
+            }
+        }
+
+        private func connectSync(applicationId: String) -> Bool {
+            if fd >= 0, connectedAppId == applicationId {
+                return true
+            }
+            disconnectSync()
+
+            guard let handshakeData = try? JSONSerialization.data(withJSONObject: [
+                "v": 1,
+                "client_id": applicationId
+            ]) else {
+                return false
+            }
+            let frame = DiscordIPCClient.encodeFrame(opcode: DiscordIPCClient.opHandshake, body: handshakeData)
+
+            for path in DiscordIPCClient.candidateSocketPaths() {
+                if let socketFD = DiscordIPCClient.openUnixSocket(path: path) {
+                    if DiscordIPCClient.writeAll(fd: socketFD, data: frame),
+                       DiscordIPCClient.readFrame(fd: socketFD) != nil {
+                        self.fd = socketFD
+                        self.connectedAppId = applicationId
+                        self.connectedFlag.withLock { $0 = true }
+                        return true
+                    }
+                    Darwin.close(socketFD)
+                }
+            }
+            return false
+        }
+
+        private func disconnectSync() {
+            if fd >= 0 {
+                Darwin.close(fd)
+                fd = -1
+            }
+            connectedAppId = nil
+            connectedFlag.withLock { $0 = false }
+        }
     }
 
-    public func checkLocalDiscordAvailable(applicationId: String = DiscordIPCClient.defaultApplicationId) -> Bool {
-        if fd >= 0 { return true }
-        return connect(applicationId: applicationId)
+    private let socketBridge = SocketBridge()
+    private var lastKey: String?
+    private var lastExpectedStartMs: Int64 = 0
+
+    public var isConnected: Bool {
+        socketBridge.isConnected
+    }
+
+    public func checkLocalDiscordAvailable(applicationId: String = DiscordIPCClient.defaultApplicationId) async -> Bool {
+        if socketBridge.isConnected { return true }
+        return await connect(applicationId: applicationId)
     }
 
     @discardableResult
-    public func connect(applicationId: String = DiscordIPCClient.defaultApplicationId) -> Bool {
-        if fd >= 0, connectedAppId == applicationId {
-            return true
-        }
-        disconnect()
-
-        for path in Self.candidateSocketPaths() {
-            if let socketFD = Self.openUnixSocket(path: path) {
-                let handshake = "{\"v\":1,\"client_id\":\"\(applicationId)\"}"
-                let frame = Self.encodeFrame(opcode: Self.opHandshake, payload: handshake)
-                if Self.writeAll(fd: socketFD, data: frame), Self.readFrame(fd: socketFD) != nil {
-                    self.fd = socketFD
-                    self.connectedAppId = applicationId
-                    return true
-                }
-                Darwin.close(socketFD)
-            }
-        }
-        return false
+    public func connect(applicationId: String = DiscordIPCClient.defaultApplicationId) async -> Bool {
+        await socketBridge.connect(applicationId: applicationId)
     }
 
-    public func disconnect() {
-        if fd >= 0 {
-            Darwin.close(fd)
-            fd = -1
-        }
-        connectedAppId = nil
+    public func disconnect() async {
+        await socketBridge.disconnect()
         lastKey = nil
+        lastExpectedStartMs = 0
     }
 
     public func updatePresence(
@@ -60,20 +150,22 @@ public actor DiscordIPCClient {
         duration: TimeInterval,
         enabled: Bool,
         applicationId: String
-    ) {
+    ) async {
         guard enabled, let track, isPlaying else {
-            clearPresence()
+            await clearPresence()
             return
         }
-        let key = "\(track.id)|\(Int(duration))"
-        if key == lastKey, fd >= 0 {
-            return
-        }
-        let appId = applicationId.isEmpty ? Self.defaultApplicationId : applicationId
-        guard connect(applicationId: appId) else { return }
 
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
         let startMs = nowMs - Int64(max(0, position) * 1000.0)
+        let key = "\(track.id)|\(Int(duration))"
+        if key == lastKey,
+           socketBridge.isConnected,
+           abs(startMs - lastExpectedStartMs) <= 3000 {
+            return
+        }
+        let appId = applicationId.isEmpty ? Self.defaultApplicationId : applicationId
+
         let remainingMs = Int64(max(0, duration - position) * 1000.0)
         let endMs = nowMs + remainingMs
 
@@ -90,22 +182,22 @@ public actor DiscordIPCClient {
             "nonce": UUID().uuidString
         ]
 
-        guard let jsonData = try? JSONSerialization.data(withJSONObject: payloadDict),
-              let jsonString = String(data: jsonData, encoding: .utf8) else {
+        guard let jsonData = try? JSONSerialization.data(withJSONObject: payloadDict) else {
             return
         }
-        let frame = Self.encodeFrame(opcode: Self.opFrame, payload: jsonString)
-        if Self.writeAll(fd: fd, data: frame) {
-            _ = Self.readFrame(fd: fd)
+        if await socketBridge.sendFrame(applicationId: appId, payloadData: jsonData) {
             lastKey = key
+            lastExpectedStartMs = startMs
         } else {
-            disconnect()
+            lastKey = nil
+            lastExpectedStartMs = 0
         }
     }
 
-    public func clearPresence() {
-        guard fd >= 0 else {
+    public func clearPresence() async {
+        guard socketBridge.isConnected else {
             lastKey = nil
+            lastExpectedStartMs = 0
             return
         }
         let payloadDict: [String: Any] = [
@@ -116,18 +208,20 @@ public actor DiscordIPCClient {
             ],
             "nonce": UUID().uuidString
         ]
-        if let jsonData = try? JSONSerialization.data(withJSONObject: payloadDict),
-           let jsonString = String(data: jsonData, encoding: .utf8) {
-            let frame = Self.encodeFrame(opcode: Self.opFrame, payload: jsonString)
-            _ = Self.writeAll(fd: fd, data: frame)
+        if let jsonData = try? JSONSerialization.data(withJSONObject: payloadDict) {
+            await socketBridge.sendClearFrame(payloadData: jsonData)
         }
         lastKey = nil
+        lastExpectedStartMs = 0
     }
 
     // MARK: - Framing & Helpers
 
-    public static func encodeFrame(opcode: UInt32, payload: String) -> Data {
-        let body = Data(payload.utf8)
+    public nonisolated static func encodeFrame(opcode: UInt32, payload: String) -> Data {
+        encodeFrame(opcode: opcode, body: Data(payload.utf8))
+    }
+
+    private nonisolated static func encodeFrame(opcode: UInt32, body: Data) -> Data {
         var data = Data(capacity: 8 + body.count)
         var opLE = opcode.littleEndian
         var lenLE = UInt32(body.count).littleEndian
@@ -137,14 +231,17 @@ public actor DiscordIPCClient {
         return data
     }
 
-    public static func decodeFrameHeader(_ data: Data) -> (opcode: UInt32, length: UInt32)? {
+    public nonisolated static func decodeFrameHeader(_ data: Data) -> (opcode: UInt32, length: UInt32)? {
         guard data.count >= 8 else { return nil }
-        let op = data.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
-        let len = data.dropFirst(4).prefix(4).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
-        return (op, len)
+        return data.withUnsafeBytes { raw in
+            guard raw.count >= 8 else { return nil }
+            let op = raw.loadUnaligned(fromByteOffset: 0, as: UInt32.self).littleEndian
+            let len = raw.loadUnaligned(fromByteOffset: 4, as: UInt32.self).littleEndian
+            return (op, len)
+        }
     }
 
-    private static func buildActivityDictionary(track: Track, startMs: Int64, endMs: Int64?) -> [String: Any] {
+    private nonisolated static func buildActivityDictionary(track: Track, startMs: Int64, endMs: Int64?) -> [String: Any] {
         var timestamps: [String: Any] = ["start": startMs]
         if let endMs { timestamps["end"] = endMs }
 
@@ -172,12 +269,15 @@ public actor DiscordIPCClient {
         ]
     }
 
-    private static func candidateSocketPaths() -> [String] {
-        let roots = [
-            ProcessInfo.processInfo.environment["TMPDIR"],
-            "/tmp"
-        ].compactMap { $0?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
-            .map { "/\($0)" }
+    private nonisolated static func candidateSocketPaths() -> [String] {
+        var seenRoots = Set<String>()
+        var roots: [String] = []
+        for raw in [ProcessInfo.processInfo.environment["TMPDIR"], "/tmp"].compactMap({ $0 }) {
+            let normalized = "/" + raw.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if seenRoots.insert(normalized).inserted {
+                roots.append(normalized)
+            }
+        }
 
         var paths: [String] = []
         for root in roots {
@@ -191,9 +291,13 @@ public actor DiscordIPCClient {
         return paths
     }
 
-    private static func openUnixSocket(path: String) -> Int32? {
+    private nonisolated static func openUnixSocket(path: String) -> Int32? {
         let sock = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard sock >= 0 else { return nil }
+
+        // Prevent SIGPIPE from terminating the app if Discord closes or restarts mid-write.
+        var noSigPipe: Int32 = 1
+        setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
 
         var timeout = timeval(tv_sec: 1, tv_usec: 0)
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
@@ -228,34 +332,50 @@ public actor DiscordIPCClient {
         return nil
     }
 
-    private static func writeAll(fd: Int32, data: Data) -> Bool {
+    private nonisolated static func writeAll(fd: Int32, data: Data) -> Bool {
         data.withUnsafeBytes { rawBuf in
             guard let base = rawBuf.baseAddress else { return false }
             var offset = 0
             while offset < data.count {
                 let written = Darwin.write(fd, base.advanced(by: offset), data.count - offset)
-                if written <= 0 { return false }
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if written == 0 { return false }
                 offset += written
             }
             return true
         }
     }
 
-    private static func readFrame(fd: Int32) -> (UInt32, String)? {
-        var header = Data(count: 8)
-        let readHeader = header.withUnsafeMutableBytes { buf -> Int in
-            guard let base = buf.baseAddress else { return -1 }
-            return Darwin.read(fd, base, 8)
+    private nonisolated static func readExact(fd: Int32, count: Int) -> Data? {
+        guard count > 0 else { return Data() }
+        var buffer = Data(count: count)
+        let ok = buffer.withUnsafeMutableBytes { rawBuf -> Bool in
+            guard let base = rawBuf.baseAddress else { return false }
+            var offset = 0
+            while offset < count {
+                let n = Darwin.read(fd, base.advanced(by: offset), count - offset)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if n == 0 { return false }
+                offset += n
+            }
+            return true
         }
-        guard readHeader == 8, let (op, len) = decodeFrameHeader(header), len > 0, len < 1_048_576 else {
-            return nil
-        }
-        var body = Data(count: Int(len))
-        let readBody = body.withUnsafeMutableBytes { buf -> Int in
-            guard let base = buf.baseAddress else { return -1 }
-            return Darwin.read(fd, base, Int(len))
-        }
-        guard readBody == Int(len), let str = String(data: body, encoding: .utf8) else {
+        return ok ? buffer : nil
+    }
+
+    private nonisolated static func readFrame(fd: Int32) -> (UInt32, String)? {
+        guard let header = readExact(fd: fd, count: 8),
+              let (op, len) = decodeFrameHeader(header),
+              len > 0,
+              len < 1_048_576,
+              let body = readExact(fd: fd, count: Int(len)),
+              let str = String(data: body, encoding: .utf8) else {
             return nil
         }
         return (op, str)

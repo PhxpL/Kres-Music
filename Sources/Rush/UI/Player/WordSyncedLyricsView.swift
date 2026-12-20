@@ -1,3 +1,4 @@
+import KresCoreBindings
 import RushCore
 import SwiftUI
 
@@ -9,6 +10,12 @@ struct WordSyncedLyricsView: View {
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     @State private var isHoveringFooter = false
+    @State private var rustCore = RustCoreBridge.shared
+    @State private var isTranslating = false
+    @State private var isShowingTranslation = false
+    @State private var translatedLines: [FfiLyricLine]?
+    @State private var translationStatus: String?
+    @State private var translationTask: Task<Void, Never>?
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -21,65 +28,24 @@ struct WordSyncedLyricsView: View {
                     .controlSize(.regular)
                 Spacer()
             } else if let doc = appState.currentLyrics, !doc.lines.isEmpty {
-                TimelineView(.animation(minimumInterval: appState.engine.isPlaying ? 1.0 / 60.0 : 0.25)) { context in
-                    let posSec = appState.engine.interpolatedPosition(at: context.date) + appState.lyricsOffsetSeconds
-                    let currentMs = Int((posSec * 1000.0).rounded())
-                    let activeIndex = doc.isSynced ? Self.activeLineIndex(in: doc.lines, atMs: currentMs) : nil
-
-                    ScrollViewReader { proxy in
-                        ScrollView(showsIndicators: false) {
-                            LazyVStack(alignment: .leading, spacing: compact ? 16 : 24) {
-                                Color.clear.frame(height: compact ? 36 : 72)
-
-                                ForEach(Array(doc.lines.enumerated()), id: \.element.id) { idx, line in
-                                    let isActive = idx == activeIndex
-                                    let isPast = activeIndex != nil && idx < activeIndex!
-                                    let distance = abs(idx - (activeIndex ?? 0))
-
-                                    LyricLineRow(
-                                        line: line,
-                                        isActive: isActive,
-                                        isPast: isPast,
-                                        distance: distance,
-                                        currentMs: currentMs,
-                                        isSynced: doc.isSynced,
-                                        compact: compact,
-                                        reduceMotion: reduceMotion
-                                    )
-                                    .id(line.id)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        if doc.isSynced {
-                                            appState.engine.seek(to: Double(line.startMs) / 1000.0)
-                                            RushHaptics.alignment()
-                                        }
-                                    }
-                                }
-
-                                Color.clear.frame(height: compact ? 72 : 140)
-                            }
-                            .padding(.horizontal, compact ? 4 : 10)
-                        }
-                        // Smooth Apple Music scroll-edge dissolve so lyrics never clip sharply
-                        .mask(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0.0),
-                                    .init(color: .black, location: compact ? 0.06 : 0.08),
-                                    .init(color: .black, location: compact ? 0.89 : 0.85),
-                                    .init(color: .clear, location: 1.0)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .onChange(of: activeIndex) { _, newIdx in
-                            guard let newIdx, newIdx < doc.lines.count else { return }
-                            withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                                proxy.scrollTo(doc.lines[newIdx].id, anchor: .center)
-                            }
-                        }
+                if doc.isSynced {
+                    let isPlaying = appState.engine.isPlaying
+                    let offsetSeconds = appState.lyricsOffsetSeconds
+                    let interval: TimeInterval = doc.isWordSynced
+                        ? (reduceMotion ? 1.0 / 15.0 : 1.0 / 60.0)
+                        : (1.0 / 10.0)
+                    TimelineView(.animation(minimumInterval: interval, paused: !isPlaying)) { context in
+                        lyricsTimelineContent(doc: doc, date: context.date, offsetSeconds: offsetSeconds)
                     }
+                } else {
+                    lyricsScrollContent(doc: doc, currentMs: 0, activeIndex: nil)
+                }
+
+                if let status = translationStatus, !status.isEmpty {
+                    Text(status)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.68))
+                        .lineLimit(1)
                 }
 
                 lyricsFooter(for: doc)
@@ -91,6 +57,95 @@ struct WordSyncedLyricsView: View {
                     description: Text("No synced or plain lyrics were found for this track.")
                 )
                 Spacer()
+            }
+        }
+        .onChange(of: appState.engine.currentTrack?.id) { _, _ in
+            resetTranslationState()
+        }
+        .onChange(of: appState.currentLyrics) { _, _ in
+            resetTranslationState()
+        }
+        .onDisappear {
+            translationTask?.cancel()
+            translationTask = nil
+        }
+    }
+
+    private func resetTranslationState() {
+        translationTask?.cancel()
+        translationTask = nil
+        isTranslating = false
+        isShowingTranslation = false
+        translatedLines = nil
+        translationStatus = nil
+    }
+
+    @MainActor
+    @ViewBuilder
+    private func lyricsTimelineContent(doc: LyricDocument, date: Date, offsetSeconds: Double) -> some View {
+        let posSec = appState.engine.interpolatedPosition(at: date) + offsetSeconds
+        let currentMs = Int((posSec * 1000.0).rounded())
+        let activeIndex = Self.activeLineIndex(in: doc.lines, atMs: currentMs)
+        lyricsScrollContent(doc: doc, currentMs: currentMs, activeIndex: activeIndex)
+    }
+
+    @MainActor
+    @ViewBuilder
+    private func lyricsScrollContent(doc: LyricDocument, currentMs: Int, activeIndex: Int?) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: compact ? 16 : 24) {
+                    Color.clear.frame(height: compact ? 36 : 72)
+
+                    ForEach(doc.lines.indices, id: \.self) { idx in
+                        let line = doc.lines[idx]
+                        let isActive = idx == activeIndex
+                        let isPast = activeIndex != nil && idx < activeIndex!
+                        let distance = abs(idx - (activeIndex ?? 0))
+                        LyricLineRow(
+                            line: displayedLine(for: line, at: idx),
+                            isActive: isActive,
+                            isPast: isPast,
+                            distance: distance,
+                            activeCurrentMs: isActive ? currentMs : 0,
+                            isSynced: doc.isSynced,
+                            compact: compact,
+                            reduceMotion: reduceMotion
+                        )
+                        .id(line.id)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if doc.isSynced {
+                                appState.engine.seek(to: Double(line.startMs) / 1000.0)
+                                RushHaptics.alignment()
+                            }
+                        }
+                        .accessibilityAddTraits(doc.isSynced ? .isButton : [])
+                        .accessibilityHint(doc.isSynced ? "Seek to this line" : "")
+                    }
+
+                    Color.clear.frame(height: compact ? 72 : 140)
+                }
+                .padding(.horizontal, compact ? 4 : 10)
+            }
+            // Smooth Apple Music scroll-edge dissolve so lyrics never clip sharply
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: compact ? 0.06 : 0.08),
+                        .init(color: .black, location: compact ? 0.89 : 0.85),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .onChange(of: activeIndex) { _, newIdx in
+                guard let newIdx, newIdx < doc.lines.count else { return }
+                withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+                    proxy.scrollTo(doc.lines[newIdx].id, anchor: .center)
+                }
             }
         }
     }
@@ -120,31 +175,47 @@ struct WordSyncedLyricsView: View {
 
                     Rectangle()
                         .fill(Color.white.opacity(0.16))
-                        .frame(width: 0.75, height: 12)
-                        .padding(.leading, 2)
+                        .frame(width: 0.75, height: 14)
+                        .padding(.horizontal, 4)
 
                     RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Reload Lyrics") {
+                        isShowingTranslation = false
+                        translatedLines = nil
+                        translationStatus = nil
                         appState.refreshLyrics()
                     } label: {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.84))
-                            .frame(width: 24, height: 24)
+                            .frame(width: 28, height: 28)
                             .contentShape(Circle())
+                    }
+
+                    RustGlassInnerButton(
+                        kind: isShowingTranslation ? .filled : .subtle,
+                        shape: .circle,
+                        help: isShowingTranslation ? "Show Original Lyrics" : "Translate Lyrics"
+                    ) {
+                        toggleTranslation(for: doc)
+                    } label: {
+                        if isTranslating {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .frame(width: 28, height: 28)
+                        } else {
+                            Image(systemName: "translate")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(isShowingTranslation ? appState.palette.accent : .white.opacity(0.84))
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.leading, 11)
                 .padding(.trailing, 4)
                 .padding(.vertical, 3)
-                .rustGlassMaterial(
-                    .clear,
-                    in: Capsule(),
-                    tint: tint,
-                    interactive: false,
-                    reduceTransparency: reduceTransparency,
-                    castsShadow: false
-                )
+                .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
 
                 Spacer(minLength: 4)
 
@@ -207,14 +278,7 @@ struct WordSyncedLyricsView: View {
                     }
                     .padding(.horizontal, 4)
                     .padding(.vertical, 3)
-                    .rustGlassMaterial(
-                        .clear,
-                        in: Capsule(),
-                        tint: tint,
-                        interactive: false,
-                        reduceTransparency: reduceTransparency,
-                        castsShadow: false
-                    )
+                    .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
                 }
             }
             .padding(.horizontal, compact ? 4 : 10)
@@ -223,6 +287,80 @@ struct WordSyncedLyricsView: View {
             .animation(RustGlassTuning.snap(reduceMotion: reduceMotion), value: isHoveringFooter)
             .onHover { hovering in
                 isHoveringFooter = hovering
+            }
+        }
+    }
+
+    private func displayedLine(for line: LyricLine, at idx: Int) -> LyricLine {
+        guard isShowingTranslation,
+              let tLines = translatedLines,
+              idx < tLines.count else { return line }
+        return LyricLine(
+            id: line.id,
+            startMs: line.startMs,
+            endMs: line.endMs,
+            text: tLines[idx].text,
+            syllables: [],
+            backgroundText: line.backgroundText,
+            alignment: line.alignment
+        )
+    }
+
+    private func toggleTranslation(for doc: LyricDocument) {
+        if isShowingTranslation {
+            if reduceMotion {
+                isShowingTranslation = false
+            } else {
+                withAnimation(RustGlassTuning.snap(reduceMotion: false)) {
+                    isShowingTranslation = false
+                }
+            }
+            return
+        }
+        if translatedLines != nil {
+            if reduceMotion {
+                isShowingTranslation = true
+            } else {
+                withAnimation(RustGlassTuning.snap(reduceMotion: false)) {
+                    isShowingTranslation = true
+                }
+            }
+            return
+        }
+        guard !isTranslating else { return }
+        isTranslating = true
+        let targetLang = Locale.current.language.languageCode?.identifier ?? "en"
+        let ffiDoc = FfiLyricsDocument(
+            provider: doc.source.rawValue,
+            syncType: doc.isWordSynced ? "word" : (doc.isSynced ? "line" : "plain"),
+            lines: doc.lines.map { line in
+                FfiLyricLine(
+                    timeMs: UInt64(max(0, line.startMs)),
+                    endMs: UInt64(max(0, line.endMs)),
+                    text: line.text,
+                    isBackground: false,
+                    words: []
+                )
+            }
+        )
+        let trackId = appState.engine.currentTrack?.id
+        translationTask?.cancel()
+        translationTask = Task {
+            do {
+                if let result = try await rustCore.translateLyrics(document: ffiDoc, targetLang: targetLang),
+                   !Task.isCancelled,
+                   appState.engine.currentTrack?.id == trackId {
+                    translatedLines = result.lines
+                    isShowingTranslation = !result.alreadyInTargetLang
+                    translationStatus = result.alreadyInTargetLang ? "Already in \(targetLang)" : nil
+                }
+            } catch {
+                if !Task.isCancelled {
+                    translationStatus = error.localizedDescription
+                }
+            }
+            if !Task.isCancelled {
+                isTranslating = false
             }
         }
     }
@@ -247,12 +385,38 @@ struct WordSyncedLyricsView: View {
     }
 }
 
+private struct LyricsFooterCapsuleSurface: ViewModifier {
+    let onGlass: Bool
+    let tint: Color
+    let reduceTransparency: Bool
+
+    func body(content: Content) -> some View {
+        if onGlass {
+            content
+                .background(Color.white.opacity(reduceTransparency ? 0.14 : 0.09), in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(RushTheme.hairline, lineWidth: RushTheme.hairlineWidth)
+                }
+        } else {
+            content
+                .rustGlassMaterial(
+                    .clear,
+                    in: Capsule(),
+                    tint: tint,
+                    interactive: false,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: false
+                )
+        }
+    }
+}
+
 private struct LyricLineRow: View {
     let line: LyricLine
     let isActive: Bool
     let isPast: Bool
     let distance: Int
-    let currentMs: Int
+    let activeCurrentMs: Int
     let isSynced: Bool
     let compact: Bool
     let reduceMotion: Bool
@@ -293,14 +457,15 @@ private struct LyricLineRow: View {
                 InstrumentalDotsView(
                     startMs: line.startMs,
                     endMs: line.endMs,
-                    currentMs: currentMs,
+                    currentMs: activeCurrentMs,
                     isActive: isActive
                 )
             } else if isActive && line.isWordSynced {
                 WordSweepText(
                     syllables: line.syllables,
-                    currentMs: currentMs,
+                    currentMs: activeCurrentMs,
                     fontSize: fontSize,
+                    alignment: line.alignment,
                     reduceMotion: reduceMotion
                 )
             } else {
@@ -361,6 +526,7 @@ private struct WordSweepText: View {
     let syllables: [LyricSyllable]
     let currentMs: Int
     let fontSize: CGFloat
+    let alignment: LyricAlignment
     let reduceMotion: Bool
 
     private var words: [[LyricSyllable]] {
@@ -378,7 +544,11 @@ private struct WordSweepText: View {
     }
 
     var body: some View {
-        WrappingHStack(horizontalSpacing: 7, verticalSpacing: 4) {
+        WrappingHStack(
+            horizontalSpacing: 7,
+            verticalSpacing: 4,
+            alignment: alignment == .trailing ? .trailing : .leading
+        ) {
             ForEach(Array(words.enumerated()), id: \.offset) { _, wordSyllables in
                 HStack(spacing: 0) {
                     ForEach(wordSyllables) { syl in
@@ -418,6 +588,7 @@ private struct WordSweepText: View {
 private struct WrappingHStack: Layout {
     var horizontalSpacing: CGFloat
     var verticalSpacing: CGFloat
+    var alignment: HorizontalAlignment = .leading
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? 500
@@ -425,7 +596,7 @@ private struct WrappingHStack: Layout {
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
             if x + size.width > maxWidth && x > 0 {
                 x = 0
                 y += rowHeight + verticalSpacing
@@ -438,19 +609,38 @@ private struct WrappingHStack: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
+        let maxWidth = bounds.width
+        var rows: [[(subview: LayoutSubview, size: CGSize)]] = []
+        var currentRow: [(subview: LayoutSubview, size: CGSize)] = []
+        var rowWidth: CGFloat = 0
+
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX && x > bounds.minX {
-                x = bounds.minX
-                y += rowHeight + verticalSpacing
-                rowHeight = 0
+            let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+            let addedWidth = currentRow.isEmpty ? size.width : (horizontalSpacing + size.width)
+            if rowWidth + addedWidth > maxWidth && !currentRow.isEmpty {
+                rows.append(currentRow)
+                currentRow = [(subview, size)]
+                rowWidth = size.width
+            } else {
+                currentRow.append((subview, size))
+                rowWidth += addedWidth
             }
-            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + horizontalSpacing
-            rowHeight = max(rowHeight, size.height)
+        }
+        if !currentRow.isEmpty {
+            rows.append(currentRow)
+        }
+
+        var y = bounds.minY
+        for row in rows {
+            let totalWidth = row.reduce(CGFloat(0)) { $0 + $1.size.width }
+                + CGFloat(max(0, row.count - 1)) * horizontalSpacing
+            let rowHeight = row.reduce(CGFloat(0)) { max($0, $1.size.height) }
+            var x: CGFloat = alignment == .trailing ? max(bounds.minX, bounds.maxX - totalWidth) : bounds.minX
+            for item in row {
+                item.subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(item.size))
+                x += item.size.width + horizontalSpacing
+            }
+            y += rowHeight + verticalSpacing
         }
     }
 }

@@ -2,6 +2,55 @@ import AppKit
 import RushCore
 import SwiftUI
 
+private struct ImmersiveLayoutMetrics: Equatable, Sendable {
+    let isStacked: Bool
+    let compactChrome: Bool
+    let artSize: CGFloat
+    let columnWidth: CGFloat
+    let horizontalPadding: CGFloat
+    let columnSpacing: CGFloat
+
+    static let standard = ImmersiveLayoutMetrics(
+        isStacked: false,
+        compactChrome: false,
+        artSize: 364,
+        columnWidth: 364,
+        horizontalPadding: 48,
+        columnSpacing: 56
+    )
+
+    init(isStacked: Bool, compactChrome: Bool, artSize: CGFloat, columnWidth: CGFloat, horizontalPadding: CGFloat, columnSpacing: CGFloat) {
+        self.isStacked = isStacked
+        self.compactChrome = compactChrome
+        self.artSize = artSize
+        self.columnWidth = columnWidth
+        self.horizontalPadding = horizontalPadding
+        self.columnSpacing = columnSpacing
+    }
+
+    init(size: CGSize) {
+        let stacked = size.width < 740
+        let compactChrome = size.width < 680
+        if stacked {
+            self.isStacked = true
+            self.compactChrome = compactChrome
+            self.artSize = 72
+            self.columnWidth = max(280, size.width - 36)
+            self.horizontalPadding = 18
+            self.columnSpacing = 14
+        } else {
+            let rawArt = min(364, max(200, min(size.height - 340, (size.width - 140) * 0.38)))
+            let quantizedArt = max(200, min(364, (rawArt / 16).rounded(.down) * 16))
+            self.isStacked = false
+            self.compactChrome = compactChrome
+            self.artSize = quantizedArt
+            self.columnWidth = min(364, max(268, quantizedArt + 8))
+            self.horizontalPadding = size.width >= 1000 ? 48 : 28
+            self.columnSpacing = size.width >= 1000 ? 56 : 28
+        }
+    }
+}
+
 struct ImmersiveNowPlayingView: View {
     let namespace: Namespace.ID
     @Environment(AppState.self) private var appState
@@ -10,17 +59,18 @@ struct ImmersiveNowPlayingView: View {
 
     @Namespace private var paneNamespace
     @State private var isDraggingSeek = false
-    @State private var dragPosition: TimeInterval = 0
     @State private var showAudioPopover = false
+    @State private var showStatsPopover = false
+    @State private var canvasAssetURL: String?
+    @State private var rustCore = RustCoreBridge.shared
     @State private var dismissDragOffset: CGFloat = 0
     @State private var dismissThresholdCrossed = false
     @State private var artworkPulse = false
     @State private var isHoveringArtist = false
+    @State private var layout: ImmersiveLayoutMetrics = .standard
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
-
-    private let playerColumnWidth: CGFloat = 364
 
     var body: some View {
         @Bindable var state = appState
@@ -33,20 +83,37 @@ struct ImmersiveNowPlayingView: View {
             VStack(spacing: 0) {
                 topChromeBar(engine: engine)
 
-                // Balanced 2-column landscape layout (Apple Music macOS 26 proportions)
-                HStack(spacing: 56) {
-                    leftPlayerColumn(engine: engine)
-                        .frame(width: playerColumnWidth)
+                if layout.isStacked {
+                    VStack(spacing: 14) {
+                        compactStackedPlayerHeader(engine: engine)
+                        rightContentColumn(state: state)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .padding(.horizontal, layout.horizontalPadding)
+                    .padding(.top, 8)
+                    .padding(.bottom, 18)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    // Balanced 2-column landscape layout (Apple Music macOS 26 proportions)
+                    HStack(spacing: layout.columnSpacing) {
+                        leftPlayerColumn(engine: engine)
+                            .frame(width: layout.columnWidth)
 
-                    rightContentColumn(state: state)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        rightContentColumn(state: state)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .frame(maxWidth: 1180)
+                    .padding(.horizontal, layout.horizontalPadding)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: 1180)
-                .padding(.horizontal, 48)
-                .padding(.top, 12)
-                .padding(.bottom, 28)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .onGeometryChange(for: ImmersiveLayoutMetrics.self) { proxy in
+            ImmersiveLayoutMetrics(size: proxy.size)
+        } action: { newLayout in
+            layout = newLayout
         }
         .scaleEffect(reduceMotion ? 1.0 : max(0.92, 1.0 - (dismissDragOffset / 1600.0)))
         .offset(y: reduceMotion ? 0 : dismissDragOffset)
@@ -116,16 +183,16 @@ struct ImmersiveNowPlayingView: View {
                 )
                 .help("Minimize Player (Esc / Cmd+L)")
 
-                // Understated audio quality indicator (tapping opens Audio & Quality popover)
+                // Understated audio quality indicator (tapping opens Stats for Nerds popover)
                 if let asset = engine.currentAsset {
                     Button {
-                        showAudioPopover.toggle()
+                        showStatsPopover.toggle()
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "waveform")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(appState.palette.accent)
-                            Text("AAC · \(asset.bitrateKbps) kbps")
+                            Text(layout.compactChrome ? "\(asset.bitrateKbps)k" : "AAC · \(asset.bitrateKbps) kbps")
                                 .font(.system(size: 11, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(.white.opacity(0.84))
@@ -143,7 +210,33 @@ struct ImmersiveNowPlayingView: View {
                         reduceTransparency: reduceTransparency,
                         castsShadow: false
                     )
-                    .help("Stream: \(asset.clientName) · \(asset.bitrateKbps) kbps AAC")
+                    .popover(isPresented: $showStatsPopover, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Stats for nerds")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.primary)
+                            Divider()
+                            statRow("Source", asset.clientName)
+                            statRow("Codec", "AAC / MP4")
+                            statRow("Bitrate", "\(asset.bitrateKbps) kbps")
+                            statRow("Proxy route", rustCore.proxyProtocol == .off ? "Direct" : "\(rustCore.proxyProtocol)")
+                            if let canvasAssetURL, !reduceMotion {
+                                statRow("Canvas", canvasAssetURL.isEmpty ? "None" : "Available")
+                            }
+                        }
+                        .padding(14)
+                        .frame(width: 240)
+                    }
+                    .help("Stats for nerds · \(asset.clientName) · \(asset.bitrateKbps) kbps AAC")
+                    .task(id: engine.currentTrack?.id) {
+                        guard !reduceMotion, let track = engine.currentTrack else {
+                            canvasAssetURL = nil
+                            return
+                        }
+                        let asset = await rustCore.resolveCanvas(title: track.title, artist: track.artistDisplay)
+                        guard !Task.isCancelled else { return }
+                        canvasAssetURL = asset?.videoUrl
+                    }
                 }
 
                 Spacer()
@@ -187,6 +280,7 @@ struct ImmersiveNowPlayingView: View {
                         AudioQuickControlsPopover()
                             .environment(appState)
                             .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
                     }
                 }
                 .padding(.horizontal, 6)
@@ -254,10 +348,102 @@ struct ImmersiveNowPlayingView: View {
                 )
             }
             .frame(height: 38)
-            .padding(.horizontal, 32)
+            .padding(.horizontal, layout.compactChrome ? 18 : 32)
             .padding(.top, 36) // Clears macOS window traffic lights cleanly
             .padding(.bottom, 8)
         }
+    }
+
+    // MARK: - Compact Stacked Header (Narrow Windows < 740pt)
+
+    @ViewBuilder
+    private func compactStackedPlayerHeader(engine: DualDeckAudioEngine) -> some View {
+        let hasTrack = engine.currentTrack != nil
+
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL ?? engine.currentTrack?.highResArtworkURL, cornerRadius: 12, targetSize: 72)
+                    .frame(width: 68, height: 68)
+                    .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(engine.currentTrack?.title ?? "Not Playing")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(engine.currentTrack?.artistDisplay ?? "")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.74))
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 6) {
+                    RushHoldSeekButton(
+                        helpText: "Previous (Hold to Rewind)",
+                        onTap: { engine.previous() },
+                        onHoldStep: { engine.seekBy(-4) }
+                    ) {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .contentShape(Circle())
+                    }
+
+                    RustGlassInnerButton(
+                        kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
+                        shape: .circle,
+                        help: "Play / Pause (Space)"
+                    ) {
+                        engine.togglePlayPause()
+                    } label: {
+                        Group {
+                            if engine.isLoading {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                    }
+
+                    RushHoldSeekButton(
+                        helpText: "Next (Hold to Fast-Forward)",
+                        onTap: { engine.next() },
+                        onHoldStep: { engine.seekBy(4) }
+                    ) {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .contentShape(Circle())
+                    }
+                }
+            }
+
+            ImmersiveScrubberCluster(
+                engine: engine,
+                hasTrack: hasTrack,
+                accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
+                reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                reduceMotionOverride: appState.reduceMotionOverride,
+                isDraggingSeek: $isDraggingSeek
+            )
+        }
+        .padding(14)
+        .rustGlassMaterial(
+            .regular,
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous),
+            tint: appState.palette.subtleGlassTint,
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            castsShadow: true
+        )
     }
 
     // MARK: - Left Player Column
@@ -267,15 +453,15 @@ struct ImmersiveNowPlayingView: View {
         let chromeTint = appState.palette.subtleGlassTint
         let hasTrack = engine.currentTrack != nil
 
-        VStack(spacing: 22) {
+        VStack(spacing: layout.artSize < 260 ? 14 : 22) {
             Spacer(minLength: 0)
 
             // Hero Artwork Card (double-click to play/pause, two-finger horizontal swipe to skip)
             let poseScale: CGFloat = reduceMotion ? 1.0 : (artworkPulse ? 0.955 : (isDraggingSeek ? 0.965 : (engine.isPlaying ? 1.0 : 0.935)))
             let artShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
-            ArtworkImage(url: engine.currentTrack?.highResArtworkURL, cornerRadius: 20, targetSize: 728)
-                .frame(width: playerColumnWidth, height: playerColumnWidth)
+            ArtworkImage(url: engine.currentTrack?.highResArtworkURL, cornerRadius: 20, targetSize: layout.artSize)
+                .frame(width: layout.artSize, height: layout.artSize)
                 .overlay {
                     artShape.strokeBorder(
                         LinearGradient(
@@ -412,44 +598,15 @@ struct ImmersiveNowPlayingView: View {
                 }
             }
 
-            // Droplet Lens Scrubber with tabular elapsed / remaining
-            VStack(spacing: 5) {
-                let dur = max(1.0, engine.duration)
-                let displayedPos = isDraggingSeek ? dragPosition : engine.position
-                let remaining = max(0, engine.duration - displayedPos)
-
-                RustGlassDropletSlider(
-                    value: Binding(
-                        get: { displayedPos },
-                        set: { newVal in
-                            dragPosition = newVal
-                        }
-                    ),
-                    range: 0...dur,
-                    scale: 0.90,
-                    accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
-                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                    reduceMotionOverride: appState.reduceMotionOverride,
-                    onEditingChanged: { editing in
-                        if editing {
-                            dragPosition = engine.position
-                            isDraggingSeek = true
-                        } else {
-                            engine.seek(to: dragPosition)
-                            isDraggingSeek = false
-                        }
-                    }
-                )
-
-                HStack {
-                    Text(formatTimeDuration(displayedPos))
-                    Spacer()
-                    Text(engine.duration > 0 ? "-\(formatTimeDuration(remaining))" : "--:--")
-                }
-                .font(.system(size: 11, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.68))
-            }
+            // Droplet Lens Scrubber with tabular elapsed / remaining (isolated child view for 4Hz position ticks)
+            ImmersiveScrubberCluster(
+                engine: engine,
+                hasTrack: hasTrack,
+                accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
+                reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                reduceMotionOverride: appState.reduceMotionOverride,
+                isDraggingSeek: $isDraggingSeek
+            )
 
             // Unified Song-Tinted Liquid Glass Transport Capsule (Surface::Glass inner buttons — zero nested glass)
             GlassEffectContainer(spacing: 12) {
@@ -577,7 +734,7 @@ struct ImmersiveNowPlayingView: View {
                     .foregroundStyle(.white.opacity(0.72))
                     .frame(width: 22, height: 22)
             }
-            .frame(width: 288)
+            .frame(width: min(288, layout.columnWidth))
             .scrollWheelVolume(
                 volume: Binding(
                     get: { engine.volume },
@@ -637,5 +794,72 @@ struct ImmersiveNowPlayingView: View {
             }
         }
         .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: state.nowPlayingPane)
+    }
+
+    private func statRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Isolated scrubber child view so 4Hz `engine.position` ticks never invalidate
+/// `ImmersiveNowPlayingView`, `ArtworkMeshBackdrop` (`MeshGradient`), or the lyrics/queue pane.
+private struct ImmersiveScrubberCluster: View {
+    let engine: DualDeckAudioEngine
+    let hasTrack: Bool
+    let accent: Color
+    let reduceTransparencyOverride: Bool
+    let reduceMotionOverride: Bool
+    @Binding var isDraggingSeek: Bool
+
+    @State private var dragPosition: TimeInterval = 0
+
+    var body: some View {
+        VStack(spacing: 5) {
+            let dur = max(1.0, engine.duration)
+            let displayedPos = isDraggingSeek ? dragPosition : engine.position
+            let remaining = max(0, engine.duration - displayedPos)
+
+            RustGlassDropletSlider(
+                value: Binding(
+                    get: { displayedPos },
+                    set: { newVal in
+                        dragPosition = newVal
+                    }
+                ),
+                range: 0...dur,
+                scale: 0.90,
+                accent: accent,
+                reduceTransparencyOverride: reduceTransparencyOverride,
+                reduceMotionOverride: reduceMotionOverride,
+                onEditingChanged: { editing in
+                    if editing {
+                        dragPosition = engine.position
+                        isDraggingSeek = true
+                    } else {
+                        engine.seek(to: dragPosition)
+                        isDraggingSeek = false
+                    }
+                }
+            )
+
+            HStack {
+                Text(formatTimeDuration(displayedPos))
+                Spacer()
+                Text(engine.duration > 0 ? "-\(formatTimeDuration(remaining))" : "--:--")
+            }
+            .font(.system(size: 11, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.68))
+        }
     }
 }

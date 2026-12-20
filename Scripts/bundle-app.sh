@@ -16,6 +16,12 @@ if [ -n "${SWIFT_BUILD_EXTRA_FLAGS:-}" ]; then
     SWIFT_BUILD_FLAGS=(${SWIFT_BUILD_EXTRA_FLAGS})
 fi
 
+echo "Building Rust core (KresCoreFFI.xcframework)..."
+"$ROOT_DIR/Scripts/build-rust.sh"
+
+# Avoid stale/locked XCBuildData SQLite cache ("disk I/O error") on Command Line Tools
+rm -rf "$ROOT_DIR/.build/out/Intermediates.noindex/XCBuildData"
+
 echo "Building Rush (arm64 Release)..."
 swift build -c release --arch arm64 ${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"}
 

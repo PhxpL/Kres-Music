@@ -1,28 +1,39 @@
 import Foundation
 
 public enum LRCParser {
-    public static func parse(_ lrc: String) -> [LyricLine] {
-        let lineRegex = try! NSRegularExpression(pattern: #"^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)$"#)
-        let wordRegex = try! NSRegularExpression(pattern: #"<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>\s*([^<]*)"#)
+    private static let leadingTagRegex = try! NSRegularExpression(pattern: #"^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]"#)
+    private static let wordRegex = try! NSRegularExpression(pattern: #"<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>\s*([^<]*)"#)
 
+    public static func parse(_ lrc: String) -> [LyricLine] {
         var rawEntries: [(startMs: Int, body: String)] = []
         for rawLine in lrc.components(separatedBy: .newlines) {
-            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-            let ns = trimmed as NSString
-            if let m = lineRegex.firstMatch(in: trimmed, range: NSRange(location: 0, length: ns.length)) {
+            var remaining = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !remaining.isEmpty else { continue }
+
+            var timestamps: [Int] = []
+            while !remaining.isEmpty {
+                let ns = remaining as NSString
+                guard let m = leadingTagRegex.firstMatch(in: remaining, range: NSRange(location: 0, length: ns.length)) else {
+                    break
+                }
                 let min = Int(ns.substring(with: m.range(at: 1))) ?? 0
                 let sec = Int(ns.substring(with: m.range(at: 2))) ?? 0
                 let fracStr = m.range(at: 3).location != NSNotFound ? ns.substring(with: m.range(at: 3)) : "0"
                 let ms = parseFractionMs(fracStr)
-                let startMs = (min * 60 + sec) * 1000 + ms
-                let body = ns.substring(with: m.range(at: 4)).trimmingCharacters(in: .whitespaces)
+                timestamps.append((min * 60 + sec) * 1000 + ms)
+                remaining = ns.substring(from: m.range.length)
+            }
+
+            guard !timestamps.isEmpty else { continue }
+            let body = remaining.trimmingCharacters(in: .whitespaces)
+            for startMs in timestamps {
                 rawEntries.append((startMs, body))
             }
         }
 
         rawEntries.sort { $0.startMs < $1.startMs }
         var lines: [LyricLine] = []
+        lines.reserveCapacity(rawEntries.count)
 
         for (idx, entry) in rawEntries.enumerated() {
             let nextStart = (idx + 1 < rawEntries.count) ? rawEntries[idx + 1].startMs : (entry.startMs + 4000)

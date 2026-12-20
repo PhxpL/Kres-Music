@@ -64,7 +64,7 @@ struct TrackRowView: View {
                                 .frame(width: 44, height: 44)
                                 .rushHairlineBorder(RoundedRectangle(cornerRadius: 7, style: .continuous))
                                 .scaleEffect(isHovering && !reduceMotion ? 1.04 : 1.0)
-                                .animation(RushMotion.hover, value: isHovering)
+                                .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
 
                             if isCurrent || isHovering {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -91,11 +91,10 @@ struct TrackRowView: View {
 
                             if track.isExplicit {
                                 Text("E")
-                                    .font(.system(size: 9, weight: .bold))
+                                    .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(RushTheme.secondaryText)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                                    .frame(width: 16, height: 16)
+                                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                             }
                         }
 
@@ -118,6 +117,8 @@ struct TrackRowView: View {
                             }
                         }
                     }
+                    .frame(minWidth: 110, alignment: .leading)
+                    .layoutPriority(1)
 
                     Spacer(minLength: 12)
 
@@ -133,12 +134,14 @@ struct TrackRowView: View {
                             }
                             .buttonStyle(.plain)
                             .frame(maxWidth: 190, alignment: .trailing)
+                            .layoutPriority(0)
                         } else {
                             Text(album.name)
                                 .font(RushTheme.rowSubtitle)
                                 .foregroundStyle(RushTheme.secondaryText)
                                 .lineLimit(1)
                                 .frame(maxWidth: 190, alignment: .trailing)
+                                .layoutPriority(0)
                         }
                     }
 
@@ -178,7 +181,7 @@ struct TrackRowView: View {
             }
             .buttonStyle(RushPressStyle(pressedScale: 0.985, pressedOpacity: 0.94))
             .onHover { hovering in
-                withAnimation(RushMotion.hover) {
+                withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                     isHovering = hovering
                 }
             }
@@ -222,7 +225,7 @@ struct CompactTrackRowView: View {
                         .frame(width: 48, height: 48)
                         .rushHairlineBorder(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .scaleEffect(isHovering && !reduceMotion ? 1.04 : 1.0)
-                        .animation(RushMotion.hover, value: isHovering)
+                        .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
 
                     if isCurrent || isHovering {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -277,7 +280,7 @@ struct CompactTrackRowView: View {
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.97))
         .onHover { hovering in
-            withAnimation(RushMotion.hover) {
+            withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
             }
         }

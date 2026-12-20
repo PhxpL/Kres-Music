@@ -261,19 +261,24 @@ public struct StreamAsset: Sendable, Hashable {
 }
 
 public enum ArtworkURLHelper {
+    private static let whRegex = try! NSRegularExpression(pattern: #"=w\d+-h\d+[^/\s]*"#)
+    private static let sRegex = try! NSRegularExpression(pattern: #"=s\d+[^/\s]*"#)
+
     public static func upgrade(_ url: URL?, size: Int = 600) -> URL? {
         guard let url else { return nil }
         let s = url.absoluteString
         if s.contains("lh3.googleusercontent.com") || s.contains("yt3.ggpht.com") {
-            let pattern = #"=w\d+-h\d+[^/\s]*"#
-            if let range = s.range(of: pattern, options: .regularExpression) {
+            let fullRange = NSRange(s.startIndex..., in: s)
+            if let match = whRegex.firstMatch(in: s, range: fullRange),
+               let range = Range(match.range, in: s) {
                 var replaced = s
                 replaced.replaceSubrange(range, with: "=w\(size)-h\(size)-l90-rj")
                 return URL(string: replaced) ?? url
             }
-            if let sRange = s.range(of: #"=s\d+[^/\s]*"#, options: .regularExpression) {
+            if let match = sRegex.firstMatch(in: s, range: fullRange),
+               let range = Range(match.range, in: s) {
                 var replaced = s
-                replaced.replaceSubrange(sRange, with: "=s\(size)-c")
+                replaced.replaceSubrange(range, with: "=s\(size)-c")
                 return URL(string: replaced) ?? url
             }
         }

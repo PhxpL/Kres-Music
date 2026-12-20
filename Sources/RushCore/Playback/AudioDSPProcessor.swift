@@ -74,23 +74,37 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     /// by sweeping the combined biquad magnitude response across 20 Hz..20 kHz.
     public func computedHeadroomAttenuationDb(sampleRate: Double = 48_000) -> Double {
         guard autoHeadroomComp, isAnyProcessingActive else { return 0.0 }
-        let coeffs = AudioDSPProcessor.buildBiquadCoefficients(settings: self, sampleRate: sampleRate)
+        let safeRate = sampleRate > 0 ? sampleRate : 48_000
+        let coeffs = AudioDSPProcessor.buildBiquadCoefficients(settings: self, sampleRate: safeRate)
+        return Self.headroomAttenuationDb(settings: self, coeffs: coeffs, sampleRate: safeRate)
+    }
+
+    static func headroomAttenuationDb(
+        settings: AudioDSPSettings,
+        coeffs: [BiquadSection],
+        sampleRate: Double
+    ) -> Double {
+        guard settings.autoHeadroomComp, settings.isAnyProcessingActive else { return 0.0 }
+        let safeRate = sampleRate > 0 ? sampleRate : 48_000
         var peakLinear: Double = 1.0
 
         if !coeffs.isEmpty {
             let steps = 256
-            let minLog = log10(20.0)
-            let maxLog = log10(min(20_000.0, sampleRate * 0.48))
-            for i in 0..<steps {
-                let t = Double(i) / Double(steps - 1)
-                let freq = pow(10.0, minLog + t * (maxLog - minLog))
-                let omega = 2.0 * Double.pi * freq / sampleRate
+            let minFreq = 20.0
+            let maxFreq = max(minFreq, min(20_000.0, safeRate * 0.48))
+            let freqRatio = pow(maxFreq / minFreq, 1.0 / Double(steps - 1))
+            let omegaFactor = 2.0 * Double.pi / safeRate
+            var freq = minFreq
+            var peakMag2 = 1.0
+
+            for _ in 0..<steps {
+                let omega = freq * omegaFactor
                 let cosW = cos(omega)
                 let sinW = sin(omega)
-                let cos2W = cos(2.0 * omega)
-                let sin2W = sin(2.0 * omega)
+                let cos2W = 2.0 * cosW * cosW - 1.0
+                let sin2W = 2.0 * sinW * cosW
 
-                var mag = 1.0
+                var mag2 = 1.0
                 for c in coeffs {
                     // H(e^jw) = (b0 + b1 e^-jw + b2 e^-j2w) / (1 + a1 e^-jw + a2 e^-j2w)
                     let numRe = c.b0 + c.b1 * cosW + c.b2 * cos2W
@@ -99,16 +113,18 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
                     let denIm = -c.a1 * sinW - c.a2 * sin2W
                     let numMag2 = numRe * numRe + numIm * numIm
                     let denMag2 = max(1e-12, denRe * denRe + denIm * denIm)
-                    mag *= sqrt(numMag2 / denMag2)
+                    mag2 *= numMag2 / denMag2
                 }
-                if mag > peakLinear {
-                    peakLinear = mag
+                if mag2 > peakMag2 {
+                    peakMag2 = mag2
                 }
+                freq *= freqRatio
             }
+            peakLinear = sqrt(peakMag2)
         }
 
-        if isSpatialEnabled && spatialPreset != .off {
-            peakLinear *= spatialPreset.gainCompensationFactor
+        if settings.isSpatialEnabled && settings.spatialPreset != .off {
+            peakLinear *= settings.spatialPreset.gainCompensationFactor
         }
 
         guard peakLinear > 1.0 else { return 0.0 }
@@ -148,39 +164,75 @@ public struct BiquadSection: Sendable {
 public final class AudioDSPProcessor: @unchecked Sendable {
     public static let shared = AudioDSPProcessor()
 
-    private struct SharedState {
+    private static let maxBiquadSections = 12 // 10 ISO bands + 2 Vibrant Bass filters
+    private static let maxIRTaps = 1024
+
+    private final class WeakTap: @unchecked Sendable {
+        weak var tap: TapContext?
+        init(_ tap: TapContext) { self.tap = tap }
+    }
+
+    private struct SharedState: Sendable {
         var settings: AudioDSPSettings = AudioDSPSettings.load()
         var customIRLeft: [Float] = []
         var customIRRight: [Float] = []
         var version: UInt64 = 1
+        var irVersion: UInt64 = 0
+        var activeTaps: [WeakTap] = []
+    }
+
+    private struct ConfigSnapshot: Sendable {
+        let settings: AudioDSPSettings
+        let customIRLeft: [Float]
+        let customIRRight: [Float]
+        let version: UInt64
+        let irVersion: UInt64
     }
 
     private let stateLock = OSAllocatedUnfairLock(initialState: SharedState())
+    private let configQueue = DispatchQueue(label: "com.rush.audiodsp.config", qos: .userInitiated)
 
     private init() {
-        let initial = stateLock.withLock { $0.settings }
-        if let path = initial.customIRPath {
-            loadCustomIR(fromPath: path)
+        let initialPath = stateLock.withLock { $0.settings.customIRPath }
+        if let path = initialPath {
+            configQueue.async { [weak self] in
+                self?.loadCustomIRInternal(fromPath: path, expectedPath: path)
+            }
         }
     }
 
     public func updateSettings(_ newSettings: AudioDSPSettings) {
-        let previousPath = stateLock.withLock { state -> String? in
+        let transition = stateLock.withLock { state -> (changed: Bool, version: UInt64, previousPath: String?) in
+            guard state.settings != newSettings else {
+                return (false, state.version, state.settings.customIRPath)
+            }
             let oldPath = state.settings.customIRPath
             state.settings = newSettings
             state.version &+= 1
-            return oldPath
+            if newSettings.customIRPath == nil && oldPath != nil {
+                state.customIRLeft = []
+                state.customIRRight = []
+                state.irVersion &+= 1
+            }
+            return (true, state.version, oldPath)
         }
-        newSettings.save()
-        if newSettings.customIRPath != previousPath {
-            if let path = newSettings.customIRPath {
-                loadCustomIR(fromPath: path)
+        guard transition.changed else { return }
+
+        let targetVersion = transition.version
+        let pathChanged = newSettings.customIRPath != transition.previousPath
+        let newPath = newSettings.customIRPath
+
+        configQueue.async { [weak self] in
+            guard let self else { return }
+            // Coalesce disk persistence: only write if no newer settings arrived while queued.
+            let latestVersion = self.stateLock.withLock { $0.version }
+            if latestVersion == targetVersion {
+                newSettings.save()
+            }
+            if pathChanged, let path = newPath {
+                self.loadCustomIRInternal(fromPath: path, expectedPath: path)
             } else {
-                stateLock.withLock { state in
-                    state.customIRLeft = []
-                    state.customIRRight = []
-                    state.version &+= 1
-                }
+                self.compileAndPublishToActiveTaps()
             }
         }
     }
@@ -190,11 +242,16 @@ public final class AudioDSPProcessor: @unchecked Sendable {
     }
 
     public func loadCustomIR(fromPath path: String) {
+        loadCustomIRInternal(fromPath: path, expectedPath: nil)
+    }
+
+    private func loadCustomIRInternal(fromPath path: String, expectedPath: String?) {
         let url = URL(fileURLWithPath: path)
-        guard let file = try? AVAudioFile(forReading: url) else { return }
-        let maxFrames = min(AVAudioFrameCount(file.length), 16_384) // cap ~340ms at 48kHz for real-time safety
+        guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return }
+        let maxFrames = AVAudioFrameCount(min(file.length, 16_384)) // cap ~340ms at 48kHz for real-time safety
+        let channelCount = max(1, min(file.fileFormat.channelCount, 2))
         guard maxFrames > 0,
-              let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: file.fileFormat.sampleRate, channels: min(file.fileFormat.channelCount, 2), interleaved: false),
+              let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: file.fileFormat.sampleRate, channels: channelCount, interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: maxFrames) else { return }
 
         do {
@@ -210,34 +267,156 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             ? Array(UnsafeBufferPointer(start: channelData[1], count: count))
             : left
 
-        // Normalize IR energy so arbitrary .wav files don't blow out volume
-        var sumSq: Float = 0
-        vDSP_svesq(left, 1, &sumSq, vDSP_Length(count))
-        let rms = sqrt(max(sumSq, 1e-6))
+        // Normalize IR energy across both channels so arbitrary .wav files preserve stereo balance without clipping
+        var sumSqL: Float = 0
+        var sumSqR: Float = 0
+        vDSP_svesq(left, 1, &sumSqL, vDSP_Length(count))
+        vDSP_svesq(right, 1, &sumSqR, vDSP_Length(count))
+        let rms = sqrt(max(max(sumSqL, sumSqR), 1e-6))
         var scale = min(1.0, 0.85 / rms)
         vDSP_vsmul(left, 1, &scale, &left, 1, vDSP_Length(count))
         vDSP_vsmul(right, 1, &scale, &right, 1, vDSP_Length(count))
 
         let finalLeft = left
         let finalRight = right
-        stateLock.withLock { state in
+        let applied = stateLock.withLock { state -> Bool in
+            if let expectedPath, state.settings.customIRPath != expectedPath {
+                return false
+            }
             state.customIRLeft = finalLeft
             state.customIRRight = finalRight
+            state.irVersion &+= 1
             state.version &+= 1
+            return true
         }
+        if applied {
+            compileAndPublishToActiveTaps()
+        }
+    }
+
+    private func registerTapAndSnapshot(_ tap: TapContext) -> ConfigSnapshot {
+        stateLock.withLock { state in
+            state.activeTaps.removeAll { $0.tap == nil || $0.tap === tap }
+            state.activeTaps.append(WeakTap(tap))
+            return ConfigSnapshot(
+                settings: state.settings,
+                customIRLeft: state.customIRLeft,
+                customIRRight: state.customIRRight,
+                version: state.version,
+                irVersion: state.irVersion
+            )
+        }
+    }
+
+    private func unregisterTap(_ tap: TapContext) {
+        stateLock.withLock { state in
+            state.activeTaps.removeAll { $0.tap == nil || $0.tap === tap }
+        }
+    }
+
+    private func compileAndPublishToActiveTaps() {
+        let (snapshot, taps) = stateLock.withLock { state -> (ConfigSnapshot, [TapContext]) in
+            state.activeTaps.removeAll { $0.tap == nil }
+            let live = state.activeTaps.compactMap(\.tap)
+            let snap = ConfigSnapshot(
+                settings: state.settings,
+                customIRLeft: state.customIRLeft,
+                customIRRight: state.customIRRight,
+                version: state.version,
+                irVersion: state.irVersion
+            )
+            return (snap, live)
+        }
+        guard !taps.isEmpty else { return }
+        for tap in taps {
+            let sr = tap.configuredSampleRate
+            let compiled = Self.compileConfig(snapshot: snapshot, sampleRate: sr)
+            tap.publishConfig(compiled)
+        }
+    }
+
+    private static func compileConfig(snapshot: ConfigSnapshot, sampleRate: Double) -> CompiledTapConfig {
+        let settings = snapshot.settings
+        let safeRate = sampleRate > 0 ? sampleRate : 48_000
+        let (sections, sectionMask) = buildBiquadCoefficientsWithMask(settings: settings, sampleRate: safeRate)
+
+        var setup: vDSP_biquad_Setup?
+        if !sections.isEmpty {
+            var packed: [Double] = []
+            packed.reserveCapacity(sections.count * 5)
+            for s in sections {
+                packed.append(s.b0)
+                packed.append(s.b1)
+                packed.append(s.b2)
+                packed.append(s.a1)
+                packed.append(s.a2)
+            }
+            setup = vDSP_biquad_CreateSetup(packed, vDSP_Length(sections.count))
+        }
+
+        let headroomDb = AudioDSPSettings.headroomAttenuationDb(
+            settings: settings,
+            coeffs: sections,
+            sampleRate: safeRate
+        )
+        let targetGainLinear = Float(pow(10.0, headroomDb / 20.0))
+
+        let irCount = min(snapshot.customIRLeft.count, min(snapshot.customIRRight.count, maxIRTaps))
+        let irLBuf: UnsafeMutableBufferPointer<Float>
+        let irRBuf: UnsafeMutableBufferPointer<Float>
+        if irCount > 0 {
+            irLBuf = UnsafeMutableBufferPointer<Float>.allocate(capacity: irCount)
+            irRBuf = UnsafeMutableBufferPointer<Float>.allocate(capacity: irCount)
+            snapshot.customIRLeft.withUnsafeBufferPointer { src in
+                if let srcBase = src.baseAddress, let dstBase = irLBuf.baseAddress {
+                    dstBase.initialize(from: srcBase, count: irCount)
+                }
+            }
+            snapshot.customIRRight.withUnsafeBufferPointer { src in
+                if let srcBase = src.baseAddress, let dstBase = irRBuf.baseAddress {
+                    dstBase.initialize(from: srcBase, count: irCount)
+                }
+            }
+        } else {
+            irLBuf = UnsafeMutableBufferPointer(start: nil, count: 0)
+            irRBuf = UnsafeMutableBufferPointer(start: nil, count: 0)
+        }
+
+        return CompiledTapConfig(
+            version: snapshot.version,
+            irVersion: snapshot.irVersion,
+            isAnyProcessingActive: settings.isAnyProcessingActive,
+            isSpatialEnabled: settings.isSpatialEnabled,
+            spatialPreset: settings.spatialPreset,
+            targetGainLinear: targetGainLinear,
+            biquadSetup: setup,
+            sectionMask: sectionMask,
+            customIRL: irLBuf,
+            customIRR: irRBuf
+        )
     }
 
     // MARK: - Biquad Coefficient Design (Audio EQ Cookbook)
 
     public static func buildBiquadCoefficients(settings: AudioDSPSettings, sampleRate: Double) -> [BiquadSection] {
-        guard settings.isEQEnabled else { return [] }
+        buildBiquadCoefficientsWithMask(settings: settings, sampleRate: sampleRate).sections
+    }
+
+    private static func buildBiquadCoefficientsWithMask(
+        settings: AudioDSPSettings,
+        sampleRate: Double
+    ) -> (sections: [BiquadSection], mask: UInt16) {
+        guard settings.isEQEnabled, sampleRate > 0 else { return ([], 0) }
         var sections: [BiquadSection] = []
+        sections.reserveCapacity(maxBiquadSections)
+        var mask: UInt16 = 0
 
         // 10 ISO peaking bands
         for (idx, freq) in AudioDSPSettings.bandFrequencies.enumerated() {
             let gainDb = idx < settings.bandGains.count ? settings.bandGains[idx] : 0.0
             guard abs(gainDb) > 0.05, freq < sampleRate * 0.45 else { continue }
             sections.append(peakingEQ(frequency: freq, q: 1.414, gainDb: gainDb, sampleRate: sampleRate))
+            mask |= (1 << idx)
         }
 
         // Cider-inspired Vibrant Bass (warm sub + punchy mid-bass shaping)
@@ -245,9 +424,10 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             let factor = settings.vibrantBass / 10.0
             sections.append(lowShelfEQ(frequency: 58.0, q: 0.72, gainDb: 5.5 * factor, sampleRate: sampleRate))
             sections.append(peakingEQ(frequency: 112.0, q: 1.25, gainDb: 2.8 * factor, sampleRate: sampleRate))
+            mask |= (1 << 10) | (1 << 11)
         }
 
-        return sections
+        return (sections, mask)
     }
 
     private static func peakingEQ(frequency: Double, q: Double, gainDb: Double, sampleRate: Double) -> BiquadSection {
@@ -304,7 +484,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             },
             prepare: { tap, maxFrames, processingFormat in
                 let ctx = Unmanaged<TapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
-                ctx.prepare(sampleRate: processingFormat.pointee.mSampleRate, channels: Int(processingFormat.pointee.mChannelsPerFrame), maxFrames: Int(maxFrames))
+                ctx.prepare(format: processingFormat.pointee, maxFrames: Int(maxFrames))
             },
             unprepare: { tap in
                 let ctx = Unmanaged<TapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
@@ -338,158 +518,328 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         return mix
     }
 
-    // MARK: - Per-Tap Real-Time DSP Context
+    // MARK: - Precompiled Immutable DSP Config (Built Off-RT, Destroyed Off-RT)
 
-    private final class TapContext {
-        let processor: AudioDSPProcessor
-        var sampleRate: Double = 48_000
-        var channels: Int = 2
-        var lastVersion: UInt64 = 0
+    private final class CompiledTapConfig: @unchecked Sendable {
+        let version: UInt64
+        let irVersion: UInt64
+        let isAnyProcessingActive: Bool
+        let isSpatialEnabled: Bool
+        let spatialPreset: SpatialPreset
+        let targetGainLinear: Float
+        let biquadSetup: vDSP_biquad_Setup?
+        let sectionMask: UInt16
+        let customIRL: UnsafeMutableBufferPointer<Float>
+        let customIRR: UnsafeMutableBufferPointer<Float>
 
-        var settings = AudioDSPSettings()
-        var biquadSetup: vDSP_biquad_Setup?
-        var delayBuffers: [[Float]] = []
-        var currentGainLinear: Float = 1.0
-        var targetGainLinear: Float = 1.0
-
-        // Short circular delay lines for algorithmic Spatial early reflections
-        var reverbDelayL: [Float] = []
-        var reverbDelayR: [Float] = []
-        var reverbWriteIdx: Int = 0
-
-        // Custom IR ring buffer (short time-domain FIR up to 2048 taps for glitch-free real-time tap)
-        var customIRL: [Float] = []
-        var customIRR: [Float] = []
-        var firHistoryL: [Float] = []
-        var firHistoryR: [Float] = []
-
-        init(processor: AudioDSPProcessor) {
-            self.processor = processor
+        init(
+            version: UInt64,
+            irVersion: UInt64,
+            isAnyProcessingActive: Bool,
+            isSpatialEnabled: Bool,
+            spatialPreset: SpatialPreset,
+            targetGainLinear: Float,
+            biquadSetup: vDSP_biquad_Setup?,
+            sectionMask: UInt16,
+            customIRL: UnsafeMutableBufferPointer<Float>,
+            customIRR: UnsafeMutableBufferPointer<Float>
+        ) {
+            self.version = version
+            self.irVersion = irVersion
+            self.isAnyProcessingActive = isAnyProcessingActive
+            self.isSpatialEnabled = isSpatialEnabled
+            self.spatialPreset = spatialPreset
+            self.targetGainLinear = targetGainLinear
+            self.biquadSetup = biquadSetup
+            self.sectionMask = sectionMask
+            self.customIRL = customIRL
+            self.customIRR = customIRR
         }
 
         deinit {
             if let setup = biquadSetup {
                 vDSP_biquad_DestroySetup(setup)
             }
+            if customIRL.baseAddress != nil {
+                customIRL.deinitialize()
+                customIRL.deallocate()
+            }
+            if customIRR.baseAddress != nil {
+                customIRR.deinitialize()
+                customIRR.deallocate()
+            }
+        }
+    }
+
+    // MARK: - Per-Tap Real-Time DSP Context (Zero-Allocation, Non-Blocking RT Callback)
+
+    private final class TapContext: @unchecked Sendable {
+        private static let delayStride = 2 * AudioDSPProcessor.maxBiquadSections + 2
+
+        private struct Mailbox: Sendable {
+            var pending: CompiledTapConfig?
+            var retired: CompiledTapConfig?
+            var sampleRate: Double = 48_000
         }
 
-        func prepare(sampleRate: Double, channels: Int, maxFrames: Int) {
-            self.sampleRate = sampleRate > 0 ? sampleRate : 48_000
-            self.channels = max(1, channels)
-            let delayCapacity = Int(self.sampleRate * 0.08) // 80ms stereo early-reflection buffer
-            self.reverbDelayL = Array(repeating: 0, count: delayCapacity)
-            self.reverbDelayR = Array(repeating: 0, count: delayCapacity)
-            self.reverbWriteIdx = 0
-            self.lastVersion = 0
-            refreshIfNeeded()
+        let processor: AudioDSPProcessor
+        private let mailbox = OSAllocatedUnfairLock(initialState: Mailbox())
+
+        // RT-thread-owned state (only touched in prepare/process/unprepare, serialized by MediaToolbox)
+        private var sampleRate: Double = 48_000
+        private var channels: Int = 2
+        private var isSupportedFormat: Bool = true
+        private var activeConfig: CompiledTapConfig?
+        private var activeSectionMask: UInt16 = 0
+        private var activeIRVersion: UInt64 = 0
+        private var currentGainLinear: Float = 1.0
+
+        // Pre-allocated contiguous biquad delay memory (channels * delayStride)
+        private var delayMem = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
+
+        // Pre-allocated circular delay lines for algorithmic Spatial early reflections
+        private var reverbDelayL = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
+        private var reverbDelayR = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
+        private var reverbWriteIdx: Int = 0
+
+        // Pre-allocated overlap-save scratch buffers for zero-allocation custom IR convolution
+        private var scratchFrameCapacity: Int = 0
+        private var firScratchL = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
+        private var firScratchR = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
+        private var firOutL = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
+        private var firOutR = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
+
+        var configuredSampleRate: Double {
+            mailbox.withLock { $0.sampleRate }
+        }
+
+        init(processor: AudioDSPProcessor) {
+            self.processor = processor
+        }
+
+        deinit {
+            unprepare()
+        }
+
+        /// Called from non-RT `configQueue` to deliver a precompiled config and dispose any retired config off-RT.
+        func publishConfig(_ config: CompiledTapConfig) {
+            let garbage = mailbox.withLock { box -> (CompiledTapConfig?, CompiledTapConfig?) in
+                let oldPending = box.pending
+                let oldRetired = box.retired
+                box.pending = config
+                box.retired = nil
+                return (oldPending, oldRetired)
+            }
+            // Explicit release of old configs happens here on configQueue, never on the RT audio thread.
+            _ = garbage
+        }
+
+        func prepare(format: AudioStreamBasicDescription, maxFrames: Int) {
+            releaseBuffers()
+
+            let resolvedRate = format.mSampleRate > 0 ? format.mSampleRate : 48_000
+            let resolvedChannels = max(1, Int(format.mChannelsPerFrame))
+            let isLinearPCM = format.mFormatID == kAudioFormatLinearPCM
+            let isFloat32 = (format.mFormatFlags & kAudioFormatFlagIsFloat) != 0 && format.mBitsPerChannel == 32
+            let isNonInterleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+
+            self.sampleRate = resolvedRate
+            self.channels = resolvedChannels
+            self.isSupportedFormat = isLinearPCM && isFloat32 && (isNonInterleaved || resolvedChannels == 1)
+            mailbox.withLock { $0.sampleRate = resolvedRate }
+
+            // Allocate all RT buffers once on the non-RT prepare thread
+            let delayCount = resolvedChannels * Self.delayStride
+            delayMem = Self.allocateZeroed(count: delayCount)
+
+            let reverbCap = max(1, Int(resolvedRate * 0.08)) // 80ms stereo early-reflection buffer
+            reverbDelayL = Self.allocateZeroed(count: reverbCap)
+            reverbDelayR = Self.allocateZeroed(count: reverbCap)
+            reverbWriteIdx = 0
+
+            let frameCap = max(maxFrames, 4096)
+            scratchFrameCapacity = frameCap
+            let firScratchCap = (AudioDSPProcessor.maxIRTaps - 1) + frameCap
+            firScratchL = Self.allocateZeroed(count: firScratchCap)
+            firScratchR = Self.allocateZeroed(count: firScratchCap)
+            firOutL = Self.allocateZeroed(count: frameCap)
+            firOutR = Self.allocateZeroed(count: frameCap)
+
+            // Register with processor and synchronously compile initial config on this non-RT thread
+            let snapshot = processor.registerTapAndSnapshot(self)
+            let initialConfig = AudioDSPProcessor.compileConfig(snapshot: snapshot, sampleRate: resolvedRate)
+
+            let chosen = mailbox.withLock { box -> CompiledTapConfig in
+                if let pending = box.pending, pending.version >= initialConfig.version {
+                    box.pending = nil
+                    return pending
+                }
+                box.pending = nil
+                box.retired = nil
+                return initialConfig
+            }
+            self.activeConfig = chosen
+            self.activeSectionMask = chosen.sectionMask
+            self.activeIRVersion = chosen.irVersion
+            self.currentGainLinear = chosen.targetGainLinear
         }
 
         func unprepare() {
-            if let setup = biquadSetup {
-                vDSP_biquad_DestroySetup(setup)
-                biquadSetup = nil
+            processor.unregisterTap(self)
+            activeConfig = nil
+            let drained = mailbox.withLock { box -> (CompiledTapConfig?, CompiledTapConfig?) in
+                let p = box.pending
+                let r = box.retired
+                box.pending = nil
+                box.retired = nil
+                return (p, r)
             }
-            delayBuffers = []
-            reverbDelayL = []
-            reverbDelayR = []
-            firHistoryL = []
-            firHistoryR = []
+            _ = drained
+            releaseBuffers()
         }
 
-        private func refreshIfNeeded() {
-            let currentVersion = self.lastVersion
-            let snapshot = processor.stateLock.withLock { state -> (UInt64, AudioDSPSettings, [Float], [Float])? in
-                guard state.version != currentVersion else { return nil }
-                return (state.version, state.settings, state.customIRLeft, state.customIRRight)
+        private func releaseBuffers() {
+            Self.deallocate(&delayMem)
+            Self.deallocate(&reverbDelayL)
+            Self.deallocate(&reverbDelayR)
+            Self.deallocate(&firScratchL)
+            Self.deallocate(&firScratchR)
+            Self.deallocate(&firOutL)
+            Self.deallocate(&firOutR)
+            scratchFrameCapacity = 0
+        }
+
+        private static func allocateZeroed(count: Int) -> UnsafeMutableBufferPointer<Float> {
+            guard count > 0 else { return UnsafeMutableBufferPointer(start: nil, count: 0) }
+            let buf = UnsafeMutableBufferPointer<Float>.allocate(capacity: count)
+            buf.initialize(repeating: 0.0)
+            return buf
+        }
+
+        private static func deallocate(_ buf: inout UnsafeMutableBufferPointer<Float>) {
+            if buf.baseAddress != nil {
+                buf.deinitialize()
+                buf.deallocate()
             }
-            guard let (ver, newSettings, irL, irR) = snapshot else { return }
-            self.lastVersion = ver
-            self.settings = newSettings
+            buf = UnsafeMutableBufferPointer(start: nil, count: 0)
+        }
 
-            if let old = biquadSetup {
-                vDSP_biquad_DestroySetup(old)
-                biquadSetup = nil
+        private func zeroBuffer(_ buf: UnsafeMutableBufferPointer<Float>) {
+            guard let base = buf.baseAddress, buf.count > 0 else { return }
+            _ = memset(base, 0, buf.count * MemoryLayout<Float>.stride)
+        }
+
+        private func pollPendingConfigNonBlocking() {
+            let currentActive = self.activeConfig
+            let swapped: CompiledTapConfig? = mailbox.withLockIfAvailable { box -> CompiledTapConfig? in
+                guard let next = box.pending, box.retired == nil else { return nil }
+                box.retired = currentActive
+                box.pending = nil
+                return next
+            } ?? nil
+
+            guard let next = swapped else { return }
+            self.activeConfig = next
+
+            // Preserve biquad delay lines when dragging active EQ bands (same sectionMask) for click-free sweeps;
+            // reset only when the filter topology changes.
+            if next.sectionMask != activeSectionMask {
+                zeroBuffer(delayMem)
+                activeSectionMask = next.sectionMask
             }
 
-            let sections = AudioDSPProcessor.buildBiquadCoefficients(settings: newSettings, sampleRate: sampleRate)
-            if !sections.isEmpty {
-                var packed: [Double] = []
-                packed.reserveCapacity(sections.count * 5)
-                for s in sections {
-                    packed.append(s.b0)
-                    packed.append(s.b1)
-                    packed.append(s.b2)
-                    packed.append(s.a1)
-                    packed.append(s.a2)
-                }
-                biquadSetup = vDSP_biquad_CreateSetup(packed, vDSP_Length(sections.count))
-                delayBuffers = (0..<channels).map { _ in Array(repeating: 0.0, count: 2 * sections.count + 2) }
-            } else {
-                delayBuffers = []
-            }
-
-            let headroomDb = newSettings.computedHeadroomAttenuationDb(sampleRate: sampleRate)
-            targetGainLinear = Float(pow(10.0, headroomDb / 20.0))
-
-            // Keep up to 1024 taps (~21ms) for fast vDSP_conv in the real-time tap
-            let maxTaps = 1024
-            customIRL = Array(irL.prefix(maxTaps))
-            customIRR = Array(irR.prefix(maxTaps))
-            if !customIRL.isEmpty {
-                firHistoryL = Array(repeating: 0, count: customIRL.count)
-                firHistoryR = Array(repeating: 0, count: customIRR.count)
-            } else {
-                firHistoryL = []
-                firHistoryR = []
+            // Reset custom IR overlap history only when the loaded IR itself changes.
+            if next.irVersion != activeIRVersion {
+                zeroBuffer(firScratchL)
+                zeroBuffer(firScratchR)
+                activeIRVersion = next.irVersion
             }
         }
 
         func process(bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
-            guard frameCount > 0 else { return }
-            refreshIfNeeded()
-            guard settings.isAnyProcessingActive else { return }
+            guard frameCount > 0, isSupportedFormat else { return }
+            pollPendingConfigNonBlocking()
+            guard let config = activeConfig else { return }
+
+            let isActive = config.isAnyProcessingActive
+            let targetGain: Float = isActive ? config.targetGainLinear : 1.0
+            let needsGainRamp = abs(currentGainLinear - targetGain) > 0.0005
+            let needsStaticGain = abs(currentGainLinear - 1.0) > 0.0005
+
+            // Fast zero-CPU bypass once disabled and gain has smoothly ramped back to unity.
+            guard isActive || needsGainRamp || needsStaticGain else { return }
 
             let abl = UnsafeMutableAudioBufferListPointer(bufferList)
             guard !abl.isEmpty else { return }
 
-            // Smooth gain ramp to prevent zipper clicks when toggling EQ/headroom
-            let alpha: Float = 0.08
-            currentGainLinear += (targetGainLinear - currentGainLinear) * alpha
+            // Sample-rate-invariant ~35ms exponential ramp with sample-accurate vDSP_vrampmul
+            let rampAlpha = Float(1.0 - exp(-Double(frameCount) / (sampleRate * 0.035)))
+            var endGain = currentGainLinear + (targetGain - currentGainLinear) * rampAlpha
+            if abs(endGain - targetGain) < 0.0005 {
+                endGain = targetGain
+            }
+            let gainStep = (endGain - currentGainLinear) / Float(frameCount)
+            let useRamp = abs(gainStep) > 1e-7
+
+            let floatStride = MemoryLayout<Float>.stride
+            let delayBase = delayMem.baseAddress
+            let biquadSetup = isActive ? config.biquadSetup : nil
 
             // 1. Pre-gain (`intelliGainComp`) + Biquad EQ cascade per non-interleaved channel
             for ch in 0..<abl.count {
                 guard let mData = abl[ch].mData else { continue }
+                let safeFrames = min(frameCount, Int(abl[ch].mDataByteSize) / floatStride)
+                guard safeFrames > 0 else { continue }
                 let samples = mData.assumingMemoryBound(to: Float.self)
 
-                if abs(currentGainLinear - 1.0) > 0.0005 {
-                    var g = currentGainLinear
-                    vDSP_vsmul(samples, 1, &g, samples, 1, vDSP_Length(frameCount))
+                if useRamp {
+                    var startG = currentGainLinear
+                    var stepG = gainStep
+                    vDSP_vrampmul(samples, 1, &startG, &stepG, samples, 1, vDSP_Length(safeFrames))
+                } else if abs(endGain - 1.0) > 0.0005 {
+                    var g = endGain
+                    vDSP_vsmul(samples, 1, &g, samples, 1, vDSP_Length(safeFrames))
                 }
 
-                if let setup = biquadSetup, ch < delayBuffers.count {
-                    vDSP_biquad(setup, &delayBuffers[ch], samples, 1, samples, 1, vDSP_Length(frameCount))
+                if let setup = biquadSetup, let delayBase, ch < channels {
+                    let chDelay = delayBase.advanced(by: ch * Self.delayStride)
+                    vDSP_biquad(setup, chDelay, samples, 1, samples, 1, vDSP_Length(safeFrames))
                 }
             }
+            currentGainLinear = endGain
 
             // 2. Spatial Audio (Stereo Mid/Side width + Early Reflections or Custom IR)
-            if settings.isSpatialEnabled && settings.spatialPreset != .off && abl.count >= 2,
-               let lPtr = abl[0].mData?.assumingMemoryBound(to: Float.self),
-               let rPtr = abl[1].mData?.assumingMemoryBound(to: Float.self) {
-                switch settings.spatialPreset {
-                case .off:
-                    break
-                case .studio:
-                    applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: frameCount, width: 1.15, wetMix: 0.12, tapMs1: 11, tapMs2: 23)
-                case .wideStage:
-                    applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: frameCount, width: 1.38, wetMix: 0.18, tapMs1: 16, tapMs2: 34)
-                case .concertHall:
-                    applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: frameCount, width: 1.28, wetMix: 0.28, tapMs1: 24, tapMs2: 53)
-                case .customIR:
-                    if !customIRL.isEmpty {
-                        applyCustomIR(left: lPtr, right: rPtr, frames: frameCount)
-                    } else {
-                        applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: frameCount, width: 1.2, wetMix: 0.15, tapMs1: 14, tapMs2: 29)
-                    }
+            guard isActive,
+                  config.isSpatialEnabled,
+                  config.spatialPreset != .off,
+                  abl.count >= 2,
+                  let lData = abl[0].mData,
+                  let rData = abl[1].mData else {
+                return
+            }
+            let stereoFrames = min(
+                frameCount,
+                min(Int(abl[0].mDataByteSize), Int(abl[1].mDataByteSize)) / floatStride
+            )
+            guard stereoFrames > 0 else { return }
+
+            let lPtr = lData.assumingMemoryBound(to: Float.self)
+            let rPtr = rData.assumingMemoryBound(to: Float.self)
+
+            switch config.spatialPreset {
+            case .off:
+                break
+            case .studio:
+                applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.15, wetMix: 0.12, tapMs1: 11, tapMs2: 23)
+            case .wideStage:
+                applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.38, wetMix: 0.18, tapMs1: 16, tapMs2: 34)
+            case .concertHall:
+                applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.28, wetMix: 0.28, tapMs1: 24, tapMs2: 53)
+            case .customIR:
+                if !config.customIRL.isEmpty && config.customIRL.count == config.customIRR.count {
+                    applyCustomIR(left: lPtr, right: rPtr, frames: stereoFrames, irL: config.customIRL, irR: config.customIRR)
+                } else {
+                    applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.2, wetMix: 0.15, tapMs1: 14, tapMs2: 29)
                 }
             }
         }
@@ -504,10 +854,13 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             tapMs2: Double
         ) {
             let cap = reverbDelayL.count
-            guard cap > 0 else { return }
+            guard cap > 0,
+                  let delL = reverbDelayL.baseAddress,
+                  let delR = reverbDelayR.baseAddress else { return }
             let d1 = max(1, min(cap - 1, Int(sampleRate * tapMs1 / 1000.0)))
             let d2 = max(1, min(cap - 1, Int(sampleRate * tapMs2 / 1000.0)))
             let dryMix: Float = 1.0 - wetMix * 0.35
+            var wIdx = reverbWriteIdx
 
             for i in 0..<frames {
                 let lIn = left[i]
@@ -519,51 +872,79 @@ public final class AudioDSPProcessor: @unchecked Sendable {
                 let lWide = mid + side
                 let rWide = mid - side
 
-                // Cross-coupled early reflections
-                let idx1 = (reverbWriteIdx - d1 + cap) % cap
-                let idx2 = (reverbWriteIdx - d2 + cap) % cap
-                let reflL = 0.62 * reverbDelayR[idx1] + 0.38 * reverbDelayL[idx2]
-                let reflR = 0.62 * reverbDelayL[idx1] + 0.38 * reverbDelayR[idx2]
+                // Cross-coupled early reflections (branchless ring-buffer indexing, no modulo division)
+                var idx1 = wIdx - d1
+                if idx1 < 0 { idx1 += cap }
+                var idx2 = wIdx - d2
+                if idx2 < 0 { idx2 += cap }
 
-                reverbDelayL[reverbWriteIdx] = lWide + reflL * 0.22
-                reverbDelayR[reverbWriteIdx] = rWide + reflR * 0.22
-                reverbWriteIdx = (reverbWriteIdx + 1) % cap
+                let reflL = 0.62 * delR[idx1] + 0.38 * delL[idx2]
+                let reflR = 0.62 * delL[idx1] + 0.38 * delR[idx2]
+
+                // Flush subnormal feedback values to zero to prevent FPU denormal stalls during silence
+                let nextL = lWide + reflL * 0.22
+                let nextR = rWide + reflR * 0.22
+                delL[wIdx] = abs(nextL) < 1e-20 ? 0.0 : nextL
+                delR[wIdx] = abs(nextR) < 1e-20 ? 0.0 : nextR
+
+                wIdx += 1
+                if wIdx >= cap { wIdx = 0 }
 
                 // Soft-clip safety limiter
                 left[i] = max(-0.99, min(0.99, lWide * dryMix + reflL * wetMix))
                 right[i] = max(-0.99, min(0.99, rWide * dryMix + reflR * wetMix))
             }
+            reverbWriteIdx = wIdx
         }
 
         private func applyCustomIR(
             left: UnsafeMutablePointer<Float>,
             right: UnsafeMutablePointer<Float>,
-            frames: Int
+            frames: Int,
+            irL: UnsafeMutableBufferPointer<Float>,
+            irR: UnsafeMutableBufferPointer<Float>
         ) {
-            let irLen = customIRL.count
-            guard irLen > 0 else { return }
-            let wet: Float = 0.45
-            let dry: Float = 0.72
+            let irLen = irL.count
+            guard irLen > 0,
+                  scratchFrameCapacity > 0,
+                  let irLBase = irL.baseAddress,
+                  let irRBase = irR.baseAddress,
+                  let scratchL = firScratchL.baseAddress,
+                  let scratchR = firScratchR.baseAddress,
+                  let outL = firOutL.baseAddress,
+                  let outR = firOutR.baseAddress else { return }
 
-            // Overlap-save style block convolution with vDSP_conv
-            let paddedL = firHistoryL + Array(UnsafeBufferPointer(start: left, count: frames))
-            let paddedR = firHistoryR + Array(UnsafeBufferPointer(start: right, count: frames))
-            var outL = Array(repeating: Float(0), count: frames)
-            var outR = Array(repeating: Float(0), count: frames)
+            let histLen = irLen - 1
+            let floatStride = MemoryLayout<Float>.stride
+            var dryVar: Float = 0.72
+            var wetVar: Float = 0.45
+            var lowClip: Float = -0.99
+            var highClip: Float = 0.99
 
-            customIRL.withUnsafeBufferPointer { irBuf in
-                vDSP_conv(paddedL, 1, irBuf.baseAddress! + (irLen - 1), -1, &outL, 1, vDSP_Length(frames), vDSP_Length(irLen))
-            }
-            customIRR.withUnsafeBufferPointer { irBuf in
-                vDSP_conv(paddedR, 1, irBuf.baseAddress! + (irLen - 1), -1, &outR, 1, vDSP_Length(frames), vDSP_Length(irLen))
-            }
+            // Zero-allocation chunked overlap-save convolution with exact causal alignment (history = irLen - 1)
+            var offset = 0
+            while offset < frames {
+                let n = min(frames - offset, scratchFrameCapacity)
+                let srcL = left.advanced(by: offset)
+                let srcR = right.advanced(by: offset)
 
-            firHistoryL = Array(paddedL.suffix(irLen))
-            firHistoryR = Array(paddedR.suffix(irLen))
+                _ = memcpy(scratchL.advanced(by: histLen), srcL, n * floatStride)
+                _ = memcpy(scratchR.advanced(by: histLen), srcR, n * floatStride)
 
-            for i in 0..<frames {
-                left[i] = max(-0.99, min(0.99, left[i] * dry + outL[i] * wet))
-                right[i] = max(-0.99, min(0.99, right[i] * dry + outR[i] * wet))
+                vDSP_conv(scratchL, 1, irLBase.advanced(by: irLen - 1), -1, outL, 1, vDSP_Length(n), vDSP_Length(irLen))
+                vDSP_conv(scratchR, 1, irRBase.advanced(by: irLen - 1), -1, outR, 1, vDSP_Length(n), vDSP_Length(irLen))
+
+                if histLen > 0 {
+                    _ = memmove(scratchL, scratchL.advanced(by: n), histLen * floatStride)
+                    _ = memmove(scratchR, scratchR.advanced(by: n), histLen * floatStride)
+                }
+
+                vDSP_vsmsma(srcL, 1, &dryVar, outL, 1, &wetVar, srcL, 1, vDSP_Length(n))
+                vDSP_vclip(srcL, 1, &lowClip, &highClip, srcL, 1, vDSP_Length(n))
+                vDSP_vsmsma(srcR, 1, &dryVar, outR, 1, &wetVar, srcR, 1, vDSP_Length(n))
+                vDSP_vclip(srcR, 1, &lowClip, &highClip, srcR, 1, vDSP_Length(n))
+
+                offset += n
             }
         }
     }

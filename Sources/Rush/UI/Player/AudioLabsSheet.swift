@@ -8,6 +8,7 @@ struct AudioLabsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        @Bindable var state = appState
         @Bindable var engine = appState.engine
         let headroomDb = engine.dspSettings.computedHeadroomAttenuationDb()
 
@@ -78,6 +79,61 @@ struct AudioLabsSheet: View {
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 14)
 
+                    // Sleep Timer & Skip Silence (Rust kres-audio)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sleep Timer")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                if state.sleepTimerSelection == -1 {
+                                    Text("Stops at end of track")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(appState.palette.accent)
+                                } else if state.sleepTimerSelection > 0 {
+                                    Text("\(formatTimeDuration(TimeInterval(state.sleepTimerRemainingSecs))) remaining")
+                                        .font(.system(size: 12))
+                                        .monospacedDigit()
+                                        .foregroundStyle(appState.palette.accent)
+                                }
+                            }
+                            Spacer()
+                            Picker(
+                                "Sleep Timer",
+                                selection: Binding(
+                                    get: { state.sleepTimerSelection },
+                                    set: { state.setSleepTimer(selection: $0) }
+                                )
+                            ) {
+                                Text("Off").tag(0)
+                                Text("15m").tag(15)
+                                Text("30m").tag(30)
+                                Text("60m").tag(60)
+                                Text("End").tag(-1)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 280)
+                        }
+
+                        RushHairline()
+
+                        Toggle(isOn: .constant(false)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Skip Silence")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.65))
+                                Text("Coming soon — awaiting live PCM audio tap integration (Rust RMS gate ready)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(RushTheme.secondaryText)
+                            }
+                        }
+                        .toggleStyle(.switch)
+                        .disabled(true)
+                    }
+                    .padding(14)
+                    .rushElevatedCard(cornerRadius: 14)
+
                     // 10-Band ISO Equalizer
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
@@ -112,7 +168,7 @@ struct AudioLabsSheet: View {
 
                         // Vertical 10-band sliders
                         HStack(alignment: .bottom, spacing: 10) {
-                            ForEach(0..<10, id: \.self) { idx in
+                            ForEach(0..<min(10, engine.dspSettings.bandGains.count), id: \.self) { idx in
                                 VStack(spacing: 6) {
                                     Text(String(format: "%+.0f", engine.dspSettings.bandGains[idx]))
                                         .font(.system(size: 10, weight: .semibold))
@@ -125,6 +181,9 @@ struct AudioLabsSheet: View {
                                             set: { newVal in
                                                 engine.dspSettings.bandGains[idx] = newVal
                                                 engine.dspSettings.preset = .custom
+                                                if !engine.dspSettings.isEQEnabled {
+                                                    engine.dspSettings.isEQEnabled = true
+                                                }
                                             }
                                         ),
                                         accent: appState.palette.accent
@@ -282,6 +341,13 @@ private struct VerticalEQSlider: View {
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
+            .highPriorityGesture(
+                TapGesture(count: 2)
+                    .onEnded {
+                        value = 0.0
+                        RushHaptics.alignment()
+                    }
+            )
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
@@ -297,10 +363,6 @@ private struct VerticalEQSlider: View {
                         }
                     }
             )
-            .onTapGesture(count: 2) {
-                value = 0.0
-                RushHaptics.alignment()
-            }
         }
     }
 }

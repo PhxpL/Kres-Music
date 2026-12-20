@@ -71,35 +71,40 @@ public actor PlaybackNotificationService {
     }
 
     private func makeArtworkAttachment(from url: URL, trackId: String) async -> UNNotificationAttachment? {
+        var fileURL: URL?
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else {
                 return nil
             }
-            let ext: String
-            if let mime = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() {
-                if mime.contains("png") { ext = "png" }
-                else if mime.contains("webp") { ext = "jpg" }
-                else { ext = "jpg" }
-            } else {
-                ext = "jpg"
-            }
 
             let tempDir = FileManager.default.temporaryDirectory
-            let fileURL = tempDir.appendingPathComponent("kresmusic-notif-\(trackId).\(ext)")
+            let uniqueName = "kresmusic-notif-\(UUID().uuidString)"
+            let outData: Data
+            let ext: String
 
-            // Convert WebP/any NSImage format to JPEG if needed so UNNotificationAttachment accepts it cleanly
+            // Convert WebP/any NSImage format to JPEG with matching .jpg extension so UNNotificationAttachment accepts it cleanly
             if let image = NSImage(data: data),
                let tiff = image.tiffRepresentation,
                let bitmap = NSBitmapImageRep(data: tiff),
                let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]) {
-                try jpeg.write(to: fileURL, options: .atomic)
+                outData = jpeg
+                ext = "jpg"
             } else {
-                try data.write(to: fileURL, options: .atomic)
+                outData = data
+                let mime = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+                ext = mime.contains("png") ? "png" : "jpg"
             }
 
-            return try UNNotificationAttachment(identifier: "artwork", url: fileURL)
+            let targetURL = tempDir.appendingPathComponent("\(uniqueName).\(ext)")
+            fileURL = targetURL
+            try outData.write(to: targetURL, options: .atomic)
+
+            return try UNNotificationAttachment(identifier: "artwork", url: targetURL)
         } catch {
+            if let fileURL {
+                try? FileManager.default.removeItem(at: fileURL)
+            }
             return nil
         }
     }

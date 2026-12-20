@@ -1,14 +1,19 @@
 import AppKit
 import CoreImage.CIFilterBuiltins
+import KresCoreBindings
 import RushCore
 import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @State private var filterQuery = ""
+    @State private var proxyPasswordInput = ""
+    @State private var rustCore = RustCoreBridge.shared
     @State private var lastFmUserInput = ""
     @State private var lastFmPassInput = ""
     @State private var lastFmStatus = ""
+    @State private var isSigningInLastFm = false
     @State private var showAdvancedTokenEditor = false
     @State private var directTokenInput = ""
     @State private var directAuthUserInput = "0"
@@ -16,6 +21,11 @@ struct SettingsView: View {
     @State private var isSyncingToken = false
     @State private var directTokenStatus = ""
     @State private var directTokenIsError = false
+
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+    private var hasSongColor: Bool { appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled }
+    private var activeAccent: Color { hasSongColor ? appState.palette.accent : RushTheme.playingAccent }
+    private var chromeTint: Color? { hasSongColor ? appState.palette.subtleGlassTint : nil }
 
     private func matches(_ keywords: String...) -> Bool {
         let trimmed = filterQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -27,103 +37,127 @@ struct SettingsView: View {
         @Bindable var state = appState
         @Bindable var engine = appState.engine
 
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Text("Settings")
-                    .font(RushTheme.pageTitle(24))
-                    .foregroundStyle(.white)
+        ZStack {
+            SongReactiveTranslucentBackdrop()
+                .ignoresSafeArea()
 
-                Spacer()
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Text("Settings")
+                        .font(RushTheme.pageTitle(24))
+                        .foregroundStyle(.white)
 
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12))
-                        .foregroundStyle(RushTheme.secondaryText)
-                    TextField("Search settings…", text: $filterQuery)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                    if !filterQuery.isEmpty {
-                        Button {
-                            filterQuery = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 12))
-                                .foregroundStyle(RushTheme.secondaryText)
+                    Spacer()
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.68))
+                        TextField("Search settings…", text: $filterQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.white)
+                        if !filterQuery.isEmpty {
+                            Button {
+                                filterQuery = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.white.opacity(0.62))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .frame(width: 240)
+                    .rustGlassMaterial(
+                        .clear,
+                        in: Capsule(),
+                        tint: chromeTint,
+                        interactive: false,
+                        reduceTransparency: reduceTransparency,
+                        castsShadow: false
+                    )
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .frame(width: 240)
-                .rushElevatedCard(cornerRadius: 10)
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
 
-            RushHairline()
+                RushHairline()
+                    .padding(.horizontal, 24)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if matches("account", "google", "youtube", "channel", "sign in", "sign out", "brand", "token", "cookie", "favorite", "liked", "advanced") {
-                        settingsSection("Account & Channels") {
-                            accountSection(state: state)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        if matches("account", "google", "youtube", "channel", "sign in", "sign out", "brand", "token", "cookie", "favorite", "liked", "advanced") {
+                            settingsSection("Account & Channels") {
+                                accountSection(state: state)
+                            }
+                        }
+
+                        if matches("appearance", "accessibility", "reduce motion", "reduce transparency", "glass", "liquid", "low", "high", "translucent", "transparent", "background", "color") {
+                            settingsSection("Appearance & Liquid Glass") {
+                                appearanceSection(state: state)
+                            }
+                        }
+
+                        if matches("audio", "quality", "crossfade", "gapless", "loudness", "normalization", "playback", "bitrate", "eq", "equalizer", "spatial", "speed") {
+                            settingsSection("Playback & Audio") {
+                                playbackSection(engine: engine)
+                            }
+                        }
+
+                        if matches("desktop", "mini player", "menu bar", "notification", "private", "privacy") {
+                            settingsSection("Desktop, Privacy & Notifications") {
+                                desktopSection(state: state)
+                            }
+                        }
+
+                        if matches("shortcut", "hotkey", "keybind", "keyboard") {
+                            settingsSection("Global Keyboard Shortcuts") {
+                                shortcutsSection()
+                            }
+                        }
+
+                        if matches("remote", "websocket", "phone", "lan", "qr", "stream deck", "raycast") {
+                            settingsSection("WebSocket API & Web Remote") {
+                                remoteSection(state: state)
+                            }
+                        }
+
+                        if matches("lyrics", "offset", "timing", "source", "betterlyrics", "lrclib", "lrc.red") {
+                            settingsSection("Lyrics") {
+                                lyricsSection(state: state)
+                            }
+                        }
+
+                        if matches("discord", "listenbrainz", "last.fm", "scrobble", "integrations", "presence") {
+                            settingsSection("Integrations") {
+                                integrationsSection(state: state)
+                            }
+                        }
+
+                        if matches("network", "proxy", "http", "socks5", "rust", "sqlite", "core") {
+                            settingsSection("Network & Proxy") {
+                                networkSection()
+                            }
                         }
                     }
-
-                    if matches("appearance", "accessibility", "reduce motion", "reduce transparency", "glass", "liquid", "low", "high", "translucent", "transparent", "background", "color") {
-                        settingsSection("Appearance & Liquid Glass") {
-                            appearanceSection(state: state)
-                        }
-                    }
-
-                    if matches("audio", "quality", "crossfade", "gapless", "loudness", "normalization", "playback", "bitrate", "eq", "equalizer", "spatial", "speed") {
-                        settingsSection("Playback & Audio") {
-                            playbackSection(engine: engine)
-                        }
-                    }
-
-                    if matches("desktop", "mini player", "menu bar", "notification", "private", "privacy") {
-                        settingsSection("Desktop, Privacy & Notifications") {
-                            desktopSection(state: state)
-                        }
-                    }
-
-                    if matches("shortcut", "hotkey", "keybind", "keyboard") {
-                        settingsSection("Global Keyboard Shortcuts") {
-                            shortcutsSection()
-                        }
-                    }
-
-                    if matches("remote", "websocket", "phone", "lan", "qr", "stream deck", "raycast") {
-                        settingsSection("WebSocket API & Web Remote") {
-                            remoteSection(state: state)
-                        }
-                    }
-
-                    if matches("lyrics", "offset", "timing", "source", "betterlyrics", "lrclib", "lrc.red") {
-                        settingsSection("Lyrics") {
-                            lyricsSection(state: state)
-                        }
-                    }
-
-                    if matches("discord", "listenbrainz", "last.fm", "scrobble", "integrations", "presence") {
-                        settingsSection("Integrations") {
-                            integrationsSection(state: state)
-                        }
-                    }
+                    .frame(maxWidth: 672)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 720)
-                .padding(24)
-                .frame(maxWidth: .infinity)
+                .scrollContentBackground(.hidden)
             }
         }
-        .background(RushTheme.baseBackground)
-        .frame(width: 660, height: 600)
+        .tint(activeAccent)
+        .frame(width: 720, height: 640)
     }
 
     private func settingsSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+        return VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(RushTheme.secondaryText)
@@ -132,8 +166,43 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 content()
             }
-            .rushElevatedCard(cornerRadius: 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .rustGlassMaterial(
+                .regular,
+                in: cardShape,
+                tint: chromeTint,
+                interactive: false,
+                reduceTransparency: reduceTransparency,
+                castsShadow: false
+            )
         }
+    }
+
+    private func settingsToggleRow(
+        _ title: String,
+        subtitle: String? = nil,
+        isOn: Binding<Bool>,
+        padding: CGFloat = 14
+    ) -> some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(RushTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 16)
+            Toggle(title, isOn: isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(padding)
     }
 
     @ViewBuilder
@@ -170,6 +239,7 @@ struct SettingsView: View {
                 if appState.isSignedIn {
                     Button("Add Account") {
                         appState.showLoginSheet = true
+                        bringMainWindowToFront()
                     }
                     .buttonStyle(.glass)
 
@@ -181,9 +251,10 @@ struct SettingsView: View {
                 } else {
                     Button("Sign In with Google") {
                         appState.showLoginSheet = true
+                        bringMainWindowToFront()
                     }
                     .buttonStyle(.glassProminent)
-                    .tint(RushTheme.playingAccent)
+                    .tint(activeAccent)
                 }
             }
             .padding(14)
@@ -220,7 +291,7 @@ struct SettingsView: View {
 
                                 if isActive {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(RushTheme.playingAccent)
+                                        .foregroundStyle(activeAccent)
                                 }
                             }
                             .padding(.vertical, 4)
@@ -236,55 +307,60 @@ struct SettingsView: View {
 
             // Advanced User: Direct Cookie / SAPISID Token Auth + Instant Favorites Sync
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("Advanced: Direct Token / Cookie Sync")
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text("Direct Token / Cookie Sync")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white)
                             if appState.isSignedIn {
-                                Text("\(appState.likedTrackIds.count) favorites synced")
-                                    .font(.system(size: 10, weight: .semibold))
+                                Text("\(appState.likedTrackIds.count) favorites")
+                                    .font(.system(size: 11, weight: .semibold))
                                     .monospacedDigit()
-                                    .foregroundStyle(appState.palette.accent)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(appState.palette.accent.opacity(0.16), in: Capsule())
+                                    .foregroundStyle(activeAccent)
+                                    .padding(.horizontal, 8)
+                                    .frame(height: 20)
+                                    .background(activeAccent.opacity(0.16), in: Capsule())
                             }
                         }
-                        Text("Paste your YouTube Music Cookie header (with SAPISID) to instantly recognize & sync all favorite songs")
-                            .font(.system(size: 11))
+                        Text("Paste your YouTube Music Cookie header (with SAPISID) to instantly sync favorites.")
+                            .font(.system(size: 12))
                             .foregroundStyle(RushTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .layoutPriority(1)
 
-                    Spacer()
+                    Spacer(minLength: 12)
 
-                    if appState.isSignedIn {
-                        Button("Sync Favorites") {
-                            isSyncingToken = true
-                            directTokenIsError = false
-                            Task {
-                                let count = await appState.syncFavoritesNow()
-                                isSyncingToken = false
-                                directTokenStatus = "Synced \(count) favorite songs."
+                    HStack(spacing: 8) {
+                        if appState.isSignedIn {
+                            Button("Sync Favorites") {
+                                isSyncingToken = true
+                                directTokenIsError = false
+                                Task {
+                                    let count = await appState.syncFavoritesNow()
+                                    isSyncingToken = false
+                                    directTokenStatus = "Synced \(count) favorite songs."
+                                }
+                            }
+                            .buttonStyle(.glass)
+                            .controlSize(.regular)
+                            .disabled(isSyncingToken)
+                        }
+
+                        Button(showAdvancedTokenEditor ? "Hide" : "Paste Token") {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                showAdvancedTokenEditor.toggle()
                             }
                         }
                         .buttonStyle(.glass)
-                        .controlSize(.small)
-                        .disabled(isSyncingToken)
+                        .controlSize(.regular)
                     }
-
-                    Button(showAdvancedTokenEditor ? "Hide" : "Paste Token") {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            showAdvancedTokenEditor.toggle()
-                        }
-                    }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 if showAdvancedTokenEditor {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 10) {
                         SecureField("Paste Cookie header (e.g. SAPISID=...; __Secure-3PAPISID=...; SID=...)", text: $directTokenInput)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12, design: .monospaced))
@@ -292,9 +368,12 @@ struct SettingsView: View {
                         HStack(spacing: 10) {
                             TextField("AuthUser (default 0)", text: $directAuthUserInput)
                                 .textFieldStyle(.roundedBorder)
-                                .frame(width: 140)
+                                .frame(width: 120)
                             TextField("Brand Page ID (optional)", text: $directPageIdInput)
                                 .textFieldStyle(.roundedBorder)
+                        }
+
+                        HStack {
                             Spacer()
                             Button {
                                 isSyncingToken = true
@@ -325,9 +404,11 @@ struct SettingsView: View {
                                 }
                             }
                             .buttonStyle(.glassProminent)
-                            .tint(appState.palette.accent)
+                            .controlSize(.regular)
+                            .tint(activeAccent)
                             .disabled(isSyncingToken || directTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
+                        .padding(.top, 2)
                     }
                     .padding(.top, 2)
                 }
@@ -352,7 +433,7 @@ struct SettingsView: View {
                     Text("Streaming Quality")
                         .font(.system(size: 13, weight: .medium))
                     Text("Select maximum AAC bitrate for resolved streams")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(RushTheme.secondaryText)
                 }
                 Spacer()
@@ -378,23 +459,25 @@ struct SettingsView: View {
                         .monospacedDigit()
                         .foregroundStyle(RushTheme.secondaryText)
                 }
-                Slider(value: $bindableEngine.crossfadeSeconds, in: 0...12, step: 1)
+                RustGlassDropletSlider(
+                    value: $bindableEngine.crossfadeSeconds,
+                    range: 0...12,
+                    step: 1,
+                    scale: 0.92,
+                    accent: activeAccent,
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride
+                )
             }
             .padding(14)
 
             RushHairline()
 
-            Toggle(isOn: $bindableEngine.loudnessNormalization) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Loudness Normalization")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Target -14 LUFS across tracks")
-                        .font(.system(size: 11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(14)
+            settingsToggleRow(
+                "Loudness Normalization",
+                subtitle: "Target -14 LUFS across tracks",
+                isOn: $bindableEngine.loudnessNormalization
+            )
 
             RushHairline()
 
@@ -403,12 +486,13 @@ struct SettingsView: View {
                     Text("Audio Labs (10-Band EQ, Spatial & Speed)")
                         .font(.system(size: 13, weight: .medium))
                     Text("Parametric EQ, Vibrant Bass, Auto Headroom & custom .wav IRs")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(RushTheme.secondaryText)
                 }
                 Spacer()
                 Button("Open Audio Labs…") {
                     appState.showAudioLabsSheet = true
+                    bringMainWindowToFront()
                 }
                 .buttonStyle(.glass)
             }
@@ -421,45 +505,27 @@ struct SettingsView: View {
         @Bindable var bindableState = state
 
         VStack(spacing: 0) {
-            Toggle(isOn: $bindableState.isPrivateSession) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Private Session")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Temporarily pause Discord Rich Presence and Last.fm / ListenBrainz scrobbling")
-                        .font(.system(size: 11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(14)
+            settingsToggleRow(
+                "Private Session",
+                subtitle: "Temporarily pause Discord Rich Presence and Last.fm / ListenBrainz scrobbling",
+                isOn: $bindableState.isPrivateSession
+            )
 
             RushHairline()
 
-            Toggle(isOn: $bindableState.trackNotificationsEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Track-Change Notifications")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Show macOS banner with album art when tracks change in the background")
-                        .font(.system(size: 11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(14)
+            settingsToggleRow(
+                "Track-Change Notifications",
+                subtitle: "Show macOS banner with album art when tracks change in the background",
+                isOn: $bindableState.trackNotificationsEnabled
+            )
 
             RushHairline()
 
-            Toggle(isOn: $bindableState.showMenuBarExtra) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Menu Bar Mini-Controller")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Keep quick playback controls in the macOS menu bar")
-                        .font(.system(size: 11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(14)
+            settingsToggleRow(
+                "Menu Bar Mini-Controller",
+                subtitle: "Keep quick playback controls in the macOS menu bar",
+                isOn: $bindableState.showMenuBarExtra
+            )
         }
     }
 
@@ -485,32 +551,20 @@ struct SettingsView: View {
         @Bindable var bindableState = state
 
         VStack(alignment: .leading, spacing: 0) {
-            Toggle(isOn: $bindableState.remoteServerEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Enable Local WebSocket API & Web Remote")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Listens on port 26369 (127.0.0.1 by default) for Stream Deck, Raycast & Web Remote")
-                        .font(.system(size: 11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(14)
+            settingsToggleRow(
+                "Enable Local WebSocket API & Web Remote",
+                subtitle: "Listens on port 26369 (127.0.0.1 by default) for Stream Deck, Raycast & Web Remote",
+                isOn: $bindableState.remoteServerEnabled
+            )
 
             if state.remoteServerEnabled {
                 RushHairline()
 
-                Toggle(isOn: $bindableState.remoteServerAllowLAN) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Allow Phone Control over Local Wi-Fi (LAN)")
-                            .font(.system(size: 13, weight: .medium))
-                        Text("Binds to local Wi-Fi protected by a 6-digit pairing PIN")
-                            .font(.system(size: 11))
-                            .foregroundStyle(RushTheme.secondaryText)
-                    }
-                }
-                .toggleStyle(.switch)
-                .padding(14)
+                settingsToggleRow(
+                    "Allow Phone Control over Local Wi-Fi (LAN)",
+                    subtitle: "Binds to local Wi-Fi protected by a 6-digit pairing PIN",
+                    isOn: $bindableState.remoteServerAllowLAN
+                )
 
                 RushHairline()
 
@@ -528,7 +582,7 @@ struct SettingsView: View {
                             HStack(spacing: 8) {
                                 Text("Pairing PIN: \(state.remotePairingToken)")
                                     .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(appState.palette.accent)
+                                    .foregroundStyle(activeAccent)
                                 Button("Rotate PIN") {
                                     state.regenerateRemoteToken()
                                 }
@@ -547,29 +601,18 @@ struct SettingsView: View {
 
                     Spacer()
 
-                    if let qr = makeQRCodeImage(from: state.remoteWebURLString) {
-                        Image(nsImage: qr)
-                            .interpolation(.none)
-                            .resizable()
-                            .frame(width: 112, height: 112)
-                            .padding(6)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
+                    RemoteQRCodeView(text: state.remoteWebURLString)
                 }
                 .padding(14)
             }
         }
     }
 
-    private func makeQRCodeImage(from text: String) -> NSImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: 120, height: 120))
+    private func bringMainWindowToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let mainWin = NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain && $0 !== NSApp.keyWindow }) {
+            mainWin.makeKeyAndOrderFront(nil)
+        }
     }
 
     @ViewBuilder
@@ -591,11 +634,19 @@ struct SettingsView: View {
                             state.defaultLyricsOffsetSeconds = 0
                             state.lyricsOffsetSeconds = 0
                         }
-                        .font(.system(size: 11, weight: .semibold))
                         .buttonStyle(.glass)
+                        .controlSize(.small)
                     }
                 }
-                Slider(value: $bindableState.defaultLyricsOffsetSeconds, in: -5...5, step: 0.2)
+                RustGlassDropletSlider(
+                    value: $bindableState.defaultLyricsOffsetSeconds,
+                    range: -5...5,
+                    step: 0.2,
+                    scale: 0.92,
+                    accent: activeAccent,
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride
+                )
             }
             .padding(14)
 
@@ -606,14 +657,14 @@ struct SettingsView: View {
                     Text("Provider Chain")
                         .font(.system(size: 13, weight: .medium))
                     Text("BetterLyrics (TTML) → lrc.red → LRCLIB → YouTube Music")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(RushTheme.secondaryText)
                 }
                 Spacer()
                 if let doc = state.currentLyrics {
                     Text("Active: \(doc.source.rawValue)")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(RushTheme.playingAccent)
+                        .foregroundStyle(activeAccent)
                 }
             }
             .padding(14)
@@ -632,14 +683,14 @@ struct SettingsView: View {
                         Text("Liquid Glass Intensity (Low → High)")
                             .font(.system(size: 13, weight: .medium))
                         Text("Controls Liquid Glass optical density, frosting, and tint across floating bars & drawers")
-                            .font(.system(size: 11))
+                            .font(.system(size: 12))
                             .foregroundStyle(RushTheme.secondaryText)
                     }
                     Spacer()
                     Text(glassStrengthLabel(bindableState.glassTintLevel))
                         .font(.system(size: 12, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(bindableState.palette.accent)
+                        .foregroundStyle(activeAccent)
                 }
 
                 HStack(spacing: 8) {
@@ -651,7 +702,7 @@ struct SettingsView: View {
                         value: $bindableState.glassTintLevel,
                         range: 0.0...1.0,
                         scale: 1.0,
-                        accent: bindableState.palette.accent,
+                        accent: activeAccent,
                         reduceTransparencyOverride: bindableState.reduceTransparencyOverride,
                         reduceMotionOverride: bindableState.reduceMotionOverride
                     )
@@ -671,7 +722,7 @@ struct SettingsView: View {
                             RushHaptics.alignment()
                         }
                         .buttonStyle(.glass)
-                        .tint(isSelected ? bindableState.palette.accent : nil)
+                        .tint(isSelected ? activeAccent : nil)
                         .controlSize(.small)
                     }
                     Spacer()
@@ -689,32 +740,20 @@ struct SettingsView: View {
             RushHairline()
 
             // Semi-Transparent Window Background
-            Toggle(isOn: $bindableState.translucentWindowEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Semi-Transparent Window Background")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Use macOS behind-window frosted vibrancy so your desktop softly shows through")
-                        .font(.system(size: 11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(14)
+            settingsToggleRow(
+                "Semi-Transparent Window Background",
+                subtitle: "Use macOS behind-window frosted vibrancy so your desktop softly shows through",
+                isOn: $bindableState.translucentWindowEnabled
+            )
 
             if bindableState.translucentWindowEnabled {
                 RushHairline()
 
-                Toggle(isOn: $bindableState.songReactiveBackdropEnabled) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Song-Reactive Translucent Color")
-                            .font(.system(size: 13, weight: .medium))
-                        Text("Smoothly shift the semi-transparent background hue to match the playing song's artwork")
-                            .font(.system(size: 11))
-                            .foregroundStyle(RushTheme.secondaryText)
-                    }
-                }
-                .toggleStyle(.switch)
-                .padding(14)
+                settingsToggleRow(
+                    "Song-Reactive Translucent Color",
+                    subtitle: "Smoothly shift the semi-transparent background hue to match the playing song's artwork",
+                    isOn: $bindableState.songReactiveBackdropEnabled
+                )
 
                 RushHairline()
 
@@ -732,7 +771,7 @@ struct SettingsView: View {
                         Text("Deeper")
                             .font(.system(size: 11))
                             .foregroundStyle(RushTheme.secondaryText)
-                        Slider(
+                        RustGlassDropletSlider(
                             value: Binding(
                                 get: { bindableState.backdropTransparency },
                                 set: { newVal in
@@ -741,7 +780,11 @@ struct SettingsView: View {
                                     RushHaptics.fireIfCrossedDetent(from: oldVal, to: newVal, detents: [0.42, 0.50])
                                 }
                             ),
-                            in: 0.15...0.85
+                            range: 0.15...0.85,
+                            scale: 0.92,
+                            accent: activeAccent,
+                            reduceTransparencyOverride: bindableState.reduceTransparencyOverride,
+                            reduceMotionOverride: bindableState.reduceMotionOverride
                         )
                         Text("More See-Through")
                             .font(.system(size: 11))
@@ -753,31 +796,19 @@ struct SettingsView: View {
 
             RushHairline()
 
-            Toggle(isOn: $bindableState.reduceTransparencyOverride) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Reduce Transparency")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Use solid elevated fills on sidebars, bars, and controls")
-                        .font(.system(size: 11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(14)
+            settingsToggleRow(
+                "Reduce Transparency",
+                subtitle: "Use solid elevated fills on sidebars, bars, and controls",
+                isOn: $bindableState.reduceTransparencyOverride
+            )
 
             RushHairline()
 
-            Toggle(isOn: $bindableState.reduceMotionOverride) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Reduce Motion")
-                        .font(.system(size: 13, weight: .medium))
-                    Text("Replace spring transitions and lyric blur/lift with clean fades")
-                        .font(.system(size: 11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                }
-            }
-            .toggleStyle(.switch)
-            .padding(14)
+            settingsToggleRow(
+                "Reduce Motion",
+                subtitle: "Replace spring transitions and lyric blur/lift with clean fades",
+                isOn: $bindableState.reduceMotionOverride
+            )
         }
     }
 
@@ -794,8 +825,11 @@ struct SettingsView: View {
 
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Discord Rich Presence (Local IPC)", isOn: $bindableState.discordEnabled)
-                    .toggleStyle(.switch)
+                settingsToggleRow(
+                    "Discord Rich Presence (Local IPC)",
+                    isOn: $bindableState.discordEnabled,
+                    padding: 0
+                )
 
                 HStack {
                     Text("Local Discord Client")
@@ -809,19 +843,29 @@ struct SettingsView: View {
                         Task { await state.refreshDiscordStatus() }
                     }
                     .buttonStyle(.glass)
+                    .tint(.white.opacity(0.85))
                     .controlSize(.small)
                 }
 
-                TextField("Discord Application ID", text: $bindableState.discordAppId)
-                    .textFieldStyle(.roundedBorder)
+                HStack(spacing: 10) {
+                    Text("Application ID")
+                        .font(.system(size: 12))
+                        .foregroundStyle(RushTheme.secondaryText)
+                        .frame(width: 96, alignment: .leading)
+                    TextField("Discord Application ID", text: $bindableState.discordAppId)
+                        .textFieldStyle(.roundedBorder)
+                }
             }
             .padding(14)
 
             RushHairline()
 
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("ListenBrainz Scrobbling", isOn: $bindableState.listenBrainzEnabled)
-                    .toggleStyle(.switch)
+                settingsToggleRow(
+                    "ListenBrainz Scrobbling",
+                    isOn: $bindableState.listenBrainzEnabled,
+                    padding: 0
+                )
                 SecureField("User Token", text: $bindableState.listenBrainzToken)
                     .textFieldStyle(.roundedBorder)
             }
@@ -830,8 +874,11 @@ struct SettingsView: View {
             RushHairline()
 
             VStack(alignment: .leading, spacing: 10) {
-                Toggle("Last.fm Scrobbling", isOn: $bindableState.lastFmEnabled)
-                    .toggleStyle(.switch)
+                settingsToggleRow(
+                    "Last.fm Scrobbling",
+                    isOn: $bindableState.lastFmEnabled,
+                    padding: 0
+                )
 
                 if !state.lastFmSessionKey.isEmpty {
                     HStack {
@@ -846,33 +893,50 @@ struct SettingsView: View {
                         .foregroundStyle(RushTheme.destructive)
                     }
                 } else {
-                    TextField("Last.fm API Key", text: $bindableState.lastFmApiKey)
-                        .textFieldStyle(.roundedBorder)
-                    SecureField("Last.fm Shared Secret", text: $bindableState.lastFmApiSecret)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Username", text: $lastFmUserInput)
-                        .textFieldStyle(.roundedBorder)
-                    SecureField("Password", text: $lastFmPassInput)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Sign In to Last.fm") {
-                        Task {
-                            do {
-                                let res = try await ScrobbleService.shared.signInLastFm(
-                                    username: lastFmUserInput,
-                                    password: lastFmPassInput,
-                                    apiKey: state.lastFmApiKey,
-                                    secret: state.lastFmApiSecret
-                                )
-                                state.lastFmUsername = res.name
-                                state.lastFmSessionKey = res.sessionKey
-                                lastFmPassInput = ""
-                                lastFmStatus = "Connected as \(res.name)"
-                            } catch {
-                                lastFmStatus = error.localizedDescription
+                    HStack(spacing: 10) {
+                        TextField("Last.fm API Key", text: $bindableState.lastFmApiKey)
+                            .textFieldStyle(.roundedBorder)
+                        SecureField("Last.fm Shared Secret", text: $bindableState.lastFmApiSecret)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack(spacing: 10) {
+                        TextField("Username", text: $lastFmUserInput)
+                            .textFieldStyle(.roundedBorder)
+                        SecureField("Password", text: $lastFmPassInput)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack {
+                        Spacer()
+                        Button(isSigningInLastFm ? "Signing In…" : "Sign In to Last.fm") {
+                            isSigningInLastFm = true
+                            Task {
+                                defer { isSigningInLastFm = false }
+                                do {
+                                    let res = try await ScrobbleService.shared.signInLastFm(
+                                        username: lastFmUserInput,
+                                        password: lastFmPassInput,
+                                        apiKey: state.lastFmApiKey,
+                                        secret: state.lastFmApiSecret
+                                    )
+                                    state.lastFmUsername = res.name
+                                    state.lastFmSessionKey = res.sessionKey
+                                    lastFmPassInput = ""
+                                    lastFmStatus = "Connected as \(res.name)"
+                                } catch {
+                                    lastFmStatus = error.localizedDescription
+                                }
                             }
                         }
+                        .buttonStyle(.glassProminent)
+                        .tint(activeAccent)
+                        .disabled(
+                            isSigningInLastFm
+                                || lastFmUserInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || lastFmPassInput.isEmpty
+                                || state.lastFmApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || state.lastFmApiSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
                     }
-                    .buttonStyle(.glass)
 
                     if !lastFmStatus.isEmpty {
                         Text(lastFmStatus)
@@ -883,5 +947,136 @@ struct SettingsView: View {
             }
             .padding(14)
         }
+    }
+
+    @ViewBuilder
+    private func networkSection() -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(activeAccent)
+                Text(rustCore.coreStatus)
+                    .font(.system(size: 12))
+                    .foregroundStyle(RushTheme.secondaryText)
+                    .textSelection(.enabled)
+                Spacer()
+            }
+
+            RushHairline()
+
+            HStack {
+                Text("Proxy Protocol")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                Spacer()
+                Picker("Proxy Protocol", selection: $rustCore.proxyProtocol) {
+                    Text("Off").tag(FfiProxyProtocol.off)
+                    Text("HTTP").tag(FfiProxyProtocol.http)
+                    Text("SOCKS5").tag(FfiProxyProtocol.socks5)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 260)
+            }
+
+            if rustCore.proxyProtocol != .off {
+                HStack(spacing: 10) {
+                    TextField("Host (e.g. 127.0.0.1)", text: $rustCore.proxyHost)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Port", text: $rustCore.proxyPort)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 90)
+                }
+
+                HStack(spacing: 10) {
+                    TextField("Username (optional)", text: $rustCore.proxyUsername)
+                        .textFieldStyle(.roundedBorder)
+                    SecureField(
+                        rustCore.proxyHasPassword ? "Password saved in Keychain" : "Password (optional)",
+                        text: $proxyPasswordInput
+                    )
+                    .textFieldStyle(.roundedBorder)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button("Test Connection") {
+                    rustCore.testProxy(passwordOverride: proxyPasswordInput.isEmpty ? nil : proxyPasswordInput)
+                }
+                .buttonStyle(.glass)
+                .tint(.white.opacity(0.85))
+                .disabled(rustCore.isTestingProxy)
+
+                if rustCore.proxyHasPassword && rustCore.proxyProtocol != .off {
+                    Button("Clear Password", role: .destructive) {
+                        proxyPasswordInput = ""
+                        rustCore.saveProxy(newPassword: nil, clearPassword: true)
+                    }
+                    .buttonStyle(.glass)
+                    .foregroundStyle(RushTheme.destructive)
+                }
+
+                Spacer()
+
+                Button("Save") {
+                    rustCore.saveProxy(newPassword: proxyPasswordInput.isEmpty ? nil : proxyPasswordInput)
+                    proxyPasswordInput = ""
+                }
+                .buttonStyle(.glassProminent)
+            }
+
+            if !rustCore.proxyTestStatus.isEmpty {
+                HStack(spacing: 6) {
+                    if rustCore.isTestingProxy {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else if let ok = rustCore.proxyTestOK {
+                        Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(ok ? .green : .orange)
+                    }
+                    Text(rustCore.proxyTestStatus)
+                        .font(.system(size: 12))
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+            }
+        }
+        .padding(14)
+    }
+}
+
+/// Caches the generated QR code `NSImage` and reuses a single `CIContext` so slider drags or typing
+/// in Settings never recreate a CoreImage GPU pipeline on `@MainActor`.
+private struct RemoteQRCodeView: View {
+    let text: String
+    @State private var qrImage: NSImage?
+
+    private static let sharedContext = CIContext()
+
+    var body: some View {
+        Group {
+            if let qrImage {
+                Image(nsImage: qrImage)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: 120, height: 120)
+                    .padding(8)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .task(id: text) {
+            qrImage = Self.makeQRCodeImage(from: text)
+        }
+    }
+
+    private static func makeQRCodeImage(from text: String) -> NSImage? {
+        guard !text.isEmpty else { return nil }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        guard let cgImage = sharedContext.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: 120, height: 120))
     }
 }

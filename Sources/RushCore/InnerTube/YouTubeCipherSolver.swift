@@ -17,17 +17,26 @@ public actor YouTubeCipherSolver {
         let sp = params["sp"] ?? "sig"
 
         var finalURLString = baseURLString
-        if let s, let playerURLString, let js = await loadPlayerJS(playerURLString) {
-            if let sig = Self.evaluateSignature(s: s, playerJS: js) {
-                let encodedSig = sig.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? sig
-                let sep = finalURLString.contains("?") ? "&" : "?"
-                finalURLString += "\(sep)\(sp)=\(encodedSig)"
+        let playerJS: String?
+        if let playerURLString {
+            playerJS = await loadPlayerJS(playerURLString)
+        } else {
+            playerJS = nil
+        }
+
+        if let s {
+            guard let js = playerJS,
+                  let sig = Self.evaluateSignature(s: s, playerJS: js) else {
+                // Unsigned ciphered URLs always fail with HTTP 403; fail fast to skip wasted probes.
+                return nil
             }
+            let encodedSig = sig.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? sig
+            let sep = finalURLString.contains("?") ? "&" : "?"
+            finalURLString += "\(sep)\(sp)=\(encodedSig)"
         }
         if var comps = URLComponents(string: finalURLString),
            let nVal = comps.queryItems?.first(where: { $0.name == "n" })?.value,
-           let playerURLString,
-           let js = await loadPlayerJS(playerURLString),
+           let js = playerJS,
            let solvedN = Self.evaluateNParam(n: nVal, playerJS: js) {
             comps.queryItems = comps.queryItems?.map {
                 $0.name == "n" ? URLQueryItem(name: "n", value: solvedN) : $0
@@ -45,7 +54,9 @@ public actor YouTubeCipherSolver {
         guard let url = URL(string: full) else { return nil }
         var req = URLRequest(url: url)
         req.setValue(PlayerClient.webRemix.userAgent, forHTTPHeaderField: "User-Agent")
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
+        guard let (data, response) = try? await URLSession.shared.data(for: req),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
               let js = String(data: data, encoding: .utf8) else {
             return nil
         }
@@ -71,7 +82,11 @@ public actor YouTubeCipherSolver {
         ctx?.evaluateScript("var window = {}; var document = {};")
         ctx?.evaluateScript(helperDef)
         ctx?.evaluateScript("var solveSig = \(fnBody);")
-        return ctx?.objectForKeyedSubscript("solveSig")?.call(withArguments: [s])?.toString()
+        let result = ctx?.objectForKeyedSubscript("solveSig")?.call(withArguments: [s])?.toString()
+        guard ctx?.exception == nil, let result, result != "undefined", !result.isEmpty else {
+            return nil
+        }
+        return result
     }
 
     private static func evaluateNParam(n: String, playerJS: String) -> String? {

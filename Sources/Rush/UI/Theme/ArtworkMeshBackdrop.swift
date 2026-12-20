@@ -5,7 +5,10 @@ import SwiftUI
 struct ArtworkMeshBackdrop: View {
     let palette: ArtworkPalette
     let isPlaying: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
+
+    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride }
 
     var body: some View {
         ZStack {
@@ -24,8 +27,8 @@ struct ArtworkMeshBackdrop: View {
             // Subtle dark contrast veil so white lyrics and Liquid Glass edges stay razor-sharp
             Color.black.opacity(0.24)
         }
-        .animation(.easeInOut(duration: 0.85), value: palette)
-        .animation(.easeInOut(duration: 1.2), value: isPlaying)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.85), value: palette)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: isPlaying)
         .ignoresSafeArea()
     }
 }

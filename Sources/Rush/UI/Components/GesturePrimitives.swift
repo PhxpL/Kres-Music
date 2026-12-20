@@ -51,6 +51,58 @@ enum RushGesturePhysics {
     }
 }
 
+// MARK: - Shared Scroll-Wheel Monitor Hub (1 AppKit monitor instead of 1 per visible row)
+
+@MainActor
+private final class ScrollWheelMonitorHub {
+    static let shared = ScrollWheelMonitorHub()
+
+    private struct Entry {
+        let id: UUID
+        let priority: Int
+        var handler: @MainActor (NSEvent) -> NSEvent?
+    }
+
+    private var entries: [Entry] = []
+    private var monitor: Any?
+
+    func register(id: UUID, priority: Int, handler: @escaping @MainActor (NSEvent) -> NSEvent?) {
+        if let idx = entries.firstIndex(where: { $0.id == id }) {
+            entries[idx].handler = handler
+        } else {
+            entries.append(Entry(id: id, priority: priority, handler: handler))
+            entries.sort { $0.priority > $1.priority }
+        }
+        ensureMonitor()
+    }
+
+    func updateIfRegistered(id: UUID, handler: @escaping @MainActor (NSEvent) -> NSEvent?) {
+        guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[idx].handler = handler
+    }
+
+    func unregister(id: UUID) {
+        entries.removeAll { $0.id == id }
+        if entries.isEmpty, let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+
+    private func ensureMonitor() {
+        guard monitor == nil, !entries.isEmpty else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self else { return event }
+            var current: NSEvent? = event
+            for entry in self.entries {
+                guard let ev = current else { return nil }
+                current = entry.handler(ev)
+            }
+            return current
+        }
+    }
+}
+
 // MARK: - Two-Finger Horizontal Trackpad Swipe to Skip
 
 private struct TrackpadSwipeSkipModifier: ViewModifier {
@@ -64,12 +116,13 @@ private struct TrackpadSwipeSkipModifier: ViewModifier {
     @State private var visualOffsetX: CGFloat = 0
     @State private var crossedThreshold = false
     @State private var gestureConsumed = false
-    @State private var monitor: Any?
+    @State private var handlerID = UUID()
 
     private let triggerThreshold: CGFloat = 52
     private let maxVisualDrift: CGFloat = 34
 
     func body(content: Content) -> some View {
+        let _ = syncHoveredHandler()
         content
             .offset(x: reduceMotion ? 0 : visualOffsetX)
             .overlay(alignment: .leading) {
@@ -88,12 +141,19 @@ private struct TrackpadSwipeSkipModifier: ViewModifier {
             }
             .onHover { hovering in
                 isHovered = hovering
-                if !hovering && visualOffsetX != 0 {
-                    resetVisual()
+                if hovering {
+                    ScrollWheelMonitorHub.shared.register(id: handlerID, priority: 20, handler: makeScrollHandler())
+                } else {
+                    ScrollWheelMonitorHub.shared.unregister(id: handlerID)
+                    if visualOffsetX != 0 {
+                        resetVisual()
+                    }
                 }
             }
-            .onAppear { installMonitor() }
-            .onDisappear { removeMonitor() }
+            .onDisappear {
+                isHovered = false
+                ScrollWheelMonitorHub.shared.unregister(id: handlerID)
+            }
     }
 
     @ViewBuilder
@@ -106,14 +166,21 @@ private struct TrackpadSwipeSkipModifier: ViewModifier {
                 Circle()
                     .fill(Color.white.opacity(crossedThreshold ? 0.28 : 0.14))
             )
-            .scaleEffect(crossedThreshold ? 1.08 : (0.82 + 0.18 * progress))
+            .scaleEffect(reduceMotion ? 1.0 : (crossedThreshold ? 1.08 : (0.82 + 0.18 * progress)))
             .opacity(Double(progress))
             .allowsHitTesting(false)
     }
 
-    private func installMonitor() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+    @MainActor
+    private func syncHoveredHandler() {
+        if isHovered {
+            ScrollWheelMonitorHub.shared.updateIfRegistered(id: handlerID, handler: makeScrollHandler())
+        }
+    }
+
+    @MainActor
+    private func makeScrollHandler() -> @MainActor (NSEvent) -> NSEvent? {
+        { event in
             guard enabled, isHovered else { return event }
             // Only respond to precise two-finger trackpad gestures (ignore inertia momentum so 1 swipe = 1 skip)
             guard event.hasPreciseScrollingDeltas else { return event }
@@ -140,7 +207,7 @@ private struct TrackpadSwipeSkipModifier: ViewModifier {
                     let nowCrossed = abs(rawDeltaX) >= triggerThreshold
                     if nowCrossed && !crossedThreshold {
                         crossedThreshold = true
-                        Task { @MainActor in RushHaptics.alignment() }
+                        RushHaptics.alignment()
                     } else if !nowCrossed && crossedThreshold {
                         crossedThreshold = false
                     }
@@ -168,18 +235,12 @@ private struct TrackpadSwipeSkipModifier: ViewModifier {
         }
     }
 
+    @MainActor
     private func resetVisual() {
         rawDeltaX = 0
         crossedThreshold = false
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 0.80)) {
             visualOffsetX = 0
-        }
-    }
-
-    private func removeMonitor() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
         }
     }
 }
@@ -191,20 +252,35 @@ private struct ScrollWheelVolumeModifier: ViewModifier {
     let sensitivity: Float
 
     @State private var isHovered = false
-    @State private var monitor: Any?
+    @State private var handlerID = UUID()
 
     func body(content: Content) -> some View {
+        let _ = syncHoveredHandler()
         content
             .onHover { hovering in
                 isHovered = hovering
+                if hovering {
+                    ScrollWheelMonitorHub.shared.register(id: handlerID, priority: 30, handler: makeScrollHandler())
+                } else {
+                    ScrollWheelMonitorHub.shared.unregister(id: handlerID)
+                }
             }
-            .onAppear { installMonitor() }
-            .onDisappear { removeMonitor() }
+            .onDisappear {
+                isHovered = false
+                ScrollWheelMonitorHub.shared.unregister(id: handlerID)
+            }
     }
 
-    private func installMonitor() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+    @MainActor
+    private func syncHoveredHandler() {
+        if isHovered {
+            ScrollWheelMonitorHub.shared.updateIfRegistered(id: handlerID, handler: makeScrollHandler())
+        }
+    }
+
+    @MainActor
+    private func makeScrollHandler() -> @MainActor (NSEvent) -> NSEvent? {
+        { event in
             guard isHovered else { return event }
             let dy = event.scrollingDeltaY
             let dx = event.scrollingDeltaX
@@ -218,18 +294,9 @@ private struct ScrollWheelVolumeModifier: ViewModifier {
             if next != volume {
                 volume = next
                 let newVal = Double(next)
-                Task { @MainActor in
-                    RushHaptics.fireIfCrossedDetent(from: oldVal, to: newVal, detents: [0.0, 0.5, 1.0], tolerance: 0.012)
-                }
+                RushHaptics.fireIfCrossedDetent(from: oldVal, to: newVal, detents: [0.0, 0.5, 1.0], tolerance: 0.012)
             }
             return nil
-        }
-    }
-
-    private func removeMonitor() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
         }
     }
 }
@@ -255,12 +322,13 @@ struct RushSwipeActionRow<Content: View>: View {
     @State private var isHovered = false
     @State private var rawTrackpadX: CGFloat = 0
     @State private var crossedThreshold = false
-    @State private var monitor: Any?
+    @State private var handlerID = UUID()
 
     private let triggerThreshold: CGFloat = 66
     private let maxOffset: CGFloat = 92
 
     var body: some View {
+        let _ = syncHoveredHandler()
         ZStack {
             // Revealed action backdrop
             HStack(spacing: 0) {
@@ -281,24 +349,35 @@ struct RushSwipeActionRow<Content: View>: View {
         .clipped()
         .onHover { hovering in
             isHovered = hovering
-            if !hovering && offsetX != 0 {
-                snapBack()
+            if hovering {
+                ScrollWheelMonitorHub.shared.register(id: handlerID, priority: 10, handler: makeScrollHandler())
+            } else {
+                ScrollWheelMonitorHub.shared.unregister(id: handlerID)
+                if offsetX != 0 {
+                    snapBack()
+                }
             }
         }
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 18, coordinateSpace: .local)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 22, coordinateSpace: .local)
                 .onChanged { value in
                     let dx = value.translation.width
                     let dy = value.translation.height
-                    guard abs(dx) > abs(dy) * 1.4 else { return }
+                    guard abs(dx) > abs(dy) * 1.5 else { return }
                     applyRawOffset(dx)
                 }
                 .onEnded { value in
-                    commitIfCrossed(raw: value.translation.width)
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    if abs(dx) > abs(dy) * 1.2 || offsetX != 0 {
+                        commitIfCrossed(raw: dx)
+                    }
                 }
         )
-        .onAppear { installTrackpadMonitor() }
-        .onDisappear { removeTrackpadMonitor() }
+        .onDisappear {
+            isHovered = false
+            ScrollWheelMonitorHub.shared.unregister(id: handlerID)
+        }
     }
 
     @ViewBuilder
@@ -336,7 +415,7 @@ struct RushSwipeActionRow<Content: View>: View {
         let nowCrossed = abs(raw) >= triggerThreshold
         if nowCrossed && !crossedThreshold {
             crossedThreshold = true
-            Task { @MainActor in RushHaptics.alignment() }
+            RushHaptics.alignment()
         } else if !nowCrossed && crossedThreshold {
             crossedThreshold = false
         }
@@ -359,9 +438,14 @@ struct RushSwipeActionRow<Content: View>: View {
         }
     }
 
-    private func installTrackpadMonitor() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+    private func syncHoveredHandler() {
+        if isHovered {
+            ScrollWheelMonitorHub.shared.updateIfRegistered(id: handlerID, handler: makeScrollHandler())
+        }
+    }
+
+    private func makeScrollHandler() -> @MainActor (NSEvent) -> NSEvent? {
+        { event in
             guard isHovered, event.hasPreciseScrollingDeltas else { return event }
             if !event.momentumPhase.isEmpty { return event }
 
@@ -390,13 +474,6 @@ struct RushSwipeActionRow<Content: View>: View {
                 break
             }
             return event
-        }
-    }
-
-    private func removeTrackpadMonitor() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
         }
     }
 }
@@ -442,8 +519,13 @@ struct RushPullToRefreshScrollView<Content: View>: View {
                         isArmed = true
                         RushHaptics.alignment()
                     } else if newPull < threshold * 0.65 && isArmed {
-                        // Fallback trigger for devices/gestures that spring back without an `.interacting` phase
-                        triggerRefresh()
+                        if isInteracting {
+                            // User pulled back up before releasing — disarm cleanly
+                            isArmed = false
+                        } else {
+                            // Fallback trigger for devices/gestures that spring back without an `.interacting` phase
+                            triggerRefresh()
+                        }
                     }
                 }
             }
@@ -535,7 +617,10 @@ struct RushHoldSeekButton<Label: View>: View {
     @State private var isPressed = false
     @State private var didHoldSeek = false
     @State private var holdTask: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
+
+    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride }
 
     var body: some View {
         let base = label()
@@ -578,16 +663,20 @@ struct RushHoldSeekButton<Label: View>: View {
                             }
                         }
                     }
-                    .onEnded { _ in
+                    .onEnded { value in
                         holdTask?.cancel()
                         holdTask = nil
                         isPressed = false
-                        if !didHoldSeek {
+                        let stayedInside = abs(value.translation.width) < 36 && abs(value.translation.height) < 36
+                        if !didHoldSeek && stayedInside {
                             onTap()
                         }
                         didHoldSeek = false
                     }
             )
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap() }
             .onDisappear {
                 holdTask?.cancel()
                 holdTask = nil
@@ -615,8 +704,16 @@ private struct SpacebarPlayPauseModifier: ViewModifier {
                     guard event.keyCode == 49 else { return event } // Spacebar
                     let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
                     guard mods.isEmpty else { return event }
-                    if let responder = NSApp.keyWindow?.firstResponder {
-                        if responder is NSTextView || responder is NSTextField {
+                    let targetWindow = event.window ?? NSApp.keyWindow
+                    if targetWindow?.isSheet == true || targetWindow?.attachedSheet != nil {
+                        return event
+                    }
+                    if let responder = targetWindow?.firstResponder {
+                        if responder is NSText || responder is NSTextField {
+                            return event
+                        }
+                        let typeName = String(describing: type(of: responder))
+                        if typeName.contains("WK") {
                             return event
                         }
                     }
@@ -647,11 +744,12 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
     @State private var isHovered = false
     @State private var rawDeltaX: CGFloat = 0
     @State private var crossedThreshold = false
-    @State private var monitor: Any?
+    @State private var handlerID = UUID()
 
     private let triggerThreshold: CGFloat = 78
 
     func body(content: Content) -> some View {
+        let _ = syncHoveredHandler()
         content
             .overlay(alignment: .leading) {
                 if rawDeltaX > 14 && canGoBack {
@@ -667,13 +765,18 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
             }
             .onHover { hovering in
                 isHovered = hovering
-                if !hovering {
+                if hovering {
+                    ScrollWheelMonitorHub.shared.register(id: handlerID, priority: 0, handler: makeScrollHandler())
+                } else {
+                    ScrollWheelMonitorHub.shared.unregister(id: handlerID)
                     rawDeltaX = 0
                     crossedThreshold = false
                 }
             }
-            .onAppear { installMonitor() }
-            .onDisappear { removeMonitor() }
+            .onDisappear {
+                isHovered = false
+                ScrollWheelMonitorHub.shared.unregister(id: handlerID)
+            }
     }
 
     private func navEdgePill(systemImage: String, progress: CGFloat) -> some View {
@@ -682,14 +785,21 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
             .foregroundStyle(.white)
             .frame(width: 32, height: 32)
             .background(Circle().fill(Color.white.opacity(crossedThreshold ? 0.28 : 0.14)))
-            .scaleEffect(crossedThreshold ? 1.08 : (0.84 + 0.16 * progress))
+            .scaleEffect(reduceMotion ? 1.0 : (crossedThreshold ? 1.08 : (0.84 + 0.16 * progress)))
             .opacity(Double(progress))
             .allowsHitTesting(false)
     }
 
-    private func installMonitor() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+    @MainActor
+    private func syncHoveredHandler() {
+        if isHovered {
+            ScrollWheelMonitorHub.shared.updateIfRegistered(id: handlerID, handler: makeScrollHandler())
+        }
+    }
+
+    @MainActor
+    private func makeScrollHandler() -> @MainActor (NSEvent) -> NSEvent? {
+        { event in
             guard isHovered, (canGoBack || canGoForward), event.hasPreciseScrollingDeltas else { return event }
             if !event.momentumPhase.isEmpty { return event }
             let dx = event.scrollingDeltaX
@@ -707,7 +817,7 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
                     let nowCrossed = abs(rawDeltaX) >= triggerThreshold
                     if nowCrossed && !crossedThreshold {
                         crossedThreshold = true
-                        Task { @MainActor in RushHaptics.alignment() }
+                        RushHaptics.alignment()
                     } else if !nowCrossed && crossedThreshold {
                         crossedThreshold = false
                     }
@@ -717,23 +827,16 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
                 rawDeltaX = 0
                 crossedThreshold = false
                 if finalX >= triggerThreshold && canGoBack {
-                    Task { @MainActor in onBack() }
+                    onBack()
                     return nil
                 } else if finalX <= -triggerThreshold && canGoForward {
-                    Task { @MainActor in onForward() }
+                    onForward()
                     return nil
                 }
             default:
                 break
             }
             return event
-        }
-    }
-
-    private func removeMonitor() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
         }
     }
 }

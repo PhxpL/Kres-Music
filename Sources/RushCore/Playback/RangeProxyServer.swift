@@ -27,12 +27,16 @@ public actor RangeProxyServer {
         }
     }
 
+    private static let headerTerminator = Data("\r\n\r\n".utf8)
+    private static let maxHeaderBytes = 32_768
+
     private let windowSize: Int64 = 512 * 1024
     private let maxCachedChunks = 128
     private let maxCachedBytes = 64 * 1024 * 1024 // 64 MB LRU cache
 
     private var listener: NWListener?
     private var port: UInt16?
+    private var startTask: Task<UInt16, Error>?
     private var streams: [String: RegisteredStream] = [:]
     private var streamOrder: [String] = []
 
@@ -61,42 +65,92 @@ public actor RangeProxyServer {
         if let port, listener != nil {
             return port
         }
-        let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
-        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
-        let newListener = try NWListener(using: params)
-        let queue = self.listenerQueue
-        let resolvedPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
-            final class Box: @unchecked Sendable {
-                var resumed = false
-                let lock = NSLock()
-            }
-            let box = Box()
-            newListener.stateUpdateHandler = { state in
-                box.lock.lock()
-                defer { box.lock.unlock() }
-                guard !box.resumed else { return }
-                switch state {
-                case .ready:
-                    if let p = newListener.port?.rawValue {
-                        box.resumed = true
-                        continuation.resume(returning: p)
-                    }
-                case .failed(let error):
-                    box.resumed = true
-                    continuation.resume(throwing: error)
-                default:
-                    break
-                }
-            }
-            newListener.newConnectionHandler = { connection in
-                self.startConnection(connection)
-            }
-            newListener.start(queue: queue)
+        if let existing = startTask {
+            return try await existing.value
         }
+
+        let queue = self.listenerQueue
+        let task = Task<UInt16, Error> { [weak self] in
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
+            let newListener = try NWListener(using: params)
+            let resolvedPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
+                final class Box: @unchecked Sendable {
+                    var resumed = false
+                    let lock = NSLock()
+                }
+                let box = Box()
+                let listenerId = ObjectIdentifier(newListener)
+                newListener.stateUpdateHandler = { [weak self] state in
+                    box.lock.lock()
+                    let alreadyResumed = box.resumed
+                    switch state {
+                    case .ready:
+                        if !alreadyResumed, let p = newListener.port?.rawValue {
+                            box.resumed = true
+                            box.lock.unlock()
+                            continuation.resume(returning: p)
+                            return
+                        }
+                        box.lock.unlock()
+                    case .failed(let error):
+                        if !alreadyResumed {
+                            box.resumed = true
+                            box.lock.unlock()
+                            newListener.cancel()
+                            continuation.resume(throwing: error)
+                        } else {
+                            box.lock.unlock()
+                            Task { await self?.handleListenerTerminated(listenerId) }
+                        }
+                    case .cancelled:
+                        if !alreadyResumed {
+                            box.resumed = true
+                            box.lock.unlock()
+                            continuation.resume(throwing: CancellationError())
+                        } else {
+                            box.lock.unlock()
+                            Task { await self?.handleListenerTerminated(listenerId) }
+                        }
+                    default:
+                        box.lock.unlock()
+                    }
+                }
+                newListener.newConnectionHandler = { [weak self] connection in
+                    self?.startConnection(connection)
+                }
+                newListener.start(queue: queue)
+            }
+            guard let self else {
+                newListener.cancel()
+                throw CancellationError()
+            }
+            await self.installListener(newListener, port: resolvedPort)
+            return resolvedPort
+        }
+
+        startTask = task
+        do {
+            let resolvedPort = try await task.value
+            startTask = nil
+            return resolvedPort
+        } catch {
+            startTask = nil
+            throw error
+        }
+    }
+
+    private func installListener(_ newListener: NWListener, port: UInt16) {
         self.listener = newListener
-        self.port = resolvedPort
-        return resolvedPort
+        self.port = port
+    }
+
+    private func handleListenerTerminated(_ deadListenerId: ObjectIdentifier) {
+        if let listener, ObjectIdentifier(listener) == deadListenerId {
+            self.listener = nil
+            self.port = nil
+        }
     }
 
     public func proxiedURL(for asset: StreamAsset) async -> URL {
@@ -106,10 +160,12 @@ public actor RangeProxyServer {
         do {
             let port = try await ensureStarted()
             let streamId = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            let rawMime = asset.mimeType.components(separatedBy: ";").first?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let contentType = (rawMime.flatMap { $0.isEmpty ? nil : $0 }) ?? "audio/mp4"
             streams[streamId] = RegisteredStream(
                 asset: asset,
                 totalLength: nil,
-                contentType: asset.mimeType.components(separatedBy: ";").first ?? "audio/mp4"
+                contentType: contentType
             )
             streamOrder.append(streamId)
             while streamOrder.count > 16 {
@@ -129,9 +185,9 @@ public actor RangeProxyServer {
     }
 
     private nonisolated func receiveHTTPRequest(on connection: NWConnection, buffer: Data) {
-        if let headerEnd = buffer.range(of: Data("\r\n\r\n".utf8)) {
+        if let headerEnd = buffer.range(of: Self.headerTerminator) {
             let headerData = buffer[..<headerEnd.lowerBound]
-            let leftover = Data(buffer[headerEnd.upperBound...])
+            let leftover = headerEnd.upperBound < buffer.endIndex ? Data(buffer[headerEnd.upperBound...]) : Data()
             let headerString = String(data: headerData, encoding: .utf8) ?? ""
             Task {
                 await self.processHTTPRequest(headerString, leftover: leftover, on: connection)
@@ -139,24 +195,35 @@ public actor RangeProxyServer {
             return
         }
 
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { data, _, isComplete, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                connection.cancel()
+                return
+            }
             var nextBuffer = buffer
             if let data { nextBuffer.append(data) }
-            if let headerEnd = nextBuffer.range(of: Data("\r\n\r\n".utf8)) {
+            if let headerEnd = nextBuffer.range(of: Self.headerTerminator) {
                 let headerData = nextBuffer[..<headerEnd.lowerBound]
-                let leftover = Data(nextBuffer[headerEnd.upperBound...])
+                let leftover = headerEnd.upperBound < nextBuffer.endIndex ? Data(nextBuffer[headerEnd.upperBound...]) : Data()
                 let headerString = String(data: headerData, encoding: .utf8) ?? ""
                 Task {
                     await self.processHTTPRequest(headerString, leftover: leftover, on: connection)
                 }
                 return
             }
-            if isComplete || error != nil {
+            if isComplete || error != nil || nextBuffer.count > Self.maxHeaderBytes {
                 connection.cancel()
                 return
             }
             self.receiveHTTPRequest(on: connection, buffer: nextBuffer)
         }
+    }
+
+    private enum ParsedRange: Sendable {
+        case open(start: Int64)
+        case bounded(start: Int64, end: Int64)
+        case suffix(length: Int64)
+        case invalid
     }
 
     private func processHTTPRequest(_ raw: String, leftover: Data, on connection: NWConnection) async {
@@ -171,9 +238,10 @@ public actor RangeProxyServer {
             return
         }
         let method = String(parts[0]).uppercased()
-        let path = String(parts[1])
+        let rawPath = String(parts[1])
+        let pathOnly = rawPath.split(separator: "?", maxSplits: 1).first.map(String.init) ?? rawPath
         let httpVersion = parts.count >= 3 ? String(parts[2]).uppercased() : "HTTP/1.1"
-        let streamId = path
+        let streamId = pathOnly
             .replacingOccurrences(of: "/stream/", with: "")
             .replacingOccurrences(of: ".m4a", with: "")
 
@@ -207,7 +275,6 @@ public actor RangeProxyServer {
             return
         }
 
-        let requestedRange = Self.parseRangeHeader(rangeHeader)
         do {
             let totalLength: Int64
             if let known = registered.totalLength {
@@ -221,26 +288,6 @@ public actor RangeProxyServer {
                 )
                 totalLength = probe.totalLength
                 streams[streamId]?.totalLength = totalLength
-            }
-
-            let start = max(0, requestedRange.start)
-            let requestedEnd = requestedRange.end ?? min(totalLength - 1, start + windowSize - 1)
-            let clampedEnd = min(totalLength - 1, requestedEnd)
-
-            if start >= totalLength {
-                sendResponse(
-                    status: "416 Range Not Satisfiable",
-                    headers: [
-                        "Content-Range": "bytes */\(totalLength)",
-                        "Content-Length": "0",
-                        "Connection": keepAlive ? "keep-alive" : "close"
-                    ],
-                    slices: [],
-                    keepAlive: keepAlive,
-                    leftover: leftover,
-                    on: connection
-                )
-                return
             }
 
             var headers: [String: String] = [
@@ -265,30 +312,77 @@ public actor RangeProxyServer {
                 return
             }
 
+            // Full non-range GET: stream full content sequentially in bounded windows instead of truncating at 512 KB
+            if rangeHeader == nil {
+                guard totalLength > 0 else {
+                    headers["Content-Length"] = "0"
+                    sendResponse(
+                        status: "200 OK",
+                        headers: headers,
+                        slices: [],
+                        keepAlive: keepAlive,
+                        leftover: leftover,
+                        on: connection
+                    )
+                    return
+                }
+                headers["Content-Length"] = "\(totalLength)"
+                await sendFullStream(
+                    streamId: streamId,
+                    asset: registered.asset,
+                    totalLength: totalLength,
+                    headers: headers,
+                    keepAlive: keepAlive,
+                    leftover: leftover,
+                    on: connection
+                )
+                return
+            }
+
+            let parsedRange = Self.parseRangeHeader(rangeHeader)
+            let start: Int64
+            let clampedEnd: Int64
+            switch parsedRange {
+            case .open(let s):
+                start = s
+                clampedEnd = min(totalLength - 1, start + windowSize - 1)
+            case .bounded(let s, let e):
+                start = s
+                clampedEnd = min(totalLength - 1, e)
+            case .suffix(let len):
+                guard len > 0, totalLength > 0 else {
+                    sendRangeNotSatisfiable(totalLength: totalLength, keepAlive: keepAlive, leftover: leftover, on: connection)
+                    return
+                }
+                start = max(0, totalLength - len)
+                clampedEnd = totalLength - 1
+            case .invalid:
+                sendRangeNotSatisfiable(totalLength: totalLength, keepAlive: keepAlive, leftover: leftover, on: connection)
+                return
+            }
+
+            if totalLength <= 0 || start < 0 || start >= totalLength || clampedEnd < start {
+                sendRangeNotSatisfiable(totalLength: totalLength, keepAlive: keepAlive, leftover: leftover, on: connection)
+                return
+            }
+
             let slices = try await readSlices(streamId: streamId, asset: registered.asset, start: start, end: clampedEnd)
             let totalBytes = slices.reduce(0) { $0 + $1.count }
+            guard totalBytes > 0 else {
+                sendRangeNotSatisfiable(totalLength: totalLength, keepAlive: keepAlive, leftover: leftover, on: connection)
+                return
+            }
             let actualEnd = start + Int64(totalBytes) - 1
             headers["Content-Length"] = "\(totalBytes)"
-            if rangeHeader != nil {
-                headers["Content-Range"] = "bytes \(start)-\(actualEnd)/\(totalLength)"
-                sendResponse(
-                    status: "206 Partial Content",
-                    headers: headers,
-                    slices: slices,
-                    keepAlive: keepAlive,
-                    leftover: leftover,
-                    on: connection
-                )
-            } else {
-                sendResponse(
-                    status: "200 OK",
-                    headers: headers,
-                    slices: slices,
-                    keepAlive: keepAlive,
-                    leftover: leftover,
-                    on: connection
-                )
-            }
+            headers["Content-Range"] = "bytes \(start)-\(actualEnd)/\(totalLength)"
+            sendResponse(
+                status: "206 Partial Content",
+                headers: headers,
+                slices: slices,
+                keepAlive: keepAlive,
+                leftover: leftover,
+                on: connection
+            )
         } catch {
             sendResponse(
                 status: "502 Bad Gateway",
@@ -298,6 +392,79 @@ public actor RangeProxyServer {
                 leftover: Data(),
                 on: connection
             )
+        }
+    }
+
+    private func sendRangeNotSatisfiable(totalLength: Int64, keepAlive: Bool, leftover: Data, on connection: NWConnection) {
+        sendResponse(
+            status: "416 Range Not Satisfiable",
+            headers: [
+                "Content-Range": "bytes */\(totalLength)",
+                "Content-Length": "0",
+                "Connection": keepAlive ? "keep-alive" : "close"
+            ],
+            slices: [],
+            keepAlive: keepAlive,
+            leftover: leftover,
+            on: connection
+        )
+    }
+
+    private func sendFullStream(
+        streamId: String,
+        asset: StreamAsset,
+        totalLength: Int64,
+        headers: [String: String],
+        keepAlive: Bool,
+        leftover: Data,
+        on connection: NWConnection
+    ) async {
+        let headerData = Self.encodeResponseHeaders(status: "200 OK", headers: headers)
+        guard await Self.sendData(headerData, isComplete: false, on: connection) else {
+            connection.cancel()
+            return
+        }
+
+        var cursor: Int64 = 0
+        while cursor < totalLength {
+            let windowIndex = cursor / windowSize
+            let windowStart = windowIndex * windowSize
+            do {
+                let fetched = try await fetchWindow(
+                    streamId: streamId,
+                    asset: asset,
+                    windowIndex: windowIndex,
+                    triggerReadAhead: true
+                )
+                let offsetInWindow = Int(cursor - windowStart)
+                guard offsetInWindow < fetched.data.count else { break }
+                let remaining = Int(min(totalLength - cursor, Int64(fetched.data.count - offsetInWindow)))
+                guard remaining > 0 else { break }
+                let slice = fetched.data[offsetInWindow..<(offsetInWindow + remaining)]
+                cursor += Int64(remaining)
+                let isLast = cursor >= totalLength
+                guard await Self.sendData(slice, isComplete: isLast && !keepAlive, on: connection) else {
+                    connection.cancel()
+                    return
+                }
+            } catch {
+                connection.cancel()
+                return
+            }
+        }
+
+        if keepAlive && cursor >= totalLength {
+            receiveHTTPRequest(on: connection, buffer: leftover)
+        } else {
+            connection.cancel()
+        }
+    }
+
+    private nonisolated static func sendData(_ data: Data, isComplete: Bool, on connection: NWConnection) async -> Bool {
+        await withCheckedContinuation { continuation in
+            connection.send(content: data, contentContext: .defaultMessage, isComplete: isComplete, completion: .contentProcessed { error in
+                continuation.resume(returning: error == nil)
+            })
         }
     }
 
@@ -388,16 +555,28 @@ public actor RangeProxyServer {
             }
 
             var totalLength: Int64 = knownTotal ?? Int64(data.count)
+            var windowData = data
             if let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
                let slashIdx = contentRange.lastIndex(of: "/"),
                let parsedTotal = Int64(contentRange[contentRange.index(after: slashIdx)...]) {
                 totalLength = parsedTotal
-            } else if http.statusCode == 200,
-                      let cl = http.value(forHTTPHeaderField: "Content-Length"),
-                      let parsedCL = Int64(cl) {
-                totalLength = parsedCL
+            } else if http.statusCode == 200 {
+                if let cl = http.value(forHTTPHeaderField: "Content-Length"),
+                   let parsedCL = Int64(cl) {
+                    totalLength = parsedCL
+                } else {
+                    totalLength = Int64(data.count)
+                }
+                // Upstream ignored Range and returned full body: slice strictly to requested window bounds
+                let sliceStart = Int(min(start, Int64(data.count)))
+                let sliceEnd = Int(min(end + 1, Int64(data.count)))
+                if sliceStart < sliceEnd {
+                    windowData = Data(data[sliceStart..<sliceEnd])
+                } else {
+                    windowData = Data()
+                }
             }
-            return (data, totalLength)
+            return (windowData, totalLength)
         }
 
         inFlightWindows[key] = task
@@ -476,10 +655,15 @@ public actor RangeProxyServer {
     }
 
     private func evictChunks(forStreamId streamId: String) {
+        let inFlightToCancel = inFlightWindows.keys.filter { $0.streamId == streamId }
+        for key in inFlightToCancel {
+            inFlightWindows.removeValue(forKey: key)?.cancel()
+        }
         let keysToRemove = chunkCache.keys.filter { $0.streamId == streamId }
         for key in keysToRemove {
-            if let entry = chunkCache.removeValue(forKey: key) {
+            if let entry = chunkCache[key] {
                 unlinkNode(entry)
+                chunkCache.removeValue(forKey: key)
                 totalCachedBytes -= entry.data.count
             }
         }
@@ -514,6 +698,17 @@ public actor RangeProxyServer {
 
     // MARK: - Zero-Copy HTTP Response Transmission
 
+    private nonisolated static func encodeResponseHeaders(status: String, headers: [String: String]) -> Data {
+        var headerText = ""
+        headerText.reserveCapacity(256)
+        headerText += "HTTP/1.1 \(status)\r\n"
+        for (k, v) in headers {
+            headerText += "\(k): \(v)\r\n"
+        }
+        headerText += "\r\n"
+        return Data(headerText.utf8)
+    }
+
     private nonisolated func sendResponse(
         status: String,
         headers: [String: String],
@@ -522,12 +717,7 @@ public actor RangeProxyServer {
         leftover: Data,
         on connection: NWConnection
     ) {
-        var headerText = "HTTP/1.1 \(status)\r\n"
-        for (k, v) in headers {
-            headerText += "\(k): \(v)\r\n"
-        }
-        headerText += "\r\n"
-        let headerData = Data(headerText.utf8)
+        let headerData = Self.encodeResponseHeaders(status: status, headers: headers)
 
         let completion: NWConnection.SendCompletion = .contentProcessed { [weak self] error in
             guard let self else {
@@ -561,14 +751,31 @@ public actor RangeProxyServer {
         }
     }
 
-    private static func parseRangeHeader(_ header: String?) -> (start: Int64, end: Int64?) {
-        guard let header, header.lowercased().hasPrefix("bytes=") else {
-            return (0, nil)
+    private static func parseRangeHeader(_ header: String?) -> ParsedRange {
+        guard let header else { return .open(start: 0) }
+        let trimmed = header.trimmingCharacters(in: .whitespaces)
+        guard trimmed.lowercased().hasPrefix("bytes=") else {
+            return .invalid
         }
-        let spec = header.dropFirst("bytes=".count).split(separator: ",", maxSplits: 1).first ?? ""
+        let spec = trimmed.dropFirst("bytes=".count)
+            .split(separator: ",", maxSplits: 1)
+            .first?
+            .trimmingCharacters(in: .whitespaces) ?? ""
         let parts = spec.split(separator: "-", omittingEmptySubsequences: false)
-        let start = parts.first.flatMap { Int64($0) } ?? 0
-        let end = parts.count > 1 ? Int64(parts[1]) : nil
-        return (start, end)
+        guard parts.count == 2 else { return .invalid }
+
+        let startStr = parts[0].trimmingCharacters(in: .whitespaces)
+        let endStr = parts[1].trimmingCharacters(in: .whitespaces)
+
+        if startStr.isEmpty {
+            guard let suffixLen = Int64(endStr), suffixLen > 0 else { return .invalid }
+            return .suffix(length: suffixLen)
+        }
+        guard let start = Int64(startStr), start >= 0 else { return .invalid }
+        if endStr.isEmpty {
+            return .open(start: start)
+        }
+        guard let end = Int64(endStr), end >= start else { return .invalid }
+        return .bounded(start: start, end: end)
     }
 }

@@ -35,14 +35,18 @@ struct LibraryView: View {
                                     } label: {
                                         Text(mode.rawValue)
                                             .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                                            .foregroundStyle(selected ? .black : .white)
+                                            .foregroundStyle(selected ? .white : .white.opacity(0.70))
                                             .padding(.horizontal, 11)
                                             .padding(.vertical, 6)
                                             .background {
                                                 if selected {
                                                     Capsule()
-                                                        .fill(.white)
-                                                        .glassEffectID("librarySort", in: sortNamespace)
+                                                        .fill(Color.white.opacity(0.18))
+                                                        .overlay(
+                                                            Capsule()
+                                                                .strokeBorder(RushTheme.strongHairline, lineWidth: RushTheme.hairlineWidth)
+                                                        )
+                                                        .matchedGeometryEffect(id: "librarySort", in: sortNamespace)
                                                 }
                                             }
                                     }
@@ -162,11 +166,18 @@ struct LibraryView: View {
         tint: Color,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let hasSongColor = appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
+
+        return Button(action: action) {
             HStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(RushTheme.insetFill)
+                        .fill(tint.opacity(tint == .white ? 0.12 : 0.16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.10), lineWidth: RushTheme.hairlineWidth)
+                        )
                         .frame(width: 44, height: 44)
                     Image(systemName: systemImage)
                         .font(.system(size: 18, weight: .semibold))
@@ -180,17 +191,24 @@ struct LibraryView: View {
                     Text(subtitle)
                         .font(.system(size: 12))
                         .monospacedDigit()
-                        .foregroundStyle(RushTheme.secondaryText)
+                        .foregroundStyle(.white.opacity(0.68))
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(RushTheme.secondaryText)
+                    .foregroundStyle(.white.opacity(0.55))
             }
             .padding(12)
-            .rushElevatedCard(cornerRadius: 14)
+            .rustGlassMaterial(
+                .regular,
+                in: cardShape,
+                tint: hasSongColor ? appState.palette.subtleGlassTint : nil,
+                interactive: true,
+                reduceTransparency: reduceTransparency,
+                castsShadow: false
+            )
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))
     }
@@ -216,6 +234,7 @@ struct PlaylistDetailView: View {
     @State private var isFiltering = false
     @State private var filterText = ""
     @State private var sortMode: PlaylistTrackSort = .defaultOrder
+    @State private var isCompactHeader = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -233,140 +252,38 @@ struct PlaylistDetailView: View {
                 let totalSeconds = detail.tracks.compactMap(\.durationSeconds).reduce(0, +)
 
                 VStack(alignment: .leading, spacing: 24) {
-                    // Collection Hero Header
-                    HStack(alignment: .bottom, spacing: 26) {
-                        ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL, size: 600), cornerRadius: 12, targetSize: 230)
-                            .frame(width: 230, height: 230)
-                            .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
-                            .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
+                    // Collection Hero Header (adapts cleanly for narrow windows < 640pt)
+                    Group {
+                        if isCompactHeader {
+                            VStack(alignment: .leading, spacing: 14) {
+                                HStack(alignment: .center, spacing: 16) {
+                                    ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL, size: 600), cornerRadius: 12, targetSize: 120)
+                                        .frame(width: 112, height: 112)
+                                        .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
+                                        .shadow(color: .black.opacity(0.40), radius: 14, y: 6)
 
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(isAlbum ? "Album" : "Playlist")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(RushTheme.playingAccent)
-
-                            Text(detail.title)
-                                .font(RushTheme.pageTitle(30))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-
-                            if let sub = detail.subtitle, !sub.isEmpty {
-                                Text(sub)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(RushTheme.secondaryText)
-                            }
-
-                            HStack(spacing: 6) {
-                                Text("\(detail.tracks.count) songs")
-                                if totalSeconds > 0 {
-                                    Text("•")
-                                    Text(formatCollectionDuration(totalSeconds))
+                                    collectionMetadataBlock(detail: detail, totalSeconds: totalSeconds, compact: true)
                                 }
+                                collectionActionBar(detail: detail, filteredTracks: filteredTracks)
                             }
-                            .font(.system(size: 12, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(RushTheme.secondaryText)
+                        } else {
+                            HStack(alignment: .bottom, spacing: 26) {
+                                ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL, size: 600), cornerRadius: 12, targetSize: 230)
+                                    .frame(width: 230, height: 230)
+                                    .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
+                                    .shadow(color: .black.opacity(0.45), radius: 20, y: 10)
 
-                            if let desc = detail.descriptionText, !desc.isEmpty {
-                                Text(desc)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(RushTheme.secondaryText)
-                                    .lineLimit(2)
-                                    .padding(.top, 2)
-                            }
-
-                            GlassEffectContainer(spacing: 10) {
-                                HStack(spacing: 10) {
-                                    Button {
-                                        if let first = detail.tracks.first {
-                                            appState.engine.isShuffleEnabled = false
-                                            appState.engine.play(track: first, inQueue: detail.tracks)
-                                        }
-                                    } label: {
-                                        Label("Play", systemImage: "play.fill")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 6)
-                                    }
-                                    .buttonStyle(.glassProminent)
-                                    .tint(RushTheme.playingAccent)
-                                    .disabled(detail.tracks.isEmpty)
-
-                                    Button {
-                                        if let random = detail.tracks.randomElement() {
-                                            appState.engine.isShuffleEnabled = true
-                                            appState.engine.play(track: random, inQueue: detail.tracks)
-                                        }
-                                    } label: {
-                                        Label("Shuffle", systemImage: "shuffle")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                    }
-                                    .buttonStyle(.glass)
-                                    .disabled(detail.tracks.isEmpty)
-
-                                    Button {
-                                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                            isFiltering.toggle()
-                                            if !isFiltering { filterText = "" }
-                                        }
-                                    } label: {
-                                        Image(systemName: isFiltering ? "xmark" : "magnifyingglass")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .frame(width: 32, height: 32)
-                                    }
-                                    .buttonStyle(RushPressStyle())
-                                    .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
-                                    .help("Filter tracks in this list")
-
-                                    Menu {
-                                        ForEach(PlaylistTrackSort.allCases) { mode in
-                                            Button {
-                                                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                                    sortMode = mode
-                                                }
-                                            } label: {
-                                                if sortMode == mode {
-                                                    Label(mode.rawValue, systemImage: "checkmark")
-                                                } else {
-                                                    Text(mode.rawValue)
-                                                }
-                                            }
-                                        }
-                                    } label: {
-                                        Image(systemName: "arrow.up.arrow.down")
-                                            .font(.system(size: 12.5, weight: .semibold))
-                                            .foregroundStyle(sortMode == .defaultOrder ? .white : appState.palette.accent)
-                                            .frame(width: 32, height: 32)
-                                            .contentShape(Circle())
-                                    }
-                                    .menuStyle(.borderlessButton)
-                                    .menuIndicator(.hidden)
-                                    .frame(width: 32, height: 32)
-                                    .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
-                                    .help("Sort tracks (\(sortMode.rawValue))")
-
-                                    Button {
-                                        for track in detail.tracks {
-                                            appState.engine.addToQueue(track)
-                                        }
-                                    } label: {
-                                        Image(systemName: "text.append")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .frame(width: 32, height: 32)
-                                    }
-                                    .buttonStyle(RushPressStyle())
-                                    .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
-                                    .disabled(detail.tracks.isEmpty)
-                                    .help("Add all to Queue")
+                                VStack(alignment: .leading, spacing: 8) {
+                                    collectionMetadataBlock(detail: detail, totalSeconds: totalSeconds, compact: false)
+                                    collectionActionBar(detail: detail, filteredTracks: filteredTracks)
+                                        .padding(.top, 8)
                                 }
+
+                                Spacer()
                             }
-                            .padding(.top, 8)
                         }
-
-                        Spacer()
                     }
                     .padding(.horizontal, RushTheme.pageGutter)
                     .padding(.top, 18)
@@ -396,10 +313,11 @@ struct PlaylistDetailView: View {
                     }
 
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(filteredTracks.enumerated()), id: \.element.id) { idx, track in
+                        ForEach(filteredTracks.indices, id: \.self) { idx in
+                            let track = filteredTracks[idx]
                             TrackRowView(
                                 track: track,
-                                queue: detail.tracks,
+                                queue: filteredTracks,
                                 index: idx,
                                 showArtwork: !isAlbum,
                                 showAlbum: !isAlbum,
@@ -421,6 +339,148 @@ struct PlaylistDetailView: View {
             }
         }
         .background(Color.clear)
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width < 640
+        } action: { compact in
+            isCompactHeader = compact
+        }
+        .onChange(of: detail?.id) { _, _ in
+            isFiltering = false
+            filterText = ""
+            sortMode = .defaultOrder
+        }
+    }
+
+    @ViewBuilder
+    private func collectionMetadataBlock(detail: PlaylistDetail, totalSeconds: TimeInterval, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 5 : 8) {
+            Text(isAlbum ? "Album" : "Playlist")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(RushTheme.playingAccent)
+
+            Text(detail.title)
+                .font(RushTheme.pageTitle(compact ? 22 : 30))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+
+            if let sub = detail.subtitle, !sub.isEmpty {
+                Text(sub)
+                    .font(.system(size: compact ? 13 : 14, weight: .medium))
+                    .foregroundStyle(RushTheme.secondaryText)
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: 6) {
+                Text("\(detail.tracks.count) songs")
+                if totalSeconds > 0 {
+                    Text("•")
+                    Text(formatCollectionDuration(totalSeconds))
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(RushTheme.secondaryText)
+
+            if !compact, let desc = detail.descriptionText, !desc.isEmpty {
+                Text(desc)
+                    .font(.system(size: 12))
+                    .foregroundStyle(RushTheme.secondaryText)
+                    .lineLimit(2)
+                    .padding(.top, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func collectionActionBar(detail: PlaylistDetail, filteredTracks: [Track]) -> some View {
+        let activeTracks = filteredTracks.isEmpty ? detail.tracks : filteredTracks
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    if let first = activeTracks.first {
+                        appState.engine.isShuffleEnabled = false
+                        appState.engine.play(track: first, inQueue: activeTracks)
+                    }
+                } label: {
+                    Label("Play", systemImage: "play.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(RushTheme.playingAccent)
+                .disabled(activeTracks.isEmpty)
+
+                Button {
+                    if let random = activeTracks.randomElement() {
+                        appState.engine.isShuffleEnabled = true
+                        appState.engine.play(track: random, inQueue: activeTracks)
+                    }
+                } label: {
+                    Label("Shuffle", systemImage: "shuffle")
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glass)
+                .disabled(activeTracks.isEmpty)
+
+                Button {
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                        isFiltering.toggle()
+                        if !isFiltering { filterText = "" }
+                    }
+                } label: {
+                    Image(systemName: isFiltering ? "xmark" : "magnifyingglass")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(RushPressStyle())
+                .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
+                .help("Filter tracks in this list")
+
+                Menu {
+                    ForEach(PlaylistTrackSort.allCases) { mode in
+                        Button {
+                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                sortMode = mode
+                            }
+                        } label: {
+                            if sortMode == mode {
+                                Label(mode.rawValue, systemImage: "checkmark")
+                            } else {
+                                Text(mode.rawValue)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(sortMode == .defaultOrder ? .white : appState.palette.accent)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: 32, height: 32)
+                .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
+                .help("Sort tracks (\(sortMode.rawValue))")
+
+                Button {
+                    for track in detail.tracks {
+                        appState.engine.addToQueue(track)
+                    }
+                } label: {
+                    Image(systemName: "text.append")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(RushPressStyle())
+                .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
+                .disabled(detail.tracks.isEmpty)
+                .help("Add all to Queue")
+            }
+        }
     }
 
     private func filteredTracks(in tracks: [Track]) -> [Track] {
@@ -564,7 +624,7 @@ struct ArtistDetailView: View {
                             }
 
                             PagedHorizontalShelf(itemCount: columns.count) {
-                                HStack(alignment: .top, spacing: 14) {
+                                LazyHStack(alignment: .top, spacing: 14) {
                                     ForEach(Array(columns.enumerated()), id: \.offset) { colIdx, colTracks in
                                         VStack(spacing: 2) {
                                             ForEach(colTracks) { track in
@@ -588,8 +648,9 @@ struct ArtistDetailView: View {
                                 .padding(.horizontal, RushTheme.pageGutter)
 
                             PagedHorizontalShelf(itemCount: data.albums.count) {
-                                HStack(alignment: .top, spacing: 14) {
-                                    ForEach(Array(data.albums.enumerated()), id: \.element.id) { idx, album in
+                                LazyHStack(alignment: .top, spacing: 14) {
+                                    ForEach(data.albums.indices, id: \.self) { idx in
+                                        let album = data.albums[idx]
                                         Button {
                                             appState.openPlaylist(album)
                                         } label: {

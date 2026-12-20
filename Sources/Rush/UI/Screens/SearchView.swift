@@ -5,7 +5,6 @@ struct SearchView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
-    @Namespace private var filterNamespace
     @FocusState private var searchFieldFocused: Bool
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -21,12 +20,6 @@ struct SearchView: View {
 
     private var activeThemeAccent: Color {
         hasSongColor ? appState.palette.accent : RushTheme.playingAccent
-    }
-
-    private var searchBarTint: Color {
-        hasSongColor
-            ? appState.palette.accent.opacity(min(0.28, 0.16 * glassIntensity))
-            : Color.white.opacity(0.09)
     }
 
     var body: some View {
@@ -54,14 +47,17 @@ struct SearchView: View {
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.76))
 
-                            TextField("Songs, albums, artists, or playlists…", text: $state.searchQuery)
+                            TextField(
+                                "Songs, albums, artists, or playlists…",
+                                text: Binding(
+                                    get: { appState.searchQuery },
+                                    set: { appState.updateSearchQuery($0) }
+                                )
+                            )
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 15, weight: .regular))
                                 .foregroundStyle(.white)
                                 .focused($searchFieldFocused)
-                                .onChange(of: state.searchQuery) { _, newValue in
-                                    appState.updateSearchQuery(newValue)
-                                }
                                 .onSubmit {
                                     appState.performImmediateSearch()
                                 }
@@ -89,51 +85,53 @@ struct SearchView: View {
                         )
 
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(SearchFilter.allCases) { filter in
-                                    let selected = state.searchFilter == filter
-                                    Button {
-                                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                            state.searchFilter = filter
-                                        }
-                                        if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                            appState.performImmediateSearch()
-                                        }
-                                    } label: {
-                                        Text(filter.rawValue)
-                                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                                            .foregroundStyle(selected ? .white : .white.opacity(0.84))
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 7)
-                                            .background {
-                                                if selected {
-                                                    Capsule()
-                                                        .fill(
-                                                            hasSongColor
-                                                                ? appState.palette.accent.opacity(0.85)
-                                                                : Color.white.opacity(0.22)
-                                                        )
-                                                        .overlay {
-                                                            Capsule()
-                                                                .strokeBorder(Color.white.opacity(0.38), lineWidth: 0.7)
-                                                        }
-                                                }
+                            GlassEffectContainer(spacing: 8) {
+                                HStack(spacing: 8) {
+                                    ForEach(SearchFilter.allCases) { filter in
+                                        let selected = state.searchFilter == filter
+                                        Button {
+                                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                                state.searchFilter = filter
                                             }
-                                            .rustGlassMaterial(
-                                                hasSongColor ? .regular : .clear,
-                                                in: Capsule(),
-                                                tint: selected
-                                                    ? (hasSongColor ? appState.palette.accent.opacity(0.28) : Color.white.opacity(0.10))
-                                                    : (hasSongColor ? appState.palette.subtleGlassTint : nil),
-                                                interactive: false,
-                                                reduceTransparency: reduceTransparency,
-                                                castsShadow: false
-                                            )
+                                            if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                                appState.performImmediateSearch()
+                                            }
+                                        } label: {
+                                            Text(filter.rawValue)
+                                                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                                .foregroundStyle(selected ? .white : .white.opacity(0.84))
+                                                .padding(.horizontal, 14)
+                                                .padding(.vertical, 7)
+                                                .background {
+                                                    if selected {
+                                                        Capsule()
+                                                            .fill(
+                                                                hasSongColor
+                                                                    ? appState.palette.accent.opacity(0.85)
+                                                                    : Color.white.opacity(0.22)
+                                                            )
+                                                            .overlay {
+                                                                Capsule()
+                                                                    .strokeBorder(Color.white.opacity(0.38), lineWidth: 0.7)
+                                                            }
+                                                    }
+                                                }
+                                                .rustGlassMaterial(
+                                                    hasSongColor ? .regular : .clear,
+                                                    in: Capsule(),
+                                                    tint: selected
+                                                        ? (hasSongColor ? appState.palette.accent.opacity(0.28) : Color.white.opacity(0.10))
+                                                        : (hasSongColor ? appState.palette.subtleGlassTint : nil),
+                                                    interactive: false,
+                                                    reduceTransparency: reduceTransparency,
+                                                    castsShadow: false
+                                                )
+                                        }
+                                        .buttonStyle(RushPressStyle())
                                     }
-                                    .buttonStyle(RushPressStyle())
                                 }
+                                .padding(.vertical, 2)
                             }
-                            .padding(.vertical, 2)
                         }
                     }
                 }
@@ -261,7 +259,8 @@ struct SearchView: View {
                 .padding(.horizontal, RushTheme.pageGutter)
 
                 VStack(spacing: 0) {
-                    ForEach(Array(appState.recentSearches.enumerated()), id: \.element) { idx, query in
+                    ForEach(appState.recentSearches.indices, id: \.self) { idx in
+                        let query = appState.recentSearches[idx]
                         HStack(spacing: 12) {
                             Button {
                                 appState.performImmediateSearch(query)
@@ -307,8 +306,10 @@ struct SearchView: View {
     }
 
     private var suggestionsSection: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(Array(appState.searchSuggestions.prefix(4).enumerated()), id: \.element) { idx, suggestion in
+        let visibleSuggestions = Array(appState.searchSuggestions.prefix(4))
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(visibleSuggestions.indices, id: \.self) { idx in
+                let suggestion = visibleSuggestions[idx]
                 HStack(spacing: 10) {
                     Button {
                         appState.performImmediateSearch(suggestion)
@@ -367,7 +368,8 @@ struct SearchView: View {
                     .padding(.horizontal, RushTheme.pageGutter)
 
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(appState.searchResults.tracks.enumerated()), id: \.element.id) { idx, track in
+                    ForEach(appState.searchResults.tracks.indices, id: \.self) { idx in
+                        let track = appState.searchResults.tracks[idx]
                         TrackRowView(
                             track: track,
                             queue: appState.searchResults.tracks,
@@ -401,7 +403,7 @@ struct SearchView: View {
                 .foregroundStyle(.white)
 
             HStack(spacing: 16) {
-                ArtworkImage(url: track.highResArtworkURL, cornerRadius: 10, targetSize: 76)
+                ArtworkImage(url: track.mediumArtworkURL ?? track.highResArtworkURL, cornerRadius: 10, targetSize: 76)
                     .frame(width: 76, height: 76)
                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
@@ -415,8 +417,9 @@ struct SearchView: View {
                         .foregroundStyle(.white.opacity(0.72))
                         .lineLimit(1)
                 }
+                .layoutPriority(1)
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 HStack(spacing: 8) {
                     RustGlassInnerButton(
@@ -447,6 +450,7 @@ struct SearchView: View {
                             .padding(.vertical, 8)
                     }
                 }
+                .fixedSize()
             }
             .padding(14)
             .background {
@@ -468,8 +472,9 @@ private struct SearchArtistCarousel: View {
                 .padding(.horizontal, RushTheme.pageGutter)
 
             PagedHorizontalShelf(itemCount: artists.count) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(Array(artists.enumerated()), id: \.element.id) { idx, artist in
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(artists.indices, id: \.self) { idx in
+                        let artist = artists[idx]
                         Button {
                             appState.openPlaylist(artist)
                         } label: {
@@ -516,8 +521,9 @@ private struct SearchSummaryCarousel: View {
                 .padding(.horizontal, RushTheme.pageGutter)
 
             PagedHorizontalShelf(itemCount: items.count) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(items.indices, id: \.self) { idx in
+                        let item = items[idx]
                         Button {
                             appState.openPlaylist(item)
                         } label: {

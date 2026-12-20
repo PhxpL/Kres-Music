@@ -15,8 +15,8 @@ struct RushApp: App {
             RootSplitView()
                 .environment(appState)
                 .environment(\.rustGlassTintLevel, appState.glassTintLevel)
-                .frame(minWidth: 960, minHeight: 620)
-                .background(RushTheme.baseBackground)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+                .frame(minWidth: 540, minHeight: 480)
                 .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
@@ -107,21 +107,24 @@ struct RushApp: App {
                 .disabled(appState.engine.currentTrack == nil)
 
                 Button("Toggle Queue Panel") {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+                    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
                         appState.toggleSidePanel(.queue)
                     }
                 }
                 .keyboardShortcut("u", modifiers: [.command, .option])
 
                 Button("Toggle Now Playing & Lyrics") {
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
+                    withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
                         appState.isNowPlayingExpanded.toggle()
                     }
                 }
                 .keyboardShortcut("l", modifiers: .command)
 
                 Button("Toggle Full Screen Player") {
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
+                    withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
                         appState.isNowPlayingExpanded.toggle()
                     }
                 }
@@ -161,6 +164,7 @@ struct RushApp: App {
             SettingsView()
                 .environment(appState)
                 .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
                 .preferredColorScheme(.dark)
         }
     }
@@ -174,7 +178,7 @@ private struct MenuBarControllerView: View {
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 8, targetSize: 88)
+                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 8, targetSize: 44)
                     .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(engine.currentTrack?.title ?? "Not Playing")
@@ -223,7 +227,7 @@ private struct MenuBarControllerView: View {
 
                 Button("Open KresMusic") {
                     NSApp.activate(ignoringOtherApps: true)
-                    NSApp.windows.first(where: { !($0 is NSPanel) })?.makeKeyAndOrderFront(nil)
+                    NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

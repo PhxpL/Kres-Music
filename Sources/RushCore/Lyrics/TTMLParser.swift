@@ -10,28 +10,11 @@ public enum TTMLParser {
         parser.delegate = delegate
         guard parser.parse() else { return [] }
 
-        var sorted = delegate.paragraphs.sorted { $0.startMs < $1.startMs }
+        let sorted = delegate.paragraphs.sorted { $0.startMs < $1.startMs }
         let primaryAgent = sorted.first(where: { $0.agent != nil })?.agent
-        sorted = sorted.enumerated().map { idx, p in
-            let align: LyricAlignment
-            if let agent = p.agent, let primaryAgent, agent != primaryAgent {
-                align = .trailing
-            } else {
-                align = .leading
-            }
-            return RawParagraph(
-                startMs: p.startMs,
-                endMs: p.endMs,
-                text: p.text,
-                syllables: p.syllables,
-                backgroundText: p.backgroundText,
-                agent: p.agent,
-                alignment: align,
-                index: idx
-            )
-        }
 
         var lines: [LyricLine] = []
+        lines.reserveCapacity(sorted.count + 4)
         var nextId = 0
         for (i, p) in sorted.enumerated() {
             if i > 0 {
@@ -48,6 +31,12 @@ public enum TTMLParser {
                     nextId += 1
                 }
             }
+            let align: LyricAlignment
+            if let agent = p.agent, let primaryAgent, agent != primaryAgent {
+                align = .trailing
+            } else {
+                align = .leading
+            }
             lines.append(LyricLine(
                 id: nextId,
                 startMs: p.startMs,
@@ -55,7 +44,7 @@ public enum TTMLParser {
                 text: p.text,
                 syllables: p.syllables,
                 backgroundText: p.backgroundText,
-                alignment: p.alignment
+                alignment: align
             ))
             nextId += 1
         }
@@ -65,6 +54,9 @@ public enum TTMLParser {
     static func parseTimestampMs(_ raw: String?) -> Int? {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
+        }
+        if raw.hasSuffix("ms"), let ms = Double(raw.dropLast(2)) {
+            return Int(ms.rounded())
         }
         if raw.hasSuffix("s"), let secs = Double(raw.dropLast()) {
             return Int((secs * 1000.0).rounded())
@@ -91,8 +83,6 @@ public enum TTMLParser {
         let syllables: [LyricSyllable]
         let backgroundText: String?
         let agent: String?
-        var alignment: LyricAlignment = .leading
-        var index: Int = 0
     }
 
     private final class ParserDelegate: NSObject, XMLParserDelegate {

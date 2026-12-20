@@ -7,10 +7,19 @@ private struct RustGlassTintLevelKey: EnvironmentKey {
     static let defaultValue: Double = 0.35
 }
 
+private struct RushReduceMotionOverrideKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     var rustGlassTintLevel: Double {
         get { self[RustGlassTintLevelKey.self] }
         set { self[RustGlassTintLevelKey.self] = newValue }
+    }
+
+    var rushReduceMotionOverride: Bool {
+        get { self[RushReduceMotionOverrideKey.self] }
+        set { self[RushReduceMotionOverrideKey.self] = newValue }
     }
 }
 
@@ -223,6 +232,11 @@ struct RustGlassOpticalModifier<S: InsettableShape>: ViewModifier {
                     )
                     .allowsHitTesting(false)
                 }
+                .shadow(
+                    color: castsShadow ? Color.black.opacity(0.32) : .clear,
+                    radius: castsShadow ? 12 : 0,
+                    y: castsShadow ? 5 : 0
+                )
         } else {
             let response = material.glassTintResponse
             let veil = tintAboveDefault * response
@@ -411,7 +425,10 @@ struct RustGlassInnerButton<Label: View>: View {
     @ViewBuilder let label: () -> Label
 
     @State private var isHovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
+
+    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride }
 
     init(
         kind: RustGlassInnerKind = .subtle,
@@ -672,6 +689,22 @@ struct RustGlassDropletSlider: View {
             isHeld ? RustGlassTuning.lensLift(reduceMotion: reduceMotion) : RustGlassTuning.lensSettle(reduceMotion: reduceMotion),
             value: isHeld
         )
+        .accessibilityElement(children: .ignore)
+        .accessibilityValue("\(Int(((value - range.lowerBound) / max(range.upperBound - range.lowerBound, 1e-6) * 100).rounded()))%")
+        .accessibilityAdjustableAction { direction in
+            let span = max(range.upperBound - range.lowerBound, 1e-6)
+            let increment = step ?? (span * 0.05)
+            onEditingChanged?(true)
+            switch direction {
+            case .increment:
+                value = min(range.upperBound, value + increment)
+            case .decrement:
+                value = max(range.lowerBound, value - increment)
+            @unknown default:
+                break
+            }
+            onEditingChanged?(false)
+        }
     }
 
     @ViewBuilder

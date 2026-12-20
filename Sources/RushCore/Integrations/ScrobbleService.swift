@@ -12,6 +12,7 @@ public actor ScrobbleService {
     private var startedAtUnix: Int = 0
     private var accumulatedPlaySeconds: TimeInterval = 0
     private var lastUpdateDate: Date?
+    private var nowPlayingSent = false
     private var scrobbledCurrentTrack = false
 
     public init(session: URLSession = .shared) {
@@ -52,6 +53,7 @@ public actor ScrobbleService {
         guard let track else {
             trackedTrackId = nil
             lastUpdateDate = nil
+            nowPlayingSent = false
             return
         }
 
@@ -61,29 +63,30 @@ public actor ScrobbleService {
             startedAtUnix = Int(now.timeIntervalSince1970)
             accumulatedPlaySeconds = 0
             lastUpdateDate = isPlaying ? now : nil
+            nowPlayingSent = false
             scrobbledCurrentTrack = false
-
-            if isPlaying {
-                if listenBrainzEnabled, !listenBrainzToken.isEmpty {
-                    await submitListenBrainz(track: track, type: "playing_now", listenedAt: nil, duration: duration, token: listenBrainzToken)
-                }
-                if lastFmEnabled, !lastFmApiKey.isEmpty, !lastFmApiSecret.isEmpty, !lastFmSessionKey.isEmpty {
-                    await updateLastFmNowPlaying(track: track, duration: duration, apiKey: lastFmApiKey, secret: lastFmApiSecret, sessionKey: lastFmSessionKey)
-                }
-            }
-            return
-        }
-
-        if isPlaying {
+        } else if isPlaying {
             if let last = lastUpdateDate {
-                accumulatedPlaySeconds += max(0, now.timeIntervalSince(last))
+                // Clamp per-tick delta to guard against macOS sleep/wake wall-clock jumps.
+                accumulatedPlaySeconds += min(10.0, max(0, now.timeIntervalSince(last)))
             }
             lastUpdateDate = now
         } else {
             if let last = lastUpdateDate {
-                accumulatedPlaySeconds += max(0, now.timeIntervalSince(last))
+                accumulatedPlaySeconds += min(10.0, max(0, now.timeIntervalSince(last)))
             }
             lastUpdateDate = nil
+        }
+
+        if isPlaying && !nowPlayingSent {
+            nowPlayingSent = true
+            startedAtUnix = Int(now.timeIntervalSince1970)
+            if listenBrainzEnabled, !listenBrainzToken.isEmpty {
+                await submitListenBrainz(track: track, type: "playing_now", listenedAt: nil, duration: duration, token: listenBrainzToken)
+            }
+            if lastFmEnabled, !lastFmApiKey.isEmpty, !lastFmApiSecret.isEmpty, !lastFmSessionKey.isEmpty {
+                await updateLastFmNowPlaying(track: track, duration: duration, apiKey: lastFmApiKey, secret: lastFmApiSecret, sessionKey: lastFmSessionKey)
+            }
         }
 
         if !scrobbledCurrentTrack,
@@ -112,8 +115,13 @@ public actor ScrobbleService {
         params["format"] = "json"
 
         let data = try await postForm(url: Self.lastFmEndpoint, params: params)
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let session = json["session"] as? [String: Any],
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw InnerTubeError.decodingError("Last.fm returned an invalid response")
+        }
+        if let message = json["message"] as? String, !message.isEmpty, json["session"] == nil {
+            throw InnerTubeError.decodingError("Last.fm: \(message)")
+        }
+        guard let session = json["session"] as? [String: Any],
               let key = session["key"] as? String else {
             throw InnerTubeError.decodingError("Last.fm did not return a session key")
         }
@@ -182,10 +190,12 @@ public actor ScrobbleService {
     private func postForm(url: URL, params: [String: String]) async throws -> Data {
         var comps = URLComponents()
         comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
+        // URLComponents leaves literal '+' unencoded in query items, which form-urlencoded servers decode as spaces.
+        let encoded = (comps.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.httpBody = Data((comps.percentEncodedQuery ?? "").utf8)
+        req.httpBody = Data(encoded.utf8)
         let (data, _) = try await session.data(for: req)
         return data
     }

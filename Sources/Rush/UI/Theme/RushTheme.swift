@@ -34,7 +34,7 @@ enum RushTheme {
 
     static let primaryText = Color.white
     static let secondaryText = Color(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0)
-    static let tertiaryText = Color.white.opacity(0.45)
+    static let tertiaryText = Color.white.opacity(0.58)
 
     /// Apple Music / BitChord playing rose accent (#FB4A62)
     static let playingAccent = Color(red: 251.0 / 255.0, green: 74.0 / 255.0, blue: 98.0 / 255.0)
@@ -87,7 +87,9 @@ enum RushMotion {
     }
 
     /// `RustGlassTuning.snap` (0.22, 1.0) — fast zero-overshoot hover
-    static let hover: Animation = RustGlassTuning.snap(reduceMotion: false)
+    static func hover(reduceMotion: Bool) -> Animation {
+        RustGlassTuning.snap(reduceMotion: reduceMotion)
+    }
 }
 
 // MARK: - Instant Pointer-Down Press ButtonStyles
@@ -96,7 +98,10 @@ enum RushMotion {
 struct RushPressStyle: ButtonStyle {
     var pressedScale: CGFloat = 0.97
     var pressedOpacity: Double = 0.92
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
+
+    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -108,7 +113,10 @@ struct RushPressStyle: ButtonStyle {
 
 /// Interactive card hover + instant press state (scale 0.97 on press, subtle elevation on hover).
 struct RushInteractiveCardStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
+
+    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

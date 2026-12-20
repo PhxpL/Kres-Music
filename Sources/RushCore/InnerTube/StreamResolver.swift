@@ -5,11 +5,13 @@ public actor StreamResolver {
 
     private static let allClients: [PlayerClient] = [.ios, .visionOS, .tvHtml5, .androidVR]
     private static let maxCacheEntries = 64
+    private static let cpnChars: [Character] = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 
     private let session: URLSession
     private var cache: [String: StreamAsset] = [:]
     private var inFlight: [String: Task<(clientName: String, asset: StreamAsset), Error>] = [:]
     private var preferredClientName: String?
+    private var cacheEpoch: UInt64 = 0
 
     public init() {
         self.session = Self.makeDefaultSession()
@@ -31,6 +33,7 @@ public actor StreamResolver {
     }
 
     public func clearCache() {
+        cacheEpoch &+= 1
         cache.removeAll()
         preferredClientName = nil
         for (_, task) in inFlight {
@@ -49,6 +52,7 @@ public actor StreamResolver {
             return try await existingTask.value.asset
         }
 
+        let epoch = cacheEpoch
         let clients = prioritizedClients()
         let session = self.session
         let task = Task<(clientName: String, asset: StreamAsset), Error> {
@@ -67,12 +71,16 @@ public actor StreamResolver {
         inFlight[cacheKey] = task
         do {
             let (winningClientName, asset) = try await task.value
-            inFlight.removeValue(forKey: cacheKey)
-            storeCachedAsset(asset, forKey: cacheKey)
-            preferredClientName = winningClientName
+            if cacheEpoch == epoch {
+                inFlight.removeValue(forKey: cacheKey)
+                storeCachedAsset(asset, forKey: cacheKey)
+                preferredClientName = winningClientName
+            }
             return asset
         } catch {
-            inFlight.removeValue(forKey: cacheKey)
+            if cacheEpoch == epoch {
+                inFlight.removeValue(forKey: cacheKey)
+            }
             throw error
         }
     }
@@ -318,6 +326,16 @@ public actor StreamResolver {
         }
 
         let streamingData = json["streamingData"] as? [String: Any]
+        let expiresInSec: TimeInterval = {
+            if let str = streamingData?["expiresInSeconds"] as? String, let val = TimeInterval(str), val > 180 {
+                return min(val - 120, 5 * 3600)
+            }
+            if let num = streamingData?["expiresInSeconds"] as? Double, num > 180 {
+                return min(num - 120, 5 * 3600)
+            }
+            return 5 * 3600
+        }()
+        let expiresAt = Date().addingTimeInterval(expiresInSec)
         let loudnessDb = ((json["playerConfig"] as? [String: Any])?["audioConfig"] as? [String: Any])?["loudnessDb"] as? Double
         let adaptive = streamingData?["adaptiveFormats"] as? [[String: Any]] ?? []
         let formats = streamingData?["formats"] as? [[String: Any]] ?? []
@@ -339,6 +357,7 @@ public actor StreamResolver {
                 loudnessDb: loudnessDb,
                 clientName: client.clientName,
                 mediaHeaders: client.mediaHeaders(),
+                expiresAt: expiresAt,
                 isHLS: true
             )
         }
@@ -382,7 +401,8 @@ public actor StreamResolver {
                     bitrateKbps: bitrate,
                     loudnessDb: loudnessDb,
                     clientName: matchedClient.clientName,
-                    mediaHeaders: matchedClient.mediaHeaders()
+                    mediaHeaders: matchedClient.mediaHeaders(),
+                    expiresAt: expiresAt
                 )
             }
             if let cipher = fmt["signatureCipher"] as? String ?? fmt["cipher"] as? String,
@@ -395,7 +415,8 @@ public actor StreamResolver {
                     bitrateKbps: bitrate,
                     loudnessDb: loudnessDb,
                     clientName: matchedClient.clientName,
-                    mediaHeaders: matchedClient.mediaHeaders()
+                    mediaHeaders: matchedClient.mediaHeaders(),
+                    expiresAt: expiresAt
                 )
             }
         }
@@ -409,6 +430,7 @@ public actor StreamResolver {
                 loudnessDb: loudnessDb,
                 clientName: client.clientName,
                 mediaHeaders: client.mediaHeaders(),
+                expiresAt: expiresAt,
                 isHLS: true
             )
         }
@@ -421,33 +443,44 @@ public actor StreamResolver {
         headers: [String: String],
         session: URLSession
     ) async -> Bool {
-        // Probe both start and 1 MB offset: YouTube serves 0..1MB then 403s on throttled/bot-gated URLs.
-        let ranges = ["bytes=0-255", "bytes=1048576-1048831"]
-        for range in ranges {
-            var req = URLRequest(url: url)
-            req.httpMethod = "GET"
-            req.timeoutInterval = 5
-            req.setValue(range, forHTTPHeaderField: "Range")
-            for (k, v) in headers {
-                req.setValue(v, forHTTPHeaderField: k)
-            }
-            guard let (_, response) = try? await session.data(for: req),
-                  let http = response as? HTTPURLResponse else {
-                return false
-            }
-            if http.statusCode == 416 {
-                // Stream shorter than 1 MB; start probe succeeded.
-                continue
-            }
-            guard http.statusCode == 200 || http.statusCode == 206 else {
-                return false
-            }
+        // Probe both start and 1 MB offset concurrently: YouTube serves 0..1MB then 403s on throttled/bot-gated URLs.
+        async let startOk = probeSingleRange(url, range: "bytes=0-255", allow416: false, headers: headers, session: session)
+        async let midOk = probeSingleRange(url, range: "bytes=1048576-1048831", allow416: true, headers: headers, session: session)
+        let (s, m) = await (startOk, midOk)
+        return s && m
+    }
+
+    private nonisolated static func probeSingleRange(
+        _ url: URL,
+        range: String,
+        allow416: Bool,
+        headers: [String: String],
+        session: URLSession
+    ) async -> Bool {
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 5
+        req.setValue(range, forHTTPHeaderField: "Range")
+        for (k, v) in headers {
+            req.setValue(v, forHTTPHeaderField: k)
         }
-        return true
+        guard let (_, response) = try? await session.data(for: req),
+              let http = response as? HTTPURLResponse else {
+            return false
+        }
+        if allow416 && http.statusCode == 416 {
+            return true
+        }
+        return http.statusCode == 200 || http.statusCode == 206
     }
 
     private nonisolated static func generateCPN() -> String {
-        let chars = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
-        return String((0..<16).map { _ in chars.randomElement()! })
+        var out = String()
+        out.reserveCapacity(16)
+        let count = cpnChars.count
+        for _ in 0..<16 {
+            out.append(cpnChars[Int.random(in: 0..<count)])
+        }
+        return out
     }
 }

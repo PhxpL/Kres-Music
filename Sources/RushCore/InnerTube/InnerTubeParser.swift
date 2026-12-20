@@ -620,8 +620,14 @@ enum InnerTubeParser {
         guard let dict = obj as? [String: Any] else { return nil }
         let thumbnails = (dict.dict("musicThumbnailRenderer")?.dict("thumbnail")?["thumbnails"] as? [[String: Any]])
             ?? (dict["thumbnails"] as? [[String: Any]])
-        guard let last = thumbnails?.last,
-              let urlStr = last["url"] as? String else { return nil }
+        guard let thumbnails, !thumbnails.isEmpty else { return nil }
+        let best = thumbnails.max { lhs, rhs in
+            (lhs["width"] as? Int ?? 0) < (rhs["width"] as? Int ?? 0)
+        } ?? thumbnails.last
+        guard var urlStr = best?["url"] as? String, !urlStr.isEmpty else { return nil }
+        if urlStr.hasPrefix("//") {
+            urlStr = "https:" + urlStr
+        }
         return URL(string: urlStr)
     }
 
@@ -629,8 +635,18 @@ enum InnerTubeParser {
         guard let raw else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let parts = trimmed.split(separator: ":").compactMap { Double($0) }
-        guard parts.count >= 2 && parts.count <= 3 else { return nil }
+        let rawParts = trimmed.split(separator: ":", omittingEmptySubsequences: false)
+        guard rawParts.count == 2 || rawParts.count == 3 else { return nil }
+        var parts: [Double] = []
+        parts.reserveCapacity(rawParts.count)
+        for (idx, seg) in rawParts.enumerated() {
+            guard !seg.isEmpty,
+                  let val = Double(seg),
+                  val.isFinite,
+                  val >= 0 else { return nil }
+            if idx > 0 && val >= 60 { return nil }
+            parts.append(val)
+        }
         if parts.count == 2 {
             return parts[0] * 60 + parts[1]
         }

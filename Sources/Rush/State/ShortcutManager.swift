@@ -57,6 +57,7 @@ final class ShortcutManager {
     static let shared = ShortcutManager()
 
     private(set) var bindings: [GlobalShortcutAction: KeyCombo] = [:]
+    var activeRecordingAction: GlobalShortcutAction? = nil
     private var hotKeyRefs: [GlobalShortcutAction: EventHotKeyRef] = [:]
     private var eventHandlerRef: EventHandlerRef?
     private weak var appState: AppState?
@@ -206,14 +207,30 @@ final class ShortcutManager {
 
         let keyLabel: String
         switch keyCode {
+        case 36: keyLabel = "↩"
+        case 48: keyLabel = "⇥"
         case 49: keyLabel = "Space"
+        case 51: keyLabel = "⌫"
+        case 117: keyLabel = "⌦"
+        case 122: keyLabel = "F1"
+        case 120: keyLabel = "F2"
+        case 99: keyLabel = "F3"
+        case 118: keyLabel = "F4"
+        case 96: keyLabel = "F5"
+        case 97: keyLabel = "F6"
+        case 98: keyLabel = "F7"
+        case 100: keyLabel = "F8"
+        case 101: keyLabel = "F9"
+        case 109: keyLabel = "F10"
+        case 103: keyLabel = "F11"
+        case 111: keyLabel = "F12"
         case 123: keyLabel = "←"
         case 124: keyLabel = "→"
         case 125: keyLabel = "↓"
         case 126: keyLabel = "↑"
-        case 36: keyLabel = "↩"
         default:
-            keyLabel = (characters ?? "").uppercased()
+            let trimmed = (characters ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            keyLabel = trimmed.isEmpty ? "Key\(keyCode)" : trimmed.uppercased()
         }
         return KeyCombo(keyCode: UInt32(keyCode), carbonModifiers: carbon, display: symbols + keyLabel)
     }
@@ -263,12 +280,19 @@ struct ShortcutRecorderButton: View {
                 .help("Clear Shortcut")
             }
         }
+        .onChange(of: manager.activeRecordingAction) { _, active in
+            if isRecording && active != action {
+                stopRecording(clearManager: false)
+            }
+        }
         .onDisappear {
             stopRecording()
         }
     }
 
     private func startRecording() {
+        stopRecording(clearManager: false)
+        manager.activeRecordingAction = action
         isRecording = true
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { // Escape cancels
@@ -288,8 +312,11 @@ struct ShortcutRecorderButton: View {
         }
     }
 
-    private func stopRecording() {
+    private func stopRecording(clearManager: Bool = true) {
         isRecording = false
+        if clearManager && manager.activeRecordingAction == action {
+            manager.activeRecordingAction = nil
+        }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil

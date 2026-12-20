@@ -1,5 +1,3 @@
-import Foundation
-
 public enum LyricAlignment: String, Sendable, Hashable {
     case leading
     case trailing

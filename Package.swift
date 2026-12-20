@@ -17,6 +17,15 @@ let package = Package(
         )
     ],
     targets: [
+        .binaryTarget(
+            name: "KresCoreFFI",
+            path: "build/KresCoreFFI.xcframework"
+        ),
+        .target(
+            name: "KresCoreBindings",
+            dependencies: ["KresCoreFFI"],
+            path: "Sources/KresCoreBindings"
+        ),
         .target(
             name: "RushCore",
             path: "Sources/RushCore",
@@ -34,7 +43,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Rush",
-            dependencies: ["RushCore"],
+            dependencies: ["RushCore", "KresCoreBindings"],
             path: "Sources/Rush",
             linkerSettings: [
                 .linkedFramework("AppKit"),

@@ -18,7 +18,7 @@ struct HomeAndExploreView: View {
 
     var body: some View {
         RushPullToRefreshScrollView(isRefreshing: isLoading, onRefresh: onRefresh) {
-            VStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 HStack(alignment: .center) {
                     Text(title)
                         .font(RushTheme.pageTitle(28))
@@ -134,7 +134,7 @@ struct HomeAndExploreView: View {
                 }
 
                 PagedHorizontalShelf(itemCount: columns.count) {
-                    HStack(alignment: .top, spacing: 14) {
+                    LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(Array(columns.enumerated()), id: \.offset) { colIdx, colTracks in
                             VStack(spacing: 2) {
                                 ForEach(colTracks) { track in
@@ -169,7 +169,7 @@ struct HomeAndExploreView: View {
                     if selected {
                         Capsule()
                             .fill(Color.white.opacity(0.16))
-                            .glassEffectID("recentsMode", in: recentsToggleNamespace)
+                            .matchedGeometryEffect(id: "recentsMode", in: recentsToggleNamespace)
                     }
                 }
         }
@@ -191,9 +191,9 @@ struct HomeAndExploreView: View {
     @ViewBuilder
     private func standardShelfScroll(section: HomeSection) -> some View {
         PagedHorizontalShelf(itemCount: section.items.count) {
-            HStack(alignment: .top, spacing: 14) {
-                ForEach(Array(section.items.enumerated()), id: \.element.id) { idx, item in
-                    HomeCardView(item: item, sectionItems: section.items)
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(section.items.indices, id: \.self) { idx in
+                    HomeCardView(item: section.items[idx], sectionItems: section.items)
                         .id(idx)
                 }
             }
@@ -210,23 +210,26 @@ struct HomeAndExploreView: View {
                         .frame(width: 180, height: 20)
                         .padding(.horizontal, RushTheme.pageGutter)
 
-                    HStack(spacing: 14) {
-                        ForEach(0..<5, id: \.self) { _ in
-                            VStack(alignment: .leading, spacing: 8) {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(RushTheme.elevatedSurface)
-                                    .frame(width: 160, height: 160)
-                                    .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(RushTheme.elevatedSurface)
-                                    .frame(width: 120, height: 12)
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(RushTheme.elevatedSurface)
-                                    .frame(width: 85, height: 10)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(0..<5, id: \.self) { _ in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(RushTheme.elevatedSurface)
+                                        .frame(width: 160, height: 160)
+                                        .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(RushTheme.elevatedSurface)
+                                        .frame(width: 120, height: 12)
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(RushTheme.elevatedSurface)
+                                        .frame(width: 85, height: 10)
+                                }
                             }
                         }
+                        .padding(.horizontal, RushTheme.pageGutter)
                     }
-                    .padding(.horizontal, RushTheme.pageGutter)
+                    .scrollDisabled(true)
                 }
             }
         }
@@ -255,6 +258,11 @@ struct PagedHorizontalShelf<Content: View>: View {
                     .scrollTargetLayout()
             }
             .scrollPosition($scrollPos)
+            .onChange(of: scrollPos.viewID(type: Int.self)) { _, newID in
+                if let newID {
+                    currentLeadingIndex = newID
+                }
+            }
 
             if isHovering && itemCount > 3 {
                 HStack {
@@ -285,7 +293,7 @@ struct PagedHorizontalShelf<Content: View>: View {
             }
         }
         .onHover { hovering in
-            withAnimation(RushMotion.hover) {
+            withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
             }
         }
@@ -339,7 +347,7 @@ private struct HomeCardView: View {
                     }
                 }
                 .scaleEffect(!reduceMotion && isHovering ? 1.03 : 1.0)
-                .animation(RushMotion.hover, value: isHovering)
+                .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
@@ -358,7 +366,7 @@ private struct HomeCardView: View {
         }
         .buttonStyle(RushInteractiveCardStyle())
         .onHover { hovering in
-            withAnimation(RushMotion.hover) {
+            withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
             }
         }

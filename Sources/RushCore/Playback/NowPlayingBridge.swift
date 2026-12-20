@@ -13,6 +13,13 @@ public final class NowPlayingBridge {
     private var inFlightArtworkURLs: Set<URL> = []
     private var activeTrackId: String?
     private var lastPlaybackState: MPNowPlayingPlaybackState = .unknown
+    private var lastReportedTrackId: String?
+    private var lastReportedIsPlaying: Bool = false
+    private var lastReportedRate: Float = 1.0
+    private var lastReportedDuration: TimeInterval = 0
+    private var lastReportedPosition: TimeInterval = 0
+    private var lastReportedTimestamp: Date = .distantPast
+    private var lastReportedHadArtwork: Bool = false
     private var configured = false
 
     private let session: URLSession = {
@@ -71,10 +78,17 @@ public final class NowPlayingBridge {
         }
     }
 
-    public func update(track: Track?, isPlaying: Bool, position: TimeInterval, duration: TimeInterval) {
+    public func update(
+        track: Track?,
+        isPlaying: Bool,
+        position: TimeInterval,
+        duration: TimeInterval,
+        playbackRate: Float = 1.0
+    ) {
         let infoCenter = MPNowPlayingInfoCenter.default()
         guard let track else {
             activeTrackId = nil
+            lastReportedTrackId = nil
             infoCenter.nowPlayingInfo = nil
             if lastPlaybackState != .stopped {
                 lastPlaybackState = .stopped
@@ -85,20 +99,54 @@ public final class NowPlayingBridge {
 
         activeTrackId = track.id
 
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: track.title,
-            MPMediaItemPropertyArtist: track.artistDisplay,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
-        ]
-        if let album = track.album?.name {
-            info[MPMediaItemPropertyAlbumTitle] = album
-        }
+        let cachedArtwork: MPMediaItemArtwork?
         if let artURL = track.highResArtworkURL, let cached = artworkCache[artURL] {
-            info[MPMediaItemPropertyArtwork] = cached
+            touchArtwork(artURL)
+            cachedArtwork = cached
+        } else {
+            cachedArtwork = nil
         }
-        infoCenter.nowPlayingInfo = info
+
+        let now = Date()
+        let effectiveRate = isPlaying ? Double(playbackRate) : 0.0
+        let predictedPos: TimeInterval
+        if lastReportedIsPlaying {
+            predictedPos = lastReportedPosition + max(0, now.timeIntervalSince(lastReportedTimestamp)) * Double(lastReportedRate)
+        } else {
+            predictedPos = lastReportedPosition
+        }
+        let needsInfoWrite = lastReportedTrackId != track.id
+            || lastReportedIsPlaying != isPlaying
+            || abs(lastReportedRate - playbackRate) > 0.01
+            || abs(lastReportedDuration - duration) > 0.5
+            || lastReportedHadArtwork != (cachedArtwork != nil)
+            || abs(predictedPos - position) > 1.5
+
+        if needsInfoWrite {
+            var info: [String: Any] = [
+                MPMediaItemPropertyTitle: track.title,
+                MPMediaItemPropertyArtist: track.artistDisplay,
+                MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+                MPMediaItemPropertyPlaybackDuration: duration,
+                MPNowPlayingInfoPropertyPlaybackRate: effectiveRate,
+                MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
+            ]
+            if let album = track.album?.name {
+                info[MPMediaItemPropertyAlbumTitle] = album
+            }
+            if let cachedArtwork {
+                info[MPMediaItemPropertyArtwork] = cachedArtwork
+            }
+            infoCenter.nowPlayingInfo = info
+
+            lastReportedTrackId = track.id
+            lastReportedIsPlaying = isPlaying
+            lastReportedRate = playbackRate
+            lastReportedDuration = duration
+            lastReportedPosition = position
+            lastReportedTimestamp = now
+            lastReportedHadArtwork = cachedArtwork != nil
+        }
 
         let nextState: MPNowPlayingPlaybackState = isPlaying ? .playing : .paused
         if lastPlaybackState != nextState {
@@ -113,8 +161,8 @@ public final class NowPlayingBridge {
             let expectedTrackId = track.id
             let session = self.session
             Task.detached(priority: .utility) {
-                let image = await Self.fetchDownsampledArtwork(url: artURL, session: session)
-                let artwork = image.map { Self.makeArtwork(from: $0) }
+                let cgImage = await Self.fetchDownsampledArtworkCGImage(url: artURL, session: session)
+                let artwork = cgImage.map { Self.makeArtwork(from: $0) }
                 await MainActor.run {
                     self.inFlightArtworkURLs.remove(artURL)
                     guard let artwork else { return }
@@ -123,19 +171,31 @@ public final class NowPlayingBridge {
                     var current = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
                     current[MPMediaItemPropertyArtwork] = artwork
                     MPNowPlayingInfoCenter.default().nowPlayingInfo = current
+                    self.lastReportedHadArtwork = true
                 }
             }
         }
     }
 
-    private nonisolated static func makeArtwork(from image: NSImage) -> MPMediaItemArtwork {
-        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    private nonisolated static func makeArtwork(from cgImage: CGImage) -> MPMediaItemArtwork {
+        let size = NSSize(width: cgImage.width, height: cgImage.height)
+        return MPMediaItemArtwork(boundsSize: size) { _ in
+            NSImage(cgImage: cgImage, size: size)
+        }
+    }
+
+    private func touchArtwork(_ url: URL) {
+        if let idx = artworkCacheOrder.firstIndex(of: url), idx != artworkCacheOrder.count - 1 {
+            artworkCacheOrder.remove(at: idx)
+            artworkCacheOrder.append(url)
+        }
     }
 
     private func storeArtwork(_ artwork: MPMediaItemArtwork, for url: URL) {
-        if artworkCache[url] == nil {
-            artworkCacheOrder.append(url)
+        if let idx = artworkCacheOrder.firstIndex(of: url) {
+            artworkCacheOrder.remove(at: idx)
         }
+        artworkCacheOrder.append(url)
         artworkCache[url] = artwork
         while artworkCacheOrder.count > maxCachedArtworks {
             let evicted = artworkCacheOrder.removeFirst()
@@ -143,15 +203,18 @@ public final class NowPlayingBridge {
         }
     }
 
-    private nonisolated static func fetchDownsampledArtwork(url: URL, session: URLSession) async -> NSImage? {
+    private nonisolated static func fetchDownsampledArtworkCGImage(url: URL, session: URLSession) async -> CGImage? {
         var request = URLRequest(url: url)
         request.cachePolicy = .returnCacheDataElseLoad
-        guard let (data, _) = try? await session.data(for: request), !data.isEmpty else {
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              !data.isEmpty else {
             return nil
         }
         let sourceOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts as CFDictionary) else {
-            return NSImage(data: data)
+            return nil
         }
         let thumbOpts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -159,9 +222,9 @@ public final class NowPlayingBridge {
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: 512
         ]
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else {
-            return NSImage(data: data)
+        if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) {
+            return cgImage
         }
-        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 }

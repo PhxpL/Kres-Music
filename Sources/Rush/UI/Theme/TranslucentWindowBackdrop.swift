@@ -19,14 +19,18 @@ struct TranslucentWindowConfigurator: NSViewRepresentable {
 
     private final class ConfiguratorView: NSView {
         var isTranslucent: Bool = true
+        private var lastAppliedTranslucent: Bool?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            lastAppliedTranslucent = nil
             applyWindowStyle()
         }
 
         func applyWindowStyle() {
             guard let window else { return }
+            guard lastAppliedTranslucent != isTranslucent else { return }
+            lastAppliedTranslucent = isTranslucent
             if isTranslucent {
                 window.isOpaque = false
                 window.backgroundColor = .clear
@@ -59,7 +63,9 @@ struct NativeBehindWindowBlur: NSViewRepresentable {
         if nsView.blendingMode != blendingMode {
             nsView.blendingMode = blendingMode
         }
-        nsView.state = .active
+        if nsView.state != .active {
+            nsView.state = .active
+        }
     }
 }
 
@@ -152,8 +158,8 @@ struct SongReactiveTranslucentBackdrop: View {
         }
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeInOut(duration: 0.9), value: appState.palette)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.35), value: hasTrack)
-        .animation(.easeOut(duration: 0.2), value: appState.backdropTransparency)
-        .animation(.easeOut(duration: 0.25), value: appState.translucentWindowEnabled)
-        .animation(.easeOut(duration: 0.25), value: appState.songReactiveBackdropEnabled)
+        .animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.2), value: appState.backdropTransparency)
+        .animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.25), value: appState.translucentWindowEnabled)
+        .animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.25), value: appState.songReactiveBackdropEnabled)
     }
 }

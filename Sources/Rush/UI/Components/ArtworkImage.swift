@@ -35,13 +35,10 @@ struct ArtworkImage: View {
 
     var body: some View {
         let key = currentKey
-        let hasExactSize = targetSize != nil || measuredPointSide != nil
-        let cached = ImageCache.shared.cachedImage(
-            for: url,
-            maxPixelSize: key.pixelSize,
-            allowAnyBucketFallback: !hasExactSize
-        )
-        let activeImage = cached ?? (loadedKey == key ? loadedImage : nil)
+        let exactCached = ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize)
+        let activeImage = exactCached
+            ?? (loadedKey == key ? loadedImage : nil)
+            ?? ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize, allowAnyBucketFallback: true)
 
         Group {
             if let activeImage {
@@ -57,18 +54,13 @@ struct ArtworkImage: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            max(proxy.size.width, proxy.size.height)
-        } action: { newSide in
-            guard targetSize == nil, newSide > 0 else { return }
-            if abs((measuredPointSide ?? 0) - newSide) > 8 {
-                measuredPointSide = newSide
-            }
-        }
+        .modifier(OptionalSideMeasurementModifier(enabled: targetSize == nil, measuredSide: $measuredPointSide))
         .task(id: key) {
             guard let url else {
-                loadedImage = nil
-                loadedKey = key
+                if loadedImage != nil || loadedKey != key {
+                    loadedImage = nil
+                    loadedKey = key
+                }
                 return
             }
             if targetSize == nil && measuredPointSide == nil {
@@ -76,8 +68,10 @@ struct ArtworkImage: View {
                 if Task.isCancelled { return }
             }
             if let syncHit = ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize) {
-                loadedImage = syncHit
-                loadedKey = key
+                if loadedKey != key || loadedImage !== syncHit {
+                    loadedImage = syncHit
+                    loadedKey = key
+                }
                 return
             }
             let fetched = await ImageCache.shared.image(for: url, maxPixelSize: key.pixelSize)
@@ -89,10 +83,22 @@ struct ArtworkImage: View {
     }
 }
 
-func formatDuration(_ seconds: TimeInterval?) -> String {
-    guard let seconds, seconds.isFinite, seconds > 0 else { return "0:00" }
-    let total = Int(seconds.rounded())
-    let m = total / 60
-    let s = total % 60
-    return String(format: "%d:%02d", m, s)
+private struct OptionalSideMeasurementModifier: ViewModifier {
+    let enabled: Bool
+    @Binding var measuredSide: CGFloat?
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onGeometryChange(for: CGFloat.self) { proxy in
+                max(proxy.size.width, proxy.size.height)
+            } action: { newSide in
+                guard newSide > 0 else { return }
+                if abs((measuredSide ?? 0) - newSide) > 8 {
+                    measuredSide = newSide
+                }
+            }
+        } else {
+            content
+        }
+    }
 }

@@ -69,6 +69,15 @@ public actor InnerTubeClient {
     private var visitorData: String?
     private var visitorDataSessionBound = false
     private var liveWebRemixVersion: String?
+    private var visitorDataTask: Task<String?, Never>?
+    private var sessionCacheEpoch: UInt64 = 0
+
+    private static let visitorDataRegex = try! NSRegularExpression(pattern: #""VISITOR_DATA"\s*:\s*"([^"]+)""#)
+    private static let clientVersionRegex = try! NSRegularExpression(pattern: #""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#)
+    private static let loggedInRegex = try! NSRegularExpression(pattern: #""LOGGED_IN"\s*:\s*(true|false)"#)
+    private static let sessionIndexRegex = try! NSRegularExpression(pattern: #""SESSION_INDEX"\s*:\s*"?(\d+)"#)
+    private static let delegatedSessionIdRegex = try! NSRegularExpression(pattern: #""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)""#)
+    private static let dataSyncIdRegex = try! NSRegularExpression(pattern: #""DATASYNC_ID"\s*:\s*"([^"]+)""#)
 
     public init(session: URLSession = .shared) {
         self.session = session
@@ -78,42 +87,64 @@ public actor InnerTubeClient {
         if let visitorData, !visitorData.isEmpty {
             return visitorData
         }
-        // Bootstrap visitorData & live WEB_REMIX version from music.youtube.com shell
-        if let shellURL = URL(string: "https://music.youtube.com/") {
-            var req = URLRequest(url: shellURL)
-            req.setValue(PlayerClient.webRemix.userAgent, forHTTPHeaderField: "User-Agent")
-            req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
-            let authHeaders = await YouTubeAuthManager.shared.authHeaders()
-            for (k, v) in authHeaders { req.setValue(v, forHTTPHeaderField: k) }
+        if let inFlight = visitorDataTask {
+            return await inFlight.value
+        }
 
-            if let (data, _) = try? await session.data(for: req),
-               let html = String(data: data, encoding: .utf8) {
-                if let vd = Self.extractRegex(#""VISITOR_DATA"\s*:\s*"([^"]+)""#, in: html) {
+        let epoch = sessionCacheEpoch
+        let task = Task<String?, Never> {
+            // Bootstrap visitorData & live WEB_REMIX version from music.youtube.com shell
+            if let shellURL = URL(string: "https://music.youtube.com/") {
+                var req = URLRequest(url: shellURL)
+                req.setValue(PlayerClient.webRemix.userAgent, forHTTPHeaderField: "User-Agent")
+                req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
+                let authHeaders = await YouTubeAuthManager.shared.authHeaders()
+                for (k, v) in authHeaders { req.setValue(v, forHTTPHeaderField: k) }
+
+                if let (data, _) = try? await session.data(for: req),
+                   let html = String(data: data, encoding: .utf8) {
+                    guard self.sessionCacheEpoch == epoch, !Task.isCancelled else { return self.visitorData }
+                    if let vd = Self.firstCapture(Self.visitorDataRegex, in: html) {
+                        self.visitorData = vd
+                        self.visitorDataSessionBound = !authHeaders.isEmpty
+                    }
+                    if let cv = Self.firstCapture(Self.clientVersionRegex, in: html) {
+                        self.liveWebRemixVersion = cv
+                    }
+                }
+            }
+            if self.visitorData == nil, self.sessionCacheEpoch == epoch, !Task.isCancelled {
+                if let json = try? await post(endpoint: "visitor_id", body: [:], useVisitor: false, authenticated: false),
+                   self.sessionCacheEpoch == epoch,
+                   let vd = (json["responseContext"] as? [String: Any])?["visitorData"] as? String {
                     self.visitorData = vd
-                    self.visitorDataSessionBound = !authHeaders.isEmpty
-                }
-                if let cv = Self.extractRegex(#""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#, in: html) {
-                    self.liveWebRemixVersion = cv
+                    self.visitorDataSessionBound = false
                 }
             }
+            return self.visitorData
         }
-        if visitorData == nil {
-            if let json = try? await post(endpoint: "visitor_id", body: [:], useVisitor: false, authenticated: false),
-               let vd = (json["responseContext"] as? [String: Any])?["visitorData"] as? String {
-                self.visitorData = vd
-                self.visitorDataSessionBound = false
-            }
+
+        visitorDataTask = task
+        let resolved = await task.value
+        if sessionCacheEpoch == epoch {
+            visitorDataTask = nil
         }
-        return visitorData
+        return resolved
     }
 
     public func resetSessionCache() {
+        sessionCacheEpoch &+= 1
+        visitorDataTask?.cancel()
+        visitorDataTask = nil
         visitorData = nil
         visitorDataSessionBound = false
     }
 
     public func adoptSessionScope(_ scope: SessionScope) {
         if let vd = scope.visitorData, !vd.isEmpty {
+            sessionCacheEpoch &+= 1
+            visitorDataTask?.cancel()
+            visitorDataTask = nil
             self.visitorData = vd
             self.visitorDataSessionBound = true
         }
@@ -154,8 +185,8 @@ public actor InnerTubeClient {
             throw InnerTubeError.decodingError("Unable to decode music.youtube.com shell")
         }
 
-        let loggedIn = Self.extractRegex(#""LOGGED_IN"\s*:\s*(true|false)"#, in: html) == "true"
-        let clientVersion = Self.extractRegex(#""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#, in: html)
+        let loggedIn = Self.firstCapture(Self.loggedInRegex, in: html) == "true"
+        let clientVersion = Self.firstCapture(Self.clientVersionRegex, in: html)
 
         guard loggedIn else {
             return SessionScope(
@@ -168,11 +199,11 @@ public actor InnerTubeClient {
             )
         }
 
-        let authUser = Self.extractRegex(#""SESSION_INDEX"\s*:\s*"?(\d+)"#, in: html) ?? "0"
-        let pageId = Self.extractRegex(#""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)""#, in: html)
-        let rawDataSyncId = Self.extractRegex(#""DATASYNC_ID"\s*:\s*"([^"]+)""#, in: html)
+        let authUser = Self.firstCapture(Self.sessionIndexRegex, in: html) ?? "0"
+        let pageId = Self.firstCapture(Self.delegatedSessionIdRegex, in: html)
+        let rawDataSyncId = Self.firstCapture(Self.dataSyncIdRegex, in: html)
         let dataSyncId = YouTubeAuthManager.normalizeDataSyncId(rawDataSyncId)
-        let vd = Self.extractRegex(#""VISITOR_DATA"\s*:\s*"([^"]+)""#, in: html)
+        let vd = Self.firstCapture(Self.visitorDataRegex, in: html)
 
         let scope = SessionScope(
             loggedIn: true,
@@ -417,9 +448,8 @@ public actor InnerTubeClient {
         return json
     }
 
-    private static func extractRegex(_ pattern: String, in text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+    private static func firstCapture(_ regex: NSRegularExpression, in text: String) -> String? {
+        guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               match.numberOfRanges >= 2,
               let range = Range(match.range(at: 1), in: text) else {
             return nil

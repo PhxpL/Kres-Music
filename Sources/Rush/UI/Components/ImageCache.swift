@@ -115,14 +115,40 @@ actor ImageCache {
         return result
     }
 
-    func prefetch(urls: [URL], maxPixelSize: Int = 256) {
+    func prefetch(urls: [URL], maxPixelSize: Int = 256, maxConcurrent: Int = 4) {
+        var unique: [URL] = []
+        unique.reserveCapacity(urls.count)
+        var seen: Set<URL> = []
         for url in urls {
+            guard seen.insert(url).inserted else { continue }
             let key = Self.cacheKey(url: url, maxPixelSize: maxPixelSize)
             if memoryStore.image(forKey: key) != nil || inFlightImages[key] != nil {
                 continue
             }
-            Task(priority: .utility) {
-                _ = await self.image(for: url, maxPixelSize: maxPixelSize)
+            unique.append(url)
+        }
+        guard !unique.isEmpty else { return }
+
+        let limit = max(1, maxConcurrent)
+        Task(priority: .utility) {
+            await withTaskGroup(of: Void.self) { group in
+                var index = 0
+                let initialCount = min(limit, unique.count)
+                while index < initialCount {
+                    let url = unique[index]
+                    index += 1
+                    group.addTask(priority: .utility) {
+                        _ = await self.image(for: url, maxPixelSize: maxPixelSize)
+                    }
+                }
+                while await group.next() != nil {
+                    guard index < unique.count, !Task.isCancelled else { continue }
+                    let url = unique[index]
+                    index += 1
+                    group.addTask(priority: .utility) {
+                        _ = await self.image(for: url, maxPixelSize: maxPixelSize)
+                    }
+                }
             }
         }
     }

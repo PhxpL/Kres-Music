@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import RushCore
-import SwiftUI
 
 enum SidebarDestination: Hashable {
     case home
@@ -9,6 +8,9 @@ enum SidebarDestination: Hashable {
     case search
     case library
     case likedMusic
+    case downloads
+    case localLibrary
+    case replay
     case playlist(PlaylistSummary)
     case album(PlaylistSummary)
     case artist(PlaylistSummary)
@@ -49,13 +51,15 @@ final class AppState {
     var isNowPlayingExpanded: Bool = false
     var nowPlayingPane: SidePanelMode = .lyrics
     var sidePanel: SidePanelMode? = nil
-    var showQueuePopover: Bool = false
     var showAccountSwitcher: Bool = false
     var showLoginSheet: Bool = false
     var showAudioLabsSheet: Bool = false
     var showTrackInfoSheet: Bool = false
     var trackInfoTarget: Track? = nil
     var isMiniPlayerVisible: Bool = false
+    var rustLibraryRefreshToken: Int = 0
+    var sleepTimerSelection: Int = 0 // 0=Off, 15/30/60=minutes, -1=EndOfTrack
+    var sleepTimerRemainingSecs: UInt64 = 0
 
     var palette: ArtworkPalette = .default
 
@@ -102,7 +106,11 @@ final class AppState {
     var isLoadingLyrics: Bool = false
     var lyricsOffsetSeconds: Double = 0.0
     var defaultLyricsOffsetSeconds: Double {
-        didSet { UserDefaults.standard.set(defaultLyricsOffsetSeconds, forKey: "rush.defaultLyricsOffset") }
+        didSet {
+            guard defaultLyricsOffsetSeconds != oldValue else { return }
+            UserDefaults.standard.set(defaultLyricsOffsetSeconds, forKey: "rush.defaultLyricsOffset")
+            lyricsOffsetSeconds = defaultLyricsOffsetSeconds
+        }
     }
 
     // Appearance & Liquid Glass Optical Tuning (`rust-glass` Theme::glass_tint, default 0.35)
@@ -180,20 +188,32 @@ final class AppState {
         didSet { UserDefaults.standard.set(listenBrainzEnabled, forKey: "rush.lbEnabled") }
     }
     var listenBrainzToken: String {
-        didSet { KeychainStore.saveString(listenBrainzToken, forAccount: "rush.lbToken") }
+        didSet {
+            guard listenBrainzToken != oldValue else { return }
+            KeychainStore.saveString(listenBrainzToken, forAccount: "rush.lbToken")
+        }
     }
 
     var lastFmEnabled: Bool {
         didSet { UserDefaults.standard.set(lastFmEnabled, forKey: "rush.lastfmEnabled") }
     }
     var lastFmApiKey: String {
-        didSet { KeychainStore.saveString(lastFmApiKey, forAccount: "rush.lastfmKey") }
+        didSet {
+            guard lastFmApiKey != oldValue else { return }
+            KeychainStore.saveString(lastFmApiKey, forAccount: "rush.lastfmKey")
+        }
     }
     var lastFmApiSecret: String {
-        didSet { KeychainStore.saveString(lastFmApiSecret, forAccount: "rush.lastfmSecret") }
+        didSet {
+            guard lastFmApiSecret != oldValue else { return }
+            KeychainStore.saveString(lastFmApiSecret, forAccount: "rush.lastfmSecret")
+        }
     }
     var lastFmSessionKey: String {
-        didSet { KeychainStore.saveString(lastFmSessionKey, forAccount: "rush.lastfmSession") }
+        didSet {
+            guard lastFmSessionKey != oldValue else { return }
+            KeychainStore.saveString(lastFmSessionKey, forAccount: "rush.lastfmSession")
+        }
     }
     var lastFmUsername: String {
         didSet { UserDefaults.standard.set(lastFmUsername, forKey: "rush.lastfmUser") }
@@ -201,8 +221,19 @@ final class AppState {
 
     private var searchTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
+    private var paletteTask: Task<Void, Never>?
     private var collectionTask: Task<Void, Never>?
     private var artistTask: Task<Void, Never>?
+    private var sleepTimerTask: Task<Void, Never>?
+    private var loadingPlaylistId: String?
+    private var loadingArtistId: String?
+    private var preSleepFadeVolume: Float?
+    private var hadActiveIntegrations: Bool = false
+    private var playTrackingTrack: Track?
+    private var playTrackingDuration: TimeInterval = 0
+    private var playTrackingAccumulatedMs: Double = 0
+    private var playTrackingLastTick: Date?
+    private var playTrackingWasPrivate: Bool = false
 
     var canGoBack: Bool { !navigationHistory.isEmpty }
     var canGoForward: Bool { !navigationForwardHistory.isEmpty }
@@ -224,8 +255,9 @@ final class AppState {
     }
 
     var orderedSidebarPlaylists: [PlaylistSummary] {
+        let byId = Dictionary(userPlaylists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let pinnedSet = Set(pinnedPlaylistIds)
-        let pinned = pinnedPlaylistIds.compactMap { pid in userPlaylists.first(where: { $0.id == pid }) }
+        let pinned = pinnedPlaylistIds.compactMap { byId[$0] }
         let rest = userPlaylists.filter { !pinnedSet.contains($0.id) }
         return pinned + rest
     }
@@ -319,12 +351,13 @@ final class AppState {
             pairingToken: remotePairingToken
         )
         let htmlData = loadBundledWebRemoteHTML()
-        Task {
-            remoteLANIP = await RemoteControlServer.shared.localLANIPAddress()
+        Task { [weak self] in
+            let lanIP = await RemoteControlServer.shared.localLANIPAddress()
+            self?.remoteLANIP = lanIP
             await RemoteControlServer.shared.configure(config: cfg, webRemoteHTML: htmlData) { [weak self] cmd in
                 await MainActor.run { self?.handleRemoteCommand(cmd) }
             }
-            pushRemoteState()
+            self?.pushRemoteState(includeQueueAndLyrics: true)
         }
     }
 
@@ -360,11 +393,11 @@ final class AppState {
                 engine.play(track: engine.queue[idx], inQueue: engine.queue)
             }
         case .getQueue, .getLyrics, .getState:
-            pushRemoteState()
+            pushRemoteState(includeQueueAndLyrics: true)
         }
     }
 
-    private func pushRemoteState() {
+    private func pushRemoteState(includeQueueAndLyrics: Bool = false) {
         guard remoteServerEnabled else { return }
         let track = engine.currentTrack
         let repeatLabel: String = switch engine.repeatMode {
@@ -388,13 +421,62 @@ final class AppState {
             isPrivateSession: isPrivateSession,
             isLiked: track.map { isTrackLiked($0.id) } ?? false
         )
-        let q = engine.queue
+        let q = includeQueueAndLyrics ? engine.queue : nil
         let qIdx = engine.currentIndex
-        let lyr = currentLyrics
+        let lyr = includeQueueAndLyrics ? currentLyrics : nil
         Task {
-            await RemoteControlServer.shared.updateQueue(q, currentIndex: qIdx)
-            await RemoteControlServer.shared.updateLyrics(lyr)
+            if let q {
+                await RemoteControlServer.shared.updateQueue(q, currentIndex: qIdx)
+                await RemoteControlServer.shared.updateLyrics(lyr)
+            }
             await RemoteControlServer.shared.broadcastState(snap)
+        }
+    }
+
+    // MARK: - Sleep Timer (Rust kres-audio)
+
+    func setSleepTimer(selection: Int) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        if let saved = preSleepFadeVolume {
+            engine.volume = saved
+            preSleepFadeVolume = nil
+        }
+
+        sleepTimerSelection = selection
+        RustCoreBridge.shared.setSleepTimerSelection(selection)
+
+        guard selection > 0 else {
+            sleepTimerRemainingSecs = 0
+            return
+        }
+
+        sleepTimerRemainingSecs = UInt64(selection * 60)
+        sleepTimerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, let self else { break }
+                guard self.engine.isPlaying else { continue }
+                guard let tick = RustCoreBridge.shared.tickSleepTimerValues(elapsedMs: 500) else { break }
+                self.sleepTimerRemainingSecs = tick.remainingSecs
+
+                if tick.shouldPause {
+                    self.engine.pause()
+                    if let saved = self.preSleepFadeVolume {
+                        self.engine.volume = saved
+                        self.preSleepFadeVolume = nil
+                    }
+                    self.sleepTimerSelection = 0
+                    self.sleepTimerRemainingSecs = 0
+                    break
+                } else if tick.gain < 0.999 {
+                    if self.preSleepFadeVolume == nil {
+                        self.preSleepFadeVolume = self.engine.volume
+                    }
+                    let baseVolume = self.preSleepFadeVolume ?? self.engine.volume
+                    self.engine.volume = max(0, baseVolume * tick.gain)
+                }
+            }
         }
     }
 
@@ -655,26 +737,40 @@ final class AppState {
     }
 
     private func loadCollectionDetail(_ summary: PlaylistSummary) {
+        if isLoadingPlaylist && loadingPlaylistId == summary.browseId { return }
         collectionTask?.cancel()
         activePlaylistDetail = nil
+        loadingPlaylistId = summary.browseId
         collectionTask = Task {
             isLoadingPlaylist = true
-            defer { isLoadingPlaylist = false }
+            defer {
+                if loadingPlaylistId == summary.browseId {
+                    isLoadingPlaylist = false
+                    loadingPlaylistId = nil
+                }
+            }
             if let detail = try? await InnerTubeClient.shared.browsePlaylist(id: summary.browseId),
                !Task.isCancelled {
                 activePlaylistDetail = detail
-                let urls = detail.tracks.prefix(24).compactMap(\.mediumArtworkURL)
+                let urls = detail.tracks.prefix(20).compactMap(\.mediumArtworkURL)
                 await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 128)
             }
         }
     }
 
     private func loadArtistDetail(_ summary: PlaylistSummary) {
+        if isLoadingArtist && loadingArtistId == summary.browseId { return }
         artistTask?.cancel()
         activeArtistData = nil
+        loadingArtistId = summary.browseId
         artistTask = Task {
             isLoadingArtist = true
-            defer { isLoadingArtist = false }
+            defer {
+                if loadingArtistId == summary.browseId {
+                    isLoadingArtist = false
+                    loadingArtistId = nil
+                }
+            }
             async let detailReq = InnerTubeClient.shared.browsePlaylist(id: summary.browseId)
             async let albumsReq = InnerTubeClient.shared.search(query: summary.title, filter: .albums)
             let detail = (try? await detailReq) ?? PlaylistDetail(
@@ -686,32 +782,34 @@ final class AppState {
             let albums = (try? await albumsReq)?.albums ?? []
             guard !Task.isCancelled else { return }
             activeArtistData = ArtistPageData(summary: summary, detail: detail, albums: albums)
-            let urls = detail.tracks.prefix(20).compactMap(\.mediumArtworkURL) + albums.prefix(12).compactMap(\.highResArtworkURL)
-            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+            let trackURLs = detail.tracks.prefix(16).compactMap(\.mediumArtworkURL)
+            let albumURLs = albums.prefix(8).compactMap(\.highResArtworkURL)
+            await ImageCache.shared.prefetch(urls: trackURLs, maxPixelSize: 128)
+            await ImageCache.shared.prefetch(urls: albumURLs, maxPixelSize: 512)
         }
     }
 
     // MARK: - Browse & Library
 
     func loadHome(force: Bool = false) async {
-        if !force && !homeSections.isEmpty { return }
+        if !force && (!homeSections.isEmpty || isLoadingHome) { return }
         isLoadingHome = true
         defer { isLoadingHome = false }
         if let sections = try? await InnerTubeClient.shared.home() {
             homeSections = sections
-            let urls = sections.flatMap { $0.items.prefix(10).compactMap(\.artworkURL) }
-            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+            let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
+            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
         }
     }
 
     func loadExplore(force: Bool = false) async {
-        if !force && !exploreSections.isEmpty { return }
+        if !force && (!exploreSections.isEmpty || isLoadingExplore) { return }
         isLoadingExplore = true
         defer { isLoadingExplore = false }
         if let sections = try? await InnerTubeClient.shared.explore() {
             exploreSections = sections
-            let urls = sections.flatMap { $0.items.prefix(10).compactMap(\.artworkURL) }
-            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+            let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
+            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
         }
     }
 
@@ -731,8 +829,8 @@ final class AppState {
         let likedDetail = try? await liked
         likedPlaylist = likedDetail
         likedTrackIds = Set(likedDetail?.tracks.map(\.id) ?? [])
-        let urls = userPlaylists.prefix(16).compactMap(\.highResArtworkURL)
-        await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
+        let urls = userPlaylists.prefix(12).compactMap(\.highResArtworkURL)
+        await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
     }
 
     /// Refreshes whichever page is currently visible (triggered by Cmd+R or pull-to-refresh).
@@ -749,6 +847,8 @@ final class AppState {
             }
         case .library, .likedMusic:
             Task { await loadUserLibrary() }
+        case .downloads, .localLibrary, .replay:
+            rustLibraryRefreshToken &+= 1
         case .playlist(let summary), .album(let summary):
             loadCollectionDetail(summary)
         case .artist(let summary):
@@ -806,17 +906,23 @@ final class AppState {
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
             isSearching = true
+            defer {
+                if !Task.isCancelled {
+                    isSearching = false
+                }
+            }
             async let suggestions = InnerTubeClient.shared.searchSuggestions(query: trimmed)
             async let results = InnerTubeClient.shared.search(query: trimmed, filter: searchFilter)
-            searchSuggestions = (try? await suggestions) ?? []
-            if !Task.isCancelled {
-                let res = (try? await results) ?? SearchResults()
-                searchResults = res
-                isSearching = false
-                let urls = res.tracks.prefix(12).compactMap(\.mediumArtworkURL)
-                    + res.albums.prefix(8).compactMap(\.highResArtworkURL)
-                await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 256)
-            }
+            let fetchedSuggestions = (try? await suggestions) ?? []
+            guard !Task.isCancelled else { return }
+            searchSuggestions = fetchedSuggestions
+            let res = (try? await results) ?? SearchResults()
+            guard !Task.isCancelled else { return }
+            searchResults = res
+            let trackURLs = res.tracks.prefix(12).compactMap(\.mediumArtworkURL)
+            let albumURLs = res.albums.prefix(6).compactMap(\.highResArtworkURL)
+            await ImageCache.shared.prefetch(urls: trackURLs, maxPixelSize: 128)
+            await ImageCache.shared.prefetch(urls: albumURLs, maxPixelSize: 512)
         }
     }
 
@@ -868,7 +974,7 @@ final class AppState {
             let doc = await LyricsRepository.shared.fetchLyrics(for: track)
             if !Task.isCancelled && engine.currentTrack?.id == track.id {
                 currentLyrics = doc
-                pushRemoteState()
+                pushRemoteState(includeQueueAndLyrics: true)
             }
         }
     }
@@ -877,21 +983,72 @@ final class AppState {
         discordConnected = await DiscordIPCClient.shared.checkLocalDiscordAvailable(applicationId: discordAppId)
     }
 
+    private func flushTrackedPlay() {
+        guard let previous = playTrackingTrack else { return }
+        if let lastTick = playTrackingLastTick {
+            playTrackingAccumulatedMs += max(0, Date().timeIntervalSince(lastTick) * 1000.0)
+        }
+        let listenedMs = UInt64(max(0, playTrackingAccumulatedMs.rounded()))
+        let durationMs = playTrackingDuration > 0 ? playTrackingDuration * 1000.0 : 0
+        let completed = durationMs >= 15_000 && Double(listenedMs) >= durationMs * 0.85
+        let wasPrivate = playTrackingWasPrivate || isPrivateSession
+
+        playTrackingTrack = nil
+        playTrackingDuration = 0
+        playTrackingAccumulatedMs = 0
+        playTrackingLastTick = nil
+        playTrackingWasPrivate = false
+
+        guard !wasPrivate, (completed || listenedMs >= 30_000) else { return }
+        Task {
+            await RustCoreBridge.shared.recordPlayAsync(
+                trackId: previous.id,
+                source: "ytmusic",
+                title: previous.title,
+                artist: previous.artistDisplay,
+                album: previous.album?.name,
+                listenedMs: listenedMs,
+                completed: completed,
+                privateSession: false
+            )
+        }
+    }
+
     private func handleTrackChanged(_ track: Track?) {
+        let hadPreviousTrack = playTrackingTrack != nil
+        flushTrackedPlay()
+
+        if hadPreviousTrack, sleepTimerSelection == -1, RustCoreBridge.shared.sleepTimerOnTrackEnded() {
+            sleepTimerSelection = 0
+            sleepTimerRemainingSecs = 0
+            engine.pause()
+        }
+
         currentLyrics = nil
         lyricsOffsetSeconds = defaultLyricsOffsetSeconds
         lyricsTask?.cancel()
+        paletteTask?.cancel()
+
         guard let track else {
             palette = .default
-            pushRemoteState()
+            pushRemoteState(includeQueueAndLyrics: true)
             return
         }
+
+        playTrackingTrack = track
+        playTrackingDuration = track.durationSeconds ?? 0
+        playTrackingAccumulatedMs = 0
+        playTrackingLastTick = engine.isPlaying ? Date() : nil
+        playTrackingWasPrivate = isPrivateSession
+
         let notifEnabled = trackNotificationsEnabled
         Task {
             await PlaybackNotificationService.shared.notifyTrackChanged(track, enabled: notifEnabled)
         }
-        Task {
-            palette = await ArtworkColorExtractor.shared.palette(for: track.highResArtworkURL)
+        paletteTask = Task {
+            let extracted = await ArtworkColorExtractor.shared.palette(for: track.mediumArtworkURL ?? track.highResArtworkURL)
+            guard !Task.isCancelled && engine.currentTrack?.id == track.id else { return }
+            palette = extracted
         }
         lyricsTask = Task {
             isLoadingLyrics = true
@@ -899,14 +1056,35 @@ final class AppState {
             let doc = await LyricsRepository.shared.fetchLyrics(for: track)
             if !Task.isCancelled && engine.currentTrack?.id == track.id {
                 currentLyrics = doc
-                pushRemoteState()
+                pushRemoteState(includeQueueAndLyrics: true)
             }
         }
-        pushRemoteState()
+        pushRemoteState(includeQueueAndLyrics: true)
     }
 
     private func handlePlaybackStateChanged(track: Track?, isPlaying: Bool, position: TimeInterval, duration: TimeInterval) {
-        pushRemoteState()
+        pushRemoteState(includeQueueAndLyrics: false)
+
+        if let track, playTrackingTrack?.id == track.id {
+            if duration > 0 {
+                playTrackingDuration = duration
+            }
+            if isPrivateSession {
+                playTrackingWasPrivate = true
+            }
+            let now = Date()
+            if isPlaying {
+                if let last = playTrackingLastTick {
+                    playTrackingAccumulatedMs += min(5_000, max(0, now.timeIntervalSince(last) * 1000.0))
+                }
+                playTrackingLastTick = now
+            } else {
+                if let last = playTrackingLastTick {
+                    playTrackingAccumulatedMs += min(5_000, max(0, now.timeIntervalSince(last) * 1000.0))
+                }
+                playTrackingLastTick = nil
+            }
+        }
 
         let privateMode = isPrivateSession
         let dEnabled = discordEnabled && !privateMode
@@ -917,6 +1095,10 @@ final class AppState {
         let lfKey = lastFmApiKey
         let lfSecret = lastFmApiSecret
         let lfSession = lastFmSessionKey
+
+        let anyIntegrationActive = dEnabled || lbEnabled || lfEnabled
+        guard anyIntegrationActive || hadActiveIntegrations else { return }
+        hadActiveIntegrations = anyIntegrationActive
 
         Task.detached(priority: .utility) {
             await DiscordIPCClient.shared.updatePresence(

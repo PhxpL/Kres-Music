@@ -1,0 +1,33 @@
+[package]
+name = "kres-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "kres_ffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+default = []
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+kres-audio = { path = "../kres-audio" }
+kres-canvas = { path = "../kres-canvas" }
+kres-domain = { path = "../kres-domain" }
+kres-innertube = { path = "../kres-innertube" }
+kres-integrations = { path = "../kres-integrations" }
+kres-library = { path = "../kres-library" }
+kres-lyrics = { path = "../kres-lyrics" }
+kres-net = { path = "../kres-net" }
+kres-stats = { path = "../kres-stats" }
+kres-store = { path = "../kres-store" }
+thiserror.workspace = true
+tokio.workspace = true
+uniffi.workspace = true
