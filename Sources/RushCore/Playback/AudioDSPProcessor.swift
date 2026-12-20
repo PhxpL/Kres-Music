@@ -60,7 +60,7 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     public var autoHeadroomComp: Bool = true
     public var isSpatialEnabled: Bool = false
     public var spatialPreset: SpatialPreset = .studio
-    public var customIRPath: String? = nil
+    public var customIRPath: String?
 
     public init() {}
 

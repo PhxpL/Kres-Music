@@ -93,6 +93,7 @@ struct FloatingGlassPlayerBar: View {
                 reduceTransparency: reduceTransparency,
                 castsShadow: true
             )
+            .animation(reduceMotion ? .easeOut(duration: 0.18) : .easeInOut(duration: 0.65), value: appState.palette)
             .trackpadSwipeSkip(
                 enabled: hasTrack,
                 reduceMotion: reduceMotion,
@@ -144,6 +145,9 @@ struct FloatingGlassPlayerBar: View {
                             .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(1)
                     }
+                    .id(engine.currentTrack?.id ?? "idle")
+                    .transition(.opacity)
+                    .animation(reduceMotion ? .easeOut(duration: 0.14) : .easeInOut(duration: 0.26), value: engine.currentTrack?.id)
                     .frame(minWidth: isCompact ? 52 : 100, maxWidth: isCompact ? 190 : 210, alignment: .leading)
                 }
                 .contentShape(Rectangle())

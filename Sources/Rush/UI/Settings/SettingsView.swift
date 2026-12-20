@@ -88,19 +88,28 @@ struct SettingsView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        if matches("account", "google", "youtube", "channel", "sign in", "sign out", "brand", "token", "cookie", "favorite", "liked", "advanced") {
+                        if matches(
+                            "account", "google", "youtube", "channel", "sign in", "sign out",
+                            "brand", "token", "cookie", "favorite", "liked", "advanced"
+                        ) {
                             settingsSection("Account & Channels") {
                                 accountSection(state: state)
                             }
                         }
 
-                        if matches("appearance", "accessibility", "reduce motion", "reduce transparency", "glass", "liquid", "low", "high", "translucent", "transparent", "background", "color") {
+                        if matches(
+                            "appearance", "accessibility", "reduce motion", "reduce transparency",
+                            "glass", "liquid", "low", "high", "translucent", "transparent", "background", "color"
+                        ) {
                             settingsSection("Appearance & Liquid Glass") {
                                 appearanceSection(state: state)
                             }
                         }
 
-                        if matches("audio", "quality", "crossfade", "gapless", "loudness", "normalization", "playback", "bitrate", "eq", "equalizer", "spatial", "speed") {
+                        if matches(
+                            "audio", "quality", "crossfade", "gapless", "loudness",
+                            "normalization", "playback", "bitrate", "eq", "equalizer", "spatial", "speed"
+                        ) {
                             settingsSection("Playback & Audio") {
                                 playbackSection(engine: engine)
                             }
@@ -438,8 +447,8 @@ struct SettingsView: View {
                 }
                 Spacer()
                 Picker("Streaming Quality", selection: $bindableEngine.audioQuality) {
-                    ForEach(AudioQuality.allCases, id: \.self) { q in
-                        Text(q.label).tag(q)
+                    ForEach(AudioQuality.allCases, id: \.self) { quality in
+                        Text(quality.label).tag(quality)
                     }
                 }
                 .labelsHidden()

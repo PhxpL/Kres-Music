@@ -75,52 +75,8 @@ struct DownloadsView: View {
                     .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
                     LazyOpaqueContentCard {
-                        ForEach(downloads.indices, id: \.self) { idx in
-                            let item = downloads[idx]
-                            HStack(spacing: 12) {
-                                Image(systemName: "arrow.down.circle.fill")
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(appState.palette.accent)
-                                    .frame(width: 28)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                        .lineLimit(1)
-                                    Text(subtitle(for: item))
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(RushTheme.secondaryText)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                }
-
-                                Spacer()
-
-                                Button(role: .destructive) {
-                                    let targetId = item.trackId
-                                    Task {
-                                        await rustCore.deleteDownloadAsync(trackId: targetId)
-                                        downloads = await rustCore.listDownloadsAsync()
-                                    }
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .frame(width: 28, height: 28)
-                                        .contentShape(Circle())
-                                }
-                                .buttonStyle(.borderless)
-                                .foregroundStyle(RushTheme.destructive)
-                                .help("Remove Download")
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-
-                            if idx + 1 < downloads.count {
-                                Divider()
-                                    .opacity(0.14)
-                                    .padding(.leading, 54)
-                            }
+                        ForEach(Array(downloads.enumerated()), id: \.element.trackId) { idx, item in
+                            downloadRow(item, showDivider: idx + 1 < downloads.count)
                         }
                     }
                 }
@@ -129,6 +85,55 @@ struct DownloadsView: View {
         }
         .task(id: appState.rustLibraryRefreshToken) {
             downloads = await rustCore.listDownloadsAsync()
+        }
+    }
+
+    private func downloadRow(_ item: FfiDownloadRecord, showDivider: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(appState.palette.accent)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(subtitle(for: item))
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Button(role: .destructive) {
+                    let targetId = item.trackId
+                    Task {
+                        await rustCore.deleteDownloadAsync(trackId: targetId)
+                        downloads = await rustCore.listDownloadsAsync()
+                    }
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(RushTheme.destructive)
+                .help("Remove Download")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            if showDivider {
+                Divider()
+                    .opacity(0.14)
+                    .padding(.leading, 54)
+            }
         }
     }
 
@@ -195,45 +200,8 @@ struct LocalLibraryView: View {
                     .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
                     LazyOpaqueContentCard {
-                        ForEach(tracks.indices, id: \.self) { idx in
-                            let track = tracks[idx]
-                            HStack(spacing: 12) {
-                                Image(systemName: "waveform")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(appState.palette.accent)
-                                    .frame(width: 28)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(track.title)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                        .lineLimit(1)
-                                    Text(track.artist ?? "Unknown Artist")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(RushTheme.secondaryText)
-                                        .lineLimit(1)
-                                }
-
-                                Spacer()
-
-                                if let codec = track.codec?.uppercased() {
-                                    Text(codec)
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.white.opacity(0.76))
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 3)
-                                        .background(Color.white.opacity(0.10), in: Capsule())
-                                }
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-
-                            if idx + 1 < tracks.count {
-                                Divider()
-                                    .opacity(0.14)
-                                    .padding(.leading, 54)
-                            }
+                        ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
+                            localTrackRow(track, showDivider: idx + 1 < tracks.count)
                         }
                     }
                 }
@@ -242,6 +210,48 @@ struct LocalLibraryView: View {
         }
         .task(id: appState.rustLibraryRefreshToken) {
             tracks = await rustCore.listLocalTracksAsync()
+        }
+    }
+
+    private func localTrackRow(_ track: FfiLocalTrack, showDivider: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(appState.palette.accent)
+                    .frame(width: 28)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(track.artist ?? "Unknown Artist")
+                        .font(.system(size: 11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                if let codec = track.codec?.uppercased() {
+                    Text(codec)
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.76))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            if showDivider {
+                Divider()
+                    .opacity(0.14)
+                    .padding(.leading, 54)
+            }
         }
     }
 

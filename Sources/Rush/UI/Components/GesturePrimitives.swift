@@ -122,7 +122,7 @@ private struct TrackpadSwipeSkipModifier: ViewModifier {
     private let maxVisualDrift: CGFloat = 34
 
     func body(content: Content) -> some View {
-        let _ = syncHoveredHandler()
+        let _ = syncHoveredHandler() // swiftlint:disable:this redundant_discardable_let
         content
             .offset(x: reduceMotion ? 0 : visualOffsetX)
             .overlay(alignment: .leading) {
@@ -255,7 +255,7 @@ private struct ScrollWheelVolumeModifier: ViewModifier {
     @State private var handlerID = UUID()
 
     func body(content: Content) -> some View {
-        let _ = syncHoveredHandler()
+        let _ = syncHoveredHandler() // swiftlint:disable:this redundant_discardable_let
         content
             .onHover { hovering in
                 isHovered = hovering
@@ -328,7 +328,7 @@ struct RushSwipeActionRow<Content: View>: View {
     private let maxOffset: CGFloat = 92
 
     var body: some View {
-        let _ = syncHoveredHandler()
+        let _ = syncHoveredHandler() // swiftlint:disable:this redundant_discardable_let
         ZStack {
             // Revealed action backdrop
             HStack(spacing: 0) {
@@ -608,7 +608,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
 // MARK: - Hold-to-Seek Transport Button (Tap = Skip, Hold = Continuous Rewind / Fast-Forward)
 
 struct RushHoldSeekButton<Label: View>: View {
-    var helpText: String? = nil
+    var helpText: String?
     let onTap: () -> Void
     let onHoldStep: () -> Void
     @ViewBuilder let label: () -> Label
@@ -637,7 +637,9 @@ struct RushHoldSeekButton<Label: View>: View {
             }
             .scaleEffect(reduceMotion ? 1.0 : (isPressed ? 1.06 : (isHovered ? 1.015 : 1.0)))
             .animation(
-                isPressed ? RustGlassTuning.pressDown(reduceMotion: reduceMotion) : RustGlassTuning.pressRelease(reduceMotion: reduceMotion),
+                isPressed
+                    ? RustGlassTuning.pressDown(reduceMotion: reduceMotion)
+                    : RustGlassTuning.pressRelease(reduceMotion: reduceMotion),
                 value: isPressed
             )
             .onHover { hovering in
@@ -749,7 +751,7 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
     private let triggerThreshold: CGFloat = 78
 
     func body(content: Content) -> some View {
-        let _ = syncHoveredHandler()
+        let _ = syncHoveredHandler() // swiftlint:disable:this redundant_discardable_let
         content
             .overlay(alignment: .leading) {
                 if rawDeltaX > 14 && canGoBack {
@@ -800,7 +802,7 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
     @MainActor
     private func makeScrollHandler() -> @MainActor (NSEvent) -> NSEvent? {
         { event in
-            guard isHovered, (canGoBack || canGoForward), event.hasPreciseScrollingDeltas else { return event }
+            guard isHovered, canGoBack || canGoForward, event.hasPreciseScrollingDeltas else { return event }
             if !event.momentumPhase.isEmpty { return event }
             let dx = event.scrollingDeltaX
             let dy = event.scrollingDeltaY

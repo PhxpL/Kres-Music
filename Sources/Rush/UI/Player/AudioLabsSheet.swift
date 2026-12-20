@@ -6,11 +6,11 @@ import UniformTypeIdentifiers
 struct AudioLabsSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
+    @State private var headroomDb: Double = 0
 
     var body: some View {
         @Bindable var state = appState
         @Bindable var engine = appState.engine
-        let headroomDb = engine.dspSettings.computedHeadroomAttenuationDb()
 
         VStack(spacing: 0) {
             // Header
@@ -293,6 +293,12 @@ struct AudioLabsSheet: View {
         }
         .background(RushTheme.baseBackground)
         .frame(width: 600, height: 610)
+        .onAppear {
+            headroomDb = engine.dspSettings.computedHeadroomAttenuationDb()
+        }
+        .onChange(of: engine.dspSettings) { _, newSettings in
+            headroomDb = newSettings.computedHeadroomAttenuationDb()
+        }
     }
 
     private func pickCustomIR() {

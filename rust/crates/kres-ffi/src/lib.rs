@@ -334,9 +334,10 @@ impl KresCoreHandle {
         clear_password: bool,
     ) -> Result<FfiProxyConfig, KresFfiError> {
         let new_pw = new_password.filter(|s| !s.is_empty());
+        let has_new_pw = new_pw.is_some();
         let password = if clear_password {
             None
-        } else if let Some(pw) = new_pw.clone() {
+        } else if let Some(pw) = new_pw {
             Some(pw)
         } else {
             self.secrets.get(PROXY_PASSWORD_SECRET_KEY)?
@@ -357,8 +358,8 @@ impl KresCoreHandle {
         self.store.save_proxy_config_non_secret(&cfg)?;
         if clear_password {
             self.secrets.delete(PROXY_PASSWORD_SECRET_KEY)?;
-        } else if let Some(pw) = new_pw {
-            self.secrets.set(PROXY_PASSWORD_SECRET_KEY, &pw)?;
+        } else if has_new_pw && let Some(pw) = cfg.password.as_deref() {
+            self.secrets.set(PROXY_PASSWORD_SECRET_KEY, pw)?;
         }
 
         let response = FfiProxyConfig {
@@ -818,7 +819,7 @@ mod tests {
         )
         .unwrap();
 
-        assert!(handle.ping().unwrap().contains("SQLite schema v1"));
+        assert!(handle.ping().unwrap().contains("SQLite schema v2"));
         assert!(
             handle
                 .record_play(

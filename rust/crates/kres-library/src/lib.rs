@@ -139,8 +139,8 @@ impl LibraryService {
         Ok(())
     }
 
-    /// Scans a local folder recursively (without following symlinks) for audio files
-    /// and indexes them in SQLite in a single batched transaction.
+    /// Scans a local folder recursively (without following symlinks) for audio files,
+    /// skipping unchanged files by `mtime`, upserting only new/modified tracks, and pruning deleted files.
     pub fn scan_local_folder(store: &KresStore, folder: &Path) -> Result<usize, CoreError> {
         if !folder.is_dir() {
             return Err(CoreError::Storage(format!(
@@ -150,9 +150,11 @@ impl LibraryService {
         }
         let folder_str = folder.to_string_lossy();
         let folder_id = store.add_watched_folder(&folder_str)?;
+        let mut existing_mtimes = store.list_local_track_mtimes(folder_id)?;
         let mut files = Vec::new();
         collect_audio_files(folder, &mut files);
 
+        let mut total_found = 0usize;
         let mut records = Vec::with_capacity(files.len());
         for path in files {
             let Some(ext) = path
@@ -162,6 +164,19 @@ impl LibraryService {
             else {
                 continue;
             };
+            total_found += 1;
+            let mtime = std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let file_path = path.to_string_lossy();
+            if let Some(prev_mtime) = existing_mtimes.remove(file_path.as_ref())
+                && prev_mtime == mtime
+            {
+                continue;
+            }
             let title = path
                 .file_stem()
                 .and_then(|s| s.to_str())
@@ -172,19 +187,13 @@ impl LibraryService {
                 .and_then(|p| p.file_name())
                 .and_then(|s| s.to_str())
                 .map(str::to_string);
-            let mtime = std::fs::metadata(&path)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0);
-            let file_path = path.to_string_lossy().into_owned();
-            let id = format!("local:{:x}", stable_hash(&file_path));
+            let file_path_owned = file_path.into_owned();
+            let id = format!("local:{:x}", stable_hash(&file_path_owned));
 
             records.push(LocalTrackRecord {
                 id,
                 folder_id,
-                file_path,
+                file_path: file_path_owned,
                 mtime,
                 title,
                 artist,
@@ -197,9 +206,14 @@ impl LibraryService {
             });
         }
 
-        let indexed = records.len();
-        store.upsert_local_tracks_batch(&records)?;
-        Ok(indexed)
+        if !records.is_empty() {
+            store.upsert_local_tracks_batch(&records)?;
+        }
+        if !existing_mtimes.is_empty() {
+            let stale: Vec<String> = existing_mtimes.into_keys().collect();
+            store.delete_local_tracks_by_paths(folder_id, &stale)?;
+        }
+        Ok(total_found)
     }
 }
 
@@ -237,16 +251,14 @@ fn is_supported_audio_ext(ext: &str) -> bool {
 }
 
 fn sanitize_filename(name: &str) -> String {
-    let clean: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let mut clean = String::with_capacity(name.len());
+    for c in name.chars() {
+        clean.push(if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            c
+        } else {
+            '_'
+        });
+    }
     if clean.is_empty() {
         "track".into()
     } else {
@@ -255,12 +267,11 @@ fn sanitize_filename(name: &str) -> String {
 }
 
 fn sanitize_extension(ext: &str) -> String {
-    let clean: String = ext
-        .trim_start_matches('.')
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
+    let trimmed = ext.trim_start_matches('.');
+    let mut clean = String::with_capacity(trimmed.len());
+    for c in trimmed.chars().filter(char::is_ascii_alphanumeric) {
+        clean.push(c.to_ascii_lowercase());
+    }
     if clean.is_empty() {
         "m4a".into()
     } else {
@@ -306,6 +317,15 @@ mod tests {
         assert_eq!(tracks[0].title, "Nude");
         assert_eq!(tracks[0].artist.as_deref(), Some("Radiohead"));
         assert_eq!(tracks[0].codec.as_deref(), Some("flac"));
+
+        // Rescan with unchanged file skips writes and keeps track count
+        assert_eq!(LibraryService::scan_local_folder(&store, &dir).unwrap(), 1);
+        assert_eq!(store.list_local_tracks().unwrap().len(), 1);
+
+        // Removing the file prunes it on rescan
+        std::fs::remove_file(artist_dir.join("Nude.FLAC")).unwrap();
+        assert_eq!(LibraryService::scan_local_folder(&store, &dir).unwrap(), 0);
+        assert!(store.list_local_tracks().unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -40,6 +40,8 @@ public struct LyricLine: Sendable, Hashable, Identifiable {
     public let endMs: Int
     public let text: String
     public let syllables: [LyricSyllable]
+    /// Syllables pre-grouped into words once at parse time so 60Hz rendering does zero regrouping allocations.
+    public let wordGroups: [[LyricSyllable]]
     public let backgroundText: String?
     public let alignment: LyricAlignment
 
@@ -61,6 +63,22 @@ public struct LyricLine: Sendable, Hashable, Identifiable {
         self.endMs = max(startMs, endMs)
         self.text = text
         self.syllables = syllables
+        var groups: [[LyricSyllable]] = []
+        if !syllables.isEmpty {
+            groups.reserveCapacity(syllables.count)
+            var current: [LyricSyllable] = []
+            for s in syllables {
+                current.append(s)
+                if s.trailingSpace {
+                    groups.append(current)
+                    current = []
+                }
+            }
+            if !current.isEmpty {
+                groups.append(current)
+            }
+        }
+        self.wordGroups = groups
         self.backgroundText = backgroundText
         self.alignment = alignment
     }

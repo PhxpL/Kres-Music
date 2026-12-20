@@ -30,6 +30,7 @@ public final class NowPlayingBridge {
         return URLSession(configuration: config)
     }()
 
+    // swiftlint:disable:next function_parameter_count
     public func configure(
         onPlay: @escaping @MainActor () -> Void,
         onPause: @escaping @MainActor () -> Void,
@@ -99,14 +100,44 @@ public final class NowPlayingBridge {
 
         activeTrackId = track.id
 
-        let cachedArtwork: MPMediaItemArtwork?
-        if let artURL = track.highResArtworkURL, let cached = artworkCache[artURL] {
-            touchArtwork(artURL)
-            cachedArtwork = cached
-        } else {
-            cachedArtwork = nil
+        let cachedArtwork = cachedArtwork(for: track)
+        writeNowPlayingInfoIfNeeded(
+            track: track,
+            isPlaying: isPlaying,
+            position: position,
+            duration: duration,
+            playbackRate: playbackRate,
+            cachedArtwork: cachedArtwork,
+            infoCenter: infoCenter
+        )
+
+        let nextState: MPNowPlayingPlaybackState = isPlaying ? .playing : .paused
+        if lastPlaybackState != nextState {
+            lastPlaybackState = nextState
+            infoCenter.playbackState = nextState
         }
 
+        prefetchArtworkIfNeeded(for: track)
+    }
+
+    private func cachedArtwork(for track: Track) -> MPMediaItemArtwork? {
+        guard let artURL = track.highResArtworkURL, let cached = artworkCache[artURL] else {
+            return nil
+        }
+        touchArtwork(artURL)
+        return cached
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private func writeNowPlayingInfoIfNeeded(
+        track: Track,
+        isPlaying: Bool,
+        position: TimeInterval,
+        duration: TimeInterval,
+        playbackRate: Float,
+        cachedArtwork: MPMediaItemArtwork?,
+        infoCenter: MPNowPlayingInfoCenter
+    ) {
         let now = Date()
         let effectiveRate = isPlaying ? Double(playbackRate) : 0.0
         let predictedPos: TimeInterval
@@ -122,42 +153,40 @@ public final class NowPlayingBridge {
             || lastReportedHadArtwork != (cachedArtwork != nil)
             || abs(predictedPos - position) > 1.5
 
-        if needsInfoWrite {
-            var info: [String: Any] = [
-                MPMediaItemPropertyTitle: track.title,
-                MPMediaItemPropertyArtist: track.artistDisplay,
-                MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-                MPMediaItemPropertyPlaybackDuration: duration,
-                MPNowPlayingInfoPropertyPlaybackRate: effectiveRate,
-                MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
-            ]
-            if let album = track.album?.name {
-                info[MPMediaItemPropertyAlbumTitle] = album
-            }
-            if let cachedArtwork {
-                info[MPMediaItemPropertyArtwork] = cachedArtwork
-            }
-            infoCenter.nowPlayingInfo = info
+        guard needsInfoWrite else { return }
 
-            lastReportedTrackId = track.id
-            lastReportedIsPlaying = isPlaying
-            lastReportedRate = playbackRate
-            lastReportedDuration = duration
-            lastReportedPosition = position
-            lastReportedTimestamp = now
-            lastReportedHadArtwork = cachedArtwork != nil
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.artistDisplay,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyPlaybackRate: effectiveRate,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
+        ]
+        if let album = track.album?.name {
+            info[MPMediaItemPropertyAlbumTitle] = album
         }
-
-        let nextState: MPNowPlayingPlaybackState = isPlaying ? .playing : .paused
-        if lastPlaybackState != nextState {
-            lastPlaybackState = nextState
-            infoCenter.playbackState = nextState
+        if let cachedArtwork {
+            info[MPMediaItemPropertyArtwork] = cachedArtwork
         }
+        infoCenter.nowPlayingInfo = info
 
-        if let artURL = track.highResArtworkURL,
-           artworkCache[artURL] == nil,
-           !inFlightArtworkURLs.contains(artURL) {
-            inFlightArtworkURLs.insert(artURL)
+        lastReportedTrackId = track.id
+        lastReportedIsPlaying = isPlaying
+        lastReportedRate = playbackRate
+        lastReportedDuration = duration
+        lastReportedPosition = position
+        lastReportedTimestamp = now
+        lastReportedHadArtwork = cachedArtwork != nil
+    }
+
+    private func prefetchArtworkIfNeeded(for track: Track) {
+        guard let artURL = track.highResArtworkURL,
+              artworkCache[artURL] == nil,
+              !inFlightArtworkURLs.contains(artURL) else {
+            return
+        }
+        inFlightArtworkURLs.insert(artURL)
             let expectedTrackId = track.id
             let session = self.session
             Task.detached(priority: .utility) {
@@ -174,7 +203,6 @@ public final class NowPlayingBridge {
                     self.lastReportedHadArtwork = true
                 }
             }
-        }
     }
 
     private nonisolated static func makeArtwork(from cgImage: CGImage) -> MPMediaItemArtwork {

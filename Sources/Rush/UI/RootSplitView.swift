@@ -21,8 +21,10 @@ struct RootSplitView: View {
         let sidebarWidth: CGFloat = showExpanded ? RushTheme.sidebarWidth : 60
 
         ZStack {
-            SongReactiveTranslucentBackdrop()
-                .ignoresSafeArea()
+            if !appState.isNowPlayingExpanded {
+                SongReactiveTranslucentBackdrop()
+                    .ignoresSafeArea()
+            }
 
             HStack(spacing: 0) {
                 if !appState.isNowPlayingExpanded {
@@ -167,7 +169,7 @@ struct RootSplitView: View {
                     onForward: { appState.goForward() }
                 )
 
-            if let panel = appState.sidePanel {
+            if !appState.isNowPlayingExpanded, let panel = appState.sidePanel {
                 SidePanelColumn(mode: panel) {
                     withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
                         appState.sidePanel = nil

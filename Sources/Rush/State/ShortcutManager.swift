@@ -57,7 +57,7 @@ final class ShortcutManager {
     static let shared = ShortcutManager()
 
     private(set) var bindings: [GlobalShortcutAction: KeyCombo] = [:]
-    var activeRecordingAction: GlobalShortcutAction? = nil
+    var activeRecordingAction: GlobalShortcutAction?
     private var hotKeyRefs: [GlobalShortcutAction: EventHotKeyRef] = [:]
     private var eventHandlerRef: EventHandlerRef?
     private weak var appState: AppState?
@@ -98,9 +98,9 @@ final class ShortcutManager {
             return
         }
         var map: [GlobalShortcutAction: KeyCombo] = [:]
-        for (k, v) in decoded {
-            if let action = GlobalShortcutAction(rawValue: k) {
-                map[action] = v
+        for (key, combo) in decoded {
+            if let action = GlobalShortcutAction(rawValue: key) {
+                map[action] = combo
             }
         }
         bindings = map
@@ -108,8 +108,8 @@ final class ShortcutManager {
 
     private func saveBindings() {
         var raw: [String: KeyCombo] = [:]
-        for (k, v) in bindings {
-            raw[k.rawValue] = v
+        for (key, combo) in bindings {
+            raw[key.rawValue] = combo
         }
         if let data = try? JSONEncoder().encode(raw) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
@@ -197,38 +197,25 @@ final class ShortcutManager {
         }
     }
 
+    private static let specialKeyLabels: [UInt16: String] = [
+        36: "↩", 48: "⇥", 49: "Space", 51: "⌫", 117: "⌦",
+        122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6",
+        98: "F7", 100: "F8", 101: "F9", 109: "F10", 103: "F11", 111: "F12",
+        123: "←", 124: "→", 125: "↓", 126: "↑"
+    ]
+
     static func formatCombo(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, characters: String?) -> KeyCombo {
         var carbon: UInt32 = 0
         var symbols = ""
         if modifiers.contains(.control) { carbon |= UInt32(controlKey); symbols += "⌃" }
-        if modifiers.contains(.option)  { carbon |= UInt32(optionKey);  symbols += "⌥" }
-        if modifiers.contains(.shift)   { carbon |= UInt32(shiftKey);   symbols += "⇧" }
+        if modifiers.contains(.option) { carbon |= UInt32(optionKey);  symbols += "⌥" }
+        if modifiers.contains(.shift) { carbon |= UInt32(shiftKey);   symbols += "⇧" }
         if modifiers.contains(.command) { carbon |= UInt32(cmdKey);     symbols += "⌘" }
 
         let keyLabel: String
-        switch keyCode {
-        case 36: keyLabel = "↩"
-        case 48: keyLabel = "⇥"
-        case 49: keyLabel = "Space"
-        case 51: keyLabel = "⌫"
-        case 117: keyLabel = "⌦"
-        case 122: keyLabel = "F1"
-        case 120: keyLabel = "F2"
-        case 99: keyLabel = "F3"
-        case 118: keyLabel = "F4"
-        case 96: keyLabel = "F5"
-        case 97: keyLabel = "F6"
-        case 98: keyLabel = "F7"
-        case 100: keyLabel = "F8"
-        case 101: keyLabel = "F9"
-        case 109: keyLabel = "F10"
-        case 103: keyLabel = "F11"
-        case 111: keyLabel = "F12"
-        case 123: keyLabel = "←"
-        case 124: keyLabel = "→"
-        case 125: keyLabel = "↓"
-        case 126: keyLabel = "↑"
-        default:
+        if let special = specialKeyLabels[keyCode] {
+            keyLabel = special
+        } else {
             let trimmed = (characters ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             keyLabel = trimmed.isEmpty ? "Key\(keyCode)" : trimmed.uppercased()
         }

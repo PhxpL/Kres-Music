@@ -235,6 +235,8 @@ struct PlaylistDetailView: View {
     @State private var filterText = ""
     @State private var sortMode: PlaylistTrackSort = .defaultOrder
     @State private var isCompactHeader = false
+    @State private var cachedFilteredTracks: [Track] = []
+    @State private var cachedTotalSeconds: TimeInterval = 0
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -248,8 +250,8 @@ struct PlaylistDetailView: View {
                 ProgressView(isAlbum ? "Loading album…" : "Loading playlist…")
                     .frame(maxWidth: .infinity, minHeight: 360)
             } else if let detail {
-                let filteredTracks = filteredTracks(in: detail.tracks)
-                let totalSeconds = detail.tracks.compactMap(\.durationSeconds).reduce(0, +)
+                let filteredTracks = cachedFilteredTracks
+                let totalSeconds = cachedTotalSeconds
 
                 VStack(alignment: .leading, spacing: 24) {
                     // Collection Hero Header (adapts cleanly for narrow windows < 640pt)
@@ -313,8 +315,7 @@ struct PlaylistDetailView: View {
                     }
 
                     LazyVStack(spacing: 0) {
-                        ForEach(filteredTracks.indices, id: \.self) { idx in
-                            let track = filteredTracks[idx]
+                        ForEach(Array(filteredTracks.enumerated()), id: \.element.id) { idx, track in
                             TrackRowView(
                                 track: track,
                                 queue: filteredTracks,
@@ -344,11 +345,34 @@ struct PlaylistDetailView: View {
         } action: { compact in
             isCompactHeader = compact
         }
+        .onAppear {
+            recomputeTrackCaches()
+        }
         .onChange(of: detail?.id) { _, _ in
             isFiltering = false
             filterText = ""
             sortMode = .defaultOrder
+            recomputeTrackCaches()
         }
+        .onChange(of: detail?.tracks) { _, _ in
+            recomputeTrackCaches()
+        }
+        .onChange(of: filterText) { _, _ in
+            recomputeTrackCaches()
+        }
+        .onChange(of: sortMode) { _, _ in
+            recomputeTrackCaches()
+        }
+    }
+
+    private func recomputeTrackCaches() {
+        guard let detail else {
+            cachedFilteredTracks = []
+            cachedTotalSeconds = 0
+            return
+        }
+        cachedFilteredTracks = filteredTracks(in: detail.tracks)
+        cachedTotalSeconds = detail.tracks.compactMap(\.durationSeconds).reduce(0, +)
     }
 
     @ViewBuilder

@@ -64,6 +64,17 @@ public struct Track: Sendable, Codable, Hashable, Identifiable {
     public let isExplicit: Bool
     public let setVideoId: String?
 
+    /// Precomputed display strings and upgraded artwork URLs to avoid repeated
+    /// regex matching and array joins inside SwiftUI `body`.
+    public let artistDisplay: String
+    public let highResArtworkURL: URL?
+    public let mediumArtworkURL: URL?
+    public let cardArtworkURL: URL?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, artists, album, durationSeconds, artworkURL, isExplicit, setVideoId
+    }
+
     public init(
         id: String,
         title: String,
@@ -82,19 +93,25 @@ public struct Track: Sendable, Codable, Hashable, Identifiable {
         self.artworkURL = artworkURL
         self.isExplicit = isExplicit
         self.setVideoId = setVideoId
+        let joined = artists.lazy.map(\.name).filter { !$0.isEmpty }.joined(separator: ", ")
+        self.artistDisplay = joined.isEmpty ? "Unknown Artist" : joined
+        self.highResArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 1200)
+        self.mediumArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 300)
+        self.cardArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 512)
     }
 
-    public var artistDisplay: String {
-        let joined = artists.map(\.name).filter { !$0.isEmpty }.joined(separator: ", ")
-        return joined.isEmpty ? "Unknown Artist" : joined
-    }
-
-    public var highResArtworkURL: URL? {
-        ArtworkURLHelper.upgrade(artworkURL, size: 1200)
-    }
-
-    public var mediumArtworkURL: URL? {
-        ArtworkURLHelper.upgrade(artworkURL, size: 300)
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            title: try container.decode(String.self, forKey: .title),
+            artists: try container.decodeIfPresent([ArtistRef].self, forKey: .artists) ?? [],
+            album: try container.decodeIfPresent(AlbumRef.self, forKey: .album),
+            durationSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .durationSeconds),
+            artworkURL: try container.decodeIfPresent(URL.self, forKey: .artworkURL),
+            isExplicit: try container.decodeIfPresent(Bool.self, forKey: .isExplicit) ?? false,
+            setVideoId: try container.decodeIfPresent(String.self, forKey: .setVideoId)
+        )
     }
 }
 
@@ -105,6 +122,12 @@ public struct PlaylistSummary: Sendable, Codable, Hashable, Identifiable {
     public let artworkURL: URL?
     public let isAlbum: Bool
     public let browseId: String
+    public let highResArtworkURL: URL?
+    public let cardArtworkURL: URL?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, subtitle, artworkURL, isAlbum, browseId
+    }
 
     public init(
         id: String,
@@ -120,10 +143,20 @@ public struct PlaylistSummary: Sendable, Codable, Hashable, Identifiable {
         self.artworkURL = artworkURL
         self.isAlbum = isAlbum
         self.browseId = browseId ?? id
+        self.highResArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 1200)
+        self.cardArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 512)
     }
 
-    public var highResArtworkURL: URL? {
-        ArtworkURLHelper.upgrade(artworkURL, size: 1200)
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(String.self, forKey: .id),
+            title: try container.decode(String.self, forKey: .title),
+            subtitle: try container.decodeIfPresent(String.self, forKey: .subtitle),
+            artworkURL: try container.decodeIfPresent(URL.self, forKey: .artworkURL),
+            isAlbum: try container.decodeIfPresent(Bool.self, forKey: .isAlbum) ?? false,
+            browseId: try container.decodeIfPresent(String.self, forKey: .browseId)
+        )
     }
 }
 
@@ -185,8 +218,8 @@ public enum HomeItem: Sendable, Hashable, Identifiable {
 
     public var artworkURL: URL? {
         switch self {
-        case .track(let t): return t.highResArtworkURL
-        case .playlist(let p): return p.highResArtworkURL
+        case .track(let t): return t.cardArtworkURL
+        case .playlist(let p): return p.cardArtworkURL
         }
     }
 }
@@ -261,24 +294,18 @@ public struct StreamAsset: Sendable, Hashable {
 }
 
 public enum ArtworkURLHelper {
-    private static let whRegex = try! NSRegularExpression(pattern: #"=w\d+-h\d+[^/\s]*"#)
-    private static let sRegex = try! NSRegularExpression(pattern: #"=s\d+[^/\s]*"#)
-
     public static func upgrade(_ url: URL?, size: Int = 600) -> URL? {
         guard let url else { return nil }
         let s = url.absoluteString
         if s.contains("lh3.googleusercontent.com") || s.contains("yt3.ggpht.com") {
-            let fullRange = NSRange(s.startIndex..., in: s)
-            if let match = whRegex.firstMatch(in: s, range: fullRange),
-               let range = Range(match.range, in: s) {
+            if let match = s.firstMatch(of: /=w\d+-h\d+[^\/\s]*/) {
                 var replaced = s
-                replaced.replaceSubrange(range, with: "=w\(size)-h\(size)-l90-rj")
+                replaced.replaceSubrange(match.range, with: "=w\(size)-h\(size)-l90-rj")
                 return URL(string: replaced) ?? url
             }
-            if let match = sRegex.firstMatch(in: s, range: fullRange),
-               let range = Range(match.range, in: s) {
+            if let match = s.firstMatch(of: /=s\d+[^\/\s]*/) {
                 var replaced = s
-                replaced.replaceSubrange(range, with: "=s\(size)-c")
+                replaced.replaceSubrange(match.range, with: "=s\(size)-c")
                 return URL(string: replaced) ?? url
             }
         }

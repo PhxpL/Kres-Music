@@ -31,14 +31,12 @@ struct WordSyncedLyricsView: View {
                 if doc.isSynced {
                     let isPlaying = appState.engine.isPlaying
                     let offsetSeconds = appState.lyricsOffsetSeconds
-                    let interval: TimeInterval = doc.isWordSynced
-                        ? (reduceMotion ? 1.0 / 15.0 : 1.0 / 60.0)
-                        : (1.0 / 10.0)
-                    TimelineView(.animation(minimumInterval: interval, paused: !isPlaying)) { context in
-                        lyricsTimelineContent(doc: doc, date: context.date, offsetSeconds: offsetSeconds)
+                    // Outer list only tracks line transitions at 10Hz; 60Hz word-sweep is isolated inside the active row.
+                    TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !isPlaying)) { context in
+                        lyricsTimelineContent(doc: doc, date: context.date, offsetSeconds: offsetSeconds, isPlaying: isPlaying)
                     }
                 } else {
-                    lyricsScrollContent(doc: doc, currentMs: 0, activeIndex: nil)
+                    lyricsScrollContent(doc: doc, activeIndex: nil, offsetSeconds: 0, isPlaying: false)
                 }
 
                 if let status = translationStatus, !status.isEmpty {
@@ -82,16 +80,16 @@ struct WordSyncedLyricsView: View {
 
     @MainActor
     @ViewBuilder
-    private func lyricsTimelineContent(doc: LyricDocument, date: Date, offsetSeconds: Double) -> some View {
+    private func lyricsTimelineContent(doc: LyricDocument, date: Date, offsetSeconds: Double, isPlaying: Bool) -> some View {
         let posSec = appState.engine.interpolatedPosition(at: date) + offsetSeconds
         let currentMs = Int((posSec * 1000.0).rounded())
         let activeIndex = Self.activeLineIndex(in: doc.lines, atMs: currentMs)
-        lyricsScrollContent(doc: doc, currentMs: currentMs, activeIndex: activeIndex)
+        lyricsScrollContent(doc: doc, activeIndex: activeIndex, offsetSeconds: offsetSeconds, isPlaying: isPlaying)
     }
 
     @MainActor
     @ViewBuilder
-    private func lyricsScrollContent(doc: LyricDocument, currentMs: Int, activeIndex: Int?) -> some View {
+    private func lyricsScrollContent(doc: LyricDocument, activeIndex: Int?, offsetSeconds: Double, isPlaying: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: compact ? 16 : 24) {
@@ -107,7 +105,9 @@ struct WordSyncedLyricsView: View {
                             isActive: isActive,
                             isPast: isPast,
                             distance: distance,
-                            activeCurrentMs: isActive ? currentMs : 0,
+                            engine: appState.engine,
+                            offsetSeconds: offsetSeconds,
+                            isPlaying: isPlaying,
                             isSynced: doc.isSynced,
                             compact: compact,
                             reduceMotion: reduceMotion
@@ -370,7 +370,7 @@ struct WordSyncedLyricsView: View {
         guard !lines.isEmpty else { return nil }
         var low = 0
         var high = lines.count - 1
-        var result: Int? = nil
+        var result: Int?
 
         while low <= high {
             let mid = low + (high - low) / 2
@@ -416,7 +416,9 @@ private struct LyricLineRow: View {
     let isActive: Bool
     let isPast: Bool
     let distance: Int
-    let activeCurrentMs: Int
+    let engine: DualDeckAudioEngine
+    let offsetSeconds: Double
+    let isPlaying: Bool
     let isSynced: Bool
     let compact: Bool
     let reduceMotion: Bool
@@ -443,31 +445,41 @@ private struct LyricLineRow: View {
         return isHovered ? min(0.92, base + 0.24) : base
     }
 
-    private var focusBlur: CGFloat {
-        guard isSynced, !reduceMotion, !isActive, !isHovered, distance > 1 else { return 0 }
-        return min(1.25, CGFloat(distance - 1) * 0.42)
-    }
-
     var body: some View {
         let horizontalAlignment: HorizontalAlignment = line.alignment == .trailing ? .trailing : .leading
         let frameAlignment: Alignment = line.alignment == .trailing ? .trailing : .leading
 
         VStack(alignment: horizontalAlignment, spacing: 6) {
             if line.alignment == .instrumental {
-                InstrumentalDotsView(
-                    startMs: line.startMs,
-                    endMs: line.endMs,
-                    currentMs: activeCurrentMs,
-                    isActive: isActive
-                )
+                if isActive {
+                    TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 / 15.0 : 1.0 / 30.0, paused: !isPlaying)) { context in
+                        let currentMs = Int(((engine.interpolatedPosition(at: context.date) + offsetSeconds) * 1000.0).rounded())
+                        InstrumentalDotsView(
+                            startMs: line.startMs,
+                            endMs: line.endMs,
+                            currentMs: currentMs,
+                            isActive: true
+                        )
+                    }
+                } else {
+                    InstrumentalDotsView(
+                        startMs: line.startMs,
+                        endMs: line.endMs,
+                        currentMs: 0,
+                        isActive: false
+                    )
+                }
             } else if isActive && line.isWordSynced {
-                WordSweepText(
-                    syllables: line.syllables,
-                    currentMs: activeCurrentMs,
-                    fontSize: fontSize,
-                    alignment: line.alignment,
-                    reduceMotion: reduceMotion
-                )
+                TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 / 15.0 : 1.0 / 60.0, paused: !isPlaying)) { context in
+                    let currentMs = Int(((engine.interpolatedPosition(at: context.date) + offsetSeconds) * 1000.0).rounded())
+                    WordSweepText(
+                        wordGroups: line.wordGroups,
+                        currentMs: currentMs,
+                        fontSize: fontSize,
+                        alignment: line.alignment,
+                        reduceMotion: reduceMotion
+                    )
+                }
             } else {
                 Text(line.text)
                     .font(.system(size: fontSize, weight: .bold))
@@ -487,7 +499,6 @@ private struct LyricLineRow: View {
             reduceMotion ? 1.0 : (isActive ? 1.0 : (isHovered && isSynced ? 0.992 : 0.975)),
             anchor: line.alignment == .trailing ? .trailing : .leading
         )
-        .blur(radius: focusBlur)
         .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: isActive)
         .animation(RustGlassTuning.snap(reduceMotion: reduceMotion), value: isHovered)
         .onHover { hovering in
@@ -523,37 +534,23 @@ private struct InstrumentalDotsView: View {
 }
 
 private struct WordSweepText: View {
-    let syllables: [LyricSyllable]
+    let wordGroups: [[LyricSyllable]]
     let currentMs: Int
     let fontSize: CGFloat
     let alignment: LyricAlignment
     let reduceMotion: Bool
 
-    private var words: [[LyricSyllable]] {
-        var result: [[LyricSyllable]] = []
-        var current: [LyricSyllable] = []
-        for s in syllables {
-            current.append(s)
-            if s.trailingSpace {
-                result.append(current)
-                current = []
-            }
-        }
-        if !current.isEmpty { result.append(current) }
-        return result
-    }
-
     var body: some View {
+        let baseFont = Font.system(size: fontSize, weight: .bold)
         WrappingHStack(
             horizontalSpacing: 7,
             verticalSpacing: 4,
             alignment: alignment == .trailing ? .trailing : .leading
         ) {
-            ForEach(Array(words.enumerated()), id: \.offset) { _, wordSyllables in
+            ForEach(Array(wordGroups.enumerated()), id: \.offset) { _, wordSyllables in
                 HStack(spacing: 0) {
                     ForEach(wordSyllables) { syl in
                         let progress = syl.progress(atMs: currentMs)
-                        let baseFont = Font.system(size: fontSize, weight: .bold)
 
                         if progress >= 1.0 {
                             Text(syl.text)
@@ -590,13 +587,37 @@ private struct WrappingHStack: Layout {
     var verticalSpacing: CGFloat
     var alignment: HorizontalAlignment = .leading
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    struct CacheData {
+        var maxWidth: CGFloat = -1
+        var sizes: [CGSize] = []
+    }
+
+    func makeCache(subviews: Subviews) -> CacheData {
+        CacheData()
+    }
+
+    private func measuredSizes(for subviews: Subviews, maxWidth: CGFloat, cache: inout CacheData) -> [CGSize] {
+        if cache.maxWidth == maxWidth && cache.sizes.count == subviews.count {
+            return cache.sizes
+        }
+        let proposal = ProposedViewSize(width: maxWidth, height: nil)
+        var sizes: [CGSize] = []
+        sizes.reserveCapacity(subviews.count)
+        for subview in subviews {
+            sizes.append(subview.sizeThatFits(proposal))
+        }
+        cache.maxWidth = maxWidth
+        cache.sizes = sizes
+        return sizes
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout CacheData) -> CGSize {
         let maxWidth = proposal.width ?? 500
+        let sizes = measuredSizes(for: subviews, maxWidth: maxWidth, cache: &cache)
         var x: CGFloat = 0
         var y: CGFloat = 0
         var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+        for size in sizes {
             if x + size.width > maxWidth && x > 0 {
                 x = 0
                 y += rowHeight + verticalSpacing
@@ -608,14 +629,15 @@ private struct WrappingHStack: Layout {
         return CGSize(width: maxWidth, height: y + rowHeight)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout CacheData) {
         let maxWidth = bounds.width
+        let sizes = measuredSizes(for: subviews, maxWidth: maxWidth, cache: &cache)
         var rows: [[(subview: LayoutSubview, size: CGSize)]] = []
         var currentRow: [(subview: LayoutSubview, size: CGSize)] = []
         var rowWidth: CGFloat = 0
 
-        for subview in subviews {
-            let size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+        for (index, subview) in subviews.enumerated() {
+            let size = sizes[index]
             let addedWidth = currentRow.isEmpty ? size.width : (horizontalSpacing + size.width)
             if rowWidth + addedWidth > maxWidth && !currentRow.isEmpty {
                 rows.append(currentRow)

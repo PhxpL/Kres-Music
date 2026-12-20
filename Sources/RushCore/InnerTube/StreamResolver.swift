@@ -342,7 +342,7 @@ public actor StreamResolver {
 
         // Prefer native HLS for Apple clients unless progressive audio/mp4 is needed for real-time DSP tap
         if !preferProgressiveMP4,
-           (client.clientName == "IOS" || client.clientName == "VISIONOS"),
+           client.clientName == "IOS" || client.clientName == "VISIONOS",
            let hls = streamingData?["hlsManifestUrl"] as? String,
            let hlsURL = URL(string: hls) {
             let bestAudioBitrate = adaptive

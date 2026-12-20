@@ -31,3 +31,11 @@ kres-store = { path = "../kres-store" }
 thiserror.workspace = true
 tokio.workspace = true
 uniffi.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+serde_json.workspace = true
+
+[[bench]]
+name = "perf_bench"
+harness = false

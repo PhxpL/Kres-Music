@@ -88,24 +88,42 @@ struct LrclibResponse {
 pub struct LyricsRepository;
 
 impl LyricsRepository {
-    /// Fetches lyrics using a fast waterfall:
-    /// `BetterLyrics` → `lrc.red` → `SimpMusic` → `LRCLIB`.
+    /// Fetches lyrics concurrently across all 4 providers (`BetterLyrics`, `lrc.red`, `SimpMusic`, `LRCLIB`),
+    /// returning the highest-priority hit immediately and cancelling remaining lower-priority requests.
     pub async fn fetch(net: &NetworkClient, query: &LyricsQuery) -> Option<LyricsDocument> {
         let client = net.client();
+        let q = std::sync::Arc::new(query.clone());
 
-        if let Some(doc) = fetch_better_lyrics(&client, query).await {
+        let c1 = client.clone();
+        let q1 = q.clone();
+        let h_better = tokio::spawn(async move { fetch_better_lyrics(&c1, &q1).await });
+
+        let c2 = client.clone();
+        let q2 = q.clone();
+        let h_lrc_red = tokio::spawn(async move { fetch_lrc_red(&c2, &q2).await });
+
+        let c3 = client.clone();
+        let q3 = q.clone();
+        let h_simp = tokio::spawn(async move { fetch_simp_music(&c3, &q3).await });
+
+        let h_lrclib = tokio::spawn(async move { fetch_lrclib(&client, &q).await });
+
+        if let Ok(Some(doc)) = h_better.await {
+            h_lrc_red.abort();
+            h_simp.abort();
+            h_lrclib.abort();
             return Some(doc);
         }
-        if let Some(doc) = fetch_lrc_red(&client, query).await {
+        if let Ok(Some(doc)) = h_lrc_red.await {
+            h_simp.abort();
+            h_lrclib.abort();
             return Some(doc);
         }
-        if let Some(doc) = fetch_simp_music(&client, query).await {
+        if let Ok(Some(doc)) = h_simp.await {
+            h_lrclib.abort();
             return Some(doc);
         }
-        if let Some(doc) = fetch_lrclib(&client, query).await {
-            return Some(doc);
-        }
-        None
+        h_lrclib.await.ok().flatten()
     }
 
     /// Translates `doc.lines` into `target_lang` using a zero-API-key HTTPS endpoint.
@@ -120,10 +138,9 @@ impl LyricsRepository {
             return Err(CoreError::Network("Target language is empty.".into()));
         }
 
-        // Collect indices and borrowed slices of non-empty translatable lines (zero per-line String clone).
-        let mut translatable_indices: Vec<usize> = Vec::new();
+        let mut translatable_indices: Vec<usize> = Vec::with_capacity(doc.lines.len());
         let mut batches: Vec<Vec<&str>> = Vec::new();
-        let mut current: Vec<&str> = Vec::new();
+        let mut current: Vec<&str> = Vec::with_capacity(32);
         let mut current_encoded_len = 0usize;
 
         for (i, line) in doc.lines.iter().enumerate() {
@@ -157,26 +174,12 @@ impl LyricsRepository {
         let mut translated_slots: Vec<String> = Vec::with_capacity(translatable_indices.len());
         let mut detected_source = String::from("auto");
 
-        for batch in &batches {
-            let joined = batch.join(BATCH_DELIMITER);
-            let (translated_text, lang) =
-                translate_google_web(&client, &joined, &target).await?;
-            if detected_source == "auto" && !lang.is_empty() {
-                detected_source = normalize_lang(&lang);
-            }
-            let part_count = translated_text.split('\u{E000}').count();
-            if part_count != batch.len() {
-                return Err(CoreError::Network(
-                    "Translation response line count mismatch.".into(),
-                ));
-            }
-            translated_slots.extend(
-                translated_text
-                    .split('\u{E000}')
-                    .map(|s| s.trim().to_string()),
-            );
+        // Run batch 0 first to detect source language and early-exit if already in target language.
+        let first_joined = batches[0].join(BATCH_DELIMITER);
+        let (first_text, first_lang) = translate_google_web(&client, &first_joined, &target).await?;
+        if !first_lang.is_empty() {
+            detected_source = normalize_lang(&first_lang);
         }
-
         if detected_source == target {
             return Ok(TranslatedLyrics {
                 source_lang: detected_source,
@@ -184,6 +187,31 @@ impl LyricsRepository {
                 already_in_target_lang: true,
                 lines: doc.lines.clone(),
             });
+        }
+        append_translated_batch(&first_text, batches[0].len(), &mut translated_slots)?;
+
+        // Run remaining batches concurrently while preserving original batch ordering.
+        if batches.len() > 1 {
+            let mut join_set = tokio::task::JoinSet::new();
+            for (batch_idx, batch) in batches.iter().enumerate().skip(1) {
+                let c = client.clone();
+                let joined = batch.join(BATCH_DELIMITER);
+                let tgt = target.clone();
+                let expected = batch.len();
+                join_set.spawn(async move {
+                    let (text, _lang) = translate_google_web(&c, &joined, &tgt).await?;
+                    Ok::<(usize, usize, String), CoreError>((batch_idx, expected, text))
+                });
+            }
+            let mut ordered: Vec<Option<(usize, String)>> = vec![None; batches.len() - 1];
+            while let Some(res) = join_set.join_next().await {
+                let (batch_idx, expected, text) = res
+                    .map_err(|e| CoreError::Network(format!("Translation task failed: {e}")))??;
+                ordered[batch_idx - 1] = Some((expected, text));
+            }
+            for item in ordered.into_iter().flatten() {
+                append_translated_batch(&item.1, item.0, &mut translated_slots)?;
+            }
         }
 
         // Build output in a single pass: move translated text without cloning translatable originals.
@@ -290,8 +318,8 @@ fn project_word_timings(orig: &LyricLine, translated: &str) -> Vec<LyricWord> {
 
 /// Parses standard `[mm:ss.xx] line` (including multi-timestamp `[t1][t2] line`) LRC text into sorted `LyricLine`s.
 pub fn parse_lrc(lrc: &str) -> Vec<LyricLine> {
-    let mut lines = Vec::new();
-    let mut timestamps = Vec::new();
+    let mut lines = Vec::with_capacity((lrc.len() / 32).max(16));
+    let mut timestamps = Vec::with_capacity(2);
     for raw in lrc.lines() {
         let mut rest = raw.trim();
         timestamps.clear();
@@ -425,17 +453,16 @@ async fn fetch_simp_music(client: &reqwest::Client, q: &LyricsQuery) -> Option<L
     }
     let payload: SimpMusicResponse = resp.json().await.ok()?;
     let first = payload.data?.into_iter().next()?;
-    if let Some(synced) = first.synced_lyrics.as_deref() {
-        let lines = parse_lrc(synced);
-        if !lines.is_empty() {
-            return Some(LyricsDocument {
-                provider: "SimpMusic".into(),
-                sync_type: "line".into(),
-                lines,
-            });
-        }
+    let synced = first.synced_lyrics.as_deref()?;
+    let lines = parse_lrc(synced);
+    if lines.is_empty() {
+        return None;
     }
-    None
+    Some(LyricsDocument {
+        provider: "SimpMusic".into(),
+        sync_type: "line".into(),
+        lines,
+    })
 }
 
 async fn fetch_lrclib(client: &reqwest::Client, q: &LyricsQuery) -> Option<LyricsDocument> {
@@ -526,7 +553,7 @@ async fn translate_google_web(
         .await
         .map_err(|e| CoreError::Network(format!("Invalid translation JSON: {e}")))?;
 
-    let mut out = String::new();
+    let mut out = String::with_capacity(text.len());
     if let Some(segments) = body.get(0).and_then(|v| v.as_array()) {
         for seg in segments {
             if let Some(chunk) = seg.get(0).and_then(|v| v.as_str()) {
@@ -567,7 +594,7 @@ pub fn parse_simple_ttml(ttml: &str) -> Vec<LyricLine> {
             .and_then(parse_ttml_time)
             .unwrap_or(0);
         let end_ms = extract_attr(attrs, "end").and_then(parse_ttml_time);
-        let text = unescape_xml_entities(&strip_xml_tags(inner)).trim().to_string();
+        let text = extract_xml_text(inner);
         if text.is_empty() {
             continue;
         }
@@ -619,9 +646,7 @@ fn parse_ttml_words(inner: &str) -> Vec<LyricWord> {
             extract_attr(attrs, "begin").and_then(parse_ttml_time),
             extract_attr(attrs, "end").and_then(parse_ttml_time),
         ) {
-            let word_text = unescape_xml_entities(&strip_xml_tags(body))
-                .trim()
-                .to_string();
+            let word_text = extract_xml_text(body);
             if !word_text.is_empty() {
                 words.push(LyricWord {
                     text: word_text,
@@ -693,50 +718,85 @@ fn finite_nonneg_to_u64(v: f64) -> Option<u64> {
     }
 }
 
-fn strip_xml_tags(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut in_tag = false;
-    for ch in input.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
+fn append_translated_batch(
+    translated_text: &str,
+    expected_len: usize,
+    slots: &mut Vec<String>,
+) -> Result<(), CoreError> {
+    let start_len = slots.len();
+    for part in translated_text.split('\u{E000}') {
+        slots.push(part.trim().to_string());
     }
-    out
+    if slots.len() - start_len != expected_len {
+        slots.truncate(start_len);
+        return Err(CoreError::Network(
+            "Translation response line count mismatch.".into(),
+        ));
+    }
+    Ok(())
 }
 
-fn unescape_xml_entities(input: &str) -> std::borrow::Cow<'_, str> {
-    if !input.contains('&') {
-        return std::borrow::Cow::Borrowed(input);
+/// Strips XML tags, decodes standard XML entities, and trims whitespace in a single pass.
+fn extract_xml_text(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let has_tag = bytes.contains(&b'<');
+    let has_amp = bytes.contains(&b'&');
+    if !has_tag && !has_amp {
+        return input.trim().to_string();
     }
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
-        rest = &rest[amp..];
-        if let Some(semi) = rest.find(';') {
-            let entity = &rest[1..semi];
-            let decoded = match entity {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" | "#39" | "#x27" | "#X27" => Some('\''),
-                _ => None,
-            };
-            if let Some(ch) = decoded {
-                out.push(ch);
-                rest = &rest[semi + 1..];
-                continue;
+
+    let mut out = String::with_capacity(if has_tag { input.len() / 2 } else { input.len() });
+    let mut i = 0;
+    let len = input.len();
+    while i < len {
+        let b = bytes[i];
+        if b == b'<' {
+            match input[i + 1..].find('>') {
+                Some(rel) => i += rel + 2,
+                None => break,
             }
+        } else if b == b'&' {
+            let rest = &input[i..];
+            if let Some(semi) = rest.find(';') {
+                let entity = &rest[1..semi];
+                let decoded = match entity {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" | "#39" | "#x27" | "#X27" => Some('\''),
+                    _ => None,
+                };
+                if let Some(ch) = decoded {
+                    out.push(ch);
+                    i += semi + 1;
+                    continue;
+                }
+            }
+            out.push('&');
+            i += 1;
+        } else {
+            let next_special = input[i..]
+                .find(['<', '&'])
+                .map(|rel| i + rel)
+                .unwrap_or(len);
+            out.push_str(&input[i..next_special]);
+            i = next_special;
         }
-        out.push('&');
-        rest = &rest[1..];
     }
-    out.push_str(rest);
-    std::borrow::Cow::Owned(out)
+
+    let trimmed = out.trim();
+    if trimmed.len() == out.len() {
+        out
+    } else {
+        let start = trimmed.as_ptr() as usize - out.as_ptr() as usize;
+        let end = start + trimmed.len();
+        out.truncate(end);
+        if start > 0 {
+            out.drain(..start);
+        }
+        out
+    }
 }
 
 #[cfg(test)]

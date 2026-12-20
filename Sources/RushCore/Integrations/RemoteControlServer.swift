@@ -203,7 +203,7 @@ public actor RemoteControlServer {
                         NI_NUMERICHOST
                     )
                     let trimmed = hostname.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-                    let ip = String(decoding: trimmed, as: UTF8.self)
+                    let ip = String(bytes: trimmed, encoding: .utf8) ?? ""
                     if !ip.isEmpty && !ip.hasPrefix("127.") {
                         address = ip
                         if name == "en0" { break }

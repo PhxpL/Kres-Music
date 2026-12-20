@@ -5,11 +5,11 @@ public actor LyricsRepository {
 
     private static let maxCacheEntries = 128
     private static let titleCleanupRegexes: [NSRegularExpression] = [
-        try! NSRegularExpression(pattern: #"\s*\(Official[^)]*\)"#, options: .caseInsensitive),
-        try! NSRegularExpression(pattern: #"\s*\[Official[^\]]*\]"#, options: .caseInsensitive),
-        try! NSRegularExpression(pattern: #"\s*\(Lyrics?\)"#, options: .caseInsensitive),
-        try! NSRegularExpression(pattern: #"\s*\(Audio\)"#, options: .caseInsensitive)
-    ]
+        #"\s*\(Official[^)]*\)"#,
+        #"\s*\[Official[^\]]*\]"#,
+        #"\s*\(Lyrics?\)"#,
+        #"\s*\(Audio\)"#
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
 
     private struct InFlightEntry {
         let token: UUID
@@ -44,20 +44,38 @@ public actor LyricsRepository {
         let task = Task<LyricDocument?, Never> {
             guard !Task.isCancelled else { return nil }
 
-            // 1. BetterLyrics (Apple Music word-synced TTML)
-            if let doc = await Self.fetchBetterLyrics(title: title, artist: artist, durationSec: durationSec, album: album, session: session) {
+            // Fetch top 3 providers concurrently, returning in strict priority order so
+            // structured concurrency cancels remaining lower-priority requests on hit.
+            async let betterDoc = Self.fetchBetterLyrics(
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                album: album,
+                session: session
+            )
+            async let lrcRedDoc = Self.fetchLrcRed(
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                session: session
+            )
+            async let lrclibDoc = Self.fetchLRCLib(
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                album: album,
+                session: session
+            )
+
+            if let doc = await betterDoc {
                 return doc
             }
             guard !Task.isCancelled else { return nil }
-
-            // 2. lrc.red (Apple Music TTML by search/ISRC)
-            if let doc = await Self.fetchLrcRed(title: title, artist: artist, durationSec: durationSec, session: session) {
+            if let doc = await lrcRedDoc {
                 return doc
             }
             guard !Task.isCancelled else { return nil }
-
-            // 3. LRCLIB (Synced LRC / Plain fallback)
-            if let doc = await Self.fetchLRCLib(title: title, artist: artist, durationSec: durationSec, album: album, session: session) {
+            if let doc = await lrclibDoc {
                 return doc
             }
             guard !Task.isCancelled else { return nil }
@@ -151,8 +169,7 @@ public actor LyricsRepository {
         var comps = URLComponents(string: "https://lrc.red/search.json")
         comps?.queryItems = [URLQueryItem(name: "q", value: "\(title) \(artist)".trimmingCharacters(in: .whitespaces))]
         guard let url = comps?.url,
-              let body = await getText(url, session: session),
-              let data = body.data(using: .utf8),
+              let data = await getData(url, session: session),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let hits = json["hits"] as? [[String: Any]] else {
             return nil
@@ -194,27 +211,28 @@ public actor LyricsRepository {
         if let album, !album.isEmpty { items.append(URLQueryItem(name: "album_name", value: album)) }
         comps?.queryItems = items
 
-        if let url = comps?.url,
-           let body = await getText(url, session: session),
-           let data = body.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let synced = json["syncedLyrics"] as? String {
-                let lines = LRCParser.parse(synced)
-                if !lines.isEmpty {
-                    return LyricDocument(source: .lrclib, lines: lines, isSynced: true)
-                }
+        guard let url = comps?.url,
+              let data = await getData(url, session: session),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+
+        if let synced = json["syncedLyrics"] as? String {
+            let lines = LRCParser.parse(synced)
+            if !lines.isEmpty {
+                return LyricDocument(source: .lrclib, lines: lines, isSynced: true)
             }
-            if let plain = json["plainLyrics"] as? String {
-                let lines = LRCParser.parsePlain(plain)
-                if !lines.isEmpty {
-                    return LyricDocument(source: .lrclib, lines: lines, isSynced: false)
-                }
+        }
+        if let plain = json["plainLyrics"] as? String {
+            let lines = LRCParser.parsePlain(plain)
+            if !lines.isEmpty {
+                return LyricDocument(source: .lrclib, lines: lines, isSynced: false)
             }
         }
         return nil
     }
 
-    private nonisolated static func getText(_ url: URL, session: URLSession) async -> String? {
+    private nonisolated static func getData(_ url: URL, session: URLSession) async -> Data? {
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
         req.setValue("Rush/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
@@ -223,6 +241,11 @@ public actor LyricsRepository {
               (200..<300).contains(http.statusCode) else {
             return nil
         }
+        return data
+    }
+
+    private nonisolated static func getText(_ url: URL, session: URLSession) async -> String? {
+        guard let data = await getData(url, session: session) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 

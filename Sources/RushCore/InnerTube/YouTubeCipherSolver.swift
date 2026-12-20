@@ -143,8 +143,7 @@ public actor YouTubeCipherSolver {
         var idx = js.index(before: startRange.upperBound)
         while idx < js.endIndex {
             let ch = js[idx]
-            if ch == "{" { depth += 1 }
-            else if ch == "}" {
+            if ch == "{" { depth += 1 } else if ch == "}" {
                 depth -= 1
                 if depth == 0 {
                     let bodyStart = js.range(of: "function", range: startRange.lowerBound..<js.endIndex)?.lowerBound ?? startRange.lowerBound
@@ -168,8 +167,7 @@ public actor YouTubeCipherSolver {
         var idx = js.index(before: startRange.upperBound)
         while idx < js.endIndex {
             let ch = js[idx]
-            if ch == "{" { depth += 1 }
-            else if ch == "}" {
+            if ch == "{" { depth += 1 } else if ch == "}" {
                 depth -= 1
                 if depth == 0 {
                     return String(js[startRange.lowerBound...idx]) + ";"

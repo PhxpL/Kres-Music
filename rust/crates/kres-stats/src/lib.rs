@@ -80,10 +80,17 @@ impl StatsService {
     }
 }
 
+struct ReplayAgg {
+    label: String,
+    subtitle: Option<String>,
+    play_count: u32,
+    total_ms: u64,
+}
+
 #[derive(Default)]
 struct ReplayAccumulator {
-    track_map: HashMap<String, ReplayEntry>,
-    artist_map: HashMap<String, ReplayEntry>,
+    track_map: HashMap<String, ReplayAgg>,
+    artist_map: HashMap<String, ReplayAgg>,
     lower_buf: String,
     total_plays: u64,
     total_ms: u64,
@@ -98,11 +105,9 @@ impl ReplayAccumulator {
             t.play_count = t.play_count.saturating_add(1);
             t.total_ms = t.total_ms.saturating_add(listened_ms);
         } else {
-            let owned_id = track_id.to_string();
             self.track_map.insert(
-                owned_id.clone(),
-                ReplayEntry {
-                    key: owned_id,
+                track_id.to_string(),
+                ReplayAgg {
                     label: title.to_string(),
                     subtitle: artist.map(str::to_string),
                     play_count: 1,
@@ -117,11 +122,9 @@ impl ReplayAccumulator {
                 a.play_count = a.play_count.saturating_add(1);
                 a.total_ms = a.total_ms.saturating_add(listened_ms);
             } else {
-                let key = self.lower_buf.clone();
                 self.artist_map.insert(
-                    key.clone(),
-                    ReplayEntry {
-                        key,
+                    self.lower_buf.clone(),
+                    ReplayAgg {
                         label: artist.to_string(),
                         subtitle: None,
                         play_count: 1,
@@ -133,21 +136,8 @@ impl ReplayAccumulator {
     }
 
     fn finish(self, limit: usize) -> ReplaySummary {
-        let mut top_tracks: Vec<_> = self.track_map.into_values().collect();
-        top_tracks.sort_by(|a, b| {
-            b.total_ms
-                .cmp(&a.total_ms)
-                .then(b.play_count.cmp(&a.play_count))
-        });
-        top_tracks.truncate(limit);
-
-        let mut top_artists: Vec<_> = self.artist_map.into_values().collect();
-        top_artists.sort_by(|a, b| {
-            b.total_ms
-                .cmp(&a.total_ms)
-                .then(b.play_count.cmp(&a.play_count))
-        });
-        top_artists.truncate(limit);
+        let top_tracks = select_top_entries(self.track_map, limit);
+        let top_artists = select_top_entries(self.artist_map, limit);
 
         ReplaySummary {
             total_plays: u32::try_from(self.total_plays).unwrap_or(u32::MAX),
@@ -156,6 +146,33 @@ impl ReplayAccumulator {
             top_artists,
         }
     }
+}
+
+fn select_top_entries(map: HashMap<String, ReplayAgg>, limit: usize) -> Vec<ReplayEntry> {
+    if limit == 0 || map.is_empty() {
+        return Vec::new();
+    }
+    let cmp = |a: &ReplayEntry, b: &ReplayEntry| {
+        b.total_ms
+            .cmp(&a.total_ms)
+            .then(b.play_count.cmp(&a.play_count))
+    };
+    let mut entries: Vec<ReplayEntry> = map
+        .into_iter()
+        .map(|(key, agg)| ReplayEntry {
+            key,
+            label: agg.label,
+            subtitle: agg.subtitle,
+            play_count: agg.play_count,
+            total_ms: agg.total_ms,
+        })
+        .collect();
+    if entries.len() > limit {
+        entries.select_nth_unstable_by(limit, cmp);
+        entries.truncate(limit);
+    }
+    entries.sort_unstable_by(cmp);
+    entries
 }
 
 fn lowercase_into(input: &str, buf: &mut String) {

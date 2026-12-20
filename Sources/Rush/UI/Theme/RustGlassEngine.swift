@@ -565,15 +565,15 @@ private struct RustGlassInnerButtonStyle: ButtonStyle {
 struct RustGlassDropletSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
-    var step: Double? = nil
+    var step: Double?
     var scale: CGFloat = 1.0
     var accent: Color = .white
     var reduceTransparencyOverride: Bool = false
     var reduceMotionOverride: Bool = false
-    var onEditingChanged: ((Bool) -> Void)? = nil
+    var onEditingChanged: ((Bool) -> Void)?
 
     @State private var isHeld = false
-    @State private var grabOffset: CGFloat? = nil
+    @State private var grabOffset: CGFloat?
     @State private var overscroll: CGFloat = 0
     @State private var stretchFactor: CGFloat = 1.0
     @State private var lastDragX: CGFloat = 0
@@ -741,15 +741,15 @@ struct RustGlassSegmentedControl<Item: Hashable & Identifiable>: View {
     let items: [Item]
     @Binding var selection: Item
     var onGlass: Bool = true
-    var tint: Color? = nil
+    var tint: Color?
     var height: CGFloat = 33
     var reduceTransparencyOverride: Bool = false
     var reduceMotionOverride: Bool = false
     let title: (Item) -> String
-    var icon: ((Item) -> String?)? = nil
+    var icon: ((Item) -> String?)?
 
     @State private var isDragging = false
-    @State private var dragCenterX: CGFloat? = nil
+    @State private var dragCenterX: CGFloat?
     @State private var hopLift = false
 
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion

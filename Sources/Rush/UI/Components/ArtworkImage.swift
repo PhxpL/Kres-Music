@@ -36,15 +36,18 @@ struct ArtworkImage: View {
     var body: some View {
         let key = currentKey
         let exactCached = ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize)
+        // Hold the previous loadedImage briefly while the next song's cover fetches to avoid placeholder flashes.
         let activeImage = exactCached
             ?? (loadedKey == key ? loadedImage : nil)
             ?? ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize, allowAnyBucketFallback: true)
+            ?? (url != nil ? loadedImage : nil)
 
         Group {
             if let activeImage {
                 Image(nsImage: activeImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .resizable().scaledToFill()
+                    .id(loadedKey?.url ?? url)
+                    .transition(.opacity)
             } else {
                 ZStack {
                     Color.white.opacity(0.08)
@@ -54,6 +57,7 @@ struct ArtworkImage: View {
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.26), value: loadedKey)
         .modifier(OptionalSideMeasurementModifier(enabled: targetSize == nil, measuredSide: $measuredPointSide))
         .task(id: key) {
             guard let url else {

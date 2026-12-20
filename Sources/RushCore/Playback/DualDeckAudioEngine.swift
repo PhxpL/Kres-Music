@@ -1,6 +1,9 @@
 import AVFoundation
 import Foundation
 import Observation
+import os
+
+private let playbackLog = Logger(subsystem: "com.kresmusic.player", category: "Playback")
 
 public enum EqualPowerCrossfade {
     public static func gains(progress: Double) -> (outgoing: Float, incoming: Float) {
@@ -121,6 +124,8 @@ public final class DualDeckAudioEngine {
     private var crossfadeStartDate: Date?
     private var crossfadeElapsedBeforePause: TimeInterval = 0
     private var crossfadeTimer: Timer?
+    private var fadeInTimer: Timer?
+    private var fadeOutTimer: Timer?
 
     private var loadGeneration: UInt64 = 0
     private var standbyGeneration: UInt64 = 0
@@ -510,6 +515,11 @@ public final class DualDeckAudioEngine {
         invalidateStandby()
         cleanupActiveObservers()
 
+        let wasPlayingPrevious = isPlaying && activeDeck.currentItem != nil
+        if wasPlayingPrevious {
+            fadeOutActiveDeck(duration: 0.14)
+        }
+
         currentTrack = track
         isLoading = true
         errorMessage = nil
@@ -538,13 +548,18 @@ public final class DualDeckAudioEngine {
             guard generation == loadGeneration, !Task.isCancelled else { return }
 
             cleanupActiveObservers()
+            cancelMicroFades()
             activeDeck.replaceCurrentItem(with: item)
             activeLoudnessDb = asset.loudnessDb
             currentAsset = asset
-            applyDeckVolumes()
 
+            let targetVol = volume * EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
+            activeDeck.volume = wasPlayingPrevious ? 0 : targetVol
             activeDeck.defaultRate = playbackRate
             activeDeck.playImmediately(atRate: playbackRate)
+            if wasPlayingPrevious {
+                fadeInActiveDeck(to: targetVol, duration: 0.18)
+            }
             isPlaying = true
             isLoading = false
             lastAnchorTimestamp = Date()
@@ -554,6 +569,7 @@ public final class DualDeckAudioEngine {
             scheduleUpcomingPrefetchOrAutoPlay(for: track, needMP4: needMP4)
         } catch {
             guard generation == loadGeneration, !Task.isCancelled else { return }
+            cancelMicroFades()
             isLoading = false
             isPlaying = false
             errorMessage = error.localizedDescription
@@ -714,11 +730,13 @@ public final class DualDeckAudioEngine {
 
     private func scheduleCrossfadeTimer() {
         crossfadeTimer?.invalidate()
-        crossfadeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.tickCrossfade()
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        crossfadeTimer = timer
     }
 
     private func currentCrossfadeProgress() -> Double {
@@ -821,6 +839,65 @@ public final class DualDeckAudioEngine {
         crossfadeElapsedBeforePause = 0
     }
 
+    private func cancelMicroFades() {
+        fadeOutTimer?.invalidate()
+        fadeOutTimer = nil
+        fadeInTimer?.invalidate()
+        fadeInTimer = nil
+    }
+
+    private func fadeOutActiveDeck(duration: TimeInterval) {
+        fadeOutTimer?.invalidate()
+        fadeInTimer?.invalidate()
+        let startVol = activeDeck.volume
+        guard startVol > 0.005 else { return }
+        let start = Date()
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let t = min(max(Date().timeIntervalSince(start) / max(duration, 0.05), 0.0), 1.0)
+                // Smooth cosine fade-out curve
+                self.activeDeck.volume = startVol * Float(cos(t * .pi / 2.0))
+                if t >= 1.0 {
+                    self.fadeOutTimer?.invalidate()
+                    self.fadeOutTimer = nil
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        fadeOutTimer = timer
+    }
+
+    private func fadeInActiveDeck(to targetVol: Float, duration: TimeInterval) {
+        fadeInTimer?.invalidate()
+        guard targetVol > 0.005 else {
+            activeDeck.volume = targetVol
+            return
+        }
+        let start = Date()
+        let normGain = EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard !self.isCrossfading else {
+                    self.fadeInTimer?.invalidate()
+                    self.fadeInTimer = nil
+                    return
+                }
+                let t = min(max(Date().timeIntervalSince(start) / max(duration, 0.05), 0.0), 1.0)
+                let liveTarget = self.volume * normGain
+                self.activeDeck.volume = liveTarget * Float(sin(t * .pi / 2.0))
+                if t >= 1.0 {
+                    self.activeDeck.volume = liveTarget
+                    self.fadeInTimer?.invalidate()
+                    self.fadeInTimer = nil
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        fadeInTimer = timer
+    }
+
     private func applyDeckVolumes() {
         let outNorm = EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
         if !isCrossfading {
@@ -845,11 +922,13 @@ public final class DualDeckAudioEngine {
                       let current = engine.activeDeck.currentItem,
                       ObjectIdentifier(current) == observedItemId else { return }
                 if status == .failed {
+                    playbackLog.error("AVPlayerItem failed err=\(errMsg ?? "unknown", privacy: .public)")
                     engine.isPlaying = false
                     engine.isLoading = false
                     engine.errorMessage = errMsg ?? "Playback failed"
                     engine.notifyObservers(force: true)
                 } else if status == .readyToPlay {
+                    playbackLog.notice("AVPlayerItem readyToPlay dur=\(dur, privacy: .public)")
                     if dur.isFinite && dur > 0 {
                         engine.duration = dur
                         engine.notifyObservers(force: true)
@@ -864,13 +943,15 @@ public final class DualDeckAudioEngine {
                 guard let self else { return }
                 let sec = time.seconds
                 if sec.isFinite {
-                    self.position = sec
+                    if abs(sec - self.position) > 0.001 {
+                        self.position = sec
+                    }
                     self.lastAnchorPosition = sec
                     self.lastAnchorTimestamp = Date()
                 }
                 let previousDuration = self.duration
                 let itemDur = item.duration.seconds
-                if itemDur.isFinite && itemDur > 0 {
+                if itemDur.isFinite && itemDur > 0 && abs(itemDur - self.duration) > 0.01 {
                     self.duration = itemDur
                 }
                 let rate = Double(max(self.playbackRate, 0.5))

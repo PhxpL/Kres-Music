@@ -72,12 +72,12 @@ public actor InnerTubeClient {
     private var visitorDataTask: Task<String?, Never>?
     private var sessionCacheEpoch: UInt64 = 0
 
-    private static let visitorDataRegex = try! NSRegularExpression(pattern: #""VISITOR_DATA"\s*:\s*"([^"]+)""#)
-    private static let clientVersionRegex = try! NSRegularExpression(pattern: #""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#)
-    private static let loggedInRegex = try! NSRegularExpression(pattern: #""LOGGED_IN"\s*:\s*(true|false)"#)
-    private static let sessionIndexRegex = try! NSRegularExpression(pattern: #""SESSION_INDEX"\s*:\s*"?(\d+)"#)
-    private static let delegatedSessionIdRegex = try! NSRegularExpression(pattern: #""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)""#)
-    private static let dataSyncIdRegex = try! NSRegularExpression(pattern: #""DATASYNC_ID"\s*:\s*"([^"]+)""#)
+    private static let visitorDataRegex = try? NSRegularExpression(pattern: #""VISITOR_DATA"\s*:\s*"([^"]+)""#)
+    private static let clientVersionRegex = try? NSRegularExpression(pattern: #""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#)
+    private static let loggedInRegex = try? NSRegularExpression(pattern: #""LOGGED_IN"\s*:\s*(true|false)"#)
+    private static let sessionIndexRegex = try? NSRegularExpression(pattern: #""SESSION_INDEX"\s*:\s*"?(\d+)"#)
+    private static let delegatedSessionIdRegex = try? NSRegularExpression(pattern: #""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)""#)
+    private static let dataSyncIdRegex = try? NSRegularExpression(pattern: #""DATASYNC_ID"\s*:\s*"([^"]+)""#)
 
     public init(session: URLSession = .shared) {
         self.session = session
@@ -448,8 +448,9 @@ public actor InnerTubeClient {
         return json
     }
 
-    private static func firstCapture(_ regex: NSRegularExpression, in text: String) -> String? {
-        guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+    private static func firstCapture(_ regex: NSRegularExpression?, in text: String) -> String? {
+        guard let regex,
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               match.numberOfRanges >= 2,
               let range = Range(match.range(at: 1), in: text) else {
             return nil

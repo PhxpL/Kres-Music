@@ -1,11 +1,12 @@
 use kres_domain::{CoreError, ProxyConfig, ProxyProtocol};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const LATEST_SCHEMA_VERSION: i64 = 1;
+const LATEST_SCHEMA_VERSION: i64 = 2;
 
 const UPSERT_LOCAL_TRACK_SQL: &str =
     "INSERT INTO local_tracks (id, folder_id, file_path, mtime, title, artist, album, duration_ms, codec, sample_rate, bit_depth, artwork_hash)
@@ -30,9 +31,10 @@ struct NonSecretProxyConfig<'a> {
     password: Option<&'a str>,
 }
 
-/// Thread-safe embedded SQLite store (WAL mode, versioned migrations).
+/// Thread-safe embedded SQLite store (WAL mode, versioned migrations, dedicated read connection).
 pub struct KresStore {
     conn: Mutex<Connection>,
+    read_conn: Option<Mutex<Connection>>,
 }
 
 impl KresStore {
@@ -45,7 +47,19 @@ impl KresStore {
         }
         let conn = Connection::open(path)
             .map_err(|e| CoreError::Storage(format!("Failed to open SQLite DB: {e}")))?;
-        Self::init(conn)
+        let mut store = Self::init(conn)?;
+
+        // Open a dedicated read-only connection so WAL readers never block behind write transactions.
+        let ro_flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        if let Ok(ro) = Connection::open_with_flags(path, ro_flags) {
+            let _ = ro.execute_batch(
+                "PRAGMA busy_timeout = 5000;
+                 PRAGMA temp_store = MEMORY;
+                 PRAGMA cache_size = -16000;",
+            );
+            store.read_conn = Some(Mutex::new(ro));
+        }
+        Ok(store)
     }
 
     /// Creates an in-memory database (used in unit tests).
@@ -60,13 +74,16 @@ impl KresStore {
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
-             PRAGMA busy_timeout = 5000;",
+             PRAGMA busy_timeout = 5000;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -16000;",
         )
         .map_err(|e| CoreError::Storage(format!("Failed to configure SQLite PRAGMAs: {e}")))?;
 
         Self::migrate(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            read_conn: None,
         })
     }
 
@@ -76,8 +93,17 @@ impl KresStore {
             .map_err(|_| CoreError::Storage("SQLite connection mutex poisoned".into()))
     }
 
+    fn lock_read_conn(&self) -> Result<MutexGuard<'_, Connection>, CoreError> {
+        if let Some(ref ro) = self.read_conn {
+            ro.lock()
+                .map_err(|_| CoreError::Storage("SQLite read connection mutex poisoned".into()))
+        } else {
+            self.lock_conn()
+        }
+    }
+
     pub fn schema_version(&self) -> Result<i64, CoreError> {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_read_conn()?;
         let version: Option<i64> = conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
             .optional()
@@ -178,18 +204,40 @@ impl KresStore {
 
             tx.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
-                params![LATEST_SCHEMA_VERSION, now_unix()],
+                params![1_i64, now_unix()],
             )
             .map_err(|e| CoreError::Storage(e.to_string()))?;
 
             tx.commit()
                 .map_err(|e| CoreError::Storage(format!("Failed to commit migration v1: {e}")))?;
         }
+
+        if current < 2 {
+            let tx = conn
+                .transaction()
+                .map_err(|e| CoreError::Storage(format!("Failed to start migration v2 tx: {e}")))?;
+            tx.execute_batch(
+                "CREATE INDEX IF NOT EXISTS idx_local_tracks_folder_id ON local_tracks(folder_id);
+                 CREATE INDEX IF NOT EXISTS idx_local_tracks_title_nocase ON local_tracks(title COLLATE NOCASE);
+                 CREATE INDEX IF NOT EXISTS idx_downloads_downloaded_at ON downloads(downloaded_at DESC);
+                 CREATE INDEX IF NOT EXISTS idx_play_events_replay ON play_events(started_at DESC, track_id, title, artist, listened_ms);",
+            )
+            .map_err(|e| CoreError::Storage(format!("Migration v2 failed: {e}")))?;
+
+            tx.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![LATEST_SCHEMA_VERSION, now_unix()],
+            )
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+
+            tx.commit()
+                .map_err(|e| CoreError::Storage(format!("Failed to commit migration v2: {e}")))?;
+        }
         Ok(())
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, CoreError> {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_read_conn()?;
         let mut stmt = conn
             .prepare_cached("SELECT value_json FROM app_settings WHERE key = ?1")
             .map_err(|e| CoreError::Storage(e.to_string()))?;
@@ -268,7 +316,7 @@ impl KresStore {
     }
 
     pub fn list_downloads(&self) -> Result<Vec<DownloadRecord>, CoreError> {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_read_conn()?;
         let mut stmt = conn
             .prepare_cached(
                 "SELECT track_id, title, artists_json, album, file_path, codec, bitrate_kbps, size_bytes, status, downloaded_at
@@ -330,7 +378,7 @@ impl KresStore {
     }
 
     pub fn list_watched_folders(&self) -> Result<Vec<String>, CoreError> {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_read_conn()?;
         let mut stmt = conn
             .prepare_cached("SELECT path FROM watched_folders ORDER BY path ASC")
             .map_err(|e| CoreError::Storage(e.to_string()))?;
@@ -400,7 +448,7 @@ impl KresStore {
     }
 
     pub fn list_local_tracks(&self) -> Result<Vec<LocalTrackRecord>, CoreError> {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_read_conn()?;
         let mut stmt = conn
             .prepare_cached(
                 "SELECT id, folder_id, file_path, mtime, title, artist, album, duration_ms, codec, sample_rate, bit_depth, artwork_hash
@@ -433,6 +481,52 @@ impl KresStore {
             .map_err(|e| CoreError::Storage(e.to_string()))
     }
 
+    /// Loads `(file_path, mtime)` for all tracks under `folder_id` so rescans can skip unchanged files.
+    pub fn list_local_track_mtimes(&self, folder_id: i64) -> Result<HashMap<String, i64>, CoreError> {
+        let conn = self.lock_read_conn()?;
+        let mut stmt = conn
+            .prepare_cached("SELECT file_path, mtime FROM local_tracks WHERE folder_id = ?1")
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        let mut rows = stmt
+            .query(params![folder_id])
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        let mut out = HashMap::new();
+        while let Some(row) = rows.next().map_err(|e| CoreError::Storage(e.to_string()))? {
+            let path: String = row.get(0).map_err(|e| CoreError::Storage(e.to_string()))?;
+            let mtime: i64 = row.get(1).map_err(|e| CoreError::Storage(e.to_string()))?;
+            out.insert(path, mtime);
+        }
+        Ok(out)
+    }
+
+    /// Deletes removed local tracks for `folder_id` inside a single transaction.
+    pub fn delete_local_tracks_by_paths(
+        &self,
+        folder_id: i64,
+        paths: &[String],
+    ) -> Result<(), CoreError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        {
+            let mut stmt = tx
+                .prepare_cached(
+                    "DELETE FROM local_tracks WHERE folder_id = ?1 AND file_path = ?2",
+                )
+                .map_err(|e| CoreError::Storage(e.to_string()))?;
+            for path in paths {
+                stmt.execute(params![folder_id, path])
+                    .map_err(|e| CoreError::Storage(e.to_string()))?;
+            }
+        }
+        tx.commit().map_err(|e| CoreError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
     pub fn insert_play_event(&self, ev: &PlayEventRecord) -> Result<(), CoreError> {
         let conn = self.lock_conn()?;
         let mut stmt = conn
@@ -461,7 +555,7 @@ impl KresStore {
     where
         F: FnMut(&str, &str, Option<&str>, u64),
     {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_read_conn()?;
         let mut stmt = conn
             .prepare_cached(
                 "SELECT track_id, title, artist, listened_ms
@@ -497,7 +591,7 @@ impl KresStore {
     }
 
     pub fn list_play_events_since(&self, since_unix: i64) -> Result<Vec<PlayEventRecord>, CoreError> {
-        let conn = self.lock_conn()?;
+        let conn = self.lock_read_conn()?;
         let mut stmt = conn
             .prepare_cached(
                 "SELECT track_id, source, title, artist, album, started_at, listened_ms, completed
@@ -587,7 +681,7 @@ mod tests {
     #[test]
     fn migration_v1_creates_schema() {
         let store = KresStore::open_in_memory().unwrap();
-        assert_eq!(store.schema_version().unwrap(), 1);
+        assert_eq!(store.schema_version().unwrap(), LATEST_SCHEMA_VERSION);
     }
 
     #[test]

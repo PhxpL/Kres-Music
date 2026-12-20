@@ -259,42 +259,8 @@ struct SearchView: View {
                 .padding(.horizontal, RushTheme.pageGutter)
 
                 VStack(spacing: 0) {
-                    ForEach(appState.recentSearches.indices, id: \.self) { idx in
-                        let query = appState.recentSearches[idx]
-                        HStack(spacing: 12) {
-                            Button {
-                                appState.performImmediateSearch(query)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "clock.arrow.circlepath")
-                                        .font(.system(size: 14))
-                                        .foregroundStyle(.white.opacity(0.65))
-                                    Text(query)
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(.white)
-                                    Spacer()
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(RushPressStyle(pressedScale: 0.99))
-
-                            Button {
-                                appState.removeRecentSearch(query)
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.65))
-                                    .frame(width: 24, height: 24)
-                            }
-                            .buttonStyle(RushPressStyle())
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-
-                        if idx < appState.recentSearches.count - 1 {
-                            RushHairline()
-                                .padding(.leading, 40)
-                        }
+                    ForEach(Array(appState.recentSearches.enumerated()), id: \.element) { idx, query in
+                        recentSearchRow(query, showHairline: idx < appState.recentSearches.count - 1)
                     }
                 }
                 .background {
@@ -305,52 +271,96 @@ struct SearchView: View {
         }
     }
 
+    private func recentSearchRow(_ query: String, showHairline: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    appState.performImmediateSearch(query)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.65))
+                        Text(query)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.white)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RushPressStyle(pressedScale: 0.99))
+
+                Button {
+                    appState.removeRecentSearch(query)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(RushPressStyle())
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            if showHairline {
+                RushHairline()
+                    .padding(.leading, 40)
+            }
+        }
+    }
+
     private var suggestionsSection: some View {
         let visibleSuggestions = Array(appState.searchSuggestions.prefix(4))
         return VStack(alignment: .leading, spacing: 2) {
-            ForEach(visibleSuggestions.indices, id: \.self) { idx in
-                let suggestion = visibleSuggestions[idx]
-                HStack(spacing: 10) {
-                    Button {
-                        appState.performImmediateSearch(suggestion)
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.white.opacity(0.65))
-                            Text(suggestion)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.white)
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(RushPressStyle(pressedScale: 0.99))
-
-                    Button {
-                        appState.updateSearchQuery(suggestion)
-                    } label: {
-                        Image(systemName: "arrow.up.left")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .frame(width: 24, height: 24)
-                    }
-                    .buttonStyle(RushPressStyle())
-                    .help("Fill search field")
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-
-                if idx < min(appState.searchSuggestions.count, 4) - 1 {
-                    RushHairline()
-                        .padding(.leading, 36)
-                }
+            ForEach(Array(visibleSuggestions.enumerated()), id: \.element) { idx, suggestion in
+                suggestionRow(suggestion, showHairline: idx < visibleSuggestions.count - 1)
             }
         }
         .background {
             searchGlassSurface(cornerRadius: 14)
         }
         .padding(.horizontal, RushTheme.pageGutter)
+    }
+
+    private func suggestionRow(_ suggestion: String, showHairline: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button {
+                    appState.performImmediateSearch(suggestion)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.65))
+                        Text(suggestion)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RushPressStyle(pressedScale: 0.99))
+
+                Button {
+                    appState.updateSearchQuery(suggestion)
+                } label: {
+                    Image(systemName: "arrow.up.left")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(RushPressStyle())
+                .help("Fill search field")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
+            if showHairline {
+                RushHairline()
+                    .padding(.leading, 36)
+            }
+        }
     }
 
     @ViewBuilder
@@ -368,8 +378,7 @@ struct SearchView: View {
                     .padding(.horizontal, RushTheme.pageGutter)
 
                 LazyVStack(spacing: 0) {
-                    ForEach(appState.searchResults.tracks.indices, id: \.self) { idx in
-                        let track = appState.searchResults.tracks[idx]
+                    ForEach(Array(appState.searchResults.tracks.enumerated()), id: \.element.id) { idx, track in
                         TrackRowView(
                             track: track,
                             queue: appState.searchResults.tracks,

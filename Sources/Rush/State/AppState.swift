@@ -50,12 +50,12 @@ final class AppState {
     var navigationForwardHistory: [SidebarDestination] = []
     var isNowPlayingExpanded: Bool = false
     var nowPlayingPane: SidePanelMode = .lyrics
-    var sidePanel: SidePanelMode? = nil
+    var sidePanel: SidePanelMode?
     var showAccountSwitcher: Bool = false
     var showLoginSheet: Bool = false
     var showAudioLabsSheet: Bool = false
     var showTrackInfoSheet: Bool = false
-    var trackInfoTarget: Track? = nil
+    var trackInfoTarget: Track?
     var isMiniPlayerVisible: Bool = false
     var rustLibraryRefreshToken: Int = 0
     var sleepTimerSelection: Int = 0 // 0=Off, 15/30/60=minutes, -1=EndOfTrack
@@ -80,9 +80,14 @@ final class AppState {
     var authErrorMessage: String?
 
     // Library & Collections
-    var userPlaylists: [PlaylistSummary] = []
+    var userPlaylists: [PlaylistSummary] = [] {
+        didSet { rebuildPlaylistCaches() }
+    }
     var pinnedPlaylistIds: [String] = [] {
-        didSet { UserDefaults.standard.set(pinnedPlaylistIds, forKey: "rush.pinnedPlaylistIds") }
+        didSet {
+            UserDefaults.standard.set(pinnedPlaylistIds, forKey: "rush.pinnedPlaylistIds")
+            rebuildSidebarPlaylistCache()
+        }
     }
     var likedPlaylist: PlaylistDetail?
     var likedTrackIds: Set<String> = []
@@ -91,7 +96,11 @@ final class AppState {
     var isLoadingPlaylist: Bool = false
     var activeArtistData: ArtistPageData?
     var isLoadingArtist: Bool = false
-    var librarySortMode: LibrarySortMode = .defaultOrder
+    var librarySortMode: LibrarySortMode = .defaultOrder {
+        didSet { rebuildSortedPlaylistsCache() }
+    }
+    private(set) var orderedSidebarPlaylists: [PlaylistSummary] = []
+    private(set) var sortedUserPlaylists: [PlaylistSummary] = []
 
     // Search
     var searchQuery: String = ""
@@ -170,7 +179,7 @@ final class AppState {
             Task { await RemoteControlServer.shared.updateToken(tok) }
         }
     }
-    var remoteLANIP: String? = nil
+    var remoteLANIP: String?
 
     // Integrations Settings
     var discordEnabled: Bool {
@@ -189,8 +198,11 @@ final class AppState {
     }
     var listenBrainzToken: String {
         didSet {
-            guard listenBrainzToken != oldValue else { return }
-            KeychainStore.saveString(listenBrainzToken, forAccount: "rush.lbToken")
+            guard !isHydratingSecrets, listenBrainzToken != oldValue else { return }
+            let value = listenBrainzToken
+            Task.detached(priority: .utility) {
+                KeychainStore.saveString(value, forAccount: "rush.lbToken")
+            }
         }
     }
 
@@ -199,20 +211,29 @@ final class AppState {
     }
     var lastFmApiKey: String {
         didSet {
-            guard lastFmApiKey != oldValue else { return }
-            KeychainStore.saveString(lastFmApiKey, forAccount: "rush.lastfmKey")
+            guard !isHydratingSecrets, lastFmApiKey != oldValue else { return }
+            let value = lastFmApiKey
+            Task.detached(priority: .utility) {
+                KeychainStore.saveString(value, forAccount: "rush.lastfmKey")
+            }
         }
     }
     var lastFmApiSecret: String {
         didSet {
-            guard lastFmApiSecret != oldValue else { return }
-            KeychainStore.saveString(lastFmApiSecret, forAccount: "rush.lastfmSecret")
+            guard !isHydratingSecrets, lastFmApiSecret != oldValue else { return }
+            let value = lastFmApiSecret
+            Task.detached(priority: .utility) {
+                KeychainStore.saveString(value, forAccount: "rush.lastfmSecret")
+            }
         }
     }
     var lastFmSessionKey: String {
         didSet {
-            guard lastFmSessionKey != oldValue else { return }
-            KeychainStore.saveString(lastFmSessionKey, forAccount: "rush.lastfmSession")
+            guard !isHydratingSecrets, lastFmSessionKey != oldValue else { return }
+            let value = lastFmSessionKey
+            Task.detached(priority: .utility) {
+                KeychainStore.saveString(value, forAccount: "rush.lastfmSession")
+            }
         }
     }
     var lastFmUsername: String {
@@ -233,6 +254,7 @@ final class AppState {
     private var playTrackingDuration: TimeInterval = 0
     private var playTrackingAccumulatedMs: Double = 0
     private var playTrackingLastTick: Date?
+    private var isHydratingSecrets: Bool = false
     private var playTrackingWasPrivate: Bool = false
 
     var canGoBack: Bool { !navigationHistory.isEmpty }
@@ -254,12 +276,17 @@ final class AppState {
         }
     }
 
-    var orderedSidebarPlaylists: [PlaylistSummary] {
+    private func rebuildPlaylistCaches() {
+        rebuildSidebarPlaylistCache()
+        rebuildSortedPlaylistsCache()
+    }
+
+    private func rebuildSidebarPlaylistCache() {
         let byId = Dictionary(userPlaylists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let pinnedSet = Set(pinnedPlaylistIds)
         let pinned = pinnedPlaylistIds.compactMap { byId[$0] }
         let rest = userPlaylists.filter { !pinnedSet.contains($0.id) }
-        return pinned + rest
+        orderedSidebarPlaylists = pinned + rest
     }
 
     func openTrackInfo(_ track: Track?) {
@@ -268,14 +295,14 @@ final class AppState {
         showTrackInfoSheet = true
     }
 
-    var sortedUserPlaylists: [PlaylistSummary] {
+    private func rebuildSortedPlaylistsCache() {
         switch librarySortMode {
         case .defaultOrder:
-            return userPlaylists
+            sortedUserPlaylists = userPlaylists
         case .titleAZ:
-            return userPlaylists.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            sortedUserPlaylists = userPlaylists.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         case .titleZA:
-            return userPlaylists.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedDescending }
+            sortedUserPlaylists = userPlaylists.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedDescending }
         }
     }
 
@@ -314,11 +341,11 @@ final class AppState {
         self.discordEnabled = UserDefaults.standard.bool(forKey: "rush.discordEnabled")
         self.discordAppId = UserDefaults.standard.string(forKey: "rush.discordAppId") ?? DiscordIPCClient.defaultApplicationId
         self.listenBrainzEnabled = UserDefaults.standard.bool(forKey: "rush.lbEnabled")
-        self.listenBrainzToken = KeychainStore.loadString(forAccount: "rush.lbToken") ?? ""
+        self.listenBrainzToken = ""
         self.lastFmEnabled = UserDefaults.standard.bool(forKey: "rush.lastfmEnabled")
-        self.lastFmApiKey = KeychainStore.loadString(forAccount: "rush.lastfmKey") ?? ""
-        self.lastFmApiSecret = KeychainStore.loadString(forAccount: "rush.lastfmSecret") ?? ""
-        self.lastFmSessionKey = KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? ""
+        self.lastFmApiKey = ""
+        self.lastFmApiSecret = ""
+        self.lastFmSessionKey = ""
         self.lastFmUsername = UserDefaults.standard.string(forKey: "rush.lastfmUser") ?? ""
 
         engine.onTrackChanged = { [weak self] track in
@@ -328,9 +355,29 @@ final class AppState {
             self?.handlePlaybackStateChanged(track: track, isPlaying: isPlaying, position: pos, duration: dur)
         }
 
+        Task { [weak self] in
+            await self?.hydrateKeychainSecrets()
+        }
         Task {
             await bootstrap()
         }
+    }
+
+    private func hydrateKeychainSecrets() async {
+        let loaded = await Task.detached(priority: .utility) {
+            (
+                lbToken: KeychainStore.loadString(forAccount: "rush.lbToken") ?? "",
+                lastFmKey: KeychainStore.loadString(forAccount: "rush.lastfmKey") ?? "",
+                lastFmSecret: KeychainStore.loadString(forAccount: "rush.lastfmSecret") ?? "",
+                lastFmSession: KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? ""
+            )
+        }.value
+        isHydratingSecrets = true
+        if listenBrainzToken.isEmpty { listenBrainzToken = loaded.lbToken }
+        if lastFmApiKey.isEmpty { lastFmApiKey = loaded.lastFmKey }
+        if lastFmApiSecret.isEmpty { lastFmApiSecret = loaded.lastFmSecret }
+        if lastFmSessionKey.isEmpty { lastFmSessionKey = loaded.lastFmSession }
+        isHydratingSecrets = false
     }
 
     // MARK: - Mini Player & Web Remote
@@ -350,8 +397,10 @@ final class AppState {
             port: 26369,
             pairingToken: remotePairingToken
         )
-        let htmlData = loadBundledWebRemoteHTML()
         Task { [weak self] in
+            let htmlData = await Task.detached(priority: .utility) {
+                Self.loadBundledWebRemoteHTML()
+            }.value
             let lanIP = await RemoteControlServer.shared.localLANIPAddress()
             self?.remoteLANIP = lanIP
             await RemoteControlServer.shared.configure(config: cfg, webRemoteHTML: htmlData) { [weak self] cmd in
@@ -361,7 +410,7 @@ final class AppState {
         }
     }
 
-    private func loadBundledWebRemoteHTML() -> Data? {
+    private nonisolated static func loadBundledWebRemoteHTML() -> Data? {
         if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "WebRemote"),
            let data = try? Data(contentsOf: url) {
             return data
@@ -458,7 +507,9 @@ final class AppState {
                 guard !Task.isCancelled, let self else { break }
                 guard self.engine.isPlaying else { continue }
                 guard let tick = RustCoreBridge.shared.tickSleepTimerValues(elapsedMs: 500) else { break }
-                self.sleepTimerRemainingSecs = tick.remainingSecs
+                if self.sleepTimerRemainingSecs != tick.remainingSecs {
+                    self.sleepTimerRemainingSecs = tick.remainingSecs
+                }
 
                 if tick.shouldPause {
                     self.engine.pause()
@@ -999,7 +1050,7 @@ final class AppState {
         playTrackingLastTick = nil
         playTrackingWasPrivate = false
 
-        guard !wasPrivate, (completed || listenedMs >= 30_000) else { return }
+        guard !wasPrivate, completed || listenedMs >= 30_000 else { return }
         Task {
             await RustCoreBridge.shared.recordPlayAsync(
                 trackId: previous.id,

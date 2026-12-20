@@ -94,16 +94,46 @@ impl SilenceDetector {
             self.accumulated_silence_ms = 0;
             return false;
         }
-        let sum_sq: f64 = samples
-            .iter()
-            .map(|&s| {
-                let v = f64::from(s);
-                v * v
-            })
-            .sum();
-        let rms = (sum_sq / samples.len() as f64).sqrt() as f32;
-        let db = if rms <= 1e-6 { -120.0 } else { 20.0 * rms.log10() };
-        if db < self.threshold_dbfs {
+        // Matches the -120 dBFS floor (rms <= 1e-6) and treats NaN as non-silent.
+        if self.threshold_dbfs.is_nan() || self.threshold_dbfs <= -120.0 {
+            self.accumulated_silence_ms = 0;
+            return false;
+        }
+
+        // `20 * log10(sqrt(sum_sq / n)) < threshold_dbfs` is algebraically equivalent to
+        // `sum_sq < n * 10^(threshold_dbfs / 10)` (avoids `sqrt` and `log10` on every buffer).
+        let threshold_power = 10.0_f64.powf(f64::from(self.threshold_dbfs) / 10.0);
+        let threshold_sum_sq = threshold_power * samples.len() as f64;
+
+        // 4-lane unrolled accumulation unlocks NEON/AVX auto-vectorization, and checking every
+        // 64 samples exits early on normal non-silent audio.
+        let mut sum_sq = 0.0_f64;
+        let (blocks, remainder) = samples.as_chunks::<64>();
+        for block in blocks {
+            let mut acc = [0.0_f64; 4];
+            let (quads, _) = block.as_chunks::<4>();
+            for chunk in quads {
+                let s0 = f64::from(chunk[0]);
+                let s1 = f64::from(chunk[1]);
+                let s2 = f64::from(chunk[2]);
+                let s3 = f64::from(chunk[3]);
+                acc[0] += s0 * s0;
+                acc[1] += s1 * s1;
+                acc[2] += s2 * s2;
+                acc[3] += s3 * s3;
+            }
+            sum_sq += (acc[0] + acc[1]) + (acc[2] + acc[3]);
+            if sum_sq >= threshold_sum_sq {
+                self.accumulated_silence_ms = 0;
+                return false;
+            }
+        }
+        for &s in remainder {
+            let v = f64::from(s);
+            sum_sq += v * v;
+        }
+
+        if sum_sq < threshold_sum_sq {
             self.accumulated_silence_ms = self.accumulated_silence_ms.saturating_add(chunk_ms);
             self.accumulated_silence_ms >= self.min_silence_ms
         } else {

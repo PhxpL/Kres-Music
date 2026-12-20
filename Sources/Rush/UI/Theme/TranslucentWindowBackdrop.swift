@@ -20,11 +20,48 @@ struct TranslucentWindowConfigurator: NSViewRepresentable {
     private final class ConfiguratorView: NSView {
         var isTranslucent: Bool = true
         private var lastAppliedTranslucent: Bool?
+        private var doubleClickMonitor: Any?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             lastAppliedTranslucent = nil
             applyWindowStyle()
+            installTitlebarDoubleClickMonitor()
+        }
+
+        isolated deinit {
+            if let monitor = doubleClickMonitor {
+                NSEvent.removeMonitor(monitor)
+            }
+        }
+
+        private func installTitlebarDoubleClickMonitor() {
+            guard doubleClickMonitor == nil else { return }
+            doubleClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                guard let self,
+                      event.clickCount == 2,
+                      let window = self.window,
+                      event.window === window,
+                      !window.styleMask.contains(.fullScreen),
+                      event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else {
+                    return event
+                }
+
+                let topBandHeight: CGFloat = 52
+                let yFromTop = window.frame.height - event.locationInWindow.y
+                guard yFromTop >= 0 && yFromTop <= topBandHeight else {
+                    return event
+                }
+
+                // Skip interactive toolbar/window buttons so double-clicking a button never zooms the window.
+                if let hitView = window.contentView?.superview?.hitTest(event.locationInWindow),
+                   hitView is NSButton || hitView is NSSegmentedControl || hitView is NSTextField || hitView is NSSlider {
+                    return event
+                }
+
+                window.zoom(nil)
+                return nil
+            }
         }
 
         func applyWindowStyle() {

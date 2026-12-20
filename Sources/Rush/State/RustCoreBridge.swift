@@ -27,39 +27,59 @@ final class KeychainSecretStore: FfiSecretStore, @unchecked Sendable {
 final class RustCoreBridge {
     static let shared = RustCoreBridge()
 
-    private let handle: KresCoreHandle?
-    var coreStatus: String = "Unavailable"
+    private var handle: KresCoreHandle?
+    private var openTask: Task<KresCoreHandle?, Never>?
+    var coreStatus: String = "Connecting…"
     var proxyProtocol: FfiProxyProtocol = .off
     var proxyHost: String = ""
     var proxyPort: String = ""
     var proxyUsername: String = ""
     var proxyHasPassword: Bool = false
     var proxyTestStatus: String = ""
-    var proxyTestOK: Bool? = nil
+    var proxyTestOK: Bool?
     var isTestingProxy: Bool = false
 
     private init() {
         let appSupport = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dbURL = appSupport
+        let dbPath = appSupport
             .appendingPathComponent("KresMusic", isDirectory: true)
             .appendingPathComponent("kres.db")
+            .path
 
-        do {
-            let core = try KresCoreHandle.open(
-                dbPath: dbURL.path,
-                secretStore: KeychainSecretStore()
-            )
-            self.handle = core
-            self.coreStatus = (try? core.ping()) ?? "Connected"
-            if let cfg = try? core.getProxyConfig() {
-                applyLoaded(cfg)
+        openTask = Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let core = try KresCoreHandle.open(
+                    dbPath: dbPath,
+                    secretStore: KeychainSecretStore()
+                )
+                let status = (try? core.ping()) ?? "Connected"
+                let cfg = try? core.getProxyConfig()
+                await MainActor.run {
+                    guard let self else { return }
+                    self.handle = core
+                    self.coreStatus = status
+                    if let cfg {
+                        self.applyLoaded(cfg)
+                    }
+                }
+                return core
+            } catch {
+                let message = "Rust core init failed: \(error.localizedDescription)"
+                await MainActor.run {
+                    guard let self else { return }
+                    self.handle = nil
+                    self.coreStatus = message
+                }
+                return nil
             }
-        } catch {
-            self.handle = nil
-            self.coreStatus = "Rust core init failed: \(error.localizedDescription)"
         }
+    }
+
+    private func resolveHandle() async -> KresCoreHandle? {
+        if let handle { return handle }
+        return await openTask?.value
     }
 
     private func applyLoaded(_ cfg: FfiProxyConfig) {
@@ -71,34 +91,58 @@ final class RustCoreBridge {
     }
 
     func refreshStatus() {
-        guard let handle else { return }
-        coreStatus = (try? handle.ping()) ?? coreStatus
+        Task { [weak self] in
+            guard let self, let handle = await self.resolveHandle() else { return }
+            let status = await Task.detached(priority: .utility) {
+                try? handle.ping()
+            }.value
+            if let status {
+                self.coreStatus = status
+            }
+        }
     }
 
     func saveProxy(newPassword: String?, clearPassword: Bool = false) {
-        guard let handle else { return }
+        let proto = proxyProtocol
+        let host = proxyHost
         let parsedPort = UInt16(proxyPort.trimmingCharacters(in: .whitespaces)) ?? 0
-        do {
-            let saved = try handle.saveProxyConfig(
-                protocol: proxyProtocol,
-                host: proxyHost,
-                port: parsedPort,
-                username: proxyUsername.isEmpty ? nil : proxyUsername,
-                newPassword: newPassword,
-                clearPassword: clearPassword
-            )
-            applyLoaded(saved)
-            proxyTestOK = true
-            proxyTestStatus = "Saved proxy settings."
-            refreshStatus()
-        } catch {
-            proxyTestOK = false
-            proxyTestStatus = error.localizedDescription
+        let user = proxyUsername.isEmpty ? nil : proxyUsername
+
+        Task { [weak self] in
+            guard let self, let handle = await self.resolveHandle() else { return }
+            let result: Result<(FfiProxyConfig, String?), Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    let saved = try handle.saveProxyConfig(
+                        protocol: proto,
+                        host: host,
+                        port: parsedPort,
+                        username: user,
+                        newPassword: newPassword,
+                        clearPassword: clearPassword
+                    )
+                    let status = try? handle.ping()
+                    return .success((saved, status))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+
+            switch result {
+            case .success(let (saved, status)):
+                self.applyLoaded(saved)
+                self.proxyTestOK = true
+                self.proxyTestStatus = "Saved proxy settings."
+                if let status {
+                    self.coreStatus = status
+                }
+            case .failure(let error):
+                self.proxyTestOK = false
+                self.proxyTestStatus = error.localizedDescription
+            }
         }
     }
 
     func testProxy(passwordOverride: String?) {
-        guard let handle else { return }
         let proto = proxyProtocol
         let host = proxyHost
         let parsedPort = UInt16(proxyPort.trimmingCharacters(in: .whitespaces)) ?? 0
@@ -109,19 +153,23 @@ final class RustCoreBridge {
         proxyTestStatus = "Testing connection…"
         proxyTestOK = nil
 
-        Task.detached(priority: .userInitiated) {
-            let result = handle.testProxyConnection(
-                protocol: proto,
-                host: host,
-                port: parsedPort,
-                username: user,
-                passwordOverride: pw
-            )
-            await MainActor.run {
-                self.isTestingProxy = false
-                self.proxyTestOK = result.ok
-                self.proxyTestStatus = result.message
+        Task { [weak self] in
+            guard let self, let handle = await self.resolveHandle() else {
+                self?.isTestingProxy = false
+                return
             }
+            let result = await Task.detached(priority: .userInitiated) {
+                handle.testProxyConnection(
+                    protocol: proto,
+                    host: host,
+                    port: parsedPort,
+                    username: user,
+                    passwordOverride: pw
+                )
+            }.value
+            self.isTestingProxy = false
+            self.proxyTestOK = result.ok
+            self.proxyTestStatus = result.message
         }
     }
 
@@ -132,7 +180,7 @@ final class RustCoreBridge {
         album: String? = nil,
         durationSecs: UInt32? = nil
     ) async -> FfiLyricsDocument? {
-        guard let handle else { return nil }
+        guard let handle = await resolveHandle() else { return nil }
         return await Task.detached(priority: .userInitiated) {
             handle.fetchLyrics(
                 trackId: trackId,
@@ -148,86 +196,45 @@ final class RustCoreBridge {
         document: FfiLyricsDocument,
         targetLang: String
     ) async throws -> FfiTranslatedLyrics? {
-        guard let handle else { return nil }
+        guard let handle = await resolveHandle() else { return nil }
         return try await Task.detached(priority: .userInitiated) {
             try handle.translateLyrics(document: document, targetLang: targetLang)
         }.value
     }
 
     func resolveCanvas(title: String, artist: String) async -> FfiCanvasAsset? {
-        guard let handle else { return nil }
+        guard let handle = await resolveHandle() else { return nil }
         return await Task.detached(priority: .utility) {
             handle.resolveCanvas(title: title, artist: artist)
         }.value
     }
 
-    // MARK: - M2: Offline Downloads, Local Library & Replay Stats
-
-    func listDownloads() -> [FfiDownloadRecord] {
-        (try? handle?.listDownloads()) ?? []
-    }
-
     func listDownloadsAsync() async -> [FfiDownloadRecord] {
-        guard let handle else { return [] }
+        guard let handle = await resolveHandle() else { return [] }
         return await Task.detached(priority: .userInitiated) {
             (try? handle.listDownloads()) ?? []
         }.value
     }
 
-    func deleteDownload(trackId: String) {
-        try? handle?.deleteDownload(trackId: trackId)
-    }
-
     func deleteDownloadAsync(trackId: String) async {
-        guard let handle else { return }
+        guard let handle = await resolveHandle() else { return }
         await Task.detached(priority: .userInitiated) {
             _ = try? handle.deleteDownload(trackId: trackId)
         }.value
     }
 
-    func scanLocalFolder(_ folderPath: String) throws -> UInt32 {
-        guard let handle else { return 0 }
-        return try handle.scanLocalFolder(folderPath: folderPath)
-    }
-
     func scanLocalFolderAsync(_ folderPath: String) async throws -> UInt32 {
-        guard let handle else { return 0 }
+        guard let handle = await resolveHandle() else { return 0 }
         return try await Task.detached(priority: .userInitiated) {
             try handle.scanLocalFolder(folderPath: folderPath)
         }.value
     }
 
-    func listLocalTracks() -> [FfiLocalTrack] {
-        (try? handle?.listLocalTracks()) ?? []
-    }
-
     func listLocalTracksAsync() async -> [FfiLocalTrack] {
-        guard let handle else { return [] }
+        guard let handle = await resolveHandle() else { return [] }
         return await Task.detached(priority: .userInitiated) {
             (try? handle.listLocalTracks()) ?? []
         }.value
-    }
-
-    func recordPlay(
-        trackId: String,
-        source: String,
-        title: String,
-        artist: String?,
-        album: String?,
-        listenedMs: UInt64,
-        completed: Bool,
-        privateSession: Bool
-    ) {
-        _ = try? handle?.recordPlay(
-            trackId: trackId,
-            source: source,
-            title: title,
-            artist: artist,
-            album: album,
-            listenedMs: listenedMs,
-            completed: completed,
-            privateSession: privateSession
-        )
     }
 
     func recordPlayAsync(
@@ -240,7 +247,7 @@ final class RustCoreBridge {
         completed: Bool,
         privateSession: Bool
     ) async {
-        guard let handle else { return }
+        guard let handle = await resolveHandle() else { return }
         await Task.detached(priority: .utility) {
             _ = try? handle.recordPlay(
                 trackId: trackId,
@@ -255,27 +262,19 @@ final class RustCoreBridge {
         }.value
     }
 
-    func computeReplay(days: UInt32 = 30, limit: UInt32 = 20) -> FfiReplaySummary? {
-        try? handle?.computeReplay(days: days, limit: limit)
-    }
-
     func computeReplayAsync(days: UInt32 = 30, limit: UInt32 = 20) async -> FfiReplaySummary? {
-        guard let handle else { return nil }
+        guard let handle = await resolveHandle() else { return nil }
         return await Task.detached(priority: .userInitiated) {
             try? handle.computeReplay(days: days, limit: limit)
         }.value
     }
 
-    // MARK: - M3: Proxy-Aware InnerTube Search
-
     func searchSongs(query: String, limit: UInt32 = 25) async throws -> [FfiInnerTubeTrack] {
-        guard let handle else { return [] }
+        guard let handle = await resolveHandle() else { return [] }
         return try await Task.detached(priority: .userInitiated) {
             try handle.searchSongs(query: query, limit: limit)
         }.value
     }
-
-    // MARK: - M4: Sleep Timer
 
     func setSleepTimer(_ mode: FfiSleepTimerMode) {
         handle?.setSleepTimer(mode: mode)
@@ -305,8 +304,6 @@ final class RustCoreBridge {
         handle?.sleepTimerOnTrackEnded() ?? false
     }
 
-    // MARK: - M5: ListenBrainz Scrobbling
-
     func submitListenBrainz(
         token: String,
         artist: String,
@@ -314,7 +311,7 @@ final class RustCoreBridge {
         album: String?,
         listenedAtUnix: Int64
     ) async throws {
-        guard let handle else { return }
+        guard let handle = await resolveHandle() else { return }
         try await Task.detached(priority: .utility) {
             try handle.submitListenbrainz(
                 userToken: token,

@@ -406,6 +406,36 @@ struct RushCoreTests {
             #expect(allDigits)
         }
     }
+
+    @Test("Track precomputes display/artwork URLs across Codable round-trip and LyricLine pre-groups words")
+    func testPrecomputedTrackAndLyricWordGroups() throws {
+        let track = Track(
+            id: "vid_123",
+            title: "Nude",
+            artists: [ArtistRef(name: "Radiohead"), ArtistRef(name: "")],
+            artworkURL: URL(string: "https://lh3.googleusercontent.com/abc=w60-h60-l90-rj")
+        )
+        #expect(track.artistDisplay == "Radiohead")
+        #expect(track.mediumArtworkURL?.absoluteString.contains("=w300-h300") == true)
+        #expect(track.cardArtworkURL?.absoluteString.contains("=w512-h512") == true)
+        #expect(track.highResArtworkURL?.absoluteString.contains("=w1200-h1200") == true)
+
+        let encoded = try JSONEncoder().encode(track)
+        let decoded = try JSONDecoder().decode(Track.self, from: encoded)
+        #expect(decoded == track)
+        #expect(decoded.artistDisplay == "Radiohead")
+        #expect(decoded.cardArtworkURL == track.cardArtworkURL)
+
+        let syllables = [
+            LyricSyllable(id: 0, text: "Hel", startMs: 0, endMs: 200, trailingSpace: false),
+            LyricSyllable(id: 1, text: "lo", startMs: 200, endMs: 400, trailingSpace: true),
+            LyricSyllable(id: 2, text: "world", startMs: 450, endMs: 800, trailingSpace: false)
+        ]
+        let line = LyricLine(id: 0, startMs: 0, endMs: 800, text: "Hello world", syllables: syllables)
+        #expect(line.wordGroups.count == 2)
+        #expect(line.wordGroups[0].map(\.text) == ["Hel", "lo"])
+        #expect(line.wordGroups[1].map(\.text) == ["world"])
+    }
 }
 
 // MARK: - Local Loopback HTTP Stub for RangeProxyServer Verification
