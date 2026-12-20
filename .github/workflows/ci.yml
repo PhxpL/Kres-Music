@@ -11,6 +11,10 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Build Rust FFI
+        run: |
+          rustup target add aarch64-apple-darwin
+          ./Scripts/build-rust.sh
       - name: Run Swift Tests
         run: swift test
       - name: Build Release

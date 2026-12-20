@@ -143,16 +143,20 @@ flowchart LR
 ### Build &amp; Run
 
 ```bash
-# 1. Run Swift unit tests
+# 1. Build the Rust FFI and UniFFI bindings
+rustup target add aarch64-apple-darwin
+./Scripts/build-rust.sh
+
+# 2. Run Swift unit tests
 swift test
 
-# 2. Run Rust workspace tests
+# 3. Run Rust workspace tests
 (cd rust && cargo test --workspace)
 
-# 3. Build Rust core, bundle WebRemote, and ad-hoc sign KresMusic.app
+# 4. Build Rust core, bundle WebRemote, and ad-hoc sign KresMusic.app
 ./Scripts/bundle-app.sh
 
-# 4. Launch
+# 5. Launch
 open -n build/KresMusic.app
 ```
 

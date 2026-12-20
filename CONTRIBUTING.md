@@ -3,6 +3,8 @@
 1. Fork `PhxpL/KresMusic` and create a feature branch from `main`.
 2. Run tests before pushing:
    ```bash
+   rustup target add aarch64-apple-darwin
+   ./Scripts/build-rust.sh
    DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
    ```
 3. Verify the `.app` bundle builds cleanly:
