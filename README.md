@@ -212,11 +212,32 @@ Global shortcuts can be customized in **Settings → Keyboard Shortcuts**.
 
 ## Credits
 
-- [BitChord](https://github.com/kushagrasinghx/BitChord) — InnerTube, auth, range streaming, lyrics pipeline, and Discord IPC inspiration.
+### Open-Source Projects &amp; Design Inspiration
+- [BitChord](https://github.com/kushagrasinghx/BitChord) — InnerTube, authentication, range streaming, lyrics pipeline, and Discord IPC inspiration.
+- [Cider](https://github.com/ciderapp/Cider) — `intelliGainComp` headroom compensation and Audio Labs DSP inspiration.
 - [rust-glass](https://github.com/MasterKPG/rust-glass) — Liquid Glass materials, springs, and droplet slider ported in `RustGlassEngine.swift`.
 - [liquid-glass](https://github.com/bilalgursen/liquid-glass) — Design reference for the bundled Web Remote.
 - [apple-design-skill](https://github.com/dickwu/apple-design-skill) — macOS Liquid Glass HIG guidelines.
-- [BetterLyrics](https://github.com/boidu/BetterLyrics), [lrc.red](https://lrc.red), [LRCLIB](https://lrclib.net), [Last.fm](https://www.last.fm/api), and [ListenBrainz](https://listenbrainz.org).
+
+### Lyrics, Scrobbling &amp; Integrations
+- [BetterLyrics](https://github.com/boidu/BetterLyrics) — Word-synced TTML lyrics provider.
+- [lrc.red](https://lrc.red) — Synced TTML lyrics fallback provider.
+- [LRCLIB](https://lrclib.net) — Open synced/plain lyrics database.
+- [Last.fm](https://www.last.fm/api) &amp; [ListenBrainz](https://listenbrainz.org) — Playback scrobbling services.
+- [Discord Rich Presence](https://discord.com/developers/docs/topics/rpc) — Local IPC listening activity integration.
+
+### Core Rust Libraries (`rust/Cargo.toml`)
+- [UniFFI](https://github.com/mozilla/uniffi-rs) (`0.29`) — Cross-language Swift/Rust FFI bindings (`KresCoreFFI.xcframework`).
+- [tokio](https://tokio.rs) — Async runtime for networking and background services.
+- [reqwest](https://github.com/seanmonstar/reqwest) (`0.12`, `rustls-tls`, `socks`, `gzip`, `stream`) — HTTP/SOCKS5 client.
+- [rusqlite](https://github.com/rusqlite/rusqlite) (`0.35`, `bundled`) — Embedded SQLite WAL database.
+- [serde](https://serde.rs) / [serde_json](https://github.com/serde-rs/json) — Fast serialization &amp; JSON parsing.
+- [thiserror](https://github.com/dtolnay/thiserror) (`2`), [async-trait](https://github.com/dtolnay/async-trait), and [criterion](https://github.com/bheisler/criterion.rs) (`0.8`) — Error handling, async traits, and benchmarking.
+
+### Native Apple Frameworks (`Package.swift`)
+- **Swift 6.2 &amp; SwiftUI (macOS 26+ Liquid Glass)** — Native UI, animations, and accessibility.
+- **AVFoundation, AVKit, CoreMedia &amp; Accelerate (`vDSP`)** — Dual-deck audio engine, real-time 10-band EQ, spatial audio, and AirPlay 2.
+- **AppKit, MediaPlayer, Network, JavaScriptCore, Security, CryptoKit, CoreImage, Carbon, WebKit &amp; UserNotifications** — Window management, Now Playing bridge, `127.0.0.1` loopback proxy, Keychain storage, QR codes, global shortcuts, login sheet, and notifications.
 
 ## License
 
