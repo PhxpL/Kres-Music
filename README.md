@@ -73,14 +73,30 @@
   </tr>
 </table>
 
-<details>
-<summary><strong>Screenshot Gallery Slots</strong> (drop images into <code>docs/</code> to populate)</summary>
+### Screenshots
 
-| Now Playing | Lyrics &amp; Queue | Mini Player | Settings |
-| :---: | :---: | :---: | :---: |
-| `docs/now-playing.png` | `docs/lyrics-queue.png` | `docs/mini-player.png` | `docs/settings.png` |
-
-</details>
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/preview.png" alt="KresMusic Home view with song-tinted Liquid Glass" width="100%" /><br />
+      <sub><strong>Home</strong> — Song-tinted Liquid Glass</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/home-lyrics.png" alt="KresMusic Home with word-synced lyrics drawer" width="100%" /><br />
+      <sub><strong>Lyrics Drawer</strong> — Word-synced (BetterLyrics)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/now-playing.png" alt="KresMusic Now Playing with MeshGradient and synced lyrics" width="100%" /><br />
+      <sub><strong>Now Playing</strong> — <code>MeshGradient</code> + lrc.red</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/lyrics-queue.png" alt="KresMusic Now Playing with Playing Next queue" width="100%" /><br />
+      <sub><strong>Playing Next</strong> — Adaptive Queue</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
