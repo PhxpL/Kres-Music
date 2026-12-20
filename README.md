@@ -14,6 +14,7 @@
 [![Swift 6.2](https://img.shields.io/badge/Swift-6.2-F05138?style=for-the-badge&logo=swift&logoColor=white)](https://swift.org)
 [![Rust Edition 2024](https://img.shields.io/badge/Rust-2024-DEA584?style=for-the-badge&logo=rust&logoColor=1E293B)](https://www.rust-lang.org)
 [![GitHub Stars](https://img.shields.io/github/stars/PhxpL/KresMusic?style=for-the-badge&color=0EA5E9&logo=github)](https://github.com/PhxpL/KresMusic/stargazers)
+[![Latest Release](https://img.shields.io/github/v/release/PhxpL/KresMusic?style=for-the-badge&color=22C55E&logo=github)](https://github.com/PhxpL/KresMusic/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-334155?style=for-the-badge)](LICENSE)
 
 <p>
