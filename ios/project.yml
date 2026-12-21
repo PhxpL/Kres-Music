@@ -1,0 +1,31 @@
+name: KresMusicIOS
+options:
+  bundleIdPrefix: com.kresmusic
+  deploymentTarget:
+    iOS: "26.0"
+packages:
+  KresMusicIOSPkg:
+    path: .
+targets:
+  KresMusic:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: App
+    info:
+      path: Info.plist
+    dependencies:
+      - package: KresMusicIOSPkg
+        product: KresMusicIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kresmusic.player.ios
+        PRODUCT_NAME: KresMusic
+        MARKETING_VERSION: "1.3.0"
+        CURRENT_PROJECT_VERSION: "4"
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
