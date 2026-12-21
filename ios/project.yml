@@ -22,6 +22,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kresmusic.player.ios
         PRODUCT_NAME: KresMusic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "1.3.0"
         CURRENT_PROJECT_VERSION: "4"
         SWIFT_VERSION: "6.0"
