@@ -812,10 +812,12 @@ final class AppState {
         collectionTask?.cancel()
         activePlaylistDetail = nil
         loadingPlaylistId = summary.browseId
+        // Set before the task starts so the page never renders an empty "failed" state first.
+        isLoadingPlaylist = true
         collectionTask = Task {
-            isLoadingPlaylist = true
             defer {
-                if loadingPlaylistId == summary.browseId {
+                // A cancelled load was replaced; the replacement owns the flag.
+                if !Task.isCancelled {
                     isLoadingPlaylist = false
                     loadingPlaylistId = nil
                 }
@@ -834,10 +836,12 @@ final class AppState {
         artistTask?.cancel()
         activeArtistData = nil
         loadingArtistId = summary.browseId
+        // Set before the task starts so the page never renders an empty "failed" state first.
+        isLoadingArtist = true
         artistTask = Task {
-            isLoadingArtist = true
             defer {
-                if loadingArtistId == summary.browseId {
+                // A cancelled load was replaced; the replacement owns the flag.
+                if !Task.isCancelled {
                     isLoadingArtist = false
                     loadingArtistId = nil
                 }

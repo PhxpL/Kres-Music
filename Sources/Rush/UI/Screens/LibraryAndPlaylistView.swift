@@ -65,7 +65,7 @@ struct LibraryView: View {
                 HStack(spacing: 14) {
                     libraryShortcutCard(
                         title: "Liked Music",
-                        subtitle: appState.likedPlaylist.map { "\($0.tracks.count) songs" } ?? (appState.isSignedIn ? "Loading…" : "Sign in to sync"),
+                        subtitle: appState.likedPlaylist.map { "\($0.tracks.count) songs" } ?? (appState.isSignedIn ? (appState.isLoadingLibrary ? "Loading…" : "Couldn't load") : "Sign in to sync"),
                         systemImage: "heart.fill",
                         tint: RushTheme.playingAccent
                     ) {

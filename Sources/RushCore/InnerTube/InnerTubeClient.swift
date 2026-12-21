@@ -308,7 +308,7 @@ public actor InnerTubeClient {
     }
 
     public func browsePlaylist(id: String) async throws -> PlaylistDetail {
-        let browseId = (id.hasPrefix("VL") || id.hasPrefix("MPREb_") || id.hasPrefix("FEmusic_") || id.hasPrefix("UC") || id == "LM")
+        let browseId = (id.hasPrefix("VL") || id.hasPrefix("MPREb_") || id.hasPrefix("FEmusic_") || id.hasPrefix("UC"))
             ? id
             : "VL\(id)"
         let json = try await post(endpoint: "browse", body: ["browseId": browseId])

@@ -44,8 +44,12 @@ struct ArtworkImage: View {
 
         Group {
             if let activeImage {
-                Image(nsImage: activeImage)
-                    .resizable().scaledToFill()
+                // Overlay keeps the proposed size, so wide (16:9) thumbnails crop instead of spilling out.
+                Color.clear
+                    .overlay {
+                        Image(nsImage: activeImage)
+                            .resizable().scaledToFill()
+                    }
                     .id(loadedKey?.url ?? url)
                     .transition(.opacity)
             } else {
