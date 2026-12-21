@@ -7,21 +7,21 @@ public actor StreamResolver {
     private static let maxCacheEntries = 64
     private static let cpnChars: [Character] = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 
-    private let session: URLSession
+    private let session: ProxiedSession
     private var cache: [String: StreamAsset] = [:]
     private var inFlight: [String: Task<(clientName: String, asset: StreamAsset), Error>] = [:]
     private var preferredClientName: String?
     private var cacheEpoch: UInt64 = 0
 
     public init() {
-        self.session = Self.makeDefaultSession()
+        self.session = ProxiedSession(configuration: { Self.makeDefaultConfiguration() })
     }
 
     public init(session: URLSession) {
-        self.session = session
+        self.session = ProxiedSession(fixed: session)
     }
 
-    private static func makeDefaultSession() -> URLSession {
+    private static func makeDefaultConfiguration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
         config.httpMaximumConnectionsPerHost = 8
         config.urlCache = nil
@@ -29,7 +29,7 @@ public actor StreamResolver {
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 20
         config.waitsForConnectivity = false
-        return URLSession(configuration: config)
+        return config
     }
 
     public func clearCache() {
@@ -140,7 +140,7 @@ public actor StreamResolver {
         visitorData: String?,
         quality: AudioQuality,
         preferProgressiveMP4: Bool,
-        session: URLSession
+        session: ProxiedSession
     ) async throws -> (String, StreamAsset) {
         guard let firstClient = clients.first else {
             throw InnerTubeError.unplayable("No playable audio stream found for \(videoId)")
@@ -242,7 +242,7 @@ public actor StreamResolver {
         visitorData: String?,
         quality: AudioQuality,
         preferProgressiveMP4: Bool,
-        session: URLSession
+        session: ProxiedSession
     ) async -> RaceEvent {
         do {
             try Task.checkCancellation()
@@ -259,7 +259,8 @@ public actor StreamResolver {
             try Task.checkCancellation()
             let isReachable: Bool
             if asset.isHLS {
-                isReachable = true
+                // AVPlayer fetches HLS itself and would bypass the proxy.
+                isReachable = !AppNetwork.shared.isProxied
             } else {
                 isReachable = await probeStreamURL(asset.url, headers: asset.mediaHeaders, session: session)
             }
@@ -275,7 +276,7 @@ public actor StreamResolver {
         visitorData: String?,
         quality: AudioQuality,
         preferProgressiveMP4: Bool,
-        session: URLSession
+        session: ProxiedSession
     ) async throws -> StreamAsset? {
         let host = client.origin ?? YouTubeAuthManager.youtubeOrigin
         guard let url = URL(string: "\(host)/youtubei/v1/player?prettyPrint=false") else {
@@ -406,7 +407,7 @@ public actor StreamResolver {
                 )
             }
             if let cipher = fmt["signatureCipher"] as? String ?? fmt["cipher"] as? String,
-               let streamURL = await YouTubeCipherSolver.shared.decipherStreamURL(signatureCipher: cipher, playerURLString: nil) {
+               let streamURL = Self.unsignedStreamURL(fromCipher: cipher) {
                 let matchedClient = PlayerClient.forStreamURL(streamURL)
                 return StreamAsset(
                     videoId: videoId,
@@ -441,7 +442,7 @@ public actor StreamResolver {
     private nonisolated static func probeStreamURL(
         _ url: URL,
         headers: [String: String],
-        session: URLSession
+        session: ProxiedSession
     ) async -> Bool {
         // Probe both start and 1 MB offset concurrently: YouTube serves 0..1MB then 403s on throttled/bot-gated URLs.
         async let startOk = probeSingleRange(url, range: "bytes=0-255", allow416: false, headers: headers, session: session)
@@ -455,7 +456,7 @@ public actor StreamResolver {
         range: String,
         allow416: Bool,
         headers: [String: String],
-        session: URLSession
+        session: ProxiedSession
     ) async -> Bool {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
@@ -472,6 +473,19 @@ public actor StreamResolver {
             return true
         }
         return http.statusCode == 200 || http.statusCode == 206
+    }
+
+    /// Returns the URL inside a `signatureCipher` only when it needs no signature; signed
+    /// entries would answer HTTP 403, so they are skipped.
+    private nonisolated static func unsignedStreamURL(fromCipher cipher: String) -> URL? {
+        var params: [String: String] = [:]
+        for pair in cipher.split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            guard kv.count == 2 else { continue }
+            params[String(kv[0])] = String(kv[1]).removingPercentEncoding ?? String(kv[1])
+        }
+        guard params["s"] == nil, let url = params["url"] else { return nil }
+        return URL(string: url)
     }
 
     private nonisolated static func generateCPN() -> String {

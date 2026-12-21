@@ -383,7 +383,14 @@ struct TrackContextMenu: View {
 
     var body: some View {
         Button("Play Now", systemImage: "play.fill") {
-            appState.engine.play(track: track, inQueue: queue)
+            let engine = appState.engine
+            // Jump within the live queue instead of rebuilding (and reshuffling) it.
+            if queue.map(\.id) == engine.queue.map(\.id),
+               let index = engine.queue.firstIndex(where: { $0.id == track.id }) {
+                engine.playQueueItem(at: index)
+            } else {
+                engine.play(track: track, inQueue: queue)
+            }
         }
         Button("Play Next", systemImage: "text.insert") {
             appState.engine.playNext(track)

@@ -315,7 +315,7 @@ struct PlaylistDetailView: View {
                     }
 
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(filteredTracks.enumerated()), id: \.element.id) { idx, track in
+                        ForEach(Array(filteredTracks.enumerated()), id: \.offset) { idx, track in
                             TrackRowView(
                                 track: track,
                                 queue: filteredTracks,
@@ -332,9 +332,11 @@ struct PlaylistDetailView: View {
                 .padding(.bottom, 36)
             } else {
                 ContentUnavailableView(
-                    "Sign In for Your Library",
-                    systemImage: "person.crop.circle",
-                    description: Text("Connect your Google account in Settings to view Liked Music and personal playlists.")
+                    appState.isSignedIn ? "Couldn't Load Playlist" : "Sign In for Your Library",
+                    systemImage: appState.isSignedIn ? "exclamationmark.triangle" : "person.crop.circle",
+                    description: Text(appState.isSignedIn
+                        ? "Check your connection, then press ⌘R to try again."
+                        : "Connect your Google account in Settings to view Liked Music and personal playlists.")
                 )
                 .frame(maxWidth: .infinity, minHeight: 360)
             }

@@ -24,6 +24,56 @@ struct RushCoreTests {
         #expect(hash.count == "SAPISIDHASH 1700000000_".count + 40)
     }
 
+    @Test("A set proxy carries the traffic and is never bypassed", arguments: [ProxySettings.Kind.http, .socks5])
+    func testProxyRouting(kind: ProxySettings.Kind) async throws {
+        let proxy = try RefusingProxy()
+        let port = try await proxy.start()
+        defer { proxy.stop() }
+
+        let network = AppNetwork()
+        network.holdUntilConfigured()
+        let session = ProxiedSession(network: network, configuration: { .ephemeral })
+        let request = Task { try await session.data(from: URL(string: "https://example.invalid/")!) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(proxy.received.isEmpty, "held until configured")
+
+        let changed = network.configure(ProxySettings(kind: kind, host: "127.0.0.1", port: port))
+        #expect(!changed)
+        await #expect(throws: (any Error).self) { _ = try await request.value }
+        let firstBytes = try #require(proxy.received.first)
+        switch kind {
+        case .http: #expect(String(decoding: firstBytes, as: UTF8.self).hasPrefix("CONNECT example.invalid:443"))
+        case .socks5: #expect(firstBytes.first == 5)
+        }
+    }
+
+    @Test("Web remote rejects foreign origins and rebound host names")
+    func testRemoteRequestTrust() {
+        let trusted = RemoteControlServer.isTrustedRequest
+        #expect(trusted("127.0.0.1:26369", nil))
+        #expect(trusted("127.0.0.1:26369", "http://127.0.0.1:26369"))
+        #expect(trusted("192.168.1.20:26369", "http://192.168.1.20:26369"))
+        #expect(trusted("My-Mac.local:26369", "http://my-mac.local:26369"))
+        #expect(trusted("[::1]:26369", "http://[::1]:26369"))
+        #expect(!trusted("127.0.0.1:26369", "https://evil.example"))
+        #expect(!trusted("127.0.0.1:26369", "null"))
+        #expect(!trusted("evil.example:26369", "http://evil.example:26369"))
+    }
+
+    @Test("Top search result splits its subtitle into artist and duration")
+    func testSearchCardSubtitle() throws {
+        let card: [String: Any] = [
+            "title": ["runs": [[
+                "text": "Nude",
+                "navigationEndpoint": ["watchEndpoint": ["videoId": "abc123"]]
+            ]]],
+            "subtitle": ["runs": [["text": "Song"], ["text": " • "], ["text": "Radiohead"], ["text": " • "], ["text": "4:15"]]]
+        ]
+        let track = try #require(InnerTubeParser.parseSearchResults(["musicCardShelfRenderer": card]).tracks.first)
+        #expect(track.artists.map(\.name) == ["Radiohead"])
+        #expect(track.durationSeconds == 255)
+    }
+
     @Test("authHeaders includes PageId only for non-blank brand channels")
     func testAuthHeadersPageId() {
         let personal = YouTubeSession(cookie: "SAPISID=sec", authUser: "2", pageId: "   ", dataSyncId: "sync1")
@@ -564,5 +614,41 @@ private final class LocalRangeStubServer: @unchecked Sendable {
                 conn.cancel()
             }
         })
+    }
+}
+
+/// Records what a client sends to a "proxy", then hangs up.
+private final class RefusingProxy: @unchecked Sendable {
+    private let listener: NWListener
+    private let lock = NSLock()
+    private var chunks: [Data] = []
+
+    var received: [Data] { lock.withLock { chunks } }
+
+    init() throws {
+        listener = try NWListener(using: .tcp)
+    }
+
+    func start() async throws -> UInt16 {
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let owner = self else { return }
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
+                if let data { owner.record(data) }
+                connection.cancel()
+            }
+        }
+        listener.start(queue: .global())
+        for _ in 0..<200 {
+            if let port = listener.port?.rawValue, port != 0 { return port }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw CancellationError()
+    }
+
+    func stop() { listener.cancel() }
+
+    private func record(_ data: Data) {
+        lock.withLock { chunks.append(data) }
     }
 }

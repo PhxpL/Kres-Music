@@ -241,10 +241,6 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         stateLock.withLock { $0.settings }
     }
 
-    public func loadCustomIR(fromPath path: String) {
-        loadCustomIRInternal(fromPath: path, expectedPath: nil)
-    }
-
     private func loadCustomIRInternal(fromPath path: String, expectedPath: String?) {
         let url = URL(fileURLWithPath: path)
         guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return }

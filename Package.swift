@@ -40,7 +40,6 @@ let package = Package(
                 .linkedFramework("CoreMedia"),
                 .linkedFramework("MediaPlayer"),
                 .linkedFramework("Network"),
-                .linkedFramework("JavaScriptCore"),
                 .linkedFramework("Security"),
                 .linkedFramework("CryptoKit"),
                 .linkedFramework("UserNotifications")

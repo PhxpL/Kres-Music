@@ -40,6 +40,8 @@ final class RustCoreBridge {
     var isTestingProxy: Bool = false
 
     private init() {
+        // Nothing may leave the app until the saved proxy is known.
+        AppNetwork.shared.holdUntilConfigured()
         let appSupport = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
@@ -62,6 +64,8 @@ final class RustCoreBridge {
                     self.coreStatus = status
                     if let cfg {
                         self.applyLoaded(cfg)
+                    } else {
+                        self.applyMirroredProxy()
                     }
                 }
                 return core
@@ -71,6 +75,7 @@ final class RustCoreBridge {
                     guard let self else { return }
                     self.handle = nil
                     self.coreStatus = message
+                    self.applyMirroredProxy()
                 }
                 return nil
             }
@@ -88,6 +93,41 @@ final class RustCoreBridge {
         proxyPort = cfg.port > 0 ? String(cfg.port) : ""
         proxyUsername = cfg.username ?? ""
         proxyHasPassword = cfg.hasPassword
+        routeSwiftTraffic(cfg)
+    }
+
+    private static let proxyMirrorKey = "rush.proxyMirror"
+
+    /// Applies the Rust core's proxy to every Swift connection too.
+    private func routeSwiftTraffic(_ cfg: FfiProxyConfig) {
+        var settings: ProxySettings?
+        if cfg.protocol != .off {
+            settings = ProxySettings(
+                kind: cfg.protocol == .socks5 ? .socks5 : .http,
+                host: cfg.host,
+                port: cfg.port,
+                username: cfg.username
+            )
+        }
+        // Password-free copy, used only if the Rust core cannot be opened.
+        UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: Self.proxyMirrorKey)
+        applyRoute(settings)
+    }
+
+    private func applyMirroredProxy() {
+        let mirrored = UserDefaults.standard.data(forKey: Self.proxyMirrorKey)
+            .flatMap { try? JSONDecoder().decode(ProxySettings?.self, from: $0) }
+        applyRoute(mirrored ?? nil)
+    }
+
+    private func applyRoute(_ settings: ProxySettings?) {
+        var settings = settings
+        if settings?.username != nil {
+            settings?.password = KeychainSecretStore().getSecret(key: "network.proxy.password")
+        }
+        if AppNetwork.shared.configure(settings) {
+            DualDeckAudioEngine.shared.networkRouteChanged()
+        }
     }
 
     func refreshStatus() {
@@ -269,17 +309,6 @@ final class RustCoreBridge {
         }.value
     }
 
-    func searchSongs(query: String, limit: UInt32 = 25) async throws -> [FfiInnerTubeTrack] {
-        guard let handle = await resolveHandle() else { return [] }
-        return try await Task.detached(priority: .userInitiated) {
-            try handle.searchSongs(query: query, limit: limit)
-        }.value
-    }
-
-    func setSleepTimer(_ mode: FfiSleepTimerMode) {
-        handle?.setSleepTimer(mode: mode)
-    }
-
     func setSleepTimerSelection(_ selection: Int) {
         switch selection {
         case -1:
@@ -289,10 +318,6 @@ final class RustCoreBridge {
         default:
             handle?.setSleepTimer(mode: .off)
         }
-    }
-
-    func tickSleepTimer(elapsedMs: UInt64) -> FfiSleepTimerTick? {
-        handle?.tickSleepTimer(elapsedMs: elapsedMs)
     }
 
     func tickSleepTimerValues(elapsedMs: UInt64) -> (gain: Float, shouldPause: Bool, remainingSecs: UInt64)? {

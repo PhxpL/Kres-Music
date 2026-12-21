@@ -7,7 +7,7 @@ public actor ScrobbleService {
     private static let lastFmEndpoint = URL(string: "https://ws.audioscrobbler.com/2.0/")!
     private static let listenBrainzEndpoint = URL(string: "https://api.listenbrainz.org/1/submit-listens")!
 
-    private let session: URLSession
+    private let session: ProxiedSession
     private var trackedTrackId: String?
     private var startedAtUnix: Int = 0
     private var accumulatedPlaySeconds: TimeInterval = 0
@@ -15,8 +15,8 @@ public actor ScrobbleService {
     private var nowPlayingSent = false
     private var scrobbledCurrentTrack = false
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
     }
 
     // MARK: - Threshold Calculation (BitChord Parity)

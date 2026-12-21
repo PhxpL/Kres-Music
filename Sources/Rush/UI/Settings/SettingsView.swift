@@ -1009,6 +1009,12 @@ struct SettingsView: View {
                 }
             }
 
+            if rustCore.proxyProtocol != .off {
+                Text("Applies to the app's traffic, including sign-in and playback. Tracks offered only as HLS won't play. Discord and your browser connect on their own.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(RushTheme.secondaryText)
+            }
+
             HStack(spacing: 10) {
                 Button("Test Connection") {
                     rustCore.testProxy(passwordOverride: proxyPasswordInput.isEmpty ? nil : proxyPasswordInput)

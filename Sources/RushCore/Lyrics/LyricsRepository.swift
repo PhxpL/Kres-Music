@@ -16,13 +16,13 @@ public actor LyricsRepository {
         let task: Task<LyricDocument?, Never>
     }
 
-    private let session: URLSession
+    private let session: ProxiedSession
     private var cache: [String: LyricDocument] = [:]
     private var cacheOrder: [String] = []
     private var inFlight: [String: InFlightEntry] = [:]
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
     }
 
     public func fetchLyrics(for track: Track) async -> LyricDocument? {
@@ -135,7 +135,7 @@ public actor LyricsRepository {
         artist: String,
         durationSec: Int,
         album: String?,
-        session: URLSession
+        session: ProxiedSession
     ) async -> LyricDocument? {
         var comps = URLComponents(string: "https://lyrics-api.boidu.dev/getLyrics")
         var items = [
@@ -164,7 +164,7 @@ public actor LyricsRepository {
         title: String,
         artist: String,
         durationSec: Int,
-        session: URLSession
+        session: ProxiedSession
     ) async -> LyricDocument? {
         var comps = URLComponents(string: "https://lrc.red/search.json")
         comps?.queryItems = [URLQueryItem(name: "q", value: "\(title) \(artist)".trimmingCharacters(in: .whitespaces))]
@@ -200,7 +200,7 @@ public actor LyricsRepository {
         artist: String,
         durationSec: Int,
         album: String?,
-        session: URLSession
+        session: ProxiedSession
     ) async -> LyricDocument? {
         var comps = URLComponents(string: "https://lrclib.net/api/get")
         var items = [
@@ -232,7 +232,7 @@ public actor LyricsRepository {
         return nil
     }
 
-    private nonisolated static func getData(_ url: URL, session: URLSession) async -> Data? {
+    private nonisolated static func getData(_ url: URL, session: ProxiedSession) async -> Data? {
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
         req.setValue("Rush/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
@@ -244,7 +244,7 @@ public actor LyricsRepository {
         return data
     }
 
-    private nonisolated static func getText(_ url: URL, session: URLSession) async -> String? {
+    private nonisolated static func getText(_ url: URL, session: ProxiedSession) async -> String? {
         guard let data = await getData(url, session: session) else { return nil }
         return String(data: data, encoding: .utf8)
     }

@@ -20,7 +20,6 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-async-trait = "0.1"
 criterion = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls", "socks", "stream"] }
 rusqlite = { version = "0.35", features = ["bundled"] }

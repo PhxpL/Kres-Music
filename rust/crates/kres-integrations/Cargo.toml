@@ -8,4 +8,3 @@ license.workspace = true
 kres-domain = { path = "../kres-domain" }
 kres-net = { path = "../kres-net" }
 serde.workspace = true
-serde_json.workspace = true

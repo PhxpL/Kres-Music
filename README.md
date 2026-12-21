@@ -237,7 +237,7 @@ Global shortcuts can be customized in **Settings → Keyboard Shortcuts**.
 ### Native Apple Frameworks (`Package.swift`)
 - **Swift 6.2 &amp; SwiftUI (macOS 26+ Liquid Glass)** — Native UI, animations, and accessibility.
 - **AVFoundation, AVKit, CoreMedia &amp; Accelerate (`vDSP`)** — Dual-deck audio engine, real-time 10-band EQ, spatial audio, and AirPlay 2.
-- **AppKit, MediaPlayer, Network, JavaScriptCore, Security, CryptoKit, CoreImage, Carbon, WebKit &amp; UserNotifications** — Window management, Now Playing bridge, `127.0.0.1` loopback proxy, Keychain storage, QR codes, global shortcuts, login sheet, and notifications.
+- **AppKit, MediaPlayer, Network, Security, CryptoKit, CoreImage, Carbon, WebKit &amp; UserNotifications** — Window management, Now Playing bridge, `127.0.0.1` loopback proxy, Keychain storage, QR codes, global shortcuts, login sheet, and notifications.
 
 ## License
 

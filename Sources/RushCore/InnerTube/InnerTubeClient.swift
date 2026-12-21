@@ -65,7 +65,7 @@ public actor InnerTubeClient {
     }
 
     private let musicBase = "https://music.youtube.com/youtubei/v1"
-    private let session: URLSession
+    private let session: ProxiedSession
     private var visitorData: String?
     private var visitorDataSessionBound = false
     private var liveWebRemixVersion: String?
@@ -79,8 +79,8 @@ public actor InnerTubeClient {
     private static let delegatedSessionIdRegex = try? NSRegularExpression(pattern: #""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)""#)
     private static let dataSyncIdRegex = try? NSRegularExpression(pattern: #""DATASYNC_ID"\s*:\s*"([^"]+)""#)
 
-    public init(session: URLSession = .shared) {
-        self.session = session
+    public init(session: URLSession? = nil) {
+        self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
     }
 
     public func ensureVisitorData() async -> String? {

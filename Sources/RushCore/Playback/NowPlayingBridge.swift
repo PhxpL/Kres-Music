@@ -15,6 +15,7 @@ public final class NowPlayingBridge {
     private var artworkCacheOrder: [URL] = []
     private let maxCachedArtworks = 32
     private var inFlightArtworkURLs: Set<URL> = []
+    private var failedArtworkURL: URL?
     private var activeTrackId: String?
     private var lastPlaybackState: MPNowPlayingPlaybackState = .unknown
     private var lastReportedTrackId: String?
@@ -26,13 +27,13 @@ public final class NowPlayingBridge {
     private var lastReportedHadArtwork: Bool = false
     private var configured = false
 
-    private let session: URLSession = {
+    private let session = ProxiedSession(configuration: {
         let config = URLSessionConfiguration.default
         config.requestCachePolicy = .returnCacheDataElseLoad
         config.httpMaximumConnectionsPerHost = 4
         config.timeoutIntervalForRequest = 15
-        return URLSession(configuration: config)
-    }()
+        return config
+    })
 
     // swiftlint:disable:next function_parameter_count
     public func configure(
@@ -102,6 +103,9 @@ public final class NowPlayingBridge {
             return
         }
 
+        if activeTrackId != track.id {
+            failedArtworkURL = nil
+        }
         activeTrackId = track.id
 
         let cachedArtwork = cachedArtwork(for: track)
@@ -187,26 +191,31 @@ public final class NowPlayingBridge {
     private func prefetchArtworkIfNeeded(for track: Track) {
         guard let artURL = track.highResArtworkURL,
               artworkCache[artURL] == nil,
+              artURL != failedArtworkURL,
               !inFlightArtworkURLs.contains(artURL) else {
             return
         }
         inFlightArtworkURLs.insert(artURL)
-            let expectedTrackId = track.id
-            let session = self.session
-            Task.detached(priority: .utility) {
-                let cgImage = await Self.fetchDownsampledArtworkCGImage(url: artURL, session: session)
-                let artwork = cgImage.map { Self.makeArtwork(from: $0) }
-                await MainActor.run {
-                    self.inFlightArtworkURLs.remove(artURL)
-                    guard let artwork else { return }
-                    self.storeArtwork(artwork, for: artURL)
-                    guard self.activeTrackId == expectedTrackId else { return }
-                    var current = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
-                    current[MPMediaItemPropertyArtwork] = artwork
-                    MPNowPlayingInfoCenter.default().nowPlayingInfo = current
-                    self.lastReportedHadArtwork = true
+        let expectedTrackId = track.id
+        let session = self.session
+        Task.detached(priority: .utility) {
+            let cgImage = await Self.fetchDownsampledArtworkCGImage(url: artURL, session: session)
+            let artwork = cgImage.map { Self.makeArtwork(from: $0) }
+            await MainActor.run {
+                self.inFlightArtworkURLs.remove(artURL)
+                guard let artwork else {
+                    // Updates arrive about once a second; don't refetch a broken URL each time.
+                    self.failedArtworkURL = artURL
+                    return
                 }
+                self.storeArtwork(artwork, for: artURL)
+                guard self.activeTrackId == expectedTrackId else { return }
+                var current = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+                current[MPMediaItemPropertyArtwork] = artwork
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = current
+                self.lastReportedHadArtwork = true
             }
+        }
     }
 
     private nonisolated static func makeArtwork(from cgImage: CGImage) -> MPMediaItemArtwork {
@@ -239,7 +248,7 @@ public final class NowPlayingBridge {
         }
     }
 
-    private nonisolated static func fetchDownsampledArtworkCGImage(url: URL, session: URLSession) async -> CGImage? {
+    private nonisolated static func fetchDownsampledArtworkCGImage(url: URL, session: ProxiedSession) async -> CGImage? {
         var request = URLRequest(url: url)
         request.cachePolicy = .returnCacheDataElseLoad
         guard let (data, response) = try? await session.data(for: request),

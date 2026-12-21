@@ -249,6 +249,7 @@ final class AppState {
     private var loadingPlaylistId: String?
     private var loadingArtistId: String?
     private var preSleepFadeVolume: Float?
+    private var lastRemoteQueueKey: [String] = []
     private var hadActiveIntegrations: Bool = false
     private var playTrackingTrack: Track?
     private var playTrackingDuration: TimeInterval = 0
@@ -319,6 +320,8 @@ final class AppState {
     }
 
     init() {
+        // Created first: it holds network traffic until the saved proxy is loaded.
+        _ = RustCoreBridge.shared
         let savedOffset = UserDefaults.standard.double(forKey: "rush.defaultLyricsOffset")
         self.recentsAsList = UserDefaults.standard.object(forKey: "rush.recentsAsList") as? Bool ?? true
         self.recentSearches = UserDefaults.standard.stringArray(forKey: "rush.recentSearches") ?? []
@@ -336,7 +339,13 @@ final class AppState {
         self.showMenuBarExtra = UserDefaults.standard.object(forKey: "rush.showMenuBarExtra") as? Bool ?? true
         self.remoteServerEnabled = UserDefaults.standard.bool(forKey: "rush.remoteEnabled")
         self.remoteServerAllowLAN = UserDefaults.standard.bool(forKey: "rush.remoteAllowLAN")
-        self.remotePairingToken = UserDefaults.standard.string(forKey: "rush.remoteToken") ?? RemoteControlServer.generateToken()
+        let savedToken = UserDefaults.standard.string(forKey: "rush.remoteToken")
+        let pairingToken = savedToken ?? RemoteControlServer.generateToken()
+        // didSet does not fire during init, so persist a freshly generated PIN here.
+        if savedToken == nil {
+            UserDefaults.standard.set(pairingToken, forKey: "rush.remoteToken")
+        }
+        self.remotePairingToken = pairingToken
 
         self.discordEnabled = UserDefaults.standard.bool(forKey: "rush.discordEnabled")
         self.discordAppId = UserDefaults.standard.string(forKey: "rush.discordAppId") ?? DiscordIPCClient.defaultApplicationId
@@ -353,6 +362,13 @@ final class AppState {
         }
         engine.onPlaybackStateChanged = { [weak self] track, isPlaying, pos, dur in
             self?.handlePlaybackStateChanged(track: track, isPlaying: isPlaying, position: pos, duration: dur)
+        }
+
+        engine.onTrackRepeated = { [weak self] in
+            self?.handleTrackRepeated()
+        }
+        engine.onPausedAtTrackEnd = { [weak self] in
+            self?.handleSleepAtTrackEnd()
         }
 
         Task { [weak self] in
@@ -438,9 +454,7 @@ final class AppState {
         case .setPlaybackRate(let r):
             engine.playbackRate = Float(r)
         case .playQueueIndex(let idx):
-            if idx >= 0 && idx < engine.queue.count {
-                engine.play(track: engine.queue[idx], inQueue: engine.queue)
-            }
+            engine.playQueueItem(at: idx)
         case .getQueue, .getLyrics, .getState:
             pushRemoteState(includeQueueAndLyrics: true)
         }
@@ -470,12 +484,17 @@ final class AppState {
             isPrivateSession: isPrivateSession,
             isLiked: track.map { isTrackLiked($0.id) } ?? false
         )
-        let q = includeQueueAndLyrics ? engine.queue : nil
         let qIdx = engine.currentIndex
+        // Queue edits arrive as plain state changes, so detect them here.
+        let queueKey = engine.queue.map(\.id) + [String(qIdx)]
+        let q = includeQueueAndLyrics || queueKey != lastRemoteQueueKey ? engine.queue : nil
+        if q != nil { lastRemoteQueueKey = queueKey }
         let lyr = includeQueueAndLyrics ? currentLyrics : nil
         Task {
             if let q {
                 await RemoteControlServer.shared.updateQueue(q, currentIndex: qIdx)
+            }
+            if includeQueueAndLyrics {
                 await RemoteControlServer.shared.updateLyrics(lyr)
             }
             await RemoteControlServer.shared.broadcastState(snap)
@@ -493,6 +512,7 @@ final class AppState {
         }
 
         sleepTimerSelection = selection
+        engine.pauseAtTrackEnd = selection == -1
         RustCoreBridge.shared.setSleepTimerSelection(selection)
 
         guard selection > 0 else {
@@ -1037,7 +1057,7 @@ final class AppState {
     private func flushTrackedPlay() {
         guard let previous = playTrackingTrack else { return }
         if let lastTick = playTrackingLastTick {
-            playTrackingAccumulatedMs += max(0, Date().timeIntervalSince(lastTick) * 1000.0)
+            playTrackingAccumulatedMs += min(5_000, max(0, Date().timeIntervalSince(lastTick) * 1000.0))
         }
         let listenedMs = UInt64(max(0, playTrackingAccumulatedMs.rounded()))
         let durationMs = playTrackingDuration > 0 ? playTrackingDuration * 1000.0 : 0
@@ -1065,15 +1085,28 @@ final class AppState {
         }
     }
 
-    private func handleTrackChanged(_ track: Track?) {
-        let hadPreviousTrack = playTrackingTrack != nil
-        flushTrackedPlay()
+    private func beginTrackedPlay(_ track: Track) {
+        playTrackingTrack = track
+        playTrackingDuration = track.durationSeconds ?? 0
+        playTrackingAccumulatedMs = 0
+        playTrackingLastTick = engine.isPlaying ? Date() : nil
+        playTrackingWasPrivate = isPrivateSession
+    }
 
-        if hadPreviousTrack, sleepTimerSelection == -1, RustCoreBridge.shared.sleepTimerOnTrackEnded() {
-            sleepTimerSelection = 0
-            sleepTimerRemainingSecs = 0
-            engine.pause()
-        }
+    /// Repeat-one replays count as separate plays without reloading lyrics or notifying again.
+    private func handleTrackRepeated() {
+        flushTrackedPlay()
+        if let track = engine.currentTrack { beginTrackedPlay(track) }
+    }
+
+    private func handleSleepAtTrackEnd() {
+        _ = RustCoreBridge.shared.sleepTimerOnTrackEnded()
+        sleepTimerSelection = 0
+        sleepTimerRemainingSecs = 0
+    }
+
+    private func handleTrackChanged(_ track: Track?) {
+        flushTrackedPlay()
 
         currentLyrics = nil
         lyricsOffsetSeconds = defaultLyricsOffsetSeconds
@@ -1086,11 +1119,7 @@ final class AppState {
             return
         }
 
-        playTrackingTrack = track
-        playTrackingDuration = track.durationSeconds ?? 0
-        playTrackingAccumulatedMs = 0
-        playTrackingLastTick = engine.isPlaying ? Date() : nil
-        playTrackingWasPrivate = isPrivateSession
+        beginTrackedPlay(track)
 
         let notifEnabled = trackNotificationsEnabled
         Task {

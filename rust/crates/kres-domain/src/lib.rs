@@ -1,4 +1,3 @@
-use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt;
@@ -16,8 +15,6 @@ pub enum CoreError {
     Storage(String),
     #[error("Secret store error: {0}")]
     SecretStore(String),
-    #[error("Not implemented yet: {0}")]
-    NotImplemented(String),
 }
 
 /// Supported proxy transport protocols.
@@ -124,48 +121,11 @@ pub struct ProxyTestResult {
     pub message: String,
 }
 
-/// Core track source enum unifying YouTube Music, offline downloads, and local files.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub enum TrackSource {
-    YouTube { video_id: String },
-    Downloaded { video_id: String, local_path: String },
-    LocalFile { file_path: String },
-}
-
 /// Platform-agnostic secret storage (backed by macOS Keychain in the Swift shell).
 pub trait SecretStore: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<String>, CoreError>;
     fn set(&self, key: &str, value: &str) -> Result<(), CoreError>;
     fn delete(&self, key: &str) -> Result<(), CoreError>;
-}
-
-/// Clean-room extension traits for M1–M5 and Phase 2 features.
-#[async_trait]
-pub trait LyricsProvider: Send + Sync {
-    fn name(&self) -> &'static str;
-}
-
-#[async_trait]
-pub trait TranslationProvider: Send + Sync {
-    fn name(&self) -> &'static str;
-}
-
-#[async_trait]
-pub trait CanvasProvider: Send + Sync {
-    fn name(&self) -> &'static str;
-}
-
-#[async_trait]
-pub trait MediaSource: Send + Sync {
-    fn name(&self) -> &'static str;
-}
-
-pub trait AudioEffectNode: Send + Sync {
-    fn name(&self) -> &'static str;
-}
-
-pub trait AudioOutputBackend: Send + Sync {
-    fn name(&self) -> &'static str;
 }
 
 #[cfg(test)]

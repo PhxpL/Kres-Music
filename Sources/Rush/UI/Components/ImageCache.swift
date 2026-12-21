@@ -1,4 +1,5 @@
 import AppKit
+import RushCore
 import Foundation
 import ImageIO
 
@@ -34,7 +35,7 @@ actor ImageCache {
     )
 
     private let urlCache: URLCache
-    private let session: URLSession
+    private let session: ProxiedSession
     private var inFlightData: [URL: Task<Data?, Never>] = [:]
     private var inFlightImages: [String: Task<NSImage?, Never>] = [:]
 
@@ -48,14 +49,16 @@ actor ImageCache {
         )
         self.urlCache = urlCache
 
-        let config = URLSessionConfiguration.default
-        config.urlCache = urlCache
-        config.requestCachePolicy = .returnCacheDataElseLoad
-        config.httpMaximumConnectionsPerHost = 8
-        config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 30
-        config.waitsForConnectivity = false
-        self.session = URLSession(configuration: config)
+        self.session = ProxiedSession(configuration: {
+            let config = URLSessionConfiguration.default
+            config.urlCache = urlCache
+            config.requestCachePolicy = .returnCacheDataElseLoad
+            config.httpMaximumConnectionsPerHost = 8
+            config.timeoutIntervalForRequest = 15
+            config.timeoutIntervalForResource = 30
+            config.waitsForConnectivity = false
+            return config
+        })
     }
 
     /// Standard bucketed pixel size so slightly different view frames share cached bitmaps.
@@ -151,10 +154,6 @@ actor ImageCache {
                 }
             }
         }
-    }
-
-    func clearMemoryCache() {
-        memoryStore.removeAll()
     }
 
     private func fetchData(for url: URL) async -> Data? {

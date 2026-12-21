@@ -2344,7 +2344,7 @@ public enum KresFfiError: Swift.Error {
 
     
     
-    case Core(message: String
+    case Core(detail: String
     )
 }
 
@@ -2363,7 +2363,7 @@ public struct FfiConverterTypeKresFfiError: FfiConverterRustBuffer {
 
         
         case 1: return .Core(
-            message: try FfiConverterString.read(from: &buf)
+            detail: try FfiConverterString.read(from: &buf)
             )
 
          default: throw UniffiInternalError.unexpectedEnumCase
@@ -2377,9 +2377,9 @@ public struct FfiConverterTypeKresFfiError: FfiConverterRustBuffer {
 
         
         
-        case let .Core(message):
+        case let .Core(detail):
             writeInt(&buf, Int32(1))
-            FfiConverterString.write(message, into: &buf)
+            FfiConverterString.write(detail, into: &buf)
             
         }
     }

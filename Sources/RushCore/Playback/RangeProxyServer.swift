@@ -50,7 +50,7 @@ public actor RangeProxyServer {
     private let listenerQueue = DispatchQueue(label: "com.rush.rangeproxy", qos: .userInitiated)
     private let connectionQueue = DispatchQueue(label: "com.rush.rangeproxy.conn", qos: .userInitiated)
 
-    private let urlSession: URLSession = {
+    private let urlSession = ProxiedSession(configuration: {
         let config = URLSessionConfiguration.ephemeral
         config.httpMaximumConnectionsPerHost = 6
         config.urlCache = nil
@@ -58,8 +58,8 @@ public actor RangeProxyServer {
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 60
         config.waitsForConnectivity = false
-        return URLSession(configuration: config)
-    }()
+        return config
+    })
 
     public func ensureStarted() async throws -> UInt16 {
         if let port, listener != nil {
@@ -151,6 +151,20 @@ public actor RangeProxyServer {
             self.listener = nil
             self.port = nil
         }
+    }
+
+    /// Forgets registered streams and cached audio; their URLs are tied to the previous network route.
+    public func reset() {
+        for task in inFlightWindows.values {
+            task.cancel()
+        }
+        inFlightWindows.removeAll()
+        streams.removeAll()
+        streamOrder.removeAll()
+        chunkCache.removeAll()
+        headKey = nil
+        tailKey = nil
+        totalCachedBytes = 0
     }
 
     public func proxiedURL(for asset: StreamAsset) async -> URL {

@@ -220,23 +220,21 @@ struct ImmersiveNowPlayingView: View {
                             statRow("Codec", "AAC / MP4")
                             statRow("Bitrate", "\(asset.bitrateKbps) kbps")
                             statRow("Proxy route", rustCore.proxyProtocol == .off ? "Direct" : "\(rustCore.proxyProtocol)")
-                            if let canvasAssetURL, !reduceMotion {
-                                statRow("Canvas", canvasAssetURL.isEmpty ? "None" : "Available")
+                            if !reduceMotion {
+                                statRow("Canvas", canvasAssetURL.map { $0.isEmpty ? "None" : "Available" } ?? "Checking…")
                             }
                         }
                         .padding(14)
                         .frame(width: 240)
+                        .task(id: engine.currentTrack?.id) {
+                            canvasAssetURL = nil
+                            guard !reduceMotion, let track = engine.currentTrack else { return }
+                            let asset = await rustCore.resolveCanvas(title: track.title, artist: track.artistDisplay)
+                            guard !Task.isCancelled else { return }
+                            canvasAssetURL = asset?.videoUrl ?? ""
+                        }
                     }
                     .help("Stats for nerds · \(asset.clientName) · \(asset.bitrateKbps) kbps AAC")
-                    .task(id: engine.currentTrack?.id) {
-                        guard !reduceMotion, let track = engine.currentTrack else {
-                            canvasAssetURL = nil
-                            return
-                        }
-                        let asset = await rustCore.resolveCanvas(title: track.title, artist: track.artistDisplay)
-                        guard !Task.isCancelled else { return }
-                        canvasAssetURL = asset?.videoUrl
-                    }
                 }
 
                 Spacer()

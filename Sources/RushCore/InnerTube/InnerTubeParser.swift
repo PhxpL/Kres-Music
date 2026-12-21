@@ -215,13 +215,17 @@ enum InnerTubeParser {
            let firstRun = runs.first,
            let videoId = firstRun.dict("navigationEndpoint")?.dict("watchEndpoint")?["videoId"] as? String {
             let title = extractText(card["title"]) ?? "Unknown"
-            let subtitle = extractText(card["subtitle"]) ?? ""
+            // The subtitle reads like "Song • Artist • 3:45"; split it rather than using it whole.
+            let subtitleRuns = card.dict("subtitle")?["runs"] as? [[String: Any]] ?? []
+            let (artists, album, duration) = parseRunsMetadata(subtitleRuns)
             let art = extractThumbnail(card["thumbnail"])
             if seenTrackIds.insert(videoId).inserted {
                 tracks.append(Track(
                     id: videoId,
                     title: title,
-                    artists: [ArtistRef(name: subtitle)],
+                    artists: artists,
+                    album: album,
+                    durationSeconds: duration,
                     artworkURL: art
                 ))
             }

@@ -12,9 +12,6 @@ enum RushTheme {
     /// Elevated card/row/panel surface (#161619)
     static let elevatedSurface = Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 25.0 / 255.0)
 
-    /// Subtle interactive hover/raised surface (#1E1E22)
-    static let elevatedHover = Color(red: 30.0 / 255.0, green: 30.0 / 255.0, blue: 34.0 / 255.0)
-
     /// Subtle nested inset fill inside elevated cards
     static let insetFill = Color.white.opacity(0.06)
 
@@ -27,14 +24,10 @@ enum RushTheme {
     /// Stronger pill/thumbnail edge
     static let strongHairline = Color.white.opacity(0.18)
 
-    /// Modal backdrop scrim (solid translucent black, no gradient)
-    static let modalScrim = Color.black.opacity(0.55)
-
     // MARK: - Text & Semantic Colors
 
     static let primaryText = Color.white
     static let secondaryText = Color(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0)
-    static let tertiaryText = Color.white.opacity(0.58)
 
     /// Apple Music / BitChord playing rose accent (#FB4A62)
     static let playingAccent = Color(red: 251.0 / 255.0, green: 74.0 / 255.0, blue: 98.0 / 255.0)
@@ -48,7 +41,6 @@ enum RushTheme {
     static let hairlineWidth: CGFloat = 0.5
     static let sidebarWidth: CGFloat = 224
     static let sidePanelWidth: CGFloat = 356
-    static let floatingBarHeight: CGFloat = 68
 
     // MARK: - Typography (Regular, Medium, Semibold, Bold, Heavy — never Light/Ultralight/Thin)
 
@@ -65,7 +57,6 @@ enum RushTheme {
     static let rowTitle = Font.system(size: 14, weight: .medium)
     static let rowTitleActive = Font.system(size: 14, weight: .semibold)
     static let rowSubtitle = Font.system(size: 12, weight: .regular)
-    static let metadata = Font.system(size: 11, weight: .medium)
 }
 
 // MARK: - Apple Fluid Motion & Accessibility Springs
@@ -76,7 +67,7 @@ enum RushMotion {
         RustGlassTuning.smooth(reduceMotion: reduceMotion)
     }
 
-    /// `RustGlassTuning.bouncy` / momentum sheet spring
+    /// Momentum sheet spring
     static func momentum(reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.38, dampingFraction: 0.82)
     }

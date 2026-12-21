@@ -111,6 +111,9 @@ public actor RemoteControlServer {
     private var latestLyricsJSON: [String: Any] = [:]
     private var commandHandler: (@Sendable (RemoteCommand) async -> Void)?
     private var webRemoteHTML: Data?
+    private var failedPairings: [String: (tokens: Set<String>, lockedUntil: Date?)] = [:]
+    private static let maxWrongTokensPerHost = 10
+    private static let pairingLockout: TimeInterval = 300
 
     public static func generateToken() -> String {
         let digits = (0..<6).map { _ in String(Int.random(in: 0...9)) }.joined()
@@ -138,7 +141,16 @@ public actor RemoteControlServer {
     }
 
     public func updateToken(_ token: String) {
+        guard config.pairingToken != token else { return }
         config.pairingToken = token
+        failedPairings.removeAll()
+        // Clients paired with the old PIN must pair again.
+        if config.allowLAN {
+            for (_, conn) in webSockets {
+                conn.cancel()
+            }
+            webSockets.removeAll()
+        }
     }
 
     public func broadcastState(_ snapshot: RemotePlaybackSnapshot) {
@@ -160,9 +172,11 @@ public actor RemoteControlServer {
                 "isCurrent": idx == currentIndex
             ]
         }
+        broadcastJSON(type: "queue", data: latestQueueJSON)
     }
 
     public func updateLyrics(_ doc: LyricDocument?) {
+        defer { broadcastJSON(type: "lyrics", data: latestLyricsJSON) }
         guard let doc else {
             latestLyricsJSON = ["lines": [], "source": "None"]
             return
@@ -306,6 +320,11 @@ public actor RemoteControlServer {
             }
         }
 
+        guard Self.isTrustedRequest(host: headers["host"], origin: headers["origin"]) else {
+            sendHTTP(conn: conn, status: "403 Forbidden", contentType: "application/json", body: Data("{\"error\":\"Untrusted host or origin\"}".utf8))
+            return
+        }
+
         // Check WebSocket upgrade
         if headers["upgrade"]?.lowercased() == "websocket", let wsKey = headers["sec-websocket-key"] {
             if config.allowLAN && !isAuthorized(rawPath: rawPath, headers: headers, conn: conn) {
@@ -336,6 +355,30 @@ public actor RemoteControlServer {
         sendHTTP(conn: conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
     }
 
+    /// Blocks other websites from driving the player through the user's browser: the `Origin`,
+    /// when sent, must be this server, and `Host` must be an address or local name (anti DNS rebinding).
+    public nonisolated static func isTrustedRequest(host: String?, origin: String?) -> Bool {
+        let host = host?.lowercased()
+        if let host {
+            let name: Substring
+            if host.hasPrefix("[") {
+                name = host.dropFirst().prefix { $0 != "]" }
+            } else {
+                name = host.prefix { $0 != ":" }
+            }
+            let isLocalName = name == "localhost" || name.hasSuffix(".localhost") || name.hasSuffix(".local")
+            guard isLocalName || IPv4Address(String(name)) != nil || IPv6Address(String(name)) != nil else {
+                return false
+            }
+        }
+        guard let origin else { return true }
+        guard let host, let components = URLComponents(string: origin.lowercased()), let originHost = components.host else {
+            return false
+        }
+        let originAuthority = components.port.map { "\(originHost):\($0)" } ?? originHost
+        return originAuthority == host
+    }
+
     private func isAuthorized(rawPath: String, headers: [String: String], conn: NWConnection) -> Bool {
         // Localhost connections are always authorized
         if case .hostPort(let host, _) = conn.endpoint {
@@ -347,19 +390,33 @@ public actor RemoteControlServer {
                 return true
             }
         }
-        if let tokenHeader = headers["x-kresmusic-token"], tokenHeader == config.pairingToken {
+        var peer = "unknown"
+        if case .hostPort(let host, _) = conn.endpoint {
+            peer = "\(host)"
+        }
+        var record = failedPairings[peer] ?? (tokens: [], lockedUntil: nil)
+        if let lockedUntil = record.lockedUntil {
+            if lockedUntil > Date() { return false }
+            record = (tokens: [], lockedUntil: nil)
+        }
+        let queryToken = URLComponents(string: "http://localhost\(rawPath)")?
+            .queryItems?.first(where: { $0.name == "token" })?.value
+        let offered = [headers["x-kresmusic-token"], queryToken].compactMap { $0 }.filter { !$0.isEmpty }
+        if offered.contains(config.pairingToken) {
+            failedPairings[peer] = nil
             return true
         }
-        if let comps = URLComponents(string: "http://localhost\(rawPath)"),
-           let token = comps.queryItems?.first(where: { $0.name == "token" })?.value,
-           token == config.pairingToken {
-            return true
+        // Only distinct guesses count, so a client retrying a stale PIN is not locked out.
+        record.tokens.formUnion(offered)
+        if record.tokens.count >= Self.maxWrongTokensPerHost {
+            record.lockedUntil = Date().addingTimeInterval(Self.pairingLockout)
         }
+        failedPairings[peer] = record
         return false
     }
 
     private func sendHTTP(conn: NWConnection, status: String, contentType: String, body: Data) {
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         var payload = Data(header.utf8)
         payload.append(body)
         conn.send(content: payload, completion: .contentProcessed { _ in
@@ -561,6 +618,12 @@ public actor RemoteControlServer {
                 Task { await self?.removeWebSocket(id: id) }
             }
         })
+    }
+
+    private func broadcastJSON(type: String, data payload: Any) {
+        guard !webSockets.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: ["status": 0, "type": type, "message": "OK", "data": payload]) else { return }
+        broadcastTextPayload(data)
     }
 
     private func sendJSON(to conn: NWConnection, object: [String: Any]) {

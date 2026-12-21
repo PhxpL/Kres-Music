@@ -1,41 +1,6 @@
 use kres_domain::CoreError;
 use kres_net::NetworkClient;
-use serde::{Deserialize, Serialize};
-use serde_json::json;
-
-/// Discord Rich Presence activity snapshot (clean-room model for M5).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct DiscordPresencePayload {
-    pub title: String,
-    pub artist: String,
-    pub album: Option<String>,
-    pub artwork_url: Option<String>,
-    pub start_timestamp: Option<i64>,
-    pub end_timestamp: Option<i64>,
-    pub is_playing: bool,
-}
-
-impl DiscordPresencePayload {
-    pub fn to_ipc_activity_json(&self) -> serde_json::Value {
-        let mut activity = json!({
-            "type": 2, // Listening
-            "details": self.title,
-            "state": self.artist,
-        });
-        if let (Some(start), Some(end)) = (self.start_timestamp, self.end_timestamp)
-            && self.is_playing
-        {
-            activity["timestamps"] = json!({ "start": start, "end": end });
-        }
-        if let Some(art) = self.artwork_url.as_deref().filter(|s| !s.is_empty()) {
-            activity["assets"] = json!({
-                "large_image": art,
-                "large_text": self.album.as_deref().unwrap_or(&self.title)
-            });
-        }
-        activity
-    }
-}
+use serde::Serialize;
 
 #[derive(Serialize)]
 struct ListenBrainzSubmit<'a> {
@@ -99,28 +64,5 @@ impl ListenBrainzClient {
             )));
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn builds_discord_listening_activity_json() {
-        let p = DiscordPresencePayload {
-            title: "Nude".into(),
-            artist: "Radiohead".into(),
-            album: Some("In Rainbows".into()),
-            artwork_url: Some("https://img/cover.jpg".into()),
-            start_timestamp: Some(100),
-            end_timestamp: Some(350),
-            is_playing: true,
-        };
-        let v = p.to_ipc_activity_json();
-        assert_eq!(v["type"], 2);
-        assert_eq!(v["details"], "Nude");
-        assert_eq!(v["state"], "Radiohead");
-        assert_eq!(v["timestamps"]["end"], 350);
     }
 }

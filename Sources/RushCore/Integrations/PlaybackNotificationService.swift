@@ -85,7 +85,7 @@ public actor PlaybackNotificationService {
     private func makeArtworkAttachment(from url: URL, trackId: String) async -> UNNotificationAttachment? {
         var fileURL: URL?
         do {
-            let (data, response) = try await URLSession.shared.data(from: url)
+            let (data, response) = try await ProxiedSession.shared.data(from: url)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty else {
                 return nil
             }

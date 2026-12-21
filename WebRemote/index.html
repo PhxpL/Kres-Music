@@ -334,7 +334,7 @@
     }
     el.innerHTML = items.map(it => `
       <div class="q-item ${it.isCurrent ? 'current' : ''}" data-idx="${it.index}">
-        ${it.artworkURL ? `<img src="${it.artworkURL}" alt="">` : ''}
+        ${it.artworkURL ? `<img src="${escapeHtml(it.artworkURL)}" alt="">` : ''}
         <div style="min-width:0;flex:1;">
           <div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.title)}</div>
           <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.artist)}</div>
@@ -374,7 +374,10 @@
     return String(str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
 
+  let reconnectTimer = null;
+
   function connect() {
+    clearTimeout(reconnectTimer);
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const url = `${proto}://${location.host}/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`;
     ws = new WebSocket(url);
@@ -398,7 +401,7 @@
       if (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
         $('pairCard').style.display = 'block';
       }
-      setTimeout(connect, 2500);
+      reconnectTimer = setTimeout(connect, 2500);
     };
   }
 
@@ -418,7 +421,10 @@
   $('pinConnect').onclick = () => {
     token = $('pinInput').value.trim();
     localStorage.setItem('kresmusic_token', token);
-    if (ws) ws.close();
+    if (ws) {
+      ws.onclose = null; // otherwise the old socket schedules a second connection
+      ws.close();
+    }
     connect();
   };
 

@@ -324,13 +324,7 @@ struct YouTubeLoginSheet: View {
     @ViewBuilder
     private func channelAvatar(url: URL?, name: String) -> some View {
         if let url {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    image.resizable().scaledToFill()
-                } else {
-                    fallbackAvatar(name: name)
-                }
-            }
+            ArtworkImage(url: url, cornerRadius: 20, targetSize: 40)
             .frame(width: 40, height: 40)
             .clipShape(.circle)
         } else {
@@ -469,6 +463,7 @@ private struct YouTubeLoginWebView: NSViewRepresentable {
         // Non-persistent data store isolates each sign-in so adding/re-authenticating
         // an account never logs out or overwrites previously stored Google sessions.
         config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore.proxyConfigurations = AppNetwork.shared.proxyConfigurations
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
         let webView = WKWebView(frame: .zero, configuration: config)

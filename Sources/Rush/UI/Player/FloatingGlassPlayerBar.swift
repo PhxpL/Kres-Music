@@ -670,7 +670,7 @@ struct QueuePanelView: View {
                                 accent: appState.palette.accent,
                                 isPlaying: engine.isPlaying
                             ) {
-                                engine.play(track: current, inQueue: engine.queue)
+                                engine.playQueueItem(at: engine.currentIndex)
                             }
                         }
 
@@ -757,7 +757,7 @@ struct QueuePanelView: View {
                                         accent: appState.palette.accent,
                                         isPlaying: false
                                     ) {
-                                        engine.play(track: track, inQueue: engine.queue)
+                                        engine.playQueueItem(at: idx)
                                     }
                                     .opacity(draggedIndex == idx ? 0.45 : 1.0)
                                     .onDrag {
@@ -810,7 +810,7 @@ struct QueuePanelView: View {
                                         accent: appState.palette.accent,
                                         isPlaying: false
                                     ) {
-                                        engine.play(track: track, inQueue: engine.queue)
+                                        engine.playQueueItem(at: idx)
                                     }
                                     .opacity(0.68)
                                 }
