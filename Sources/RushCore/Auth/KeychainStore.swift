@@ -1,8 +1,26 @@
 import Foundation
-import Security
 
+/// Persists sensitive app credentials under Application Support with `0600`
+/// owner-only permissions instead of the legacy login keychain.
+/// Ad-hoc signed macOS builds change CDHash on every release, which otherwise
+/// triggers the "wants to use your confidential information in your keychain"
+/// password prompt on first launch after installing a new DMG.
 public enum KeychainStore {
-    private static let service = "com.rush.player"
+    private static let directoryURL: URL = {
+        let appSupport = FileManager.default.urls(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask
+        ).first ?? FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+        return appSupport
+            .appendingPathComponent("KresMusic", isDirectory: true)
+            .appendingPathComponent("credentials", isDirectory: true)
+    }()
+
+    private static func fileURL(forAccount account: String) -> URL {
+        let safeName = account.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? account
+        return directoryURL.appendingPathComponent(safeName, isDirectory: false)
+    }
 
     public static func saveString(_ value: String, forAccount account: String) {
         _ = saveData(Data(value.utf8), forAccount: account)
@@ -17,47 +35,28 @@ public enum KeychainStore {
 
     @discardableResult
     public static func saveData(_ data: Data, forAccount account: String) -> Bool {
-        let baseQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-
-        let attributesToUpdate: [String: Any] = [
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
-        ]
-
-        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributesToUpdate as CFDictionary)
-        if updateStatus == errSecSuccess {
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(
+                at: directoryURL,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: NSNumber(value: 0o700)]
+            )
+            let url = fileURL(forAccount: account)
+            try data.write(to: url, options: .atomic)
+            try fm.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o600)],
+                ofItemAtPath: url.path
+            )
             return true
+        } catch {
+            return false
         }
-
-        if updateStatus != errSecItemNotFound {
-            SecItemDelete(baseQuery as CFDictionary)
-        }
-
-        var addQuery = baseQuery
-        addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-        return addStatus == errSecSuccess
     }
 
     public static func loadData(forAccount account: String) -> Data? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            return nil
-        }
-        return data
+        let url = fileURL(forAccount: account)
+        return try? Data(contentsOf: url)
     }
 
     @discardableResult
@@ -76,11 +75,6 @@ public enum KeychainStore {
     }
 
     public static func delete(forAccount account: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        SecItemDelete(query as CFDictionary)
+        try? FileManager.default.removeItem(at: fileURL(forAccount: account))
     }
 }
