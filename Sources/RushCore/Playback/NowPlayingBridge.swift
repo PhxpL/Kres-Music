@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import Foundation
 import ImageIO
 import MediaPlayer
@@ -206,9 +210,13 @@ public final class NowPlayingBridge {
     }
 
     private nonisolated static func makeArtwork(from cgImage: CGImage) -> MPMediaItemArtwork {
-        let size = NSSize(width: cgImage.width, height: cgImage.height)
+        let size = CGSize(width: cgImage.width, height: cgImage.height)
         return MPMediaItemArtwork(boundsSize: size) { _ in
+            #if canImport(AppKit)
             NSImage(cgImage: cgImage, size: size)
+            #else
+            UIImage(cgImage: cgImage)
+            #endif
         }
     }
 

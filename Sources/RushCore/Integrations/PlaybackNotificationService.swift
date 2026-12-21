@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import Foundation
 import UserNotifications
 
@@ -36,7 +40,15 @@ public actor PlaybackNotificationService {
         guard lastNotifiedTrackId != track.id else { return }
 
         // Only notify when KresMusic is not the active frontmost app
-        let isActive = await MainActor.run { NSApplication.shared.isActive }
+        let isActive = await MainActor.run {
+            #if canImport(AppKit)
+            NSApplication.shared.isActive
+            #elseif canImport(UIKit)
+            UIApplication.shared.applicationState == .active
+            #else
+            false
+            #endif
+        }
         guard !isActive else {
             lastNotifiedTrackId = track.id
             return
@@ -83,7 +95,8 @@ public actor PlaybackNotificationService {
             let outData: Data
             let ext: String
 
-            // Convert WebP/any NSImage format to JPEG with matching .jpg extension so UNNotificationAttachment accepts it cleanly
+            // Convert WebP/any platform image format to JPEG with matching .jpg extension so UNNotificationAttachment accepts it cleanly
+            #if canImport(AppKit)
             if let image = NSImage(data: data),
                let tiff = image.tiffRepresentation,
                let bitmap = NSBitmapImageRep(data: tiff),
@@ -95,6 +108,21 @@ public actor PlaybackNotificationService {
                 let mime = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
                 ext = mime.contains("png") ? "png" : "jpg"
             }
+            #elseif canImport(UIKit)
+            if let image = UIImage(data: data),
+               let jpeg = image.jpegData(compressionQuality: 0.85) {
+                outData = jpeg
+                ext = "jpg"
+            } else {
+                outData = data
+                let mime = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+                ext = mime.contains("png") ? "png" : "jpg"
+            }
+            #else
+            outData = data
+            let mime = http.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+            ext = mime.contains("png") ? "png" : "jpg"
+            #endif
 
             let targetURL = tempDir.appendingPathComponent("\(uniqueName).\(ext)")
             fileURL = targetURL

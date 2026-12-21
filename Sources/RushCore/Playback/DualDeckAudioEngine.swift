@@ -154,6 +154,15 @@ public final class DualDeckAudioEngine {
         self.isAutoPlayEnabled = UserDefaults.standard.object(forKey: "rush.autoPlayEnabled") as? Bool ?? true
         activeDeck.defaultRate = playbackRate
         standbyDeck.defaultRate = playbackRate
+        #if os(iOS)
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(.playback, mode: .default, policy: .longFormAudio)
+            try audioSession.setActive(true)
+        } catch {
+            playbackLog.error("Failed to configure AVAudioSession: \(error.localizedDescription)")
+        }
+        #endif
         NowPlayingBridge.shared.configure(
             onPlay: { [weak self] in self?.resume() },
             onPause: { [weak self] in self?.pause() },

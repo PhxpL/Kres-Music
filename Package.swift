@@ -4,12 +4,17 @@ import PackageDescription
 let package = Package(
     name: "Rush",
     platforms: [
-        .macOS(.v26)
+        .macOS(.v26),
+        .iOS(.v26)
     ],
     products: [
         .library(
             name: "RushCore",
             targets: ["RushCore"]
+        ),
+        .library(
+            name: "KresCoreBindings",
+            targets: ["KresCoreBindings"]
         ),
         .executable(
             name: "Rush",
