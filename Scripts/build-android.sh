@@ -33,11 +33,13 @@ fi
 
 mkdir -p "$JNILIBS_DIR" "$KOTLIN_OUT"
 
-echo "Building kres-ffi for Android ABIs (arm64-v8a, armeabi-v7a, x86_64)..."
+echo "Building kres-ffi for Android ABI(s) (${ANDROID_ABIS:-arm64-v8a})..."
+ABI_ARGS=()
+for abi in ${ANDROID_ABIS:-arm64-v8a}; do
+    ABI_ARGS+=(-t "$abi")
+done
 (cd "$RUST_DIR" && cargo ndk \
-    -t arm64-v8a \
-    -t armeabi-v7a \
-    -t x86_64 \
+    "${ABI_ARGS[@]}" \
     -o "$JNILIBS_DIR" \
     build --release -p kres-ffi)
 
@@ -48,7 +50,7 @@ if [ ! -f "$SO_PATH" ]; then
 fi
 
 echo "Generating UniFFI Kotlin bindings..."
-(cd "$RUST_DIR" && cargo run --release -p kres-ffi --features bindgen --bin uniffi-bindgen -- \
+(cd "$RUST_DIR" && cargo run -p kres-ffi --features bindgen --bin uniffi-bindgen -- \
     generate --library "$SO_PATH" --language kotlin --out-dir "$KOTLIN_OUT")
 
 echo "Done: Android JNI libs in $JNILIBS_DIR"
