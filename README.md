@@ -18,12 +18,12 @@
 [![MIT License](https://img.shields.io/badge/License-MIT-334155?style=for-the-badge)](LICENSE)
 
 <p>
-  <a href="#quick-start"><strong>Quick Start</strong></a> ·
+  <a href="#download"><strong>Download</strong></a> ·
   <a href="#features"><strong>Features</strong></a> ·
-  <a href="#architecture"><strong>Architecture</strong></a> ·
+  <a href="#known-limitations"><strong>Limitations</strong></a> ·
+  <a href="#build-from-source"><strong>Build</strong></a> ·
   <a href="#keyboard-shortcuts"><strong>Shortcuts</strong></a> ·
-  <a href="https://github.com/PhxpL/KresMusic/releases"><strong>Download</strong></a> ·
-  <a href="https://github.com/PhxpL/KresMusic/issues"><strong>Report Bug</strong></a>
+  <a href="https://github.com/PhxpL/KresMusic/issues"><strong>Report a bug</strong></a>
 </p>
 
 <br />
@@ -32,46 +32,50 @@
   <img src="docs/preview.png" alt="KresMusic running on macOS with Liquid Glass UI" width="92%" />
 </picture>
 
-<sub>Native macOS 26+ YouTube Music client — no Electron, no JVM, no ads. Built with Swift 6.2, SwiftUI, Liquid Glass, AVFoundation, and an 11-crate Rust core.</sub>
+<sub>A native YouTube Music client for macOS 26+. No Electron, no JVM.</sub>
 
 </div>
 
 ---
 
+## Download
+
+1. Get `KresMusic.dmg` from the [latest release](https://github.com/PhxpL/KresMusic/releases/latest).
+2. Open it and drag **KresMusic.app** to **Applications**.
+3. The app is ad-hoc signed. If Gatekeeper blocks the first launch, right-click the app and choose **Open**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/KresMusic.app
+```
+
+Requires macOS 26.0 or later on Apple Silicon. Sign in with your Google account to get your library, Liked Music and playlists.
+
+---
+
 ## Features
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🪟 Liquid Glass UI &amp; Mini Player</h3>
-      <p>Floating top player bar, translucent lyrics &amp; queue drawer, 3×3 <code>MeshGradient</code> Now Playing view, and an always-on-top Mini Player (<code>Cmd+Shift+M</code>). Adapts automatically to <strong>Reduce Transparency</strong> and <strong>Reduce Motion</strong>.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>🎚️ Audio Labs DSP</h3>
-      <p>Real-time 10-band ISO EQ (<code>32 Hz–16 kHz</code>), Vibrant Bass, automatic headroom compensation (<code>intelliGainComp</code>), algorithmic spatial presets (<em>Studio</em>, <em>Wide Stage</em>, <em>Concert Hall</em>), custom <code>.wav</code> impulse responses, and <code>0.5x–2.0x</code> pitch-preserved speed.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🎧 Dual-Deck Playback</h3>
-      <p>Ad-free InnerTube stream resolution (<code>IOS</code> / <code>VISIONOS</code> HLS &amp; progressive <code>audio/mp4</code>), <code>512 KB</code> loopback range proxy (<code>127.0.0.1</code>), gapless transitions, <code>1s–12s</code> equal-power crossfade, <code>-14 LUFS</code> normalization, and native AirPlay 2 output.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>🎤 Word-Synced Lyrics</h3>
-      <p>Automatic multi-provider waterfall: <strong>BetterLyrics</strong> TTML → <strong>lrc.red</strong> TTML → <strong>LRCLIB</strong> → <strong>YouTube Music</strong>. Includes per-syllable sweep highlighting and manual timing offset adjustments.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🖥️ Desktop Integration</h3>
-      <p>Optional menu bar mini-controller, customizable global keyboard shortcuts, background track notifications with artwork, Private Session mode, Google account &amp; brand-channel sync, Discord Rich Presence, and Last.fm / ListenBrainz scrobbling.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>📱 Bundled Web Remote</h3>
-      <p>Opt-in local HTTP + WebSocket server on port <code>26369</code> (bound to <code>127.0.0.1</code> by default) with an offline Liquid Glass remote UI, 6-digit pairing PIN, and QR code for LAN phone control.</p>
-    </td>
-  </tr>
-</table>
+**Listening**
+- YouTube Music home, explore, search, albums, artists and playlists, with brand-channel switching
+- Gapless playback or a 1–12 s equal-power crossfade, and `-14 LUFS` loudness normalization
+- AirPlay 2 output and a sleep timer, including "end of track"
+
+**Sound (Audio Labs)**
+- 10-band EQ, bass boost, spatial presets and custom `.wav` impulse responses
+- `0.5x–2.0x` speed with pitch preserved
+
+**Lyrics**
+- Word-synced where the provider has it: BetterLyrics, lrc.red, LRCLIB, then YouTube Music
+- Translation and a manual timing offset
+
+**On the desktop**
+- Liquid Glass player bar, full-screen Now Playing and an always-on-top Mini Player
+- Menu bar controller, configurable global shortcuts, track notifications
+- Private Session, Discord Rich Presence, Last.fm and ListenBrainz scrobbling
+- Listening stats (Replay), stored on your Mac
+
+**Network and remote control**
+- HTTP or SOCKS5 proxy with no direct fallback
+- Optional Web Remote on port `26369`, bound to `127.0.0.1` unless you allow LAN access, which is paired with a PIN or QR code
 
 ### Screenshots
 
@@ -100,93 +104,84 @@
 
 ---
 
+## Known limitations
+
+- **Local Library** indexes your audio files but cannot play them yet.
+- **Downloads** has a list, but the app has no button to download a track yet.
+- **Skip Silence** is shown in Audio Labs as coming soon.
+- While a proxy is on, tracks that only offer HLS are refused, and Discord and browser connections do not go through it.
+
+KresMusic is an unofficial client and is not affiliated with Google or YouTube.
+
+---
+
+## Build from source
+
+You need macOS 26+ on Apple Silicon, Swift 6.2+ (Xcode or Command Line Tools) and a Rust toolchain with the `aarch64-apple-darwin` target.
+
+```bash
+# Build the Rust core, bundle and ad-hoc sign the app
+./Scripts/bundle-app.sh
+
+# Launch it
+open -n build/KresMusic.app
+
+# Tests (run after the first build, which creates the Rust framework)
+swift test
+(cd rust && cargo test --workspace)
+
+# Make a DMG
+./Scripts/build-dmg.sh
+```
+
+If `swift` points at the Command Line Tools instead of Xcode, prefix a command with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+
+---
+
 ## Architecture
 
-KresMusic pairs a native **Swift 6.2 + SwiftUI** macOS shell and `AVFoundation` audio engine with an **11-crate Rust Edition 2024** workspace bridged via **UniFFI 0.29** (`KresCoreFFI.xcframework`).
+The app is Swift. A Rust workspace, reached through UniFFI, handles local data and a few services.
 
 ```mermaid
 flowchart LR
-    subgraph Swift["Swift 6.2 · macOS 26+"]
-        UI["SwiftUI + Liquid Glass (Sources/Rush)"]
-        Engine["DualDeckAudioEngine + AudioDSPProcessor (Sources/RushCore)"]
-        Proxy["RangeProxyServer (127.0.0.1 loopback)"]
+    subgraph Swift["Swift 6.2"]
+        UI["SwiftUI app (Sources/Rush)"]
+        Core["RushCore: YouTube Music, playback, DSP, lyrics, integrations"]
     end
-
-    subgraph Bridge["FFI Boundary"]
-        UniFFI["UniFFI 0.29 · KresCoreFFI.xcframework"]
+    subgraph Rust["Rust (rust/crates)"]
+        FFI["kres-ffi (UniFFI)"]
+        Crates["library, stats, sleep timer, proxy, translation, canvas"]
     end
-
-    subgraph Rust["Rust Edition 2024 Workspace (rust/crates)"]
-        Core["kres-domain · kres-net · kres-store"]
-        Media["kres-innertube · kres-audio · kres-lyrics · kres-canvas"]
-        Sync["kres-library · kres-stats · kres-integrations · kres-ffi"]
-    end
-
-    UI --> Engine
-    Engine --> Proxy
-    UI --> UniFFI
-    Engine --> UniFFI
-    UniFFI --> Core
-    UniFFI --> Media
-    UniFFI --> Sync
+    UI --> Core
+    UI --> FFI
+    FFI --> Crates
 ```
+
+See [docs/RUST_ARCHITECTURE_DESIGN.md](docs/RUST_ARCHITECTURE_DESIGN.md) for the layout and [CONTRIBUTING.md](CONTRIBUTING.md) to help.
 
 ---
 
-## Quick Start
-
-### Prerequisites
-- **macOS 26.0+** on Apple Silicon (`arm64`)
-- **Xcode** or **Command Line Tools** with **Swift 6.2+**
-- **Rust toolchain** (`cargo`) when rebuilding `KresCoreFFI.xcframework`
-
-### Build &amp; Run
-
-```bash
-# 1. Run Swift unit tests
-swift test
-
-# 2. Run Rust workspace tests
-(cd rust && cargo test --workspace)
-
-# 3. Build Rust core, bundle WebRemote, and ad-hoc sign KresMusic.app
-./Scripts/bundle-app.sh
-
-# 4. Launch
-open -n build/KresMusic.app
-```
-
-<details>
-<summary><strong>Manual Build Flags &amp; Troubleshooting</strong></summary>
-
-- **Xcode developer directory:** If `swift` points to Command Line Tools instead of Xcode, prefix commands with:
-  ```bash
-  DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./Scripts/bundle-app.sh
-  ```
-- **Extra Swift compiler flags:** Pass additional flags via `SWIFT_BUILD_EXTRA_FLAGS`:
-  ```bash
-  SWIFT_BUILD_EXTRA_FLAGS="-Xswiftc -warn-concurrency" ./Scripts/bundle-app.sh
-  ```
-- **LaunchServices `-600` error:** After rebuilding `KresMusic.app` in place, use `open -n build/KresMusic.app` to avoid stale LaunchServices handles.
-- **Web Remote LAN control:** Enable in **Settings → Web Remote**. By default it binds strictly to `127.0.0.1:26369`; LAN access requires opting in and pairing with the generated 6-digit PIN or QR code.
-
-</details>
-
----
-
-## Keyboard Shortcuts
+## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `Space` | Play / Pause |
-| `Cmd + L` | Expand / Minimize Now Playing |
-| `Cmd + Shift + M` | Toggle Mini Player |
+| `Space` or `Cmd + P` | Play / Pause |
+| `Cmd + .` | Stop |
+| `Cmd + Left` / `Right` | Previous / Next track |
+| `Cmd + Option + Left` / `Right` | Seek 10 s back / forward |
+| `Cmd + Up` / `Down` | Volume up / down |
+| `Cmd + L` | Open or close Now Playing |
+| `Cmd + Option + U` | Queue panel |
+| `Cmd + Shift + M` | Mini Player |
+| `Cmd + E` | Audio Labs |
+| `Cmd + I` | Song Info |
+| `Cmd + Shift + P` | Private Session |
 | `Cmd + F` | Search |
-| `Cmd + Left / Right` | Previous / Next Track |
-| `Cmd + ,` | Open Settings |
-| `Esc` | Close active overlay |
+| `Cmd + [` / `]` | Back / Forward |
+| `Cmd + R` | Refresh page |
+| `Cmd + ,` | Settings |
 
-Global shortcuts can be customized in **Settings → Keyboard Shortcuts**.
+Global shortcuts are set in **Settings → Global Keyboard Shortcuts**.
 
 ---
 
@@ -237,7 +232,7 @@ Global shortcuts can be customized in **Settings → Keyboard Shortcuts**.
 ### Native Apple Frameworks (`Package.swift`)
 - **Swift 6.2 &amp; SwiftUI (macOS 26+ Liquid Glass)** — Native UI, animations, and accessibility.
 - **AVFoundation, AVKit, CoreMedia &amp; Accelerate (`vDSP`)** — Dual-deck audio engine, real-time 10-band EQ, spatial audio, and AirPlay 2.
-- **AppKit, MediaPlayer, Network, Security, CryptoKit, CoreImage, Carbon, WebKit &amp; UserNotifications** — Window management, Now Playing bridge, `127.0.0.1` loopback proxy, Keychain storage, QR codes, global shortcuts, login sheet, and notifications.
+- **AppKit, MediaPlayer, Network, Security, CryptoKit, CoreImage, Carbon, WebKit &amp; UserNotifications** — Window management, Now Playing bridge, `127.0.0.1` loopback proxy, owner-only credential storage, QR codes, global shortcuts, login sheet, and notifications.
 
 ## License
 
