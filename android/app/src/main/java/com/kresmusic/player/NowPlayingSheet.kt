@@ -1,9 +1,14 @@
 package com.kresmusic.player
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,9 +59,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,17 +73,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import uniffi.kres_ffi.FfiLyricsDocument
+import kotlin.math.roundToInt
 
 enum class NowPlayingTab { PLAYER, LYRICS, QUEUE }
 
@@ -120,91 +136,137 @@ fun ImmersiveNowPlayingOverlay(
     val animAccent by animateColorAsState(palette.accent, tween(700), label = "npAccent")
     val animSecondary by animateColorAsState(palette.secondaryAccent, tween(700), label = "npSecondary")
     val animDeep by animateColorAsState(palette.deepTint, tween(700), label = "npDeep")
+    val haptics = LocalHapticFeedback.current
+    val npBackdrop = rememberLayerBackdrop()
+    var dismissOffsetY by remember { mutableFloatStateOf(0f) }
+    val animDismissY by animateFloatAsState(
+        targetValue = dismissOffsetY,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "npDismissY"
+    )
+    val dismissScale = (1f - (animDismissY / 2400f)).coerceIn(0.92f, 1f)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        animAccent.copy(alpha = 0.42f),
-                        animDeep.copy(alpha = 0.94f),
-                        animSecondary.copy(alpha = 0.30f),
-                        Color(0xFF090A0E)
-                    )
-                )
-            )
-            .background(Color.Black.copy(alpha = 0.28f))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Top Liquid Glass Chrome Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .kresLiquidGlass(CircleShape, tint = palette.subtleGlassTint)
-                        .clickable(onClick = onCollapse),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)
-                }
-
-                // Segmented Liquid Glass pill: Player | Lyrics | Queue
-                Row(
-                    modifier = Modifier
-                        .kresLiquidGlass(RoundedCornerShape(50), tint = palette.subtleGlassTint)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    listOf(
-                        NowPlayingTab.PLAYER to "Player",
-                        NowPlayingTab.LYRICS to "Lyrics",
-                        NowPlayingTab.QUEUE to "Queue"
-                    ).forEach { (tab, label) ->
-                        val selected = activeTab == tab
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) animAccent.copy(alpha = 0.38f) else Color.Transparent)
-                                .clickable { activeTab = tab }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            )
+            .graphicsLayer {
+                translationY = animDismissY
+                scaleX = dismissScale
+                scaleY = dismissScale
+            }
+            .pointerInput(activeTab) {
+                if (activeTab == NowPlayingTab.PLAYER) {
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            if (dismissOffsetY > 180f) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onCollapse()
+                            }
+                            dismissOffsetY = 0f
+                        },
+                        onDragCancel = { dismissOffsetY = 0f },
+                        onVerticalDrag = { _, dragAmount ->
+                            dismissOffsetY = (dismissOffsetY + dragAmount).coerceAtLeast(0f)
                         }
-                    }
-                }
-
-                // Audio Labs button
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .kresLiquidGlass(
-                            CircleShape,
-                            tint = if (AudioLabsController.eqEnabled) animAccent.copy(alpha = 0.38f) else palette.subtleGlassTint
-                        )
-                        .clickable { showAudioLabs = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Rounded.Equalizer,
-                        contentDescription = "Audio Labs",
-                        tint = if (AudioLabsController.eqEnabled) animAccent else Color.White
                     )
                 }
             }
+    ) {
+        // Song-colored ambient backdrop sampled by Kyant0 Liquid Glass controls
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(npBackdrop)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            animAccent.copy(alpha = 0.46f),
+                            animDeep.copy(alpha = 0.94f),
+                            animSecondary.copy(alpha = 0.34f),
+                            Color(0xFF090A0E)
+                        )
+                    )
+                )
+                .background(Color.Black.copy(alpha = 0.24f))
+        )
+
+        CompositionLocalProvider(LocalKresBackdrop provides npBackdrop) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                // Top Liquid Glass Chrome Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .kresLiquidGlass(CircleShape, tint = palette.subtleGlassTint, useLensBackdrop = true)
+                            .clickable(onClick = onCollapse),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)
+                    }
+
+                    // Segmented Liquid Glass pill: Player | Lyrics | Queue
+                    Row(
+                        modifier = Modifier
+                            .kresLiquidGlass(RoundedCornerShape(50), tint = palette.subtleGlassTint, useLensBackdrop = true)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf(
+                            NowPlayingTab.PLAYER to "Player",
+                            NowPlayingTab.LYRICS to "Lyrics",
+                            NowPlayingTab.QUEUE to "Queue"
+                        ).forEach { (tab, label) ->
+                            val selected = activeTab == tab
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) animAccent.copy(alpha = 0.38f) else Color.Transparent)
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        activeTab = tab
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    // Audio Labs button
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .kresLiquidGlass(
+                                CircleShape,
+                                tint = if (AudioLabsController.eqEnabled) animAccent.copy(alpha = 0.38f) else palette.subtleGlassTint,
+                                useLensBackdrop = true
+                            )
+                            .clickable { showAudioLabs = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Equalizer,
+                            contentDescription = "Audio Labs",
+                            tint = if (AudioLabsController.eqEnabled) animAccent else Color.White
+                        )
+                    }
+                }
 
             // Stream quality badge
             if (streamInfo != null) {
@@ -278,6 +340,7 @@ fun ImmersiveNowPlayingOverlay(
                 }
             }
         }
+        }
 
         if (showAudioLabs) {
             AudioLabsDialog(
@@ -323,12 +386,56 @@ private fun PlayerCorePane(
             return@Column
         }
 
+        val artHaptics = LocalHapticFeedback.current
+        var artDragX by remember { mutableFloatStateOf(0f) }
+        val animArtX by animateFloatAsState(
+            targetValue = artDragX,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+            label = "artDragX"
+        )
+        val artScale by animateFloatAsState(
+            targetValue = if (isPlaying) 1.0f else 0.94f,
+            animationSpec = spring(dampingRatio = 0.75f, stiffness = 300f),
+            label = "artPlayScale"
+        )
+
         NetworkArtwork(
             url = track.artworkUrl,
             modifier = Modifier
+                .offset { IntOffset(animArtX.roundToInt(), 0) }
+                .graphicsLayer {
+                    scaleX = artScale
+                    scaleY = artScale
+                }
                 .fillMaxWidth(0.86f)
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(24.dp))
+                .pointerInput(track.id) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            artHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onTogglePlayPause()
+                        }
+                    )
+                }
+                .pointerInput(track.id) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (artDragX < -100f) {
+                                artHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onNext()
+                            } else if (artDragX > 100f) {
+                                artHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onPrevious()
+                            }
+                            artDragX = 0f
+                        },
+                        onDragCancel = { artDragX = 0f },
+                        onHorizontalDrag = { _, dragAmount ->
+                            artDragX = (artDragX + dragAmount * 0.65f).coerceIn(-180f, 180f)
+                        }
+                    )
+                }
         )
 
         Row(
@@ -385,10 +492,18 @@ private fun PlayerCorePane(
             }
         }
 
-        // Liquid Glass transport capsule matching macOS Now Playing
+        // Liquid Glass transport capsule matching macOS Now Playing (with real Kyant0 lens refraction)
         Row(
             modifier = Modifier
-                .kresLiquidGlass(RoundedCornerShape(36.dp), tint = palette.subtleGlassTint, fillAlpha = 0.45f)
+                .kresLiquidGlass(
+                    shape = RoundedCornerShape(36.dp),
+                    tint = palette.subtleGlassTint,
+                    fillAlpha = 0.36f,
+                    blurRadius = 16.dp,
+                    refractionHeight = 12.dp,
+                    refractionAmount = 24.dp,
+                    useLensBackdrop = true
+                )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)

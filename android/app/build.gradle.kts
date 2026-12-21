@@ -85,4 +85,7 @@ dependencies {
 
     // UniFFI Kotlin runtime dependency (JNA for Android)
     implementation("net.java.dev.jna:jna:5.16.0@aar")
+
+    // Real AGSL Liquid Glass refraction & lens backdrop (Kyant0/AndroidLiquidGlass)
+    implementation("io.github.kyant0:backdrop:2.0.2")
 }

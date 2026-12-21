@@ -1,12 +1,17 @@
 package com.kresmusic.player
 
 import android.content.ComponentName
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,6 +19,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,15 +49,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,11 +68,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlin.math.roundToInt
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
@@ -98,7 +111,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        )
         authStore = YouTubeAuthStore(applicationContext)
         innerTube = InnerTubeApi(authStore)
         rustCore = RustCoreClient(applicationContext)
@@ -385,163 +401,215 @@ private fun KresMusicRoot(
         animationSpec = tween(800),
         label = "rootDeep"
     )
+    val haptics = LocalHapticFeedback.current
+    val mainBackdrop = rememberLayerBackdrop()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        activeAccent.copy(alpha = if (currentTrack != null && songReactiveBackdrop) 0.24f else 0.0f),
-                        activeDeep,
-                        KresColors.BaseBackground
-                    )
-                )
-            )
-    ) {
-        Column(
+    // Android predictive/system back gesture hierarchy
+    BackHandler(enabled = isNowPlayingExpanded || showAudioLabsDialog || showLoginDialog || openPlaylistTitle != null || selectedTab != 0) {
+        when {
+            showAudioLabsDialog -> showAudioLabsDialog = false
+            showLoginDialog -> showLoginDialog = false
+            isNowPlayingExpanded -> isNowPlayingExpanded = false
+            openPlaylistTitle != null -> openPlaylistTitle = null
+            selectedTab != 0 -> selectedTab = 0
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Layer 1: Song-reactive backdrop + scrolling tab content captured into Kyant0 Liquid Glass Backdrop
+        Box(
             modifier = Modifier
                 .fillMaxSize()
+                .layerBackdrop(mainBackdrop)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            activeAccent.copy(alpha = if (currentTrack != null && songReactiveBackdrop) 0.24f else 0.0f),
+                            activeDeep,
+                            KresColors.BaseBackground
+                        )
+                    )
+                )
                 .statusBarsPadding()
         ) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (selectedTab) {
-                    0 -> HomeFeedScreen(
-                        title = "Home",
-                        sections = homeSections,
-                        isLoading = isLoadingHome,
-                        isSignedIn = isSignedIn,
-                        currentTrackId = currentTrack?.id,
-                        accent = activeAccent,
-                        onRefresh = ::loadHome,
-                        onSignInClick = { showLoginDialog = true },
-                        onPlayTrack = ::playTrack,
-                        onOpenCard = { card ->
-                            if (card.watchVideoId != null) {
-                                playTrack(
-                                    AndroidTrack(card.watchVideoId, card.title, card.subtitle, artworkUrl = card.artworkUrl),
-                                    emptyList()
-                                )
-                            } else if (card.browseId.isNotBlank()) {
-                                selectedTab = 3
-                                openPlaylistTitle = card.title
-                                isLoadingPlaylist = true
-                                scope.launch {
-                                    openPlaylistTracks = withContext(Dispatchers.IO) { innerTube.fetchPlaylistTracks(card.browseId) }
-                                    isLoadingPlaylist = false
-                                }
-                            }
-                        }
-                    )
-
-                    1 -> HomeFeedScreen(
-                        title = "Explore",
-                        sections = exploreSections,
-                        isLoading = isLoadingExplore,
-                        isSignedIn = isSignedIn,
-                        currentTrackId = currentTrack?.id,
-                        accent = activeAccent,
-                        onRefresh = ::loadExplore,
-                        onSignInClick = { showLoginDialog = true },
-                        onPlayTrack = ::playTrack,
-                        onOpenCard = { card ->
-                            if (card.watchVideoId != null) {
-                                playTrack(
-                                    AndroidTrack(card.watchVideoId, card.title, card.subtitle, artworkUrl = card.artworkUrl),
-                                    emptyList()
-                                )
-                            } else if (card.browseId.isNotBlank()) {
-                                selectedTab = 3
-                                openPlaylistTitle = card.title
-                                isLoadingPlaylist = true
-                                scope.launch {
-                                    openPlaylistTracks = withContext(Dispatchers.IO) { innerTube.fetchPlaylistTracks(card.browseId) }
-                                    isLoadingPlaylist = false
-                                }
-                            }
-                        }
-                    )
-
-                    2 -> SearchTabScreen(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = {
-                            val q = searchQuery.trim()
-                            if (q.isEmpty()) return@SearchTabScreen
-                            isSearching = true
-                            scope.launch {
-                                searchResults = withContext(Dispatchers.IO) { innerTube.searchSongs(q) }
-                                isSearching = false
-                            }
-                        },
-                        isSearching = isSearching,
-                        results = searchResults,
-                        currentTrackId = currentTrack?.id,
-                        accent = activeAccent,
-                        onPlayTrack = ::playTrack
-                    )
-
-                    3 -> LibraryTabScreen(
-                        isSignedIn = isSignedIn,
-                        playlists = libraryPlaylists,
-                        likedTracks = likedTracks,
-                        selectedPlaylistTitle = openPlaylistTitle,
-                        selectedPlaylistTracks = openPlaylistTracks,
-                        isLoading = isLoadingLibrary || isLoadingPlaylist,
-                        currentTrackId = currentTrack?.id,
-                        accent = activeAccent,
-                        onSignInClick = { showLoginDialog = true },
-                        onOpenPlaylist = { browseId, title ->
-                            openPlaylistTitle = title
+            when (selectedTab) {
+                0 -> HomeFeedScreen(
+                    title = "Home",
+                    sections = homeSections,
+                    isLoading = isLoadingHome,
+                    isSignedIn = isSignedIn,
+                    currentTrackId = currentTrack?.id,
+                    accent = activeAccent,
+                    onRefresh = ::loadHome,
+                    onSignInClick = { showLoginDialog = true },
+                    onPlayTrack = ::playTrack,
+                    onOpenCard = { card ->
+                        if (card.watchVideoId != null) {
+                            playTrack(
+                                AndroidTrack(card.watchVideoId, card.title, card.subtitle, artworkUrl = card.artworkUrl),
+                                emptyList()
+                            )
+                        } else if (card.browseId.isNotBlank()) {
+                            selectedTab = 3
+                            openPlaylistTitle = card.title
                             isLoadingPlaylist = true
                             scope.launch {
-                                openPlaylistTracks = withContext(Dispatchers.IO) {
-                                    if (browseId == "VLLM" && likedTracks.isNotEmpty()) likedTracks
-                                    else innerTube.fetchPlaylistTracks(browseId)
-                                }
+                                openPlaylistTracks = withContext(Dispatchers.IO) { innerTube.fetchPlaylistTracks(card.browseId) }
                                 isLoadingPlaylist = false
                             }
-                        },
-                        onBackFromPlaylist = { openPlaylistTitle = null },
-                        onPlayTrack = ::playTrack
-                    )
+                        }
+                    }
+                )
 
-                    else -> ReplayAndSettingsScreen(
-                        isSignedIn = isSignedIn,
-                        rustStatus = rustCore.statusText,
-                        replaySummary = replaySummary,
-                        songReactiveBackdrop = songReactiveBackdrop,
-                        isPrivateSession = isPrivateSession,
-                        accent = activeAccent,
-                        onToggleSongReactive = { songReactiveBackdrop = it },
-                        onTogglePrivateSession = { isPrivateSession = it },
-                        onSignIn = { showLoginDialog = true },
-                        onSignOut = {
-                            authStore.clear()
-                            isSignedIn = false
-                            libraryPlaylists = emptyList()
-                            likedTracks = emptyList()
-                            likedTrackIds = emptySet()
-                            loadHome()
-                        },
-                        onOpenAudioLabs = { showAudioLabsDialog = true },
-                        onRefreshReplay = ::loadReplay
-                    )
-                }
+                1 -> HomeFeedScreen(
+                    title = "Explore",
+                    sections = exploreSections,
+                    isLoading = isLoadingExplore,
+                    isSignedIn = isSignedIn,
+                    currentTrackId = currentTrack?.id,
+                    accent = activeAccent,
+                    onRefresh = ::loadExplore,
+                    onSignInClick = { showLoginDialog = true },
+                    onPlayTrack = ::playTrack,
+                    onOpenCard = { card ->
+                        if (card.watchVideoId != null) {
+                            playTrack(
+                                AndroidTrack(card.watchVideoId, card.title, card.subtitle, artworkUrl = card.artworkUrl),
+                                emptyList()
+                            )
+                        } else if (card.browseId.isNotBlank()) {
+                            selectedTab = 3
+                            openPlaylistTitle = card.title
+                            isLoadingPlaylist = true
+                            scope.launch {
+                                openPlaylistTracks = withContext(Dispatchers.IO) { innerTube.fetchPlaylistTracks(card.browseId) }
+                                isLoadingPlaylist = false
+                            }
+                        }
+                    }
+                )
 
-                // Floating Liquid Glass Mini Player Bar (mirrors macOS FloatingGlassPlayerBar)
+                2 -> SearchTabScreen(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onSearch = {
+                        val q = searchQuery.trim()
+                        if (q.isEmpty()) return@SearchTabScreen
+                        isSearching = true
+                        scope.launch {
+                            searchResults = withContext(Dispatchers.IO) { innerTube.searchSongs(q) }
+                            isSearching = false
+                        }
+                    },
+                    isSearching = isSearching,
+                    results = searchResults,
+                    currentTrackId = currentTrack?.id,
+                    accent = activeAccent,
+                    onPlayTrack = ::playTrack
+                )
+
+                3 -> LibraryTabScreen(
+                    isSignedIn = isSignedIn,
+                    playlists = libraryPlaylists,
+                    likedTracks = likedTracks,
+                    selectedPlaylistTitle = openPlaylistTitle,
+                    selectedPlaylistTracks = openPlaylistTracks,
+                    isLoading = isLoadingLibrary || isLoadingPlaylist,
+                    currentTrackId = currentTrack?.id,
+                    accent = activeAccent,
+                    onSignInClick = { showLoginDialog = true },
+                    onOpenPlaylist = { browseId, title ->
+                        openPlaylistTitle = title
+                        isLoadingPlaylist = true
+                        scope.launch {
+                            openPlaylistTracks = withContext(Dispatchers.IO) {
+                                if (browseId == "VLLM" && likedTracks.isNotEmpty()) likedTracks
+                                else innerTube.fetchPlaylistTracks(browseId)
+                            }
+                            isLoadingPlaylist = false
+                        }
+                    },
+                    onBackFromPlaylist = { openPlaylistTitle = null },
+                    onPlayTrack = ::playTrack
+                )
+
+                else -> ReplayAndSettingsScreen(
+                    isSignedIn = isSignedIn,
+                    rustStatus = rustCore.statusText,
+                    replaySummary = replaySummary,
+                    songReactiveBackdrop = songReactiveBackdrop,
+                    isPrivateSession = isPrivateSession,
+                    accent = activeAccent,
+                    onToggleSongReactive = { songReactiveBackdrop = it },
+                    onTogglePrivateSession = { isPrivateSession = it },
+                    onSignIn = { showLoginDialog = true },
+                    onSignOut = {
+                        authStore.clear()
+                        isSignedIn = false
+                        libraryPlaylists = emptyList()
+                        likedTracks = emptyList()
+                        likedTrackIds = emptySet()
+                        loadHome()
+                    },
+                    onOpenAudioLabs = { showAudioLabsDialog = true },
+                    onRefreshReplay = ::loadReplay
+                )
+            }
+        }
+
+        // Layer 2: Floating Liquid Glass Mini Player Bar + Floating Liquid Glass Bottom Tab Capsule
+        CompositionLocalProvider(LocalKresBackdrop provides mainBackdrop) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 if (currentTrack != null) {
+                    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+                    val animatedOffsetX by animateFloatAsState(
+                        targetValue = dragOffsetX,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                        label = "miniSwipeX"
+                    )
+
                     Column(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
+                            .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
                             .kresLiquidGlass(
-                                RoundedCornerShape(22.dp),
+                                shape = RoundedCornerShape(24.dp),
                                 tint = palette.subtleGlassTint,
-                                fillAlpha = 0.72f
+                                fillAlpha = 0.44f,
+                                blurRadius = 16.dp,
+                                refractionHeight = 12.dp,
+                                refractionAmount = 24.dp,
+                                useLensBackdrop = true
                             )
-                            .clickable { isNowPlayingExpanded = true }
+                            .pointerInput(currentTrack.id) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        if (dragOffsetX < -95f) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            playNext()
+                                        } else if (dragOffsetX > 95f) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            playPrevious()
+                                        }
+                                        dragOffsetX = 0f
+                                    },
+                                    onDragCancel = { dragOffsetX = 0f },
+                                    onHorizontalDrag = { _, dragAmount ->
+                                        dragOffsetX = (dragOffsetX + dragAmount * 0.65f).coerceIn(-160f, 160f)
+                                    }
+                                )
+                            }
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isNowPlayingExpanded = true
+                            }
                     ) {
                         Row(
                             modifier = Modifier
@@ -577,6 +645,7 @@ private fun KresMusicRoot(
                                     .clip(CircleShape)
                                     .background(activeAccent)
                                     .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         val p = controller ?: return@clickable
                                         if (p.isPlaying) p.pause() else p.play()
                                     },
@@ -589,7 +658,10 @@ private fun KresMusicRoot(
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
-                            IconButton(onClick = ::playNext) {
+                            IconButton(onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                playNext()
+                            }) {
                                 Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
                             }
                         }
@@ -603,13 +675,8 @@ private fun KresMusicRoot(
                         }
                     }
                 }
-            }
 
-            // Bottom Navigation Bar matching Mac sidebar tabs
-            NavigationBar(
-                containerColor = Color(0xD90E1017),
-                modifier = Modifier.navigationBarsPadding()
-            ) {
+                // Floating Liquid Glass Bottom Tab Capsule (Kyant0/AndroidLiquidGlass lens refraction)
                 val navItems = listOf(
                     Triple(0, "Home", Icons.Rounded.Home),
                     Triple(1, "Explore", Icons.Rounded.Explore),
@@ -617,20 +684,53 @@ private fun KresMusicRoot(
                     Triple(3, "Library", Icons.Rounded.LibraryMusic),
                     Triple(4, "More", Icons.Rounded.Settings)
                 )
-                navItems.forEach { (idx, label, icon) ->
-                    NavigationBarItem(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label, fontSize = 10.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = activeAccent,
-                            selectedTextColor = activeAccent,
-                            unselectedIconColor = Color.White.copy(alpha = 0.62f),
-                            unselectedTextColor = Color.White.copy(alpha = 0.62f),
-                            indicatorColor = activeAccent.copy(alpha = 0.18f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .kresLiquidGlass(
+                            shape = RoundedCornerShape(32.dp),
+                            tint = if (currentTrack != null && songReactiveBackdrop) palette.subtleGlassTint else null,
+                            fillAlpha = 0.42f,
+                            blurRadius = 18.dp,
+                            refractionHeight = 14.dp,
+                            refractionAmount = 26.dp,
+                            useLensBackdrop = true
                         )
-                    )
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    navItems.forEach { (idx, label, icon) ->
+                        val selected = selectedTab == idx
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(if (selected) activeAccent.copy(alpha = 0.24f) else Color.Transparent)
+                                .clickable {
+                                    if (selectedTab != idx) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedTab = idx
+                                    }
+                                }
+                                .padding(vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = if (selected) activeAccent else Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Text(
+                                text = label,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) Color.White else Color.White.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
                 }
             }
         }

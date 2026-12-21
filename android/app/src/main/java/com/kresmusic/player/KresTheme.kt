@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -12,9 +13,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+
+/**
+ * Provides the active `Kyant0/AndroidLiquidGlass` [Backdrop] to descendant glass surfaces.
+ */
+val LocalKresBackdrop = compositionLocalOf<Backdrop?> { null }
 
 /**
  * Song-reactive color palette mirroring macOS `ArtworkPalette.swift` + `ArtworkMeshBackdrop.swift`.
@@ -132,15 +143,21 @@ object KresColors {
 }
 
 /**
- * Liquid Glass surface treatment matching macOS `rustGlassMaterial` (translucent fill + specular border).
+ * Real Liquid Glass surface powered by `Kyant0/AndroidLiquidGlass` (`vibrancy + blur + lens`),
+ * with a clean translucent fallback when no [Backdrop] is in scope.
  */
 @Composable
 fun Modifier.kresLiquidGlass(
     shape: Shape = RoundedCornerShape(20.dp),
     tint: Color? = null,
-    fillAlpha: Float = 0.56f,
-    borderWidth: Dp = 0.75.dp
+    fillAlpha: Float = 0.42f,
+    borderWidth: Dp = 0.75.dp,
+    blurRadius: Dp = 14.dp,
+    refractionHeight: Dp = 10.dp,
+    refractionAmount: Dp = 20.dp,
+    useLensBackdrop: Boolean = false
 ): Modifier {
+    val backdrop = LocalKresBackdrop.current
     val baseFill = Color(0xFF14161E).copy(alpha = fillAlpha)
     val specularBorder = Brush.linearGradient(
         colors = listOf(
@@ -149,9 +166,27 @@ fun Modifier.kresLiquidGlass(
             KresColors.HairlineBottom
         )
     )
-    return this
-        .clip(shape)
-        .background(baseFill, shape)
-        .then(if (tint != null) Modifier.background(tint, shape) else Modifier)
-        .border(borderWidth, specularBorder, shape)
+    return if (useLensBackdrop && backdrop != null) {
+        this
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = {
+                    vibrancy()
+                    blur(blurRadius.toPx())
+                    lens(refractionHeight.toPx(), refractionAmount.toPx())
+                },
+                onDrawSurface = {
+                    drawRect(baseFill)
+                    if (tint != null) drawRect(tint)
+                }
+            )
+            .border(borderWidth, specularBorder, shape)
+    } else {
+        this
+            .clip(shape)
+            .background(baseFill, shape)
+            .then(if (tint != null) Modifier.background(tint, shape) else Modifier)
+            .border(borderWidth, specularBorder, shape)
+    }
 }
