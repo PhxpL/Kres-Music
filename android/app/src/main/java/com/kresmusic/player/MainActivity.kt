@@ -1,22 +1,24 @@
 package com.kresmusic.player
 
 import android.content.ComponentName
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,31 +27,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -67,16 +62,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -85,45 +78,40 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-
-private val KresBgTop = Color(0xFF0B1020)
-private val KresBgBottom = Color(0xFF141C33)
-private val KresSurface = Color(0xFF1C2540)
-private val KresAccent = Color(0xFF38BDF8)
+import uniffi.kres_ffi.FfiLyricsDocument
+import uniffi.kres_ffi.FfiReplaySummary
 
 private val KresDarkScheme = darkColorScheme(
-    primary = KresAccent,
-    onPrimary = Color(0xFF06101B),
-    background = KresBgTop,
-    onBackground = Color(0xFFF8FAFC),
-    surface = KresSurface,
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF24304F),
-    onSurfaceVariant = Color(0xFF94A3B8)
-)
-
-data class AndroidTrack(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val artworkUrl: String?
+    primary = Color(0xFFFA2D48),
+    background = KresColors.BaseBackground,
+    surface = Color(0xFF14161E),
+    onBackground = Color.White,
+    onSurface = Color.White
 )
 
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var controllerState = mutableStateOf<MediaController?>(null)
+    private val controllerState = mutableStateOf<MediaController?>(null)
+    private lateinit var authStore: YouTubeAuthStore
+    private lateinit var innerTube: InnerTubeApi
+    private lateinit var rustCore: RustCoreClient
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        authStore = YouTubeAuthStore(applicationContext)
+        innerTube = InnerTubeApi(authStore)
+        rustCore = RustCoreClient(applicationContext)
+
         setContent {
             MaterialTheme(colorScheme = KresDarkScheme) {
-                Surface(modifier = Modifier.fillMaxSize(), color = KresBgTop) {
-                    KresMusicApp(controller = controllerState.value)
+                Surface(modifier = Modifier.fillMaxSize(), color = KresColors.BaseBackground) {
+                    KresMusicRoot(
+                        controller = controllerState.value,
+                        authStore = authStore,
+                        innerTube = innerTube,
+                        rustCore = rustCore
+                    )
                 }
             }
         }
@@ -149,41 +137,156 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun KresMusicApp(controller: MediaController?) {
+private fun KresMusicRoot(
+    controller: MediaController?,
+    authStore: YouTubeAuthStore,
+    innerTube: InnerTubeApi,
+    rustCore: RustCoreClient
+) {
     val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var searchQuery by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<AndroidTrack>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-    var isLoadingTrack by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    // Navigation: 0=Home, 1=Explore, 2=Search, 3=Library, 4=Replay & Settings
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var isNowPlayingExpanded by remember { mutableStateOf(false) }
+    var showLoginDialog by remember { mutableStateOf(false) }
+    var showAudioLabsDialog by remember { mutableStateOf(false) }
+
+    // Auth & Preferences
+    var isSignedIn by remember { mutableStateOf(authStore.isSignedIn()) }
+    var songReactiveBackdrop by remember { mutableStateOf(true) }
+    var isPrivateSession by remember { mutableStateOf(false) }
+
+    // Content state
+    var homeSections by remember { mutableStateOf<List<AndroidHomeSection>>(emptyList()) }
+    var isLoadingHome by remember { mutableStateOf(false) }
+    var exploreSections by remember { mutableStateOf<List<AndroidHomeSection>>(emptyList()) }
+    var isLoadingExplore by remember { mutableStateOf(false) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<AndroidTrack>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+
+    var libraryPlaylists by remember { mutableStateOf<List<AndroidPlaylistCard>>(emptyList()) }
+    var likedTracks by remember { mutableStateOf<List<AndroidTrack>>(emptyList()) }
+    var likedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isLoadingLibrary by remember { mutableStateOf(false) }
+    var openPlaylistTitle by remember { mutableStateOf<String?>(null) }
+    var openPlaylistTracks by remember { mutableStateOf<List<AndroidTrack>>(emptyList()) }
+    var isLoadingPlaylist by remember { mutableStateOf(false) }
+
+    var replaySummary by remember { mutableStateOf<FfiReplaySummary?>(null) }
+
+    // Playback state
     var queue by remember { mutableStateOf<List<AndroidTrack>>(emptyList()) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     val currentTrack = queue.getOrNull(currentIndex)
-
+    var currentStream by remember { mutableStateOf<ResolvedStream?>(null) }
+    var palette by remember { mutableStateOf(KresPalette.Default) }
     var isPlaying by remember { mutableStateOf(false) }
+    var isLoadingTrack by remember { mutableStateOf(false) }
+    var isShuffle by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(0) } // 0=off, 1=all, 2=one
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    fun playAt(index: Int, sourceQueue: List<AndroidTrack> = queue) {
-        val track = sourceQueue.getOrNull(index) ?: return
-        queue = sourceQueue
-        currentIndex = index
+    // Lyrics state (powered by shared Rust kres-ffi!)
+    var currentLyrics by remember { mutableStateOf<FfiLyricsDocument?>(null) }
+    var isLoadingLyrics by remember { mutableStateOf(false) }
+
+    fun loadHome() {
+        isLoadingHome = true
+        scope.launch {
+            homeSections = withContext(Dispatchers.IO) { innerTube.fetchHome() }
+            isLoadingHome = false
+        }
+    }
+
+    fun loadExplore() {
+        isLoadingExplore = true
+        scope.launch {
+            exploreSections = withContext(Dispatchers.IO) { innerTube.fetchExplore() }
+            isLoadingExplore = false
+        }
+    }
+
+    fun loadLibrary() {
+        if (!isSignedIn) return
+        isLoadingLibrary = true
+        scope.launch {
+            val (pls, liked) = withContext(Dispatchers.IO) {
+                innerTube.fetchLibraryPlaylists() to innerTube.fetchLikedTracks()
+            }
+            libraryPlaylists = pls
+            likedTracks = liked
+            likedTrackIds = liked.map { it.id }.toSet()
+            isLoadingLibrary = false
+        }
+    }
+
+    fun loadReplay() {
+        scope.launch {
+            replaySummary = withContext(Dispatchers.IO) { rustCore.computeReplay(30, 15) }
+        }
+    }
+
+    fun loadLyricsFor(track: AndroidTrack) {
+        currentLyrics = null
+        isLoadingLyrics = true
+        scope.launch {
+            val doc = withContext(Dispatchers.IO) {
+                rustCore.fetchLyrics(track.id, track.title, track.artist, track.album, (durationMs / 1000L).toInt().takeIf { it > 0 })
+            }
+            if (queue.getOrNull(currentIndex)?.id == track.id) {
+                currentLyrics = doc
+                isLoadingLyrics = false
+            }
+        }
+    }
+
+    fun playTrack(track: AndroidTrack, sourceQueue: List<AndroidTrack>) {
+        // Record previous track into Rust SQLite Replay stats if listened >= 30s
+        val prev = currentTrack
+        if (prev != null && positionMs >= 30_000L) {
+            val prevPos = positionMs
+            val prevCompleted = durationMs > 0 && prevPos >= (durationMs * 0.85).toLong()
+            scope.launch(Dispatchers.IO) {
+                rustCore.recordPlay(prev.id, prev.title, prev.artist, prev.album, prevPos, prevCompleted, isPrivateSession)
+            }
+        }
+
+        val targetQueue = if (sourceQueue.isNotEmpty()) sourceQueue else listOf(track)
+        val idx = targetQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        queue = targetQueue
+        currentIndex = idx
         errorMessage = null
         isLoadingTrack = true
-        selectedTab = 1
+        currentStream = null
+        positionMs = 0L
+        durationMs = 0L
 
+        loadLyricsFor(track)
+
+        // Extract song-reactive palette from album art
         scope.launch {
-            val streamUrl = withContext(Dispatchers.IO) { resolveStreamUrl(track.id) }
+            val bmp = loadArtworkBitmap(track.artworkUrl)
+            if (queue.getOrNull(currentIndex)?.id == track.id) {
+                palette = KresPalette.extract(bmp)
+            }
+        }
+
+        // Resolve stream & play via Media3 PlaybackService
+        scope.launch {
+            val resolved = withContext(Dispatchers.IO) { innerTube.resolveStream(track.id) }
             isLoadingTrack = false
-            if (streamUrl == null) {
-                errorMessage = "Could not load stream for \"${track.title}\". Try another track."
+            if (resolved == null) {
+                errorMessage = "Could not load stream for \"${track.title}\"."
                 return@launch
             }
+            currentStream = resolved
             val player = controller
             if (player == null) {
-                errorMessage = "Playback service is starting. Tap Play again in a moment."
+                errorMessage = "Playback service starting — tap Play again."
                 return@launch
             }
             val metadata = MediaMetadata.Builder()
@@ -192,13 +295,62 @@ private fun KresMusicApp(controller: MediaController?) {
                 .build()
             val item = MediaItem.Builder()
                 .setMediaId(track.id)
-                .setUri(streamUrl)
+                .setUri(resolved.url)
                 .setMediaMetadata(metadata)
                 .build()
             player.setMediaItem(item)
+            player.playbackParameters = PlaybackParameters(AudioLabsController.playbackSpeed)
             player.prepare()
             player.play()
+
+            // AutoPlay radio if queue only has 1 item
+            if (queue.size <= 1) {
+                val radio = withContext(Dispatchers.IO) { innerTube.fetchNextQueue(track.id) }
+                if (radio.isNotEmpty() && queue.getOrNull(currentIndex)?.id == track.id && queue.size <= 1) {
+                    queue = queue + radio
+                }
+            }
         }
+    }
+
+    fun playNext() {
+        if (queue.isEmpty()) return
+        if (repeatMode == 2) {
+            controller?.seekTo(0L)
+            controller?.play()
+            return
+        }
+        val nextIdx = when {
+            isShuffle && queue.size > 1 -> queue.indices.filter { it != currentIndex }.random()
+            currentIndex + 1 < queue.size -> currentIndex + 1
+            repeatMode == 1 -> 0
+            else -> return
+        }
+        playTrack(queue[nextIdx], queue)
+    }
+
+    fun playPrevious() {
+        if (positionMs > 3000L) {
+            controller?.seekTo(0L)
+            return
+        }
+        if (currentIndex > 0) {
+            playTrack(queue[currentIndex - 1], queue)
+        } else if (repeatMode == 1 && queue.isNotEmpty()) {
+            playTrack(queue.last(), queue)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadHome()
+        loadLibrary()
+        loadReplay()
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 1 && exploreSections.isEmpty()) loadExplore()
+        if (selectedTab == 3 && isSignedIn && libraryPlaylists.isEmpty()) loadLibrary()
+        if (selectedTab == 4) loadReplay()
     }
 
     LaunchedEffect(controller) {
@@ -209,8 +361,8 @@ private fun KresMusicApp(controller: MediaController?) {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && currentIndex + 1 < queue.size) {
-                    playAt(currentIndex + 1)
+                if (playbackState == Player.STATE_ENDED) {
+                    playNext()
                 }
             }
         }
@@ -219,29 +371,33 @@ private fun KresMusicApp(controller: MediaController?) {
             isPlaying = player.isPlaying
             positionMs = player.currentPosition.coerceAtLeast(0L)
             durationMs = player.duration.takeIf { it > 0 } ?: 0L
-            delay(500L)
+            delay(400L)
         }
     }
 
-    fun performSearch() {
-        val trimmed = searchQuery.trim()
-        if (trimmed.isEmpty()) return
-        isSearching = true
-        errorMessage = null
-        scope.launch {
-            val found = withContext(Dispatchers.IO) { searchYouTubeMusic(trimmed) }
-            isSearching = false
-            results = found
-            if (found.isEmpty()) {
-                errorMessage = "No songs found for \"$trimmed\"."
-            }
-        }
-    }
+    val activeAccent by animateColorAsState(
+        targetValue = if (currentTrack != null && songReactiveBackdrop) palette.accent else KresPalette.Default.accent,
+        animationSpec = tween(700),
+        label = "rootAccent"
+    )
+    val activeDeep by animateColorAsState(
+        targetValue = if (currentTrack != null && songReactiveBackdrop) palette.deepTint else KresColors.BaseBackground,
+        animationSpec = tween(800),
+        label = "rootDeep"
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(KresBgTop, KresBgBottom)))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        activeAccent.copy(alpha = if (currentTrack != null && songReactiveBackdrop) 0.24f else 0.0f),
+                        activeDeep,
+                        KresColors.BaseBackground
+                    )
+                )
+            )
     ) {
         Column(
             modifier = Modifier
@@ -249,551 +405,313 @@ private fun KresMusicApp(controller: MediaController?) {
                 .statusBarsPadding()
         ) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (selectedTab == 0) {
-                    SearchScreen(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onSearch = ::performSearch,
-                        isSearching = isSearching,
-                        results = results,
+                when (selectedTab) {
+                    0 -> HomeFeedScreen(
+                        title = "Home",
+                        sections = homeSections,
+                        isLoading = isLoadingHome,
+                        isSignedIn = isSignedIn,
                         currentTrackId = currentTrack?.id,
-                        errorMessage = errorMessage,
-                        onTrackClick = { idx -> playAt(idx, results) }
-                    )
-                } else {
-                    NowPlayingScreen(
-                        track = currentTrack,
-                        isPlaying = isPlaying,
-                        isLoading = isLoadingTrack,
-                        positionMs = positionMs,
-                        durationMs = durationMs,
-                        errorMessage = errorMessage,
-                        onTogglePlayPause = {
-                            val player = controller ?: return@NowPlayingScreen
-                            if (player.isPlaying) player.pause() else player.play()
-                        },
-                        onPrevious = {
-                            if (currentIndex > 0) playAt(currentIndex - 1)
-                        },
-                        onNext = {
-                            if (currentIndex + 1 < queue.size) playAt(currentIndex + 1)
-                        },
-                        onSeek = { targetMs ->
-                            controller?.seekTo(targetMs)
-                            positionMs = targetMs
+                        accent = activeAccent,
+                        onRefresh = ::loadHome,
+                        onSignInClick = { showLoginDialog = true },
+                        onPlayTrack = ::playTrack,
+                        onOpenCard = { card ->
+                            if (card.watchVideoId != null) {
+                                playTrack(
+                                    AndroidTrack(card.watchVideoId, card.title, card.subtitle, artworkUrl = card.artworkUrl),
+                                    emptyList()
+                                )
+                            } else if (card.browseId.isNotBlank()) {
+                                selectedTab = 3
+                                openPlaylistTitle = card.title
+                                isLoadingPlaylist = true
+                                scope.launch {
+                                    openPlaylistTracks = withContext(Dispatchers.IO) { innerTube.fetchPlaylistTracks(card.browseId) }
+                                    isLoadingPlaylist = false
+                                }
+                            }
                         }
                     )
-                }
-            }
 
-            NavigationBar(
-                containerColor = Color(0xCC0E1528),
-                modifier = Modifier.navigationBarsPadding()
-            ) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
-                    label = { Text("Search") },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = KresAccent,
-                        selectedTextColor = KresAccent,
-                        indicatorColor = KresAccent.copy(alpha = 0.16f)
+                    1 -> HomeFeedScreen(
+                        title = "Explore",
+                        sections = exploreSections,
+                        isLoading = isLoadingExplore,
+                        isSignedIn = isSignedIn,
+                        currentTrackId = currentTrack?.id,
+                        accent = activeAccent,
+                        onRefresh = ::loadExplore,
+                        onSignInClick = { showLoginDialog = true },
+                        onPlayTrack = ::playTrack,
+                        onOpenCard = { card ->
+                            if (card.watchVideoId != null) {
+                                playTrack(
+                                    AndroidTrack(card.watchVideoId, card.title, card.subtitle, artworkUrl = card.artworkUrl),
+                                    emptyList()
+                                )
+                            } else if (card.browseId.isNotBlank()) {
+                                selectedTab = 3
+                                openPlaylistTitle = card.title
+                                isLoadingPlaylist = true
+                                scope.launch {
+                                    openPlaylistTracks = withContext(Dispatchers.IO) { innerTube.fetchPlaylistTracks(card.browseId) }
+                                    isLoadingPlaylist = false
+                                }
+                            }
+                        }
                     )
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = "Now Playing") },
-                    label = { Text("Playing") },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = KresAccent,
-                        selectedTextColor = KresAccent,
-                        indicatorColor = KresAccent.copy(alpha = 0.16f)
+
+                    2 -> SearchTabScreen(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        onSearch = {
+                            val q = searchQuery.trim()
+                            if (q.isEmpty()) return@SearchTabScreen
+                            isSearching = true
+                            scope.launch {
+                                searchResults = withContext(Dispatchers.IO) { innerTube.searchSongs(q) }
+                                isSearching = false
+                            }
+                        },
+                        isSearching = isSearching,
+                        results = searchResults,
+                        currentTrackId = currentTrack?.id,
+                        accent = activeAccent,
+                        onPlayTrack = ::playTrack
                     )
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun SearchScreen(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSearch: () -> Unit,
-    isSearching: Boolean,
-    results: List<AndroidTrack>,
-    currentTrackId: String?,
-    errorMessage: String?,
-    onTrackClick: (Int) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Text(
-            text = "KresMusic",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text("Search songs, artists, albums") },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = KresSurface,
-                unfocusedContainerColor = KresSurface.copy(alpha = 0.78f),
-                focusedBorderColor = KresAccent,
-                unfocusedBorderColor = Color.White.copy(alpha = 0.12f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        if (isSearching) {
-            Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = KresAccent)
-            }
-        } else if (errorMessage != null && results.isEmpty()) {
-            Text(
-                text = errorMessage,
-                color = Color(0xFFFCA5A5),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-        } else if (results.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.4f),
-                        modifier = Modifier.size(48.dp)
+                    3 -> LibraryTabScreen(
+                        isSignedIn = isSignedIn,
+                        playlists = libraryPlaylists,
+                        likedTracks = likedTracks,
+                        selectedPlaylistTitle = openPlaylistTitle,
+                        selectedPlaylistTracks = openPlaylistTracks,
+                        isLoading = isLoadingLibrary || isLoadingPlaylist,
+                        currentTrackId = currentTrack?.id,
+                        accent = activeAccent,
+                        onSignInClick = { showLoginDialog = true },
+                        onOpenPlaylist = { browseId, title ->
+                            openPlaylistTitle = title
+                            isLoadingPlaylist = true
+                            scope.launch {
+                                openPlaylistTracks = withContext(Dispatchers.IO) {
+                                    if (browseId == "VLLM" && likedTracks.isNotEmpty()) likedTracks
+                                    else innerTube.fetchPlaylistTracks(browseId)
+                                }
+                                isLoadingPlaylist = false
+                            }
+                        },
+                        onBackFromPlaylist = { openPlaylistTitle = null },
+                        onPlayTrack = ::playTrack
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Search YouTube Music to start listening",
-                        color = Color.White.copy(alpha = 0.65f),
-                        style = MaterialTheme.typography.bodyMedium
+
+                    else -> ReplayAndSettingsScreen(
+                        isSignedIn = isSignedIn,
+                        rustStatus = rustCore.statusText,
+                        replaySummary = replaySummary,
+                        songReactiveBackdrop = songReactiveBackdrop,
+                        isPrivateSession = isPrivateSession,
+                        accent = activeAccent,
+                        onToggleSongReactive = { songReactiveBackdrop = it },
+                        onTogglePrivateSession = { isPrivateSession = it },
+                        onSignIn = { showLoginDialog = true },
+                        onSignOut = {
+                            authStore.clear()
+                            isSignedIn = false
+                            libraryPlaylists = emptyList()
+                            likedTracks = emptyList()
+                            likedTrackIds = emptySet()
+                            loadHome()
+                        },
+                        onOpenAudioLabs = { showAudioLabsDialog = true },
+                        onRefreshReplay = ::loadReplay
                     )
                 }
-            }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(results, key = { idx, item -> "${item.id}_$idx" }) { idx, track ->
-                    val isCurrent = track.id == currentTrackId
-                    Row(
+
+                // Floating Liquid Glass Mini Player Bar (mirrors macOS FloatingGlassPlayerBar)
+                if (currentTrack != null) {
+                    Column(
                         modifier = Modifier
+                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isCurrent) KresAccent.copy(alpha = 0.18f) else KresSurface.copy(alpha = 0.55f))
-                            .clickable { onTrackClick(idx) }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        NetworkArtwork(
-                            url = track.artworkUrl,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
-                                color = if (isCurrent) KresAccent else Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .kresLiquidGlass(
+                                RoundedCornerShape(22.dp),
+                                tint = palette.subtleGlassTint,
+                                fillAlpha = 0.72f
                             )
-                            Text(
-                                text = track.artist,
-                                color = Color.White.copy(alpha = 0.68f),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            .clickable { isNowPlayingExpanded = true }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            NetworkArtwork(
+                                url = currentTrack.artworkUrl,
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentTrack.title,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = currentTrack.artist,
+                                    color = KresColors.SecondaryText,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(activeAccent)
+                                    .clickable {
+                                        val p = controller ?: return@clickable
+                                        if (p.isPlaying) p.pause() else p.play()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            IconButton(onClick = ::playNext) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
+                            }
+                        }
+                        if (durationMs > 0L) {
+                            LinearProgressIndicator(
+                                progress = { (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                                color = activeAccent,
+                                trackColor = Color.White.copy(alpha = 0.14f)
                             )
                         }
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun NowPlayingScreen(
-    track: AndroidTrack?,
-    isPlaying: Boolean,
-    isLoading: Boolean,
-    positionMs: Long,
-    durationMs: Long,
-    errorMessage: String?,
-    onTogglePlayPause: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onSeek: (Long) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        if (track == null) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.35f),
-                modifier = Modifier.size(72.dp)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text("Nothing Playing", style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                "Pick a song in Search to start playing",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.65f)
-            )
-            return@Column
-        }
-
-        NetworkArtwork(
-            url = track.artworkUrl,
-            modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(24.dp))
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = track.artist,
-            style = MaterialTheme.typography.bodyLarge,
-            color = Color.White.copy(alpha = 0.72f),
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        if (errorMessage != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = errorMessage,
-                color = Color(0xFFFCA5A5),
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        val sliderMax = durationMs.coerceAtLeast(1L).toFloat()
-        Slider(
-            value = positionMs.coerceIn(0L, durationMs.coerceAtLeast(1L)).toFloat(),
-            onValueChange = { onSeek(it.toLong()) },
-            valueRange = 0f..sliderMax,
-            colors = SliderDefaults.colors(
-                thumbColor = KresAccent,
-                activeTrackColor = KresAccent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatTime(positionMs), color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelSmall)
-            Text(formatTime(durationMs), color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelSmall)
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onPrevious, modifier = Modifier.size(52.dp)) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White, modifier = Modifier.size(34.dp))
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(KresAccent)
-                    .clickable(enabled = !isLoading, onClick = onTogglePlayPause),
-                contentAlignment = Alignment.Center
+            // Bottom Navigation Bar matching Mac sidebar tabs
+            NavigationBar(
+                containerColor = Color(0xD90E1017),
+                modifier = Modifier.navigationBarsPadding()
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(color = Color(0xFF06101B), modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-                } else {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color(0xFF06101B),
-                        modifier = Modifier.size(40.dp)
+                val navItems = listOf(
+                    Triple(0, "Home", Icons.Rounded.Home),
+                    Triple(1, "Explore", Icons.Rounded.Explore),
+                    Triple(2, "Search", Icons.Rounded.Search),
+                    Triple(3, "Library", Icons.Rounded.LibraryMusic),
+                    Triple(4, "More", Icons.Rounded.Settings)
+                )
+                navItems.forEach { (idx, label, icon) ->
+                    NavigationBarItem(
+                        selected = selectedTab == idx,
+                        onClick = { selectedTab = idx },
+                        icon = { Icon(icon, contentDescription = label) },
+                        label = { Text(label, fontSize = 10.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = activeAccent,
+                            selectedTextColor = activeAccent,
+                            unselectedIconColor = Color.White.copy(alpha = 0.62f),
+                            unselectedTextColor = Color.White.copy(alpha = 0.62f),
+                            indicatorColor = activeAccent.copy(alpha = 0.18f)
+                        )
                     )
                 }
             }
-
-            IconButton(onClick = onNext, modifier = Modifier.size(52.dp)) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(34.dp))
-            }
         }
-    }
-}
 
-@Composable
-private fun NetworkArtwork(url: String?, modifier: Modifier = Modifier) {
-    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
-
-    LaunchedEffect(url) {
-        bitmap = if (url.isNullOrBlank()) null else withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 5000
-                conn.readTimeout = 5000
-                conn.inputStream.use { BitmapFactory.decodeStream(it) }
-            }.getOrNull()
-        }
-    }
-
-    Box(
-        modifier = modifier.background(KresSurface),
-        contentAlignment = Alignment.Center
-    ) {
-        val loaded = bitmap
-        if (loaded != null) {
-            Image(
-                bitmap = loaded.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+        // Full-Screen Immersive Now Playing Overlay
+        AnimatedVisibility(
+            visible = isNowPlayingExpanded,
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(240)),
+            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(200))
+        ) {
+            ImmersiveNowPlayingOverlay(
+                track = currentTrack,
+                palette = palette,
+                streamInfo = currentStream,
+                isPlaying = isPlaying,
+                isLoading = isLoadingTrack,
+                isLiked = currentTrack != null && likedTrackIds.contains(currentTrack.id),
+                isShuffle = isShuffle,
+                repeatMode = repeatMode,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                errorMessage = errorMessage,
+                lyrics = currentLyrics,
+                isLoadingLyrics = isLoadingLyrics,
+                queue = queue,
+                currentIndex = currentIndex,
+                onCollapse = { isNowPlayingExpanded = false },
+                onTogglePlayPause = {
+                    val p = controller ?: return@ImmersiveNowPlayingOverlay
+                    if (p.isPlaying) p.pause() else p.play()
+                },
+                onPrevious = ::playPrevious,
+                onNext = ::playNext,
+                onToggleLike = {
+                    val t = currentTrack ?: return@ImmersiveNowPlayingOverlay
+                    if (!isSignedIn) {
+                        showLoginDialog = true
+                        return@ImmersiveNowPlayingOverlay
+                    }
+                    val nextLiked = !likedTrackIds.contains(t.id)
+                    likedTrackIds = if (nextLiked) likedTrackIds + t.id else likedTrackIds - t.id
+                    scope.launch(Dispatchers.IO) { innerTube.setLikeStatus(t.id, nextLiked) }
+                },
+                onToggleShuffle = { isShuffle = !isShuffle },
+                onCycleRepeat = { repeatMode = (repeatMode + 1) % 3 },
+                onSeek = { targetMs ->
+                    controller?.seekTo(targetMs)
+                    positionMs = targetMs
+                },
+                onSelectQueueIndex = { idx ->
+                    queue.getOrNull(idx)?.let { playTrack(it, queue) }
+                },
+                onRefreshLyrics = { currentTrack?.let(::loadLyricsFor) },
+                onSpeedChanged = { spd ->
+                    controller?.playbackParameters = PlaybackParameters(spd)
+                }
             )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.45f),
-                modifier = Modifier.size(24.dp)
+        }
+
+        if (showLoginDialog) {
+            YouTubeLoginDialog(
+                accent = activeAccent,
+                onDismiss = { showLoginDialog = false },
+                onCookieCaptured = { cookie ->
+                    authStore.saveCookie(cookie)
+                    isSignedIn = authStore.isSignedIn()
+                    showLoginDialog = false
+                    loadHome()
+                    loadLibrary()
+                }
+            )
+        }
+
+        if (showAudioLabsDialog) {
+            AudioLabsDialog(
+                accent = activeAccent,
+                onDismiss = { showAudioLabsDialog = false },
+                onSpeedChanged = { spd ->
+                    controller?.playbackParameters = PlaybackParameters(spd)
+                }
             )
         }
     }
-}
-
-private fun formatTime(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val min = totalSec / 60L
-    val sec = totalSec % 60L
-    return "%d:%02d".format(min, sec)
-}
-
-private fun searchYouTubeMusic(query: String): List<AndroidTrack> {
-    return runCatching {
-        val body = JSONObject().apply {
-            put("context", JSONObject().apply {
-                put("client", JSONObject().apply {
-                    put("clientName", "WEB_REMIX")
-                    put("clientVersion", "1.20260707.12.00")
-                    put("hl", "en")
-                    put("gl", "US")
-                })
-            })
-            put("query", query)
-            put("params", "EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D")
-        }.toString()
-
-        val conn = URL("https://music.youtube.com/youtubei/v1/search?prettyPrint=false").openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.connectTimeout = 8000
-        conn.readTimeout = 8000
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("Origin", "https://music.youtube.com")
-        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-
-        if (conn.responseCode !in 200..299) return emptyList()
-        val raw = conn.inputStream.bufferedReader().use { it.readText() }
-        val json = JSONObject(raw)
-        val tracks = mutableListOf<AndroidTrack>()
-        collectMusicItems(json, tracks)
-        tracks.distinctBy { it.id }.take(25)
-    }.getOrDefault(emptyList())
-}
-
-private fun collectMusicItems(node: Any?, out: MutableList<AndroidTrack>) {
-    when (node) {
-        is JSONObject -> {
-            val renderer = node.optJSONObject("musicResponsiveListItemRenderer")
-            if (renderer != null) {
-                parseResponsiveTrack(renderer)?.let(out::add)
-            }
-            val keys = node.keys()
-            while (keys.hasNext()) {
-                collectMusicItems(node.opt(keys.next()), out)
-            }
-        }
-        is JSONArray -> {
-            for (i in 0 until node.length()) {
-                collectMusicItems(node.opt(i), out)
-            }
-        }
-    }
-}
-
-private fun parseResponsiveTrack(renderer: JSONObject): AndroidTrack? {
-    val videoId = renderer.optJSONObject("playlistItemData")?.optString("videoId")
-        ?.takeIf { it.isNotBlank() } ?: return null
-    val flex = renderer.optJSONArray("flexColumns") ?: return null
-    val title = flex.optJSONObject(0)
-        ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-        ?.optJSONObject("text")
-        ?.optJSONArray("runs")
-        ?.optJSONObject(0)
-        ?.optString("text")
-        ?.takeIf { it.isNotBlank() } ?: return null
-
-    val artist = flex.optJSONObject(1)
-        ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
-        ?.optJSONObject("text")
-        ?.optJSONArray("runs")
-        ?.optJSONObject(0)
-        ?.optString("text")
-        ?.takeIf { it.isNotBlank() } ?: "Unknown Artist"
-
-    val thumbs = renderer.optJSONObject("thumbnail")
-        ?.optJSONObject("musicThumbnailRenderer")
-        ?.optJSONObject("thumbnail")
-        ?.optJSONArray("thumbnails")
-    val artUrl = if (thumbs != null && thumbs.length() > 0) {
-        thumbs.optJSONObject(thumbs.length() - 1)?.optString("url")?.takeIf { it.isNotBlank() }
-    } else {
-        null
-    }
-
-    return AndroidTrack(id = videoId, title = title, artist = artist, artworkUrl = artUrl)
-}
-
-private fun resolveStreamUrl(videoId: String): String? {
-    // 1. Try IOS HLS manifest (fast, native ExoPlayer HLS support)
-    fetchPlayerStream(
-        videoId = videoId,
-        clientName = "IOS",
-        clientId = "5",
-        clientVersion = "21.26.4",
-        userAgent = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-        extra = mapOf(
-            "osName" to "iPhone",
-            "osVersion" to "18.3.2.22D82",
-            "deviceMake" to "Apple",
-            "deviceModel" to "iPhone16,2"
-        ),
-        preferHls = true
-    )?.let { return it }
-
-    // 2. Fallback to ANDROID_VR direct audio/mp4
-    return fetchPlayerStream(
-        videoId = videoId,
-        clientName = "ANDROID_VR",
-        clientId = "28",
-        clientVersion = "1.65.10",
-        userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-        extra = mapOf(
-            "osName" to "Android",
-            "osVersion" to "12L",
-            "deviceMake" to "Oculus",
-            "deviceModel" to "Quest 3",
-            "androidSdkVersion" to 32
-        ),
-        preferHls = false
-    )
-}
-
-private fun fetchPlayerStream(
-    videoId: String,
-    clientName: String,
-    clientId: String,
-    clientVersion: String,
-    userAgent: String,
-    extra: Map<String, Any>,
-    preferHls: Boolean
-): String? {
-    return runCatching {
-        val clientObj = JSONObject().apply {
-            put("clientName", clientName)
-            put("clientVersion", clientVersion)
-            put("hl", "en")
-            put("gl", "US")
-            extra.forEach { (k, v) -> put(k, v) }
-        }
-        val body = JSONObject().apply {
-            put("context", JSONObject().apply {
-                put("client", clientObj)
-                put("user", JSONObject().apply { put("lockedSafetyMode", false) })
-            })
-            put("videoId", videoId)
-            put("contentCheckOk", true)
-            put("racyCheckOk", true)
-        }.toString()
-
-        val conn = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
-        conn.connectTimeout = 8000
-        conn.readTimeout = 8000
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json")
-        conn.setRequestProperty("User-Agent", userAgent)
-        conn.setRequestProperty("X-YouTube-Client-Name", clientId)
-        conn.setRequestProperty("X-YouTube-Client-Version", clientVersion)
-        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-
-        if (conn.responseCode !in 200..299) return null
-        val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-        val streamingData = json.optJSONObject("streamingData") ?: return null
-
-        if (preferHls) {
-            streamingData.optString("hlsManifestUrl").takeIf { it.isNotBlank() }?.let { return it }
-        }
-
-        val adaptive = streamingData.optJSONArray("adaptiveFormats") ?: return null
-        var bestUrl: String? = null
-        var bestBitrate = -1
-        for (i in 0 until adaptive.length()) {
-            val fmt = adaptive.optJSONObject(i) ?: continue
-            val mime = fmt.optString("mimeType").lowercase()
-            if (!mime.contains("audio/mp4") && !mime.contains("audio/m4a")) continue
-            val url = fmt.optString("url").takeIf { it.isNotBlank() } ?: continue
-            val br = fmt.optInt("bitrate", 0)
-            if (br > bestBitrate) {
-                bestBitrate = br
-                bestUrl = url
-            }
-        }
-        bestUrl ?: streamingData.optString("hlsManifestUrl").takeIf { it.isNotBlank() }
-    }.getOrNull()
 }
