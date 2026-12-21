@@ -27,8 +27,9 @@ struct ArtworkMeshBackdrop: View {
             // Subtle dark contrast veil so white lyrics and Liquid Glass edges stay razor-sharp
             Color.black.opacity(0.24)
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.85), value: palette)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: isPlaying)
+        .drawingGroup(opaque: true)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.65), value: palette)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: isPlaying)
         .ignoresSafeArea()
     }
 }
