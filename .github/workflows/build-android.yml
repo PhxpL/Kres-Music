@@ -35,9 +35,8 @@ jobs:
         run: cargo install cargo-ndk --locked
 
       - name: Build Rust core (kres-ffi) & UniFFI Kotlin bindings
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
           chmod +x Scripts/build-android.sh
           ./Scripts/build-android.sh
 
