@@ -18,14 +18,14 @@ const PROXY_PASSWORD_SECRET_KEY: &str = "network.proxy.password";
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum KresFfiError {
-    #[error("{message}")]
-    Core { message: String },
+    #[error("{detail}")]
+    Core { detail: String },
 }
 
 impl From<CoreError> for KresFfiError {
     fn from(value: CoreError) -> Self {
         Self::Core {
-            message: value.to_string(),
+            detail: value.to_string(),
         }
     }
 }
@@ -288,7 +288,7 @@ impl KresCoreHandle {
             .enable_all()
             .build()
             .map_err(|e| KresFfiError::Core {
-                message: format!("Failed to start Tokio runtime: {e}"),
+                detail: format!("Failed to start Tokio runtime: {e}"),
             })?;
 
         Ok(Arc::new(Self {
