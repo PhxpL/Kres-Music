@@ -29,64 +29,64 @@
 
 </div>
 
-> **Beta Notice:** KresMusic is currently in **beta**. Some features are still being polished, and you may run into occasional bugs. If anything feels off or breaks, please [open an issue](https://github.com/PhxpL/KresMusic/issues) — your feedback helps make KresMusic better for everyone.
+> 🧪 **Beta Notice:** KresMusic is currently in **beta**. Some features are still being polished, and you may run into occasional bugs. If anything feels off or breaks, please [open an issue](https://github.com/PhxpL/KresMusic/issues) — your feedback helps make KresMusic better for everyone! 🙏
 
 ---
 
-## Why You'll Love It
+## ✨ Why You'll Love It
 
 Music on your Mac should feel like it belongs there. KresMusic skips the bloated web wrapper and delivers a **fast, lightweight, gorgeous YouTube Music experience** built natively for macOS.
 
-- **Feels effortless** — Instant launches, buttery-smooth animations, and a dynamic Liquid Glass interface that adapts to your album art.
-- **Word-by-word lyrics** — Sing along with beautifully timed, synced lyrics and optional translations.
-- **Studio-quality sound** — Seamless gapless playback, smooth crossfades, built-in 10-band EQ, bass boost, and spatial audio presets.
-- **Always within reach** — Floating Mini Player, menu bar controls, global shortcuts, and AirPlay 2 support.
-- **Your music, your way** — Sign in for your full library and playlists, control playback from your phone with Web Remote, track your listening stats, and share what's playing with Discord, Last.fm, or ListenBrainz.
-- **Privacy first** — Private Session mode, built-in proxy support, and listening stats that stay right on your Mac.
+- ⚡ **Feels effortless** — Instant launches, buttery-smooth animations, and a dynamic Liquid Glass interface that adapts to your album art.
+- 🎤 **Word-by-word lyrics** — Sing along with beautifully timed, synced lyrics and optional translations.
+- 🎧 **Studio-quality sound** — Seamless gapless playback, smooth crossfades, built-in 10-band EQ, bass boost, and spatial audio presets.
+- 🪟 **Always within reach** — Floating Mini Player, menu bar controls, global shortcuts, and AirPlay 2 support.
+- 📱 **Your music, your way** — Sign in for your full library and playlists, control playback from your phone with Web Remote, track your listening stats, and share what's playing with Discord, Last.fm, or ListenBrainz.
+- 🔒 **Privacy first** — Private Session mode, built-in proxy support, and listening stats that stay right on your Mac.
 
 ---
 
-## Screenshots
+## 📸 Screenshots
 
 <table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/preview.png" alt="Home view" width="100%" /><br />
-      <sub><strong>Home</strong> — Clean, fast, and song-tinted</sub>
+      <sub>🏠 <strong>Home</strong> — Clean, fast, and song-tinted</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/home-lyrics.png" alt="Lyrics drawer" width="100%" /><br />
-      <sub><strong>Lyrics</strong> — Synced right next to your music</sub>
+      <sub>🎤 <strong>Lyrics</strong> — Synced right next to your music</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/now-playing.png" alt="Now Playing" width="100%" /><br />
-      <sub><strong>Now Playing</strong> — Immersive full-screen mode</sub>
+      <sub>🎵 <strong>Now Playing</strong> — Immersive full-screen mode</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/lyrics-queue.png" alt="Queue view" width="100%" /><br />
-      <sub><strong>Up Next</strong> — Smart, effortless queue</sub>
+      <sub>🎶 <strong>Up Next</strong> — Smart, effortless queue</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## Download
+## ⬇️ Download
 
 1. Grab `KresMusic.dmg` from the [latest release](https://github.com/PhxpL/KresMusic/releases/latest).
 2. Drag **KresMusic** into your **Applications** folder.
 3. On first launch, right-click **KresMusic** and click **Open** (if macOS asks to verify it, you can also run `xattr -dr com.apple.quarantine /Applications/KresMusic.app` in Terminal).
 
-Requires **macOS 26+** on **Apple Silicon**.
+💻 Requires **macOS 26+** on **Apple Silicon**.
 
 ---
 
-## For Contributors & Tinkerers
+## 🛠️ For Contributors & Tinkerers
 
 <details>
-<summary><strong>Build from source</strong></summary>
+<summary><strong>🔨 Build from source</strong></summary>
 
 ```bash
 ./Scripts/bundle-app.sh
@@ -98,7 +98,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to help out.
 </details>
 
 <details>
-<summary><strong>Credits</strong></summary>
+<summary><strong>❤️ Credits</strong></summary>
 
 Built with inspiration and support from [BitChord](https://github.com/kushagrasinghx/BitChord), [Cider](https://github.com/ciderapp/Cider), [rust-glass](https://github.com/MasterKPG/rust-glass), [liquid-glass](https://github.com/bilalgursen/liquid-glass), [BetterLyrics](https://github.com/boidu/BetterLyrics), [lrc.red](https://lrc.red), and [LRCLIB](https://lrclib.net).
 
