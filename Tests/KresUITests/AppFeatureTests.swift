@@ -60,6 +60,22 @@ struct AppFeatureTests {
         #expect(SpatialPreset.choices(canOpenFiles: true) == SpatialPreset.allCases)
     }
 
+    @Test("The player bar settles on one layout at every width")
+    func playerBarSettles() {
+        // An upright 13-inch iPad leaves 808 points beside the sidebar. The bar used to flip between two
+        // layouts from 804 to 819, and the app never finished opening.
+        for width in 804...819 {
+            #expect(PlayerBarLayoutTier(pageWidth: CGFloat(width)) == .compact)
+        }
+        // Everywhere else the bar changes where its own width passes 430, 780 and 1080.
+        for width in 300...1600 where !(804...819).contains(width) {
+            let tier = PlayerBarLayoutTier(pageWidth: CGFloat(width))
+            let bar = CGFloat(width) - tier.sideMargin * 2
+            let expected: PlayerBarLayoutTier = bar < 430 ? .ultraCompact : bar < 780 ? .compact : bar < 1080 ? .medium : .wide
+            #expect(tier == expected)
+        }
+    }
+
     @MainActor
     @Test("The small player stays on the page when lyrics or the queue leave no room beside them")
     func pillBesidePanel() {

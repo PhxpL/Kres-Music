@@ -2,18 +2,23 @@ import RushCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum PlayerBarLayoutTier: Equatable, Sendable {
+enum PlayerBarLayoutTier: Equatable, Sendable {
     case ultraCompact
     case compact
     case medium
     case wide
 
-    init(width: CGFloat) {
-        if width < 430 {
+    var isCompact: Bool { self == .compact || self == .ultraCompact }
+    var sideMargin: CGFloat { isCompact ? 12 : 20 }
+
+    /// From the width of the page and not of the bar. The bar's margins depend on the layout, so a layout
+    /// chosen from the bar's own width could change that width and flip back and forth without end.
+    init(pageWidth: CGFloat) {
+        if pageWidth < 454 {
             self = .ultraCompact
-        } else if width < 780 {
+        } else if pageWidth < 820 {
             self = .compact
-        } else if width < 1080 {
+        } else if pageWidth < 1120 {
             self = .medium
         } else {
             self = .wide
@@ -61,8 +66,8 @@ struct FloatingGlassPlayerBar: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
-    private var isCompact: Bool { layoutTier == .compact || layoutTier == .ultraCompact }
-    private var sideMargin: CGFloat { isCompact ? 12 : 20 }
+    private var isCompact: Bool { layoutTier.isCompact }
+    private var sideMargin: CGFloat { layoutTier.sideMargin }
 
     var body: some View {
         GeometryReader { area in
@@ -94,6 +99,11 @@ struct FloatingGlassPlayerBar: View {
                     bottom: isSmall ? sidebarFooterHeight + Self.pillGap : Self.topMargin
                 ))
                 .animation(Self.shapeChange(reduceMotion: reduceMotion), value: isSmall)
+        }
+        .onGeometryChange(for: PlayerBarLayoutTier.self) { [sidebarWidth] proxy in
+            PlayerBarLayoutTier(pageWidth: proxy.size.width - sidebarWidth)
+        } action: { newTier in
+            layoutTier = newTier
         }
     }
 
@@ -197,11 +207,6 @@ struct FloatingGlassPlayerBar: View {
         }
         .padding(.horizontal, isCompact ? 14 : 20)
         .padding(.vertical, isCompact ? 10 : 12)
-        .onGeometryChange(for: PlayerBarLayoutTier.self) { proxy in
-            PlayerBarLayoutTier(width: proxy.size.width)
-        } action: { newTier in
-            layoutTier = newTier
-        }
     }
 
     private func scrubber(engine: DualDeckAudioEngine, hasTrack: Bool) -> some View {
