@@ -1,3 +1,4 @@
+#if os(macOS)
 /// Global shortcuts, the widget, desktop lyrics and the mini player.
 @MainActor
 final class MacSurfaces: AppSurfaces {
@@ -20,3 +21,4 @@ final class MacSurfaces: AppSurfaces {
         MiniPlayerWindowController.shared.toggle(appState: appState)
     }
 }
+#endif

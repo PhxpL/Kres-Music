@@ -1,4 +1,3 @@
-import AppKit
 import RushCore
 import SwiftUI
 import WebKit
@@ -457,7 +456,8 @@ private struct WebSessionCapture: Sendable {
     let dataSyncId: String?
 }
 
-private struct YouTubeLoginWebView: NSViewRepresentable {
+@MainActor
+private struct YouTubeLoginWebView {
     let reloadToken: UUID
     let captureTrigger: Int
     let onPageReadyChanged: (Bool) -> Void
@@ -479,7 +479,7 @@ private struct YouTubeLoginWebView: NSViewRepresentable {
         )
     }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeWebView(coordinator: Coordinator) -> WKWebView {
         let config = WKWebViewConfiguration()
         // Non-persistent data store isolates each sign-in so adding/re-authenticating
         // an account never logs out or overwrites previously stored Google sessions.
@@ -489,33 +489,29 @@ private struct YouTubeLoginWebView: NSViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = Self.safariMacUserAgent
-        webView.navigationDelegate = context.coordinator
-        webView.uiDelegate = context.coordinator
+        webView.navigationDelegate = coordinator
+        webView.uiDelegate = coordinator
 
-        context.coordinator.attach(to: webView, initialReloadToken: reloadToken)
+        coordinator.attach(to: webView, initialReloadToken: reloadToken)
         webView.load(URLRequest(url: Self.loginURL))
         return webView
     }
 
-    func updateNSView(_ nsView: WKWebView, context: Context) {
-        context.coordinator.onPageReadyChanged = onPageReadyChanged
-        context.coordinator.onCapture = onCapture
-        context.coordinator.onCaptureError = onCaptureError
+    func update(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.onPageReadyChanged = onPageReadyChanged
+        coordinator.onCapture = onCapture
+        coordinator.onCaptureError = onCaptureError
 
-        if context.coordinator.lastReloadToken != reloadToken {
-            context.coordinator.lastReloadToken = reloadToken
-            context.coordinator.resetCaptureState()
-            nsView.load(URLRequest(url: Self.loginURL))
+        if coordinator.lastReloadToken != reloadToken {
+            coordinator.lastReloadToken = reloadToken
+            coordinator.resetCaptureState()
+            webView.load(URLRequest(url: Self.loginURL))
         }
 
-        if context.coordinator.lastCaptureTrigger != captureTrigger {
-            context.coordinator.lastCaptureTrigger = captureTrigger
-            context.coordinator.attemptCapture(from: nsView, userInitiated: true)
+        if coordinator.lastCaptureTrigger != captureTrigger {
+            coordinator.lastCaptureTrigger = captureTrigger
+            coordinator.attemptCapture(from: webView, userInitiated: true)
         }
-    }
-
-    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
-        coordinator.detach(from: nsView)
     }
 
     @MainActor
@@ -692,3 +688,33 @@ private struct YouTubeLoginWebView: NSViewRepresentable {
         }
     }
 }
+
+#if os(macOS)
+extension YouTubeLoginWebView: NSViewRepresentable {
+    func makeNSView(context: Context) -> WKWebView {
+        makeWebView(coordinator: context.coordinator)
+    }
+
+    func updateNSView(_ nsView: WKWebView, context: Context) {
+        update(nsView, coordinator: context.coordinator)
+    }
+
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.detach(from: nsView)
+    }
+}
+#else
+extension YouTubeLoginWebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        makeWebView(coordinator: context.coordinator)
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        update(uiView, coordinator: context.coordinator)
+    }
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.detach(from: uiView)
+    }
+}
+#endif

@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import RushCore
 import SwiftUI
@@ -322,3 +323,4 @@ private struct MiniPlayerScrubberRow: View {
         }
     }
 }
+#endif

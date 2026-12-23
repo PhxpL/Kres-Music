@@ -170,7 +170,7 @@ struct LyricCard: View {
                 total + (line.text as NSString).boundingRect(
                     // Word-timed lines are spaced a little wider than plain text.
                     with: CGSize(width: width * 0.93, height: .greatestFiniteMagnitude),
-                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil
                 ).height * 1.1
             }
             return text + CGFloat(lines.count - 1) * fontSize * 0.42 <= height

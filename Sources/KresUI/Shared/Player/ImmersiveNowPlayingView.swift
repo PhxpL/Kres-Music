@@ -1,4 +1,3 @@
-import AppKit
 import RushCore
 import SwiftUI
 
@@ -263,8 +262,8 @@ struct ImmersiveNowPlayingView: View {
                 // Unified Output & Audio Labs pill (zero nested glass)
                 HStack(spacing: 4) {
                     AirPlayRoutePickerView(
-                        activeTintColor: NSColor(appState.accent),
-                        buttonTintColor: NSColor.white.withAlphaComponent(0.84)
+                        activeTint: appState.accent,
+                        buttonTint: .white.opacity(0.84)
                     )
                     .frame(width: 28, height: 28)
                     .iconHelp("AirPlay Audio Output")

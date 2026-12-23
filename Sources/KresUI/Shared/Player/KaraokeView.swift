@@ -1,4 +1,3 @@
-import AppKit
 import RushCore
 import SwiftUI
 
@@ -9,8 +8,6 @@ struct KaraokeView: View {
     @State private var activeIndex: Int?
     @State private var showsControls = true
     @State private var lastMove = Date()
-    /// Set when karaoke made the window full screen, so leaving puts it back.
-    @State private var fullScreenWindow: NSWindow?
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
 
@@ -44,17 +41,7 @@ struct KaraokeView: View {
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { showsControls = false }
         }
-        .onAppear(perform: enterFullScreen)
-        .onDisappear {
-            if let window = fullScreenWindow, window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
-        }
-    }
-
-    private func enterFullScreen() {
-        guard let window = MainWindow.current,
-              !window.styleMask.contains(.fullScreen) else { return }
-        fullScreenWindow = window
-        window.toggleFullScreen(nil)
+        .fillsScreenWhileShown()
     }
 
     @ViewBuilder

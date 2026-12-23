@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import KresShared
 import RushCore
@@ -80,3 +81,4 @@ final class PlayerCommands {
         }
     }
 }
+#endif

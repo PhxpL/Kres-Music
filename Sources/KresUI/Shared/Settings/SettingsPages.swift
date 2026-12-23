@@ -1,4 +1,3 @@
-import AppKit
 import CoreImage.CIFilterBuiltins
 import KresCoreBindings
 import RushCore
@@ -51,7 +50,7 @@ struct AccountSettings: View {
             SettingsRow("Import from Apple Music or Spotify", subtitle: "Paste a link and get the same songs as a YouTube Music playlist") {
                 Button("Import…") {
                     appState.showImportSheet = true
-                    MainWindow.show()
+                    AppWindow.show()
                 }
             }
         }
@@ -61,7 +60,7 @@ struct AccountSettings: View {
 
     private func signIn() {
         appState.showLoginSheet = true
-        MainWindow.show()
+        AppWindow.show()
     }
 
     private func channelRow(_ channel: YouTubeChannel, in account: YouTubeAccountInfo) -> some View {
@@ -374,7 +373,7 @@ struct PlaybackSettings: View {
             SettingsRow("Audio Labs", subtitle: "Equalizer, bass, spatial sound, speed and sleep timer") {
                 Button("Open…") {
                     appState.showAudioLabsSheet = true
-                    MainWindow.show()
+                    AppWindow.show()
                 }
             }
         }
@@ -463,20 +462,6 @@ struct PrivacySettings: View {
                 }
             } message: {
                 Text("Replay starts again from zero. This cannot be undone.")
-            }
-        }
-    }
-}
-
-// MARK: - Shortcuts
-
-struct ShortcutSettings: View {
-    var body: some View {
-        SettingsGroup("These work in every app") {
-            ForEach(GlobalShortcutAction.allCases) { action in
-                SettingsRow(action.label) {
-                    ShortcutRecorderButton(action: action)
-                }
             }
         }
     }

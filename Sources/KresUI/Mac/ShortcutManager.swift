@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Carbon
 import Foundation
@@ -310,3 +311,18 @@ struct ShortcutRecorderButton: View {
         }
     }
 }
+
+// MARK: - Settings page
+
+struct ShortcutSettings: View {
+    var body: some View {
+        SettingsGroup("These work in every app") {
+            ForEach(GlobalShortcutAction.allCases) { action in
+                SettingsRow(action.label) {
+                    ShortcutRecorderButton(action: action)
+                }
+            }
+        }
+    }
+}
+#endif

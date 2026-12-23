@@ -1,4 +1,3 @@
-import AppKit
 import KresCoreBindings
 import SwiftUI
 
@@ -254,12 +253,7 @@ struct LocalLibraryView: View {
     }
 
     private func pickAndScanFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = String(localized: "Add Folder…")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = FilePanel.openFolder(prompt: String(localized: "Add Folder…")) else { return }
 
         isScanning = true
         statusMessage = String(localized: "Scanning \(url.lastPathComponent)…")

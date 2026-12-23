@@ -141,9 +141,11 @@ struct LyricShareSheet: View {
         } else {
             HStack(spacing: 8) {
                 CardButtons(name: fileName) { [card] in CardExport.image(of: card) }
-                Button("Save Clip…", systemImage: "film", action: saveClip)
-                    .disabled(clip == nil)
-                    .help(clip == nil ? "These lyrics have no timing, so they can only be a card" : "A silent video for TikTok, Reels or Shorts. Add the song there.")
+                if FilePanel.isAvailable {
+                    Button("Save Clip…", systemImage: "film", action: saveClip)
+                        .disabled(clip == nil)
+                        .help(clip == nil ? "These lyrics have no timing, so they can only be a card" : "A silent video for TikTok, Reels or Shorts. Add the song there.")
+                }
                 if let message {
                     Text(message)
                         .font(.system(size: 11))
@@ -167,7 +169,7 @@ struct LyricShareSheet: View {
             do {
                 try await CardExport.writeClip(to: url, card: card, clip: clip) { clipProgress = $0 }
                 message = "Saved without sound. Add the song where you post it."
-                NSWorkspace.shared.activateFileViewerSelecting([url])
+                FilePanel.reveal(url)
             } catch is CancellationError {
                 message = nil
             } catch {

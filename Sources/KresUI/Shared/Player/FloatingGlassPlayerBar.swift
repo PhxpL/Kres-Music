@@ -1,4 +1,3 @@
-import AppKit
 import RushCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -399,8 +398,8 @@ struct FloatingGlassPlayerBar: View {
         HStack(spacing: 6) {
             if showExtraIcons {
                 AirPlayRoutePickerView(
-                    activeTintColor: NSColor(appState.accent),
-                    buttonTintColor: NSColor.white.withAlphaComponent(0.80)
+                    activeTint: appState.accent,
+                    buttonTint: .white.opacity(0.80)
                 )
                 .frame(width: 28, height: 28)
                 .iconHelp("AirPlay Audio Output")

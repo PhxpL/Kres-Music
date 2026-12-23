@@ -1,4 +1,3 @@
-import AppKit
 import RushCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -301,11 +300,7 @@ struct AudioLabsSheet: View {
     }
 
     private func pickCustomIR() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.wav]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        if panel.runModal() == .OK, let url = panel.url {
+        if let url = FilePanel.openFile(type: .wav) {
             appState.engine.dspSettings.customIRPath = url.path
             appState.engine.dspSettings.isSpatialEnabled = true
             appState.engine.dspSettings.spatialPreset = .customIR

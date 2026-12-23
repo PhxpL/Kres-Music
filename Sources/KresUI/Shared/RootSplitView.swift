@@ -3,7 +3,7 @@ import SwiftUI
 
 struct RootSplitView: View {
     @Environment(AppState.self) private var appState
-    @Environment(\.openSettings) private var openSettings
+    @Environment(\.showAppSettings) private var showAppSettings
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @AppStorage("kres.sidebar.playlistsExpanded") private var isPlaylistsExpanded: Bool = true
@@ -60,40 +60,33 @@ struct RootSplitView: View {
                         }
                     }
             }
-            .toolbar(coversWholeWindow ? .hidden : .visible, for: .windowToolbar)
-            // In full screen a hidden toolbar still leaves a grey strip, unless it has no background
-            // and waits for the pointer.
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .windowToolbarFullScreenVisibility(coversWholeWindow ? .onHover : .visible)
-            .toolbar {
-                ToolbarItemGroup(placement: .navigation) {
-                    Button {
-                        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                            userToggledSidebar = true
-                            isSidebarExpanded = !showExpanded
-                        }
-                        RushHaptics.alignment()
-                    } label: {
-                        Image(systemName: "sidebar.left")
+            .mainWindowChrome(isHidden: coversWholeWindow) {
+                Button {
+                    withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+                        userToggledSidebar = true
+                        isSidebarExpanded = !showExpanded
                     }
-                    .iconHelp(showExpanded ? "Collapse Sidebar" : "Expand Sidebar")
-
-                    Button {
-                        appState.goBack()
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                    .disabled(!appState.canGoBack)
-                    .iconHelp("Back")
-
-                    Button {
-                        appState.goForward()
-                    } label: {
-                        Image(systemName: "chevron.right")
-                    }
-                    .disabled(!appState.canGoForward)
-                    .iconHelp("Forward")
+                    RushHaptics.alignment()
+                } label: {
+                    Image(systemName: "sidebar.left")
                 }
+                .iconHelp(showExpanded ? "Collapse Sidebar" : "Expand Sidebar")
+
+                Button {
+                    appState.goBack()
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .disabled(!appState.canGoBack)
+                .iconHelp("Back")
+
+                Button {
+                    appState.goForward()
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .disabled(!appState.canGoForward)
+                .iconHelp("Forward")
             }
 
             if appState.isNowPlayingExpanded {
@@ -424,7 +417,7 @@ struct RootSplitView: View {
             .accountList(isPresented: accountListBinding)
 
             Button {
-                openSettings()
+                showAppSettings()
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14, weight: .semibold))
@@ -577,7 +570,7 @@ struct RootSplitView: View {
             RushHairline(vertical: true)
                 .frame(height: 22)
 
-            Button { openSettings() } label: {
+            Button { showAppSettings() } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.86))

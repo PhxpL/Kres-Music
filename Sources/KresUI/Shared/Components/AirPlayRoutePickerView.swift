@@ -1,40 +1,60 @@
 import AVKit
 import SwiftUI
 
-struct AirPlayRoutePickerView: NSViewRepresentable {
-    var activeTintColor: NSColor = .systemPink
-    var buttonTintColor: NSColor = NSColor.white.withAlphaComponent(0.82)
+@MainActor
+struct AirPlayRoutePickerView {
+    let activeTint: Color
+    let buttonTint: Color
 
     final class Coordinator {
-        var lastActiveTint: NSColor?
-        var lastButtonTint: NSColor?
+        var lastActiveTint: Color?
+        var lastButtonTint: Color?
     }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
+}
 
+#if os(macOS)
+extension AirPlayRoutePickerView: NSViewRepresentable {
     func makeNSView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
         picker.isRoutePickerButtonBordered = false
-        picker.setRoutePickerButtonColor(buttonTintColor, for: .normal)
         picker.setRoutePickerButtonColor(.white, for: .normalHighlighted)
-        picker.setRoutePickerButtonColor(activeTintColor, for: .active)
-        picker.setRoutePickerButtonColor(activeTintColor, for: .activeHighlighted)
-        context.coordinator.lastActiveTint = activeTintColor
-        context.coordinator.lastButtonTint = buttonTintColor
+        updateNSView(picker, context: context)
         return picker
     }
 
     func updateNSView(_ nsView: AVRoutePickerView, context: Context) {
-        if context.coordinator.lastButtonTint != buttonTintColor {
-            nsView.setRoutePickerButtonColor(buttonTintColor, for: .normal)
-            context.coordinator.lastButtonTint = buttonTintColor
+        if context.coordinator.lastButtonTint != buttonTint {
+            nsView.setRoutePickerButtonColor(NSColor(buttonTint), for: .normal)
+            context.coordinator.lastButtonTint = buttonTint
         }
-        if context.coordinator.lastActiveTint != activeTintColor {
-            nsView.setRoutePickerButtonColor(activeTintColor, for: .active)
-            nsView.setRoutePickerButtonColor(activeTintColor, for: .activeHighlighted)
-            context.coordinator.lastActiveTint = activeTintColor
+        if context.coordinator.lastActiveTint != activeTint {
+            nsView.setRoutePickerButtonColor(NSColor(activeTint), for: .active)
+            nsView.setRoutePickerButtonColor(NSColor(activeTint), for: .activeHighlighted)
+            context.coordinator.lastActiveTint = activeTint
         }
     }
 }
+#else
+extension AirPlayRoutePickerView: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        updateUIView(picker, context: context)
+        return picker
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
+        if context.coordinator.lastButtonTint != buttonTint {
+            uiView.tintColor = UIColor(buttonTint)
+            context.coordinator.lastButtonTint = buttonTint
+        }
+        if context.coordinator.lastActiveTint != activeTint {
+            uiView.activeTintColor = UIColor(activeTint)
+            context.coordinator.lastActiveTint = activeTint
+        }
+    }
+}
+#endif

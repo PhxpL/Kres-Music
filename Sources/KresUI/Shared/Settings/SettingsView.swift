@@ -161,7 +161,7 @@ struct SettingsView: View {
             .focusable()
             .focused($isSidebarFocused)
             .focusEffectDisabled()
-            .onMoveCommand(perform: move)
+            .arrowKeyMoves(move)
 
             if pages.isEmpty {
                 Text("No Results")
@@ -207,13 +207,9 @@ struct SettingsView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func move(_ direction: MoveCommandDirection) {
-        guard let index = pages.firstIndex(of: page) else { return }
-        switch direction {
-        case .up where index > 0: page = pages[index - 1]
-        case .down where index < pages.count - 1: page = pages[index + 1]
-        default: break
-        }
+    private func move(by step: Int) {
+        guard let index = pages.firstIndex(of: page), pages.indices.contains(index + step) else { return }
+        page = pages[index + step]
     }
 
     @ViewBuilder

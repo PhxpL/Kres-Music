@@ -1,110 +1,4 @@
-import AppKit
 import SwiftUI
-
-/// Configures the host `NSWindow` for true macOS semi-transparent behind-window vibrancy.
-struct TranslucentWindowConfigurator: NSViewRepresentable {
-    let isTranslucent: Bool
-
-    func makeNSView(context: Context) -> NSView {
-        let view = ConfiguratorView()
-        view.isTranslucent = isTranslucent
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        guard let view = nsView as? ConfiguratorView else { return }
-        view.isTranslucent = isTranslucent
-        view.applyWindowStyle()
-    }
-
-    private final class ConfiguratorView: NSView {
-        var isTranslucent: Bool = true
-        private var lastAppliedTranslucent: Bool?
-        private var doubleClickMonitor: Any?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            lastAppliedTranslucent = nil
-            applyWindowStyle()
-            installTitlebarDoubleClickMonitor()
-        }
-
-        isolated deinit {
-            if let monitor = doubleClickMonitor {
-                NSEvent.removeMonitor(monitor)
-            }
-        }
-
-        private func installTitlebarDoubleClickMonitor() {
-            guard doubleClickMonitor == nil else { return }
-            doubleClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-                guard let self,
-                      event.clickCount == 2,
-                      let window = self.window,
-                      event.window === window,
-                      !window.styleMask.contains(.fullScreen),
-                      event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else {
-                    return event
-                }
-
-                let topBandHeight: CGFloat = 52
-                let yFromTop = window.frame.height - event.locationInWindow.y
-                guard yFromTop >= 0 && yFromTop <= topBandHeight else {
-                    return event
-                }
-
-                // Skip interactive toolbar/window buttons so double-clicking a button never zooms the window.
-                if let hitView = window.contentView?.superview?.hitTest(event.locationInWindow),
-                   hitView is NSButton || hitView is NSSegmentedControl || hitView is NSTextField || hitView is NSSlider {
-                    return event
-                }
-
-                window.zoom(nil)
-                return nil
-            }
-        }
-
-        func applyWindowStyle() {
-            guard let window else { return }
-            guard lastAppliedTranslucent != isTranslucent else { return }
-            lastAppliedTranslucent = isTranslucent
-            if isTranslucent {
-                window.isOpaque = false
-                window.backgroundColor = .clear
-            } else {
-                window.isOpaque = true
-                window.backgroundColor = NSColor(RushTheme.baseBackground)
-            }
-        }
-    }
-}
-
-/// Real GPU-accelerated macOS behind-window vibrancy (`NSVisualEffectView`).
-struct NativeBehindWindowBlur: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .hudWindow
-    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = .active
-        view.isEmphasized = true
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        if nsView.material != material {
-            nsView.material = material
-        }
-        if nsView.blendingMode != blendingMode {
-            nsView.blendingMode = blendingMode
-        }
-        if nsView.state != .active {
-            nsView.state = .active
-        }
-    }
-}
 
 /// Semi-transparent main window backdrop that stays translucent while smoothly
 /// shifting its ambient color wash to match the currently playing song's artwork palette.
@@ -118,7 +12,7 @@ struct SongReactiveTranslucentBackdrop: View {
 
     var body: some View {
         let hasTrack = appState.engine.currentTrack != nil
-        let useTranslucent = appState.translucentWindowEnabled && !reduceTransparency
+        let useTranslucent = appState.translucentWindowEnabled && !reduceTransparency && AppFeature.seeThroughWindow.isAvailable()
         // Higher backdropTransparency => more see-through (lighter veil); lower => deeper tint
         let seeThrough = min(max(appState.backdropTransparency, 0.15), 0.85)
         let darkVeilOpacity = 0.72 - (seeThrough * 0.48) // 0.65 down to ~0.31
@@ -127,13 +21,9 @@ struct SongReactiveTranslucentBackdrop: View {
             : 0.0
 
         ZStack {
-            TranslucentWindowConfigurator(isTranslucent: useTranslucent)
-                .frame(width: 0, height: 0)
+            WindowBackdrop(isTranslucent: useTranslucent)
 
             if useTranslucent {
-                NativeBehindWindowBlur(material: .hudWindow, blendingMode: .behindWindow)
-                    .ignoresSafeArea()
-
                 // Soft dark readability veil so text stays legible over bright wallpapers
                 Color.black.opacity(darkVeilOpacity)
                     .ignoresSafeArea()

@@ -1,4 +1,3 @@
-import AppKit
 import CoreTransferable
 import RushCore
 import SwiftUI
@@ -22,10 +21,7 @@ enum CardExport {
 
     /// Asks where to save. Nil when the person cancels.
     static func askWhere(name: String, type: UTType) -> URL? {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [type]
-        panel.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        return panel.runModal() == .OK ? panel.url : nil
+        FilePanel.save(name: name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-"), type: type)
     }
 
     /// Draws the chosen lines as they are sung. There is no sound in it: people add the song
@@ -100,13 +96,15 @@ struct CardButtons: View {
                 CardExport.copy(image)
                 didCopy = true
             }
-            Button("Save Image…", systemImage: "square.and.arrow.down") {
-                guard let url = CardExport.askWhere(name: name, type: .png),
-                      let data = render().flatMap(CardExport.png) else { return }
-                do {
-                    try data.write(to: url, options: .atomic)
-                } catch {
-                    NSAlert(error: error).runModal()
+            if FilePanel.isAvailable {
+                Button("Save Image…", systemImage: "square.and.arrow.down") {
+                    guard let url = CardExport.askWhere(name: name, type: .png),
+                          let data = render().flatMap(CardExport.png) else { return }
+                    do {
+                        try data.write(to: url, options: .atomic)
+                    } catch {
+                        FilePanel.show(error)
+                    }
                 }
             }
             ShareLink(item: SharedCard(name: name, render: render), preview: SharePreview(name)) {

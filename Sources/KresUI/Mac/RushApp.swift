@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import RushCore
 import SwiftUI
@@ -19,6 +20,7 @@ public struct RushApp: App {
                 .environment(appState)
                 .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                 .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+                .appSettingsAccess()
                 .frame(minWidth: 540, minHeight: 480)
                 .preferredColorScheme(.dark)
         }
@@ -261,3 +263,4 @@ private struct MenuBarControllerView: View {
         .tint(appState.accent)
     }
 }
+#endif
