@@ -24,4 +24,11 @@ struct FoldingMenuTests {
         #expect(TouchMenuPages.folded.first == .home)
         #expect(Set(TouchMenuPages.folded).isDisjoint(with: TouchMenuPages.corner))
     }
+
+    @Test("While the page is scrolled down, Explore is tucked into Search, and Search stays")
+    func tucksAway() {
+        #expect(TouchMenuPages.isTuckedAway(.explore, isScrolledDown: true))
+        #expect(!TouchMenuPages.isTuckedAway(.explore, isScrolledDown: false))
+        #expect(!TouchMenuPages.isTuckedAway(.search, isScrolledDown: true))
+    }
 }
