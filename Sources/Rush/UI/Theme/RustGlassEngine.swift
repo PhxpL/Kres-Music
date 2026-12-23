@@ -415,7 +415,7 @@ enum RustGlassInnerShape: Equatable {
 struct RustGlassInnerButton<Label: View>: View {
     let kind: RustGlassInnerKind
     var shape: RustGlassInnerShape
-    var helpText: String?
+    var helpText: LocalizedStringKey?
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -428,7 +428,7 @@ struct RustGlassInnerButton<Label: View>: View {
     init(
         kind: RustGlassInnerKind = .subtle,
         shape: RustGlassInnerShape = .circle,
-        help: String? = nil,
+        help: LocalizedStringKey? = nil,
         action: @escaping () -> Void,
         @ViewBuilder label: @escaping () -> Label
     ) {
@@ -458,7 +458,7 @@ struct RustGlassInnerButton<Label: View>: View {
         }
 
         if let helpText {
-            btn.help(helpText)
+            btn.iconHelp(helpText)
         } else {
             btn
         }
@@ -478,7 +478,7 @@ private struct RustGlassInnerButtonStyle: ButtonStyle {
 
         configuration.label
             .background {
-                surfaceBackground(pressed: pressed)
+                RustGlassInnerSurface(kind: kind, shapeStyle: shapeStyle, isHovered: isHovered, isPressed: pressed)
             }
             .scaleEffect(scale)
             .animation(
@@ -486,30 +486,38 @@ private struct RustGlassInnerButtonStyle: ButtonStyle {
                 value: pressed
             )
     }
+}
+
+/// The fill and rim behind every button that sits on a page or a glass panel.
+struct RustGlassInnerSurface: View {
+    let kind: RustGlassInnerKind
+    let shapeStyle: RustGlassInnerShape
+    let isHovered: Bool
+    let isPressed: Bool
 
     @ViewBuilder
-    private func surfaceBackground(pressed: Bool) -> some View {
+    var body: some View {
         let hoverLift = isHovered ? 0.06 : 0.0
-        let pressLift = pressed ? 0.11 : 0.0
+        let pressLift = isPressed ? 0.11 : 0.0
 
         switch kind {
         case .subtle:
             let alpha = hoverLift + pressLift
-            shapedFill(Color.white.opacity(alpha * 1.4), rimOpacity: pressed ? 0.26 : (isHovered ? 0.14 : 0.0))
+            shapedFill(Color.white.opacity(alpha * 1.4), rimOpacity: isPressed ? 0.26 : (isHovered ? 0.14 : 0.0))
 
         case .filled:
             // `Surface::fill_color` (0.13 white in dark mode) + `0.05 * hover + 0.08 * press` (`button.rs:210`)
             let alpha = 0.12 + hoverLift + pressLift
-            shapedFill(Color.white.opacity(alpha), rimOpacity: pressed ? 0.34 : 0.18)
+            shapedFill(Color.white.opacity(alpha), rimOpacity: isPressed ? 0.34 : 0.18)
 
         case .prominent(let accent):
             ZStack {
-                shapedFill(accent.opacity(pressed ? 0.96 : (isHovered ? 0.90 : 0.85)), rimOpacity: 0.42)
+                shapedFill(accent.opacity(isPressed ? 0.96 : (isHovered ? 0.90 : 0.85)), rimOpacity: 0.42)
                 if hoverLift + pressLift > 0 {
                     shapedFill(Color.white.opacity(hoverLift + pressLift), rimOpacity: 0)
                 }
             }
-            .shadow(color: accent.opacity(0.32), radius: pressed ? 12 : 8, y: pressed ? 4 : 3)
+            .shadow(color: accent.opacity(0.32), radius: isPressed ? 12 : 8, y: isPressed ? 4 : 3)
         }
     }
 
@@ -680,6 +688,8 @@ struct RustGlassDropletSlider: View {
             )
         }
         .frame(height: controlHeight)
+        // Drags are measured from the left edge, so the slider fills from there in every language.
+        .environment(\.layoutDirection, .leftToRight)
         .animation(
             isHeld ? RustGlassTuning.lensLift(reduceMotion: reduceMotion) : RustGlassTuning.lensSettle(reduceMotion: reduceMotion),
             value: isHeld
@@ -727,5 +737,13 @@ struct RustGlassDropletSlider: View {
                 }
                 .shadow(color: .black.opacity(0.24), radius: 5 * scale, y: 2 * scale)
         }
+    }
+}
+
+extension View {
+    /// The tooltip of a button that is only an icon, which is also what VoiceOver reads.
+    /// Without it, VoiceOver reads the symbol's own name, such as "bubble".
+    func iconHelp(_ text: LocalizedStringKey) -> some View {
+        help(text).accessibilityLabel(text)
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import RushCore
+import SwiftUI
 
 enum SidebarDestination: Hashable {
     case home
@@ -31,6 +32,11 @@ enum LibrarySortMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// What the end of Home shows: more rows coming, a problem, or nothing left.
+enum HomeMoreState {
+    case ready, failed, finished
+}
+
 struct ArtistPageData: Sendable, Hashable {
     let summary: PlaylistSummary
     let detail: PlaylistDetail
@@ -45,7 +51,15 @@ final class AppState {
     let engine = DualDeckAudioEngine.shared
 
     // Navigation & Chrome
-    var selectedDestination: SidebarDestination = .home
+    var selectedDestination: SidebarDestination = .home {
+        didSet {
+            if selectedDestination != oldValue { showFullPlayerBar(at: 0) }
+        }
+    }
+    /// The player bar is a slim pill at the side while the page scrolls down.
+    private(set) var isPlayerBarSmall = false
+    @ObservationIgnored private var playerBarRule = ScrollShrinkRule()
+    @ObservationIgnored private var pagePosition = 0.0
     var navigationHistory: [SidebarDestination] = []
     var navigationForwardHistory: [SidebarDestination] = []
     var isNowPlayingExpanded: Bool = false
@@ -54,6 +68,7 @@ final class AppState {
     var showAccountSwitcher: Bool = false
     var showLoginSheet: Bool = false
     var showAudioLabsSheet: Bool = false
+    var showImportSheet: Bool = false
     var showTrackInfoSheet: Bool = false
     var trackInfoTarget: Track?
     var isMiniPlayerVisible: Bool = false
@@ -63,9 +78,16 @@ final class AppState {
 
     var palette: ArtworkPalette = .default
 
+    /// The one accent for buttons, switches and selections: the song's colour while one plays,
+    /// unless Settings keeps the app from following it.
+    var accent: Color { followsSongColor ? palette.accent : RushTheme.playingAccent }
+    var onAccent: Color { followsSongColor ? palette.onAccent : .white }
+    var followsSongColor: Bool { songReactiveBackdropEnabled && engine.currentTrack != nil }
+
     // Browse Data
     var homeSections: [HomeSection] = []
     var isLoadingHome: Bool = false
+    private(set) var homeMoreState = HomeMoreState.ready
     var exploreSections: [HomeSection] = []
     var isLoadingExplore: Bool = false
     var recentsAsList: Bool {
@@ -122,6 +144,23 @@ final class AppState {
         }
     }
 
+    /// The song and line being turned into a card, while that sheet is open.
+    var lyricShare: LyricShareRequest?
+    var isDesktopLyricsVisible: Bool {
+        didSet {
+            UserDefaults.standard.set(isDesktopLyricsVisible, forKey: "rush.desktopLyrics")
+            DesktopLyricsWindow.shared.update(appState: self)
+        }
+    }
+    /// Lets clicks through to whatever is under the desktop lyrics.
+    var desktopLyricsIgnoreClicks: Bool {
+        didSet {
+            UserDefaults.standard.set(desktopLyricsIgnoreClicks, forKey: "rush.desktopLyricsIgnoreClicks")
+            DesktopLyricsWindow.shared.update(appState: self)
+        }
+    }
+    private(set) var isKaraokeActive = false
+
     // Appearance & Liquid Glass Optical Tuning (`rust-glass` Theme::glass_tint, default 0.35)
     var glassTintLevel: Double {
         didSet { UserDefaults.standard.set(glassTintLevel, forKey: "rush.glassTintLevel") }
@@ -147,6 +186,24 @@ final class AppState {
         didSet {
             syncIntegrations()
             pushRemoteState()
+            WidgetPublisher.shared.update(from: self)
+            reloadLyricsIfPrivacyChanged(from: oldValue && hidesLyricsLookups)
+        }
+    }
+    /// In a Private Session, keeps the title and artist from the lyrics sites too.
+    var hidesLyricsLookups: Bool {
+        didSet {
+            UserDefaults.standard.set(hidesLyricsLookups, forKey: "rush.hidesLyricsLookups")
+            reloadLyricsIfPrivacyChanged(from: isPrivateSession && oldValue)
+        }
+    }
+    private var asksLyricsSites: Bool { !(isPrivateSession && hidesLyricsLookups) }
+
+    var availableUpdate: AppRelease?
+    var checksForUpdates: Bool {
+        didSet {
+            UserDefaults.standard.set(checksForUpdates, forKey: "rush.checksForUpdates")
+            scheduleUpdateChecks()
         }
     }
     var trackNotificationsEnabled: Bool {
@@ -176,10 +233,13 @@ final class AppState {
         didSet {
             UserDefaults.standard.set(remotePairingToken, forKey: "rush.remoteToken")
             let tok = remotePairingToken
-            Task { await RemoteControlServer.shared.updateToken(tok) }
+            Task { await RemoteControlServer.shared.updatePIN(tok) }
         }
     }
     var remoteLANIP: String?
+    private(set) var pairedPhones: [PairedPhone] = []
+    /// The one-time code in the QR picture, while Settings shows it.
+    private(set) var pairingCode: String?
 
     // Integrations Settings
     var discordEnabled: Bool {
@@ -241,8 +301,11 @@ final class AppState {
     }
 
     private var searchTask: Task<Void, Never>?
+    private var updateTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
     private var paletteTask: Task<Void, Never>?
+    private var homeFeed: HomeFeed?
+    private var homeMoreTask: Task<Void, Never>?
     private var collectionTask: Task<Void, Never>?
     private var artistTask: Task<Void, Never>?
     private var sleepTimerTask: Task<Void, Never>?
@@ -312,16 +375,19 @@ final class AppState {
         }
     }
 
-    var remoteWebURLString: String {
-        var comps = URLComponents()
-        comps.scheme = "http"
-        comps.host = remoteServerAllowLAN ? (remoteLANIP ?? "127.0.0.1") : "127.0.0.1"
-        comps.port = 26369
-        comps.path = "/"
-        if remoteServerAllowLAN {
-            comps.queryItems = [URLQueryItem(name: "token", value: remotePairingToken)]
-        }
-        return comps.string ?? ""
+    /// 26369 unless `defaults write` set another one, for a Mac where that port is taken.
+    private static let remotePort = UInt16(exactly: UserDefaults.standard.integer(forKey: "rush.remotePort"))
+        .flatMap { $0 == 0 ? nil : $0 } ?? 26369
+
+    /// The remote's address, without any secret in it.
+    var remoteAddress: String {
+        "http://\(remoteServerAllowLAN ? (remoteLANIP ?? "127.0.0.1") : "127.0.0.1"):\(Self.remotePort)"
+    }
+
+    /// What the QR picture holds. The code sits behind the #, which browsers never send along.
+    var pairingLink: String? {
+        guard remoteServerAllowLAN, remoteLANIP != nil, let pairingCode else { return nil }
+        return "\(remoteAddress)/#pair=\(pairingCode)"
     }
 
     init() {
@@ -340,6 +406,11 @@ final class AppState {
         self.reduceTransparencyOverride = UserDefaults.standard.bool(forKey: "rush.reduceTransparency")
         self.reduceMotionOverride = UserDefaults.standard.bool(forKey: "rush.reduceMotion")
 
+        self.isDesktopLyricsVisible = UserDefaults.standard.bool(forKey: "rush.desktopLyrics")
+        self.desktopLyricsIgnoreClicks = UserDefaults.standard.bool(forKey: "rush.desktopLyricsIgnoreClicks")
+        self.hidesLyricsLookups = UserDefaults.standard.bool(forKey: "rush.hidesLyricsLookups")
+        self.checksForUpdates = UserDefaults.standard.object(forKey: "rush.checksForUpdates") as? Bool ?? true
+
         self.trackNotificationsEnabled = UserDefaults.standard.bool(forKey: "rush.trackNotifications")
         self.showMenuBarExtra = UserDefaults.standard.object(forKey: "rush.showMenuBarExtra") as? Bool ?? true
         self.remoteServerEnabled = UserDefaults.standard.bool(forKey: "rush.remoteEnabled")
@@ -351,6 +422,8 @@ final class AppState {
             UserDefaults.standard.set(pairingToken, forKey: "rush.remoteToken")
         }
         self.remotePairingToken = pairingToken
+        self.pairedPhones = UserDefaults.standard.data(forKey: "rush.pairedPhones")
+            .flatMap { try? JSONDecoder().decode([PairedPhone].self, from: $0) } ?? []
 
         self.discordEnabled = UserDefaults.standard.bool(forKey: "rush.discordEnabled")
         self.discordAppId = UserDefaults.standard.string(forKey: "rush.discordAppId") ?? DiscordIPCClient.defaultApplicationId
@@ -411,34 +484,52 @@ final class AppState {
         remotePairingToken = RemoteControlServer.generateToken()
     }
 
+    /// Keeps a fresh pairing code until the task is cancelled, which happens when Settings closes.
+    func offerPairingCodes() async {
+        while !Task.isCancelled {
+            pairingCode = await RemoteControlServer.shared.offerPairingCode()
+            // Replaced a little early, so the picture on screen always works.
+            try? await Task.sleep(for: .seconds(RemotePairing.codeLifetime - 10))
+        }
+        pairingCode = nil
+        await RemoteControlServer.shared.withdrawPairingCode()
+    }
+
+    func removePhone(_ phone: PairedPhone) {
+        Task { await RemoteControlServer.shared.removePhone(phone.id) }
+    }
+
+    private func phonesChanged(_ phones: [PairedPhone]) async {
+        let wasPaired = phones.count > pairedPhones.count
+        pairedPhones = phones
+        UserDefaults.standard.set(try? JSONEncoder().encode(phones), forKey: "rush.pairedPhones")
+        // The code on screen was just used up.
+        if wasPaired, pairingCode != nil {
+            pairingCode = await RemoteControlServer.shared.offerPairingCode()
+        }
+    }
+
     func syncRemoteServer() {
         let cfg = RemoteControlConfig(
             isEnabled: remoteServerEnabled,
             allowLAN: remoteServerAllowLAN,
-            port: 26369,
-            pairingToken: remotePairingToken
+            port: Self.remotePort
         )
+        let pin = remotePairingToken
         Task { [weak self] in
             let htmlData = await Task.detached(priority: .utility) {
-                Self.loadBundledWebRemoteHTML()
+                RemotePage.load()
             }.value
             let lanIP = await RemoteControlServer.shared.localLANIPAddress()
             self?.remoteLANIP = lanIP
+            await RemoteControlServer.shared.setPairing(pin: pin, phones: self?.pairedPhones ?? []) { [weak self] phones in
+                await self?.phonesChanged(phones)
+            }
             await RemoteControlServer.shared.configure(config: cfg, webRemoteHTML: htmlData) { [weak self] cmd in
                 await MainActor.run { self?.handleRemoteCommand(cmd) }
             }
             self?.pushRemoteState(includeQueueAndLyrics: true)
         }
-    }
-
-    private nonisolated static func loadBundledWebRemoteHTML() -> Data? {
-        if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "WebRemote"),
-           let data = try? Data(contentsOf: url) {
-            return data
-        }
-        let devPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("WebRemote/index.html")
-        return try? Data(contentsOf: devPath)
     }
 
     private func handleRemoteCommand(_ command: RemoteCommand) {
@@ -475,7 +566,7 @@ final class AppState {
         }
         let snap = RemotePlaybackSnapshot(
             trackId: track?.id,
-            title: track?.title ?? "Not Playing",
+            title: track?.title ?? String(localized: "Not Playing"),
             artist: track?.artistDisplay ?? "KresMusic",
             album: track?.album?.name,
             artworkURL: track?.highResArtworkURL?.absoluteString,
@@ -550,19 +641,28 @@ final class AppState {
 
     func bootstrap() async {
         ShortcutManager.shared.registerHandlers(appState: self)
+        PlayerCommands.shared.listen(appState: self)
+        DesktopLyricsWindow.shared.update(appState: self)
+        WidgetPublisher.shared.update(from: self)
+        scheduleUpdateChecks()
         syncRemoteServer()
+        Task { await refreshDiscordStatus() }
         await syncAuthSnapshot()
+
+        // Home starts at once with the saved session. Checking that session takes two requests, and the
+        // answer matters to Home only when the saved one had gone stale.
+        async let home: Void = loadHome()
         if isSignedIn {
             if let refreshed = try? await YouTubeAuthManager.shared.refreshSession() {
                 accountInfo = refreshed
             }
             await syncAuthSnapshot()
+            async let library: Void = loadUserLibrary()
+            await home
+            if homeSections.isEmpty { await loadHome() }
+            await library
         }
-        await refreshDiscordStatus()
-        await loadHome()
-        if isSignedIn {
-            await loadUserLibrary()
-        }
+        await home
     }
 
     func syncAuthSnapshot() async {
@@ -618,7 +718,7 @@ final class AppState {
             throw NSError(
                 domain: "KresMusicAuth",
                 code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Paste a valid YouTube Music Cookie header (must contain SAPISID or __Secure-3PAPISID)."]
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Cookie validation failed.")]
             )
         }
         let cleanAuthUser = authUser.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -729,6 +829,21 @@ final class AppState {
     }
 
     // MARK: - Navigation
+
+    func pageScrolled(to position: Double, furthest: Double) {
+        pagePosition = position
+        let small = playerBarRule.scrolled(to: position, furthest: furthest)
+        if small != isPlayerBarSmall { isPlayerBarSmall = small }
+    }
+
+    func showFullPlayerBar() {
+        showFullPlayerBar(at: pagePosition)
+    }
+
+    private func showFullPlayerBar(at position: Double) {
+        playerBarRule.reset(at: position)
+        if isPlayerBarSmall { isPlayerBarSmall = false }
+    }
 
     func navigate(to destination: SidebarDestination, recordHistory: Bool = true) {
         if recordHistory && destination != selectedDestination {
@@ -870,11 +985,49 @@ final class AppState {
         if !force && (!homeSections.isEmpty || isLoadingHome) { return }
         isLoadingHome = true
         defer { isLoadingHome = false }
-        if let sections = try? await InnerTubeClient.shared.home() {
-            homeSections = sections
-            let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
-            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
+        let feed = HomeFeed(favorites: await songsToStartMixes())
+        guard let sections = try? await feed.start() else { return }
+        homeFeed = feed
+        homeMoreTask?.cancel()
+        homeMoreTask = nil
+        homeMoreState = .ready
+        homeSections = sections
+        await prefetchCovers(of: sections)
+    }
+
+    /// Adds the next rows to Home. Safe to call often; the view does so near the end of the page.
+    func loadMoreHome() {
+        guard let feed = homeFeed, homeMoreTask == nil, homeMoreState != .finished else { return }
+        homeMoreState = .ready
+        homeMoreTask = Task {
+            do {
+                let rows = try await feed.more()
+                guard !Task.isCancelled else { return }
+                homeMoreTask = nil
+                homeSections += rows
+                if rows.isEmpty { homeMoreState = .finished }
+                await prefetchCovers(of: rows)
+            } catch {
+                guard !Task.isCancelled else { return }
+                homeMoreTask = nil
+                homeMoreState = .failed
+            }
         }
+    }
+
+    /// Liked songs and the ones played most, in a new order each time. A Private Session uses neither.
+    private func songsToStartMixes() async -> [Track] {
+        guard !isPrivateSession else { return [] }
+        let played = await RustCoreBridge.shared.computeReplayAsync(days: 30)?.topTracks ?? []
+        let mostPlayed = played.filter { $0.key.count == 11 }.map {
+            Track(id: $0.key, title: $0.label, artists: $0.subtitle.map { [ArtistRef(name: $0)] } ?? [])
+        }
+        return Array((mostPlayed + (likedPlaylist?.tracks.prefix(60) ?? [])).shuffled().prefix(30))
+    }
+
+    private func prefetchCovers(of sections: [HomeSection]) async {
+        let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
+        await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
     }
 
     func loadExplore(force: Bool = false) async {
@@ -1098,7 +1251,7 @@ final class AppState {
         // Set before the task starts so "No Lyrics" never flashes between songs.
         isLoadingLyrics = true
         lyricsTask = Task {
-            let doc = await LyricsRepository.shared.fetchLyrics(for: track)
+            let doc = await LyricsRepository.shared.fetchLyrics(for: track, asksLyricsSites: asksLyricsSites)
             // A cancelled load was replaced; the replacement owns the flag.
             guard !Task.isCancelled else { return }
             isLoadingLyrics = false
@@ -1107,6 +1260,82 @@ final class AppState {
                 pushRemoteState(includeQueueAndLyrics: true)
             }
         }
+    }
+
+    private func reloadLyricsIfPrivacyChanged(from wasHidden: Bool) {
+        // Going back to normal brings the better lyrics; what is already shown needs no hiding.
+        if wasHidden && asksLyricsSites { refreshLyrics() }
+    }
+
+    func shareLyrics(line: Int?) {
+        guard let track = engine.currentTrack, let doc = currentLyrics,
+              let start = ((line ?? 0)..<max(line ?? 0, doc.lines.count)).first(where: { LyricSnippet.canPick($0, in: doc) })
+                ?? doc.lines.indices.first(where: { LyricSnippet.canPick($0, in: doc) }),
+              let snippet = LyricSnippet(line: start, in: doc) else { return }
+        lyricShare = LyricShareRequest(track: track, document: doc, snippet: snippet, palette: palette)
+    }
+
+    // MARK: - Karaoke
+
+    func startKaraoke() {
+        guard !isKaraokeActive else { return }
+        isKaraokeActive = true
+        DesktopLyricsWindow.shared.update(appState: self)
+        engine.dspSettings.reducesVocals = true
+    }
+
+    func stopKaraoke() {
+        guard isKaraokeActive else { return }
+        isKaraokeActive = false
+        DesktopLyricsWindow.shared.update(appState: self)
+        engine.dspSettings.reducesVocals = false
+    }
+
+    // MARK: - Listening history
+
+    /// False when the history could not be deleted.
+    func clearListeningHistory() async -> Bool {
+        // The song playing now would otherwise be written right after.
+        playTrackingAccumulatedMs = 0
+        playTrackingLastTick = engine.isPlaying ? Date() : nil
+        let isCleared = await RustCoreBridge.shared.clearHistoryAsync()
+        rustLibraryRefreshToken &+= 1
+        return isCleared
+    }
+
+    // MARK: - Updates
+
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+
+    /// Looks once at launch and then daily, for people who never quit the app.
+    private func scheduleUpdateChecks() {
+        updateTask?.cancel()
+        guard checksForUpdates else {
+            availableUpdate = nil
+            return
+        }
+        updateTask = Task { [weak self] in
+            while !Task.isCancelled {
+                if let release = try? await UpdateChecker().newerRelease(than: Self.version),
+                   release.version != UserDefaults.standard.string(forKey: "rush.dismissedUpdate") {
+                    self?.availableUpdate = release
+                }
+                try? await Task.sleep(for: .seconds(24 * 60 * 60))
+            }
+        }
+    }
+
+    /// The person asked, so an update they dismissed is shown again.
+    func checkForUpdatesNow() async throws -> AppRelease? {
+        availableUpdate = try await UpdateChecker().newerRelease(than: Self.version)
+        return availableUpdate
+    }
+
+    func dismissUpdate() {
+        UserDefaults.standard.set(availableUpdate?.version, forKey: "rush.dismissedUpdate")
+        availableUpdate = nil
     }
 
     func refreshDiscordStatus() async {
@@ -1195,6 +1424,7 @@ final class AppState {
     }
 
     private func handlePlaybackStateChanged(track: Track?, isPlaying: Bool, position: TimeInterval, duration: TimeInterval) {
+        WidgetPublisher.shared.update(from: self)
         pushRemoteState(includeQueueAndLyrics: false)
 
         if let track, playTrackingTrack?.id == track.id {

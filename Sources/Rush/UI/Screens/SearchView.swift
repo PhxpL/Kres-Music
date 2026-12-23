@@ -19,7 +19,7 @@ struct SearchView: View {
     }
 
     private var activeThemeAccent: Color {
-        hasSongColor ? appState.palette.accent : RushTheme.playingAccent
+        appState.accent
     }
 
     var body: some View {
@@ -97,7 +97,7 @@ struct SearchView: View {
                                                 appState.performImmediateSearch()
                                             }
                                         } label: {
-                                            Text(filter.rawValue)
+                                            Text(LocalizedStringKey(filter.rawValue))
                                                 .font(.system(size: 12, weight: selected ? .semibold : .medium))
                                                 .foregroundStyle(selected ? .white : .white.opacity(0.84))
                                                 .padding(.horizontal, 14)
@@ -107,7 +107,7 @@ struct SearchView: View {
                                                         Capsule()
                                                             .fill(
                                                                 hasSongColor
-                                                                    ? appState.palette.accent.opacity(0.85)
+                                                                    ? appState.accent.opacity(0.85)
                                                                     : Color.white.opacity(0.22)
                                                             )
                                                             .overlay {
@@ -120,7 +120,7 @@ struct SearchView: View {
                                                     hasSongColor ? .regular : .clear,
                                                     in: Capsule(),
                                                     tint: selected
-                                                        ? (hasSongColor ? appState.palette.accent.opacity(0.28) : Color.white.opacity(0.10))
+                                                        ? (hasSongColor ? appState.accent.opacity(0.28) : Color.white.opacity(0.10))
                                                         : (hasSongColor ? appState.palette.subtleGlassTint : nil),
                                                     interactive: false,
                                                     reduceTransparency: reduceTransparency,
@@ -173,20 +173,20 @@ struct SearchView: View {
         let primaryAlpha = (emphasized ? 0.20 : 0.13) * glassIntensity
         let secondaryAlpha = (emphasized ? 0.13 : 0.08) * glassIntensity
         let glassTint: Color = hasSongColor
-            ? appState.palette.accent.opacity(min(0.32, primaryAlpha))
+            ? appState.accent.opacity(min(0.32, primaryAlpha))
             : Color.white.opacity(emphasized ? 0.11 : 0.07)
 
         if reduceTransparency {
             shape
                 .fill(
                     hasSongColor
-                        ? appState.palette.accent.opacity(emphasized ? 0.22 : 0.15)
+                        ? appState.accent.opacity(emphasized ? 0.22 : 0.15)
                         : Color.white.opacity(emphasized ? 0.13 : 0.08)
                 )
                 .overlay {
                     shape.strokeBorder(
                         hasSongColor
-                            ? appState.palette.accent.opacity(emphasized ? 0.40 : 0.26)
+                            ? appState.accent.opacity(emphasized ? 0.40 : 0.26)
                             : Color.white.opacity(0.20),
                         lineWidth: 0.75
                     )
@@ -197,7 +197,7 @@ struct SearchView: View {
                     shape.fill(
                         LinearGradient(
                             colors: [
-                                appState.palette.accent.opacity(min(0.24, primaryAlpha * 0.85)),
+                                appState.accent.opacity(min(0.24, primaryAlpha * 0.85)),
                                 appState.palette.secondaryAccent.opacity(min(0.16, secondaryAlpha * 0.85))
                             ],
                             startPoint: .topLeading,
@@ -220,7 +220,7 @@ struct SearchView: View {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            (hasSongColor ? appState.palette.accent : Color.white).opacity(emphasized ? 0.34 : 0.20),
+                            (hasSongColor ? appState.accent : Color.white).opacity(emphasized ? 0.34 : 0.20),
                             Color.white.opacity(emphasized ? 0.16 : 0.10),
                             (hasSongColor ? appState.palette.secondaryAccent : Color.white).opacity(emphasized ? 0.22 : 0.12)
                         ],
@@ -351,7 +351,7 @@ struct SearchView: View {
                         .frame(width: 24, height: 24)
                 }
                 .buttonStyle(RushPressStyle())
-                .help("Fill search field")
+                .iconHelp("Fill search field")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -448,7 +448,7 @@ struct SearchView: View {
                     RustGlassInnerButton(
                         kind: .filled,
                         shape: .rounded(11),
-                        help: "Add to Play Next"
+                        help: "Play Next"
                     ) {
                         appState.engine.playNext(track)
                     } label: {
@@ -500,7 +500,7 @@ private struct SearchArtistCarousel: View {
                                     .lineLimit(1)
                                     .frame(width: 136)
 
-                                Text(artist.subtitle ?? "Artist")
+                                Text(artist.subtitle ?? String(localized: "Artist"))
                                     .font(RushTheme.cardSubtitle)
                                     .foregroundStyle(RushTheme.secondaryText)
                                     .lineLimit(1)
@@ -518,7 +518,7 @@ private struct SearchArtistCarousel: View {
 }
 
 private struct SearchSummaryCarousel: View {
-    let title: String
+    let title: LocalizedStringKey
     let items: [PlaylistSummary]
     @Environment(AppState.self) private var appState
 

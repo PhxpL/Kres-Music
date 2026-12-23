@@ -22,8 +22,18 @@ private enum PlayerBarLayoutTier: Equatable, Sendable {
     }
 }
 
+/// The player bar. While the page scrolls down it becomes a slim pill in the top corner: one piece of
+/// glass that changes shape, with the cover travelling along and the controls fading over.
 struct FloatingGlassPlayerBar: View {
+    static let topMargin: CGFloat = 8
+
+    static func shapeChange(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.86)
+    }
+
     let namespace: Namespace.ID
+    /// Height of the full bar, so the window can keep room for it.
+    @Binding var barHeight: CGFloat
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
@@ -34,86 +44,142 @@ struct FloatingGlassPlayerBar: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
+    private var isCompact: Bool { layoutTier == .compact || layoutTier == .ultraCompact }
+    private var sideMargin: CGFloat { isCompact ? 12 : 20 }
+
     var body: some View {
+        GeometryReader { area in
+            let isSmall = appState.isPlayerBarSmall
+            let fullWidth = max(0, area.size.width - sideMargin * 2)
+            let size = isSmall ? PlayerPill.size : CGSize(width: fullWidth, height: barHeight)
+            // Beside the lyrics or queue panel, not on top of it.
+            let panelWidth = isSmall && appState.sidePanel != nil ? RushTheme.sidePanelWidth + 16 : 0
+
+            surface(isSmall: isSmall, fullWidth: fullWidth, size: size)
+                // Player controls keep their order in right-to-left languages too, as in Apple Music.
+                .environment(\.layoutDirection, .leftToRight)
+                .padding(.trailing, sideMargin + panelWidth)
+                .padding(.top, Self.topMargin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .animation(Self.shapeChange(reduceMotion: reduceMotion), value: isSmall)
+        }
+    }
+
+    private func surface(isSmall: Bool, fullWidth: CGFloat, size: CGSize) -> some View {
         let engine = appState.engine
         let hasTrack = engine.currentTrack != nil
-        let barShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
-        let isCompact = layoutTier == .compact || layoutTier == .ultraCompact
+        return GlassEffectContainer(spacing: isCompact ? 10 : 14) {
+            Color.black.opacity(0.001)
+                .frame(width: size.width, height: size.height)
+                .contentShape(shape)
+                // Stops clicks from reaching the page. A click beside the pill's buttons opens the full bar.
+                .onTapGesture { appState.showFullPlayerBar() }
+                // Laid out at full width all along, so nothing inside moves while the glass changes shape.
+                .overlay(alignment: .topTrailing) {
+                    fullBar(engine: engine, hasTrack: hasTrack)
+                        .frame(width: fullWidth)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+                        .modifier(PlayerBarFade(isShown: !isSmall, reduceMotion: reduceMotion))
+                }
+                // Kept at the edge where the pill ends up, so its buttons do not slide in with the glass.
+                .overlay(alignment: .topTrailing) {
+                    PlayerPill()
+                        .frame(width: PlayerPill.size.width, height: PlayerPill.size.height)
+                        .modifier(PlayerBarFade(isShown: isSmall, reduceMotion: reduceMotion))
+                }
+                .overlay(alignment: .topLeading) {
+                    cover(track: engine.currentTrack, isSmall: isSmall)
+                }
+                .clipShape(shape)
+                .rustGlassMaterial(
+                    hasTrack ? .regular : .clear,
+                    in: shape,
+                    tint: hasTrack ? appState.palette.subtleGlassTint : nil,
+                    interactive: false,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: true
+                )
+                .animation(reduceMotion ? .easeOut(duration: 0.18) : .easeInOut(duration: 0.65), value: appState.palette)
+                .trackpadSwipeSkip(
+                    enabled: hasTrack && !isSmall,
+                    reduceMotion: reduceMotion,
+                    onNext: { engine.next() },
+                    onPrevious: { engine.previous() }
+                )
+                .glassEffectID("playerSurface", in: namespace)
+        }
+    }
+
+    /// The cover belongs to both shapes. The buttons under it take the clicks.
+    private func cover(track: Track?, isSmall: Bool) -> some View {
+        let side = isSmall ? PlayerPill.coverSize : barCoverSize
+        let shape = RoundedRectangle(cornerRadius: isSmall ? side / 2 : 10, style: .circular)
+        return ArtworkImage(url: track?.mediumArtworkURL, cornerRadius: 0, targetSize: 54)
+            .frame(width: side, height: side)
+            .clipShape(shape)
+            .rushHairlineBorder(shape, color: RushTheme.strongHairline)
+            .shadow(color: .black.opacity(0.30), radius: 7, y: 3)
+            .background {
+                PlayerPillProgressRing(engine: appState.engine, accent: appState.accent)
+                    .padding(-4)
+                    .modifier(PlayerBarFade(isShown: isSmall, reduceMotion: reduceMotion))
+            }
+            .padding(.leading, isSmall ? PlayerPill.coverInset : (isCompact ? 14 : 20))
+            .padding(.top, isSmall ? PlayerPill.coverInset : (isCompact ? 10 : max(0, (barHeight - side) / 2)))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var barCoverSize: CGFloat { isCompact ? 44 : 54 }
+
+    private func fullBar(engine: DualDeckAudioEngine, hasTrack: Bool) -> some View {
         let isUltraCompact = layoutTier == .ultraCompact
         let isMedium = layoutTier == .medium
 
-        GlassEffectContainer(spacing: isCompact ? 10 : 14) {
-            Group {
-                if isCompact {
-                    VStack(spacing: 10) {
-                        HStack(spacing: isUltraCompact ? 6 : 10) {
-                            trackInfoCluster(engine: engine, hasTrack: hasTrack, isCompact: true, showLike: !isUltraCompact)
-                            Spacer(minLength: 4)
-                            transportCluster(engine: engine, hasTrack: hasTrack, showSecondary: false)
-                            compactUtilityCluster(hasTrack: hasTrack, showSidePanelButtons: !isUltraCompact)
-                        }
-                        PlayerBarScrubberCluster(
-                            engine: engine,
-                            hasTrack: hasTrack,
-                            accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
-                            reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                            reduceMotionOverride: appState.reduceMotionOverride
-                        )
+        return Group {
+            if isCompact {
+                VStack(spacing: 10) {
+                    HStack(spacing: isUltraCompact ? 6 : 10) {
+                        trackInfoCluster(engine: engine, hasTrack: hasTrack, isCompact: true)
+                        Spacer(minLength: 4)
+                        transportCluster(engine: engine, hasTrack: hasTrack, showSecondary: false)
+                        compactUtilityCluster(track: engine.currentTrack, showSidePanelButtons: !isUltraCompact)
                     }
-                } else {
-                    HStack(spacing: isMedium ? 12 : 18) {
-                        trackInfoCluster(engine: engine, hasTrack: hasTrack, isCompact: false, showLike: true)
-                        transportCluster(engine: engine, hasTrack: hasTrack, showSecondary: !isMedium)
-                        PlayerBarScrubberCluster(
-                            engine: engine,
-                            hasTrack: hasTrack,
-                            accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
-                            reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                            reduceMotionOverride: appState.reduceMotionOverride
-                        )
-                        wideUtilityCluster(engine: engine, hasTrack: hasTrack, showVolumeSlider: !isMedium, showExtraIcons: !isMedium)
-                    }
+                    scrubber(engine: engine, hasTrack: hasTrack)
+                }
+            } else {
+                HStack(spacing: isMedium ? 12 : 18) {
+                    trackInfoCluster(engine: engine, hasTrack: hasTrack, isCompact: false)
+                    transportCluster(engine: engine, hasTrack: hasTrack, showSecondary: !isMedium)
+                    scrubber(engine: engine, hasTrack: hasTrack)
+                    wideUtilityCluster(engine: engine, hasTrack: hasTrack, showVolumeSlider: !isMedium, showExtraIcons: !isMedium)
                 }
             }
-            .padding(.horizontal, isCompact ? 14 : 20)
-            .padding(.vertical, isCompact ? 10 : 12)
-            .background {
-                barShape
-                    .fill(Color.black.opacity(0.001))
-                    .contentShape(barShape)
-                    .onTapGesture {}
-            }
-            .contentShape(barShape)
-            .rustGlassMaterial(
-                hasTrack ? .regular : .clear,
-                in: barShape,
-                tint: hasTrack ? appState.palette.subtleGlassTint : nil,
-                interactive: false,
-                reduceTransparency: reduceTransparency,
-                castsShadow: true
-            )
-            .animation(reduceMotion ? .easeOut(duration: 0.18) : .easeInOut(duration: 0.65), value: appState.palette)
-            .trackpadSwipeSkip(
-                enabled: hasTrack,
-                reduceMotion: reduceMotion,
-                onNext: { engine.next() },
-                onPrevious: { engine.previous() }
-            )
-            .glassEffectID("playerSurface", in: namespace)
         }
+        .padding(.horizontal, isCompact ? 14 : 20)
+        .padding(.vertical, isCompact ? 10 : 12)
         .onGeometryChange(for: PlayerBarLayoutTier.self) { proxy in
             PlayerBarLayoutTier(width: proxy.size.width)
         } action: { newTier in
             layoutTier = newTier
         }
-        .padding(.horizontal, isCompact ? 12 : 20)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
+    }
+
+    private func scrubber(engine: DualDeckAudioEngine, hasTrack: Bool) -> some View {
+        PlayerBarScrubberCluster(
+            engine: engine,
+            hasTrack: hasTrack,
+            accent: hasTrack ? appState.accent : .white.opacity(0.75),
+            reduceTransparencyOverride: appState.reduceTransparencyOverride,
+            reduceMotionOverride: appState.reduceMotionOverride
+        )
     }
 
     @ViewBuilder
-    private func trackInfoCluster(engine: DualDeckAudioEngine, hasTrack: Bool, isCompact: Bool, showLike: Bool) -> some View {
+    private func trackInfoCluster(engine: DualDeckAudioEngine, hasTrack: Bool, isCompact: Bool) -> some View {
         HStack(spacing: isCompact ? 8 : 10) {
             Button {
                 guard hasTrack else { return }
@@ -122,14 +188,13 @@ struct FloatingGlassPlayerBar: View {
                 }
             } label: {
                 HStack(spacing: isCompact ? 10 : 14) {
-                    ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 10, targetSize: 54)
-                        .frame(width: isCompact ? 44 : 54, height: isCompact ? 44 : 54)
-                        .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous), color: RushTheme.strongHairline)
-                        .shadow(color: .black.opacity(0.30), radius: 7, y: 3)
+                    // The travelling cover is drawn over this spot.
+                    Color.clear
+                        .frame(width: barCoverSize, height: barCoverSize)
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(engine.currentTrack?.title ?? "Not Playing")
+                            Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
                                 .font(.system(size: isCompact ? 13 : 15, weight: .bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
@@ -137,10 +202,10 @@ struct FloatingGlassPlayerBar: View {
                                 Image(systemName: "eye.slash.fill")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.78))
-                                    .help("Private Session Active (Discord & Scrobbling paused)")
+                                    .help("Private Session Active")
                             }
                         }
-                        Text(engine.currentTrack?.artistDisplay ?? "Select a track to start KresMusic")
+                        Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? String(localized: "Select a track to start KresMusic"))
                             .font(.system(size: isCompact ? 11.5 : 13, weight: .medium))
                             .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(1)
@@ -154,39 +219,40 @@ struct FloatingGlassPlayerBar: View {
             }
             .buttonStyle(RushPressStyle(pressedScale: 0.985))
 
-            if let track = engine.currentTrack, showLike {
-                let liked = appState.isTrackLiked(track.id)
-                RustGlassInnerButton(
-                    kind: liked ? .filled : .subtle,
-                    shape: .circle,
-                    help: liked ? "Unlike Song" : "Like Song"
-                ) {
-                    appState.toggleLike(track: track)
+            if let track = engine.currentTrack, !isCompact {
+                likeButton(track: track)
+
+                Menu {
+                    TrackContextMenu(track: track, queue: engine.queue)
                 } label: {
-                    Image(systemName: liked ? "heart.fill" : "heart")
+                    Image(systemName: "ellipsis")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.78))
+                        .foregroundStyle(.white.opacity(0.78))
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
                 }
-
-                if !isCompact {
-                    Menu {
-                        TrackContextMenu(track: track, queue: engine.queue)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.78))
-                            .frame(width: 32, height: 32)
-                            .contentShape(Circle())
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .frame(width: 32, height: 32)
-                    .help("More Track Options (Cmd+I for Info)")
-                    .accessibilityLabel("More Track Options")
-                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: 32, height: 32)
+                .iconHelp("More Options")
             }
+        }
+    }
+
+    private func likeButton(track: Track) -> some View {
+        let liked = appState.isTrackLiked(track.id)
+        return RustGlassInnerButton(
+            kind: liked ? .filled : .subtle,
+            shape: .circle,
+            help: liked ? "Unlike" : "Like"
+        ) {
+            appState.toggleLike(track: track)
+        } label: {
+            Image(systemName: liked ? "heart.fill" : "heart")
+                .font(.system(size: isCompact ? 13 : 14, weight: .semibold))
+                .foregroundStyle(liked ? appState.accent : .white.opacity(0.78))
+                .frame(width: 32, height: 32)
+                .contentShape(Circle())
         }
     }
 
@@ -203,14 +269,14 @@ struct FloatingGlassPlayerBar: View {
                 } label: {
                     Image(systemName: "shuffle")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(engine.isShuffleEnabled ? appState.palette.accent : .white.opacity(0.76))
+                        .foregroundStyle(engine.isShuffleEnabled ? appState.accent : .white.opacity(0.76))
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
             }
 
             RushHoldSeekButton(
-                helpText: "Previous (Hold to Rewind · Opt+Cmd+Left)",
+                helpText: "Previous (Hold to Rewind)",
                 onTap: { engine.previous() },
                 onHoldStep: { engine.seekBy(-4) }
             ) {
@@ -222,9 +288,9 @@ struct FloatingGlassPlayerBar: View {
             }
 
             RustGlassInnerButton(
-                kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
+                kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
                 shape: .rounded(12),
-                help: "Play / Pause (Space)"
+                help: engine.isPlaying ? "Pause" : "Play"
             ) {
                 engine.togglePlayPause()
             } label: {
@@ -243,7 +309,7 @@ struct FloatingGlassPlayerBar: View {
             }
 
             RushHoldSeekButton(
-                helpText: "Next (Hold to Fast-Forward · Opt+Cmd+Right)",
+                helpText: "Next (Hold to Fast-Forward)",
                 onTap: { engine.next() },
                 onHoldStep: { engine.seekBy(4) }
             ) {
@@ -264,7 +330,7 @@ struct FloatingGlassPlayerBar: View {
                 } label: {
                     Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.palette.accent)
+                        .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.accent)
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
@@ -273,13 +339,16 @@ struct FloatingGlassPlayerBar: View {
     }
 
     @ViewBuilder
-    private func compactUtilityCluster(hasTrack: Bool, showSidePanelButtons: Bool) -> some View {
+    private func compactUtilityCluster(track: Track?, showSidePanelButtons: Bool) -> some View {
+        let hasTrack = track != nil
         HStack(spacing: 4) {
             if showSidePanelButtons {
+                if let track { likeButton(track: track) }
+
                 RustGlassInnerButton(
                     kind: appState.sidePanel == .lyrics ? .filled : .subtle,
                     shape: .circle,
-                    help: "Toggle Lyrics Side Panel"
+                    help: "Lyrics"
                 ) {
                     withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                         appState.toggleSidePanel(.lyrics)
@@ -287,7 +356,7 @@ struct FloatingGlassPlayerBar: View {
                 } label: {
                     Image(systemName: appState.sidePanel == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(appState.sidePanel == .lyrics ? appState.palette.accent : .white.opacity(0.78))
+                        .foregroundStyle(appState.sidePanel == .lyrics ? appState.accent : .white.opacity(0.78))
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
                 }
@@ -295,7 +364,7 @@ struct FloatingGlassPlayerBar: View {
                 RustGlassInnerButton(
                     kind: appState.sidePanel == .queue ? .filled : .subtle,
                     shape: .circle,
-                    help: "Toggle Queue Side Panel"
+                    help: "Queue"
                 ) {
                     withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                         appState.toggleSidePanel(.queue)
@@ -303,13 +372,13 @@ struct FloatingGlassPlayerBar: View {
                 } label: {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(appState.sidePanel == .queue ? appState.palette.accent : .white.opacity(0.78))
+                        .foregroundStyle(appState.sidePanel == .queue ? appState.accent : .white.opacity(0.78))
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
                 }
             }
 
-            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Expand Now Playing (Cmd+L)") {
+            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Full-Screen Player") {
                 guard hasTrack else { return }
                 withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                     appState.isNowPlayingExpanded = true
@@ -330,23 +399,23 @@ struct FloatingGlassPlayerBar: View {
         HStack(spacing: 6) {
             if showExtraIcons {
                 AirPlayRoutePickerView(
-                    activeTintColor: NSColor(appState.palette.accent),
+                    activeTintColor: NSColor(appState.accent),
                     buttonTintColor: NSColor.white.withAlphaComponent(0.80)
                 )
                 .frame(width: 28, height: 28)
-                .help("AirPlay Audio Output")
+                .iconHelp("AirPlay Audio Output")
             }
 
             RustGlassInnerButton(
                 kind: (showAudioControlsPopover || engine.dspSettings.isAnyProcessingActive) ? .filled : .subtle,
                 shape: .circle,
-                help: "Audio Labs, EQ, Speed & Quality"
+                help: "Audio Labs"
             ) {
                 showAudioControlsPopover.toggle()
             } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(engine.dspSettings.isAnyProcessingActive ? appState.palette.accent : (showAudioControlsPopover ? .white : .white.opacity(0.78)))
+                    .foregroundStyle(engine.dspSettings.isAnyProcessingActive ? appState.accent : (showAudioControlsPopover ? .white : .white.opacity(0.78)))
                     .frame(width: 34, height: 34)
                     .contentShape(Circle())
             }
@@ -361,13 +430,13 @@ struct FloatingGlassPlayerBar: View {
                 RustGlassInnerButton(
                     kind: appState.isMiniPlayerVisible ? .filled : .subtle,
                     shape: .circle,
-                    help: "Toggle Mini Player (Cmd+Shift+M)"
+                    help: "Mini Player"
                 ) {
                     appState.toggleMiniPlayer()
                 } label: {
                     Image(systemName: "pip")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(appState.isMiniPlayerVisible ? appState.palette.accent : .white.opacity(0.78))
+                        .foregroundStyle(appState.isMiniPlayerVisible ? appState.accent : .white.opacity(0.78))
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
@@ -376,7 +445,7 @@ struct FloatingGlassPlayerBar: View {
             RustGlassInnerButton(
                 kind: appState.sidePanel == .lyrics ? .filled : .subtle,
                 shape: .circle,
-                help: "Toggle Lyrics Side Panel"
+                help: "Lyrics"
             ) {
                 withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                     appState.toggleSidePanel(.lyrics)
@@ -384,7 +453,7 @@ struct FloatingGlassPlayerBar: View {
             } label: {
                 Image(systemName: appState.sidePanel == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(appState.sidePanel == .lyrics ? appState.palette.accent : .white.opacity(0.78))
+                    .foregroundStyle(appState.sidePanel == .lyrics ? appState.accent : .white.opacity(0.78))
                     .frame(width: 34, height: 34)
                     .contentShape(Circle())
             }
@@ -392,7 +461,7 @@ struct FloatingGlassPlayerBar: View {
             RustGlassInnerButton(
                 kind: appState.sidePanel == .queue ? .filled : .subtle,
                 shape: .circle,
-                help: "Toggle Queue Side Panel"
+                help: "Queue"
             ) {
                 withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                     appState.toggleSidePanel(.queue)
@@ -400,7 +469,7 @@ struct FloatingGlassPlayerBar: View {
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(appState.sidePanel == .queue ? appState.palette.accent : .white.opacity(0.78))
+                    .foregroundStyle(appState.sidePanel == .queue ? appState.accent : .white.opacity(0.78))
                     .frame(width: 34, height: 34)
                     .contentShape(Circle())
             }
@@ -418,6 +487,7 @@ struct FloatingGlassPlayerBar: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .iconHelp(engine.volume == 0 ? "Unmute" : "Mute")
 
                     RustGlassDropletSlider(
                         value: Binding(
@@ -445,7 +515,7 @@ struct FloatingGlassPlayerBar: View {
                 )
             }
 
-            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Expand Now Playing (Cmd+L)") {
+            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Full-Screen Player") {
                 guard hasTrack else { return }
                 withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
                     appState.isNowPlayingExpanded = true
@@ -554,7 +624,7 @@ struct AudioQuickControlsPopover: View {
                     range: 0...12,
                     step: 1,
                     scale: 0.88,
-                    accent: appState.palette.accent,
+                    accent: appState.accent,
                     reduceTransparencyOverride: appState.reduceTransparencyOverride,
                     reduceMotionOverride: appState.reduceMotionOverride
                 )
@@ -575,31 +645,31 @@ struct AudioQuickControlsPopover: View {
                     range: 0.5...2.0,
                     step: 0.05,
                     scale: 0.88,
-                    accent: appState.palette.accent,
+                    accent: appState.accent,
                     reduceTransparencyOverride: appState.reduceTransparencyOverride,
                     reduceMotionOverride: appState.reduceMotionOverride
                 )
             }
 
             Toggle(isOn: $engine.loudnessNormalization) {
-                Text("Loudness Normalization (-14 LUFS)")
+                Text("Even Out Volume")
                     .font(.system(size: 12, weight: .medium))
             }
             .toggleStyle(.switch)
-            .tint(appState.palette.accent)
+            .tint(appState.accent)
             .controlSize(.small)
 
             Button {
                 appState.showAudioLabsSheet = true
             } label: {
                 Label(
-                    engine.dspSettings.isAnyProcessingActive ? "Audio Labs (DSP Active)" : "Open Audio Labs & EQ",
+                    "Audio Labs",
                     systemImage: "waveform.badge.magnifyingglass"
                 )
                 .font(.system(size: 12, weight: .semibold))
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.rush)
 
             if let asset = engine.currentAsset {
                 RushHairline()
@@ -628,7 +698,7 @@ struct AudioQuickControlsPopover: View {
 }
 
 private extension AudioQuality {
-    var shortLabel: String {
+    var shortLabel: LocalizedStringKey {
         switch self {
         case .high: return "High"
         case .medium: return "Medium"
@@ -653,7 +723,7 @@ struct QueuePanelView: View {
             if engine.queue.isEmpty {
                 Spacer()
                 ContentUnavailableView(
-                    "Queue Empty",
+                    "Queue is empty",
                     systemImage: "music.note.list",
                     description: Text("Play a song or album to fill Up Next.")
                 )
@@ -667,7 +737,7 @@ struct QueuePanelView: View {
                                 track: current,
                                 isCurrent: true,
                                 isDraggable: false,
-                                accent: appState.palette.accent,
+                                accent: appState.accent,
                                 isPlaying: engine.isPlaying
                             ) {
                                 engine.playQueueItem(at: engine.currentIndex)
@@ -692,7 +762,7 @@ struct QueuePanelView: View {
                                     Text("AutoPlay")
                                         .font(.system(size: 10.5, weight: .semibold))
                                 }
-                                .foregroundStyle(engine.isAutoPlayEnabled ? appState.palette.accent : .white.opacity(0.66))
+                                .foregroundStyle(engine.isAutoPlayEnabled ? appState.accent : .white.opacity(0.66))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .contentShape(Capsule())
@@ -729,7 +799,7 @@ struct QueuePanelView: View {
                                     leading: RushSwipeActionConfig(
                                         title: "Play Next",
                                         systemImage: "text.insert",
-                                        tint: appState.palette.accent
+                                        tint: appState.accent
                                     ) {
                                         guard idx < engine.queue.count else { return }
                                         if idx != upcomingStart {
@@ -754,7 +824,7 @@ struct QueuePanelView: View {
                                         track: track,
                                         isCurrent: false,
                                         isDraggable: true,
-                                        accent: appState.palette.accent,
+                                        accent: appState.accent,
                                         isPlaying: false
                                     ) {
                                         engine.playQueueItem(at: idx)
@@ -787,7 +857,7 @@ struct QueuePanelView: View {
                                     leading: RushSwipeActionConfig(
                                         title: "Play Next",
                                         systemImage: "text.insert",
-                                        tint: appState.palette.accent
+                                        tint: appState.accent
                                     ) {
                                         engine.playNext(track)
                                     },
@@ -807,7 +877,7 @@ struct QueuePanelView: View {
                                         track: track,
                                         isCurrent: false,
                                         isDraggable: false,
-                                        accent: appState.palette.accent,
+                                        accent: appState.accent,
                                         isPlaying: false
                                     ) {
                                         engine.playQueueItem(at: idx)
@@ -823,7 +893,7 @@ struct QueuePanelView: View {
         }
     }
 
-    private func sectionHeader(_ title: String) -> some View {
+    private func sectionHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.white.opacity(0.68))
@@ -944,5 +1014,18 @@ private struct QueueTrackRow: View {
         .contextMenu {
             TrackContextMenu(track: track, queue: appState.engine.queue)
         }
+    }
+}
+
+/// The side panel grows into the room of the full bar while the bar is small.
+struct FillsPlayerBarRoom: ViewModifier {
+    let barHeight: CGFloat
+    let reduceMotion: Bool
+    @Environment(AppState.self) private var appState
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, appState.isPlayerBarSmall ? -(barHeight + FloatingGlassPlayerBar.topMargin) : 0)
+            .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
     }
 }

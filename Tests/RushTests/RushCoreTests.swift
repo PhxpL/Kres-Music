@@ -328,6 +328,44 @@ struct RushCoreTests {
         #expect(fetchedStarts.filter { $0 == 524_288 }.count == 1)
     }
 
+    @Test("RangeProxyServer sends every byte it was asked for", arguments: [("bytes=0-2999999", 0), ("bytes=600000-", 600_000)])
+    func testRangeProxyServerSendsWholeRange(range: String, start: Int) async throws {
+        let totalBytes = 3_000_000
+        let payload = Data((0..<totalBytes).map { UInt8(($0 / 7) & 0xFF) })
+        let stub = try LocalRangeStubServer(payload: payload)
+        defer { stub.stop() }
+        let asset = StreamAsset(
+            videoId: "test-whole-range",
+            url: try #require(URL(string: "http://127.0.0.1:\(stub.port)/audio.m4a")),
+            mimeType: "audio/mp4",
+            bitrateKbps: 128,
+            loudnessDb: nil,
+            clientName: "ANDROID_VR",
+            mediaHeaders: [:],
+            isHLS: false
+        )
+
+        var request = URLRequest(url: await RangeProxyServer.shared.proxiedURL(for: asset))
+        request.setValue(range, forHTTPHeaderField: "Range")
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        // AVPlayer refuses a song whose answer is shorter than its request.
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 206)
+        #expect(http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(totalBytes - 1)/\(totalBytes)")
+        #expect(data == payload[start...])
+    }
+
+    @Test("A stream is tried at its end, where YouTube refuses the ones it blocks")
+    func testStreamProbeRange() throws {
+        let known = try #require(URL(string: "https://r1.googlevideo.com/videoplayback?itag=140&clen=3030395"))
+        #expect(StreamResolver.farProbeRange(for: known) == "bytes=3030139-3030394")
+        let tiny = try #require(URL(string: "https://r1.googlevideo.com/videoplayback?clen=100"))
+        #expect(StreamResolver.farProbeRange(for: tiny) == "bytes=0-99")
+        let unknown = try #require(URL(string: "https://r1.googlevideo.com/videoplayback?itag=140"))
+        #expect(StreamResolver.farProbeRange(for: unknown) == "bytes=1048576-1048831")
+    }
+
     // MARK: - Crossfade, Lyrics, Discord & Scrobble
 
     @Test("EqualPowerCrossfade preserves unity power and clamps loudness gain")

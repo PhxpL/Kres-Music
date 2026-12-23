@@ -254,6 +254,10 @@ public final class DualDeckAudioEngine {
             item.preferredPeakBitRate = audioQuality.hlsPeakBitRate
         }
         item.audioTimePitchAlgorithm = .spectral
+        // AVPlayer reads YouTube's audio files as twice their length, then plays silence to the end.
+        if let seconds = asset.durationSeconds {
+            item.forwardPlaybackEndTime = CMTime(seconds: seconds, preferredTimescale: 600)
+        }
         return item
     }
 
@@ -731,7 +735,7 @@ public final class DualDeckAudioEngine {
             // With the old item already gone (route change), report it; `resume()` retries.
             if generation == loadGeneration, activeDeck.currentItem == nil {
                 isPlaying = false
-                errorMessage = "Couldn't reload this track."
+                errorMessage = String(localized: "Couldn't play this song")
                 notifyObservers(force: true)
             }
             return
@@ -774,7 +778,7 @@ public final class DualDeckAudioEngine {
 
     private func rejectUnproxiable(_ asset: StreamAsset) throws {
         if asset.isHLS && AppNetwork.shared.isProxied {
-            throw InnerTubeError.unplayable("This track has no stream that can use the proxy.")
+            throw InnerTubeError.unplayable(String(localized: "Songs that are only offered as HLS won't play through a proxy."))
         }
     }
 
@@ -973,7 +977,7 @@ public final class DualDeckAudioEngine {
         activeDeck.playImmediately(atRate: playbackRate)
         isPlaying = true
 
-        let itemDur = activeDeck.currentItem?.duration.seconds
+        let itemDur = activeDeck.currentItem?.playableSeconds
         position = activeDeck.currentTime().seconds.isFinite ? activeDeck.currentTime().seconds : 0
         if let itemDur, itemDur.isFinite && itemDur > 0 {
             duration = itemDur
@@ -1151,7 +1155,6 @@ public final class DualDeckAudioEngine {
             guard let engine = self else { return }
             let status = observedItem.status
             let errMsg = observedItem.error?.localizedDescription
-            let dur = observedItem.duration.seconds
             Task { @MainActor [weak engine] in
                 guard let engine,
                       let current = engine.activeDeck.currentItem,
@@ -1163,9 +1166,11 @@ public final class DualDeckAudioEngine {
                     }
                     engine.isPlaying = false
                     engine.isLoading = false
-                    engine.errorMessage = errMsg ?? "Playback failed"
+                    // AVPlayer's own words ("unknown error") help nobody; the log has them.
+                    engine.errorMessage = String(localized: "Couldn't play this song")
                     engine.notifyObservers(force: true)
                 } else if status == .readyToPlay {
+                    let dur = current.playableSeconds
                     playbackLog.notice("AVPlayerItem readyToPlay dur=\(dur, privacy: .public)")
                     if dur.isFinite && dur > 0 {
                         engine.duration = dur
@@ -1188,7 +1193,7 @@ public final class DualDeckAudioEngine {
                     self.lastAnchorTimestamp = Date()
                 }
                 let previousDuration = self.duration
-                let itemDur = item.duration.seconds
+                let itemDur = item.playableSeconds
                 if itemDur.isFinite && itemDur > 0 && abs(itemDur - self.duration) > 0.01 {
                     self.duration = itemDur
                 }
@@ -1248,5 +1253,14 @@ public final class DualDeckAudioEngine {
             playbackRate: playbackRate
         )
         onPlaybackStateChanged?(currentTrack, isPlaying, position, duration)
+    }
+}
+
+private extension AVPlayerItem {
+    /// Where playback stops, which can be before the end the file claims.
+    var playableSeconds: Double {
+        let end = forwardPlaybackEndTime
+        guard end.isNumeric, duration.isNumeric else { return duration.seconds }
+        return min(end, duration).seconds
     }
 }

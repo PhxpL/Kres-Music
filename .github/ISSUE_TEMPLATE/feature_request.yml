@@ -1,0 +1,19 @@
+name: Idea
+description: Suggest something new, or something that could be better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The situation you are in matters more than the exact feature.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could KresMusic help?
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?

@@ -77,9 +77,8 @@ struct TrackInfoSheet: View {
                     RushHaptics.alignment()
                 } label: {
                     Label("Copy Title", systemImage: "doc.on.doc")
-                        .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.rush)
 
                 if let artist = track.artists.first, let artistId = artist.id, !artistId.isEmpty {
                     Button {
@@ -88,9 +87,8 @@ struct TrackInfoSheet: View {
                         appState.openArtist(id: artistId, name: artist.name)
                     } label: {
                         Label("Go to Artist", systemImage: "music.mic")
-                            .font(.system(size: 12, weight: .medium))
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.rush)
                 }
 
                 Spacer()
@@ -98,8 +96,7 @@ struct TrackInfoSheet: View {
                 Button("Done") {
                     dismiss()
                 }
-                .buttonStyle(.glassProminent)
-                .tint(appState.palette.accent)
+                .buttonStyle(.rushProminent)
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -115,7 +112,7 @@ struct TrackInfoSheet: View {
         )
     }
 
-    private func infoRow(label: String, value: String, monospaced: Bool = false) -> some View {
+    private func infoRow(label: LocalizedStringKey, value: String, monospaced: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
                 .font(.system(size: 12, weight: .medium))

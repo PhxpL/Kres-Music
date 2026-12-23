@@ -13,19 +13,21 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
     case volumeUp = "kresmusic.volumeUp"
     case volumeDown = "kresmusic.volumeDown"
     case toggleLyrics = "kresmusic.toggleLyrics"
+    case toggleDesktopLyrics = "kresmusic.toggleDesktopLyrics"
 
     var id: String { rawValue }
 
-    var label: String {
+    var label: LocalizedStringKey {
         switch self {
-        case .playPause: return "Play / Pause"
-        case .nextTrack: return "Next Track"
-        case .previousTrack: return "Previous Track"
-        case .toggleMiniPlayer: return "Toggle Mini Player"
-        case .togglePrivateSession: return "Toggle Private Session"
+        case .playPause: return "Play/Pause"
+        case .nextTrack: return "Next Song"
+        case .previousTrack: return "Previous Song"
+        case .toggleMiniPlayer: return "Mini Player"
+        case .togglePrivateSession: return "Private Session"
         case .volumeUp: return "Volume Up"
         case .volumeDown: return "Volume Down"
-        case .toggleLyrics: return "Toggle Lyrics Panel"
+        case .toggleLyrics: return "Lyrics Panel"
+        case .toggleDesktopLyrics: return "Desktop Lyrics"
         }
     }
 
@@ -39,6 +41,7 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
         case .volumeUp: return 6
         case .volumeDown: return 7
         case .toggleLyrics: return 8
+        case .toggleDesktopLyrics: return 9
         }
     }
 }
@@ -194,6 +197,8 @@ final class ShortcutManager {
             appState.engine.volumeDown()
         case .toggleLyrics:
             appState.toggleSidePanel(.lyrics)
+        case .toggleDesktopLyrics:
+            appState.isDesktopLyricsVisible.toggle()
         }
     }
 
@@ -238,22 +243,12 @@ struct ShortcutRecorderButton: View {
                     startRecording()
                 }
             } label: {
-                Text(isRecording ? "Press shortcut…" : (manager.combo(for: action)?.display ?? "Record Shortcut"))
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(isRecording ? Color.accentColor : .white.opacity(manager.combo(for: action) == nil ? 0.6 : 0.95))
-                    .frame(minWidth: 118)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(isRecording ? Color.accentColor.opacity(0.18) : Color.white.opacity(0.08))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(isRecording ? Color.accentColor : Color.white.opacity(0.18), lineWidth: 1)
-                    )
+                label
+                    .frame(minWidth: 112)
+                    .opacity(isRecording || manager.combo(for: action) != nil ? 1 : 0.62)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.rush(isSelected: isRecording))
+            .controlSize(.small)
 
             if manager.combo(for: action) != nil {
                 Button {
@@ -275,6 +270,11 @@ struct ShortcutRecorderButton: View {
         .onDisappear {
             stopRecording()
         }
+    }
+
+    private var label: Text {
+        if isRecording { return Text("Press shortcut…") }
+        return manager.combo(for: action).map { Text(verbatim: $0.display) } ?? Text("Record Shortcut")
     }
 
     private func startRecording() {

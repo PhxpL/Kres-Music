@@ -78,10 +78,10 @@ public enum AlbumImportError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .albumNotFound: return "Apple Music has nothing public at that link."
-        case .unreadablePage: return "Apple Music's playlist page has changed, so it could not be read."
-        case .noSongs: return "Apple Music did not list any songs there."
-        case .requestFailed(let status): return "Apple Music refused the request (HTTP \(status)). Try again in a minute."
+        case .albumNotFound: return String(localized: "Apple Music has nothing public at that link.")
+        case .unreadablePage: return String(localized: "Apple Music's playlist page has changed, so it could not be read.")
+        case .noSongs: return String(localized: "Apple Music did not list any songs there.")
+        case .requestFailed(let status): return String(localized: "Apple Music refused the request (HTTP \(status)). Try again in a minute.")
         }
     }
 }

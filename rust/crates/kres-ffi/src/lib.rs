@@ -584,6 +584,11 @@ impl KresCoreHandle {
         Ok(StatsService::record_play(&self.store, &input)?)
     }
 
+    /// Deletes every recorded listening event.
+    pub fn clear_history(&self) -> Result<(), KresFfiError> {
+        Ok(self.store.clear_play_events()?)
+    }
+
     pub fn compute_replay(&self, days: u32, limit: u32) -> Result<FfiReplaySummary, KresFfiError> {
         let summary = StatsService::compute_replay(&self.store, days, limit as usize)?;
         Ok(FfiReplaySummary {
@@ -837,6 +842,8 @@ mod tests {
         let replay = handle.compute_replay(30, 10).unwrap();
         assert_eq!(replay.total_plays, 1);
         assert_eq!(replay.total_minutes, 2);
+        handle.clear_history().unwrap();
+        assert_eq!(handle.compute_replay(0, 10).unwrap().total_plays, 0);
 
         handle.set_sleep_timer(FfiSleepTimerMode::EndOfTrack);
         assert!(handle.sleep_timer_on_track_ended());

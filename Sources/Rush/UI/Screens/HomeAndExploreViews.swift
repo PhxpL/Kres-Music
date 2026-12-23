@@ -2,19 +2,13 @@ import RushCore
 import SwiftUI
 
 struct HomeAndExploreView: View {
-    let title: String
+    let title: LocalizedStringKey
     let sections: [HomeSection]
     let isLoading: Bool
     let isHome: Bool
     let onRefresh: () -> Void
 
     @Environment(AppState.self) private var appState
-    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
-    @Namespace private var recentsToggleNamespace
-
-    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
         RushPullToRefreshScrollView(isRefreshing: isLoading, onRefresh: onRefresh) {
@@ -29,12 +23,9 @@ struct HomeAndExploreView: View {
                     GlassEffectContainer(spacing: 8) {
                         Button(action: onRefresh) {
                             Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 13, weight: .semibold))
-                                .frame(width: 32, height: 32)
                         }
-                        .buttonStyle(RushPressStyle())
-                        .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
-                        .help("Refresh \(title)")
+                        .buttonStyle(.rushIcon)
+                        .iconHelp("Refresh")
                     }
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
@@ -51,28 +42,49 @@ struct HomeAndExploreView: View {
                     ContentUnavailableView(
                         "No Content Loaded",
                         systemImage: "music.note.list",
-                        description: Text("Check your internet connection or refresh to load \(title).")
+                        description: Text("Check your internet connection, then refresh.")
                     )
                     .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
-                    ForEach(Array(sections.enumerated()), id: \.element.id) { idx, section in
-                        let trackItems = section.items.compactMap { item -> Track? in
-                            if case .track(let t) = item { return t }
-                            return nil
-                        }
-                        let isQuickPicks = isHome && trackItems.count >= 4 && (idx == 0 || section.title.localizedCaseInsensitiveContains("quick") || section.title.localizedCaseInsensitiveContains("recent"))
-
-                        if isQuickPicks {
-                            quickPicksSection(section: section, tracks: trackItems)
-                        } else {
-                            standardShelfSection(section: section)
-                        }
+                    ForEach(sections) { section in
+                        HomeSectionView(section: section, isHome: isHome, isFirst: section.id == sections.first?.id)
+                            .onAppear {
+                                // Early enough that the next rows are there before the last one is reached.
+                                if isHome && sections.suffix(3).contains(where: { $0.id == section.id }) {
+                                    appState.loadMoreHome()
+                                }
+                            }
                     }
+                    if isHome { endOfHome }
                 }
             }
             .padding(.bottom, 36)
         }
         .background(Color.clear)
+    }
+
+    /// While it is on screen it asks for more after every batch, so fast scrolling cannot get stuck.
+    @ViewBuilder
+    private var endOfHome: some View {
+        switch appState.homeMoreState {
+        case .ready:
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .task(id: sections.count) { appState.loadMoreHome() }
+        case .failed:
+            HStack(spacing: 12) {
+                Text("Couldn't load more music")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.62))
+                Button("Try Again") { appState.loadMoreHome() }
+                    .buttonStyle(.rush)
+                    .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, minHeight: 60)
+        case .finished:
+            EmptyView()
+        }
     }
 
     private var signInBanner: some View {
@@ -83,14 +95,14 @@ struct HomeAndExploreView: View {
                     .frame(width: 42, height: 42)
                 Image(systemName: "person.crop.circle.badge.plus")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(RushTheme.playingAccent)
+                    .foregroundStyle(appState.accent)
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sign in to YouTube Music")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
-                Text("Sync your Liked Music, personal playlists, and brand channels.")
+                Text("Sign in to sync your library and brand channels.")
                     .font(.system(size: 12))
                     .foregroundStyle(RushTheme.secondaryText)
             }
@@ -100,105 +112,10 @@ struct HomeAndExploreView: View {
             Button("Sign In") {
                 appState.showLoginSheet = true
             }
-            .buttonStyle(.glassProminent)
-            .tint(RushTheme.playingAccent)
+            .buttonStyle(.rushProminent)
         }
         .padding(14)
         .rushElevatedCard(cornerRadius: 14)
-    }
-
-    @ViewBuilder
-    private func quickPicksSection(section: HomeSection, tracks: [Track]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                Text(section.title)
-                    .font(RushTheme.sectionTitle(20))
-                    .foregroundStyle(.white)
-
-                Spacer()
-
-                GlassEffectContainer(spacing: 4) {
-                    HStack(spacing: 2) {
-                        layoutModeButton(icon: "list.bullet", isList: true)
-                        layoutModeButton(icon: "square.grid.2x2", isList: false)
-                    }
-                    .padding(3)
-                    .rushChromeGlass(in: Capsule(), reduceTransparency: reduceTransparency)
-                }
-            }
-            .padding(.horizontal, RushTheme.pageGutter)
-
-            if appState.recentsAsList {
-                let columns = stride(from: 0, to: tracks.count, by: 4).map {
-                    Array(tracks[$0..<min($0 + 4, tracks.count)])
-                }
-
-                PagedHorizontalShelf(itemCount: columns.count) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(Array(columns.enumerated()), id: \.offset) { colIdx, colTracks in
-                            VStack(spacing: 2) {
-                                ForEach(colTracks) { track in
-                                    CompactTrackRowView(track: track, queue: tracks)
-                                }
-                            }
-                            .frame(width: 344)
-                            .id(colIdx)
-                        }
-                    }
-                    .padding(.horizontal, RushTheme.pageGutter)
-                }
-            } else {
-                standardShelfScroll(section: section)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func layoutModeButton(icon: String, isList: Bool) -> some View {
-        let selected = appState.recentsAsList == isList
-        Button {
-            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                appState.recentsAsList = isList
-            }
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(selected ? .white : RushTheme.secondaryText)
-                .frame(width: 28, height: 24)
-                .background {
-                    if selected {
-                        Capsule()
-                            .fill(Color.white.opacity(0.16))
-                            .matchedGeometryEffect(id: "recentsMode", in: recentsToggleNamespace)
-                    }
-                }
-        }
-        .buttonStyle(RushPressStyle())
-    }
-
-    @ViewBuilder
-    private func standardShelfSection(section: HomeSection) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(section.title)
-                .font(RushTheme.sectionTitle(20))
-                .foregroundStyle(.white)
-                .padding(.horizontal, RushTheme.pageGutter)
-
-            standardShelfScroll(section: section)
-        }
-    }
-
-    @ViewBuilder
-    private func standardShelfScroll(section: HomeSection) -> some View {
-        PagedHorizontalShelf(itemCount: section.items.count) {
-            LazyHStack(alignment: .top, spacing: 14) {
-                ForEach(section.items.indices, id: \.self) { idx in
-                    HomeCardView(item: section.items[idx], sectionItems: section.items)
-                        .id(idx)
-                }
-            }
-            .padding(.horizontal, RushTheme.pageGutter)
-        }
     }
 
     private var loadingSkeleton: some View {
@@ -233,6 +150,129 @@ struct HomeAndExploreView: View {
                 }
             }
         }
+    }
+}
+
+/// One titled row of Home or Explore. Its height is fixed: a lazy page asks every row for its height
+/// again and again while it scrolls, and working it out would build all the cards inside.
+private struct HomeSectionView: View {
+    let section: HomeSection
+    let isHome: Bool
+    let isFirst: Bool
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+    @Namespace private var recentsToggleNamespace
+
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+
+    private static let titleHeight: CGFloat = 30
+
+    var body: some View {
+        let tracks = section.tracks
+        let isQuickPicks = isHome && tracks.count >= 4
+            && (isFirst || section.title.localizedCaseInsensitiveContains("quick") || section.title.localizedCaseInsensitiveContains("recent"))
+        let showsColumns = isQuickPicks ? appState.recentsAsList : (isHome && tracks.count >= 8)
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                Text(verbatim: section.title)
+                    .font(RushTheme.sectionTitle(20))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if isQuickPicks {
+                    Spacer()
+                    layoutModePicker
+                }
+            }
+            .padding(.horizontal, RushTheme.pageGutter)
+            .frame(height: Self.titleHeight)
+
+            if showsColumns {
+                songColumns(tracks)
+            } else {
+                cards
+            }
+        }
+    }
+
+    private var cards: some View {
+        PagedHorizontalShelf(itemCount: section.items.count) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(section.items.indices, id: \.self) { idx in
+                    HomeCardView(item: section.items[idx], sectionItems: section.items)
+                        .id(idx)
+                }
+            }
+            .padding(.horizontal, RushTheme.pageGutter)
+        }
+        .frame(height: HomeCardView.height)
+    }
+
+    /// A row of songs, four to a column.
+    private func songColumns(_ tracks: [Track]) -> some View {
+        let perColumn = 4
+        let columns = stride(from: 0, to: tracks.count, by: perColumn).map {
+            Array(tracks[$0..<min($0 + perColumn, tracks.count)])
+        }
+        let rows = CGFloat(min(perColumn, tracks.count))
+        return PagedHorizontalShelf(itemCount: columns.count) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(columns.indices, id: \.self) { idx in
+                    VStack(spacing: 2) {
+                        ForEach(columns[idx]) { track in
+                            CompactTrackRowView(track: track, queue: tracks)
+                        }
+                    }
+                    .frame(width: 344)
+                    .id(idx)
+                }
+            }
+            .padding(.horizontal, RushTheme.pageGutter)
+        }
+        .frame(height: rows * CompactTrackRowView.height + (rows - 1) * 2)
+    }
+
+    private var layoutModePicker: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 2) {
+                layoutModeButton(icon: "list.bullet", isList: true)
+                layoutModeButton(icon: "square.grid.2x2", isList: false)
+            }
+            .padding(3)
+            .rushChromeGlass(in: Capsule(), reduceTransparency: reduceTransparency)
+        }
+    }
+
+    private func layoutModeButton(icon: String, isList: Bool) -> some View {
+        let selected = appState.recentsAsList == isList
+        return Button {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                appState.recentsAsList = isList
+            }
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(selected ? .white : RushTheme.secondaryText)
+                .frame(width: 28, height: 24)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(Color.white.opacity(0.16))
+                            .matchedGeometryEffect(id: "recentsMode", in: recentsToggleNamespace)
+                    }
+                }
+        }
+        .buttonStyle(RushPressStyle())
+    }
+}
+
+private extension HomeSection {
+    var tracks: [Track] {
+        items.compactMap { if case .track(let track) = $0 { track } else { nil } }
     }
 }
 
@@ -316,6 +356,10 @@ private struct HomeCardView: View {
     let item: HomeItem
     let sectionItems: [HomeItem]
 
+    private static let side: CGFloat = 160
+    private static let textHeight: CGFloat = 38
+    static let height = side + 8 + textHeight
+
     @State private var isHovering = false
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
@@ -360,7 +404,7 @@ private struct HomeCardView: View {
                         .foregroundStyle(RushTheme.secondaryText)
                         .lineLimit(1)
                 }
-                .frame(width: 160, alignment: .leading)
+                .frame(width: Self.side, height: Self.textHeight, alignment: .topLeading)
             }
             .contentShape(Rectangle())
         }

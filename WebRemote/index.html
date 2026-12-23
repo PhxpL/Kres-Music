@@ -202,13 +202,14 @@
     </div>
 
     <div class="glass-card" id="pairCard" style="display:none;">
-      <div style="font-size:14px;font-weight:600;">Pairing PIN Required</div>
-      <div style="font-size:12px;color:var(--muted);margin-top:4px;">Enter the 6-digit PIN from KresMusic Settings → Remote.</div>
-      <div class="pair-box">
-        <label for="pinInput" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;">6-digit pairing PIN</label>
-        <input id="pinInput" type="text" inputmode="numeric" placeholder="6-digit PIN" aria-label="6-digit pairing PIN">
+      <div style="font-size:14px;font-weight:600;">Connect This Phone</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;">Scan the code in KresMusic → Settings → Phone Remote with your camera, or type the 6-digit PIN shown there.</div>
+      <form class="pair-box" id="pairForm">
+        <label for="pinInput" class="sr-only" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;">6-digit PIN</label>
+        <input id="pinInput" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6-digit PIN" aria-label="6-digit PIN">
         <button class="glass-btn prominent" style="padding:0 18px;" id="pinConnect">Connect</button>
-      </div>
+      </form>
+      <div id="pairHint" role="status" style="font-size:12px;color:var(--muted);margin-top:8px;"></div>
     </div>
 
     <div class="glass-tabs" role="tablist">
@@ -225,18 +226,18 @@
 
       <div class="track-row">
         <div style="min-width:0;flex:1;">
-          <div class="track-title" id="trackTitle">Not Playing</div>
-          <div class="track-artist" id="trackArtist">Open KresMusic on your Mac</div>
+          <div class="track-title" id="trackTitle" dir="auto">Not Playing</div>
+          <div class="track-artist" id="trackArtist" dir="auto">KresMusic</div>
         </div>
         <button class="glass-btn btn-sm" id="likeBtn" title="Like">♥</button>
       </div>
 
-      <div class="slider-block">
+      <div class="slider-block" dir="ltr">
         <input type="range" id="seekSlider" min="0" max="100" value="0" step="0.5">
         <div class="time-row"><span id="posLabel">0:00</span><span id="durLabel">--:--</span></div>
       </div>
 
-      <div class="transport">
+      <div class="transport" dir="ltr">
         <button class="glass-btn btn-sm" id="shuffleBtn" title="Shuffle">⇄</button>
         <button class="glass-btn btn-md" id="prevBtn" title="Previous">⏮</button>
         <button class="glass-btn btn-lg prominent" id="playBtn" title="Play/Pause">▶</button>
@@ -251,19 +252,33 @@
     </section>
 
     <section class="glass-card pane" id="pane-1">
-      <div class="list" id="queueList"><div style="color:var(--muted);font-size:13px;">Queue is empty.</div></div>
+      <div class="list" id="queueList"><div style="color:var(--muted);font-size:13px;">Queue is empty</div></div>
     </section>
 
     <section class="glass-card pane" id="pane-2">
-      <div class="list" id="lyricsList"><div style="color:var(--muted);font-size:13px;">No lyrics available for this track.</div></div>
+      <div class="list" id="lyricsList"><div style="color:var(--muted);font-size:13px;">No lyrics available</div></div>
     </section>
   </main>
 
 <script>
 (() => {
-  const qs = new URLSearchParams(location.search);
-  let token = qs.get('token') || localStorage.getItem('kresmusic_token') || '';
-  if (token) localStorage.setItem('kresmusic_token', token);
+  // The app fills in its own language here.
+  const texts = /*texts*/{};
+  const tr = text => texts[text] || text;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (texts[node.data.trim()]) node.data = tr(node.data.trim());
+  }
+  for (const name of ['title', 'placeholder', 'aria-label']) {
+    document.querySelectorAll(`[${name}]`).forEach(el => el.setAttribute(name, tr(el.getAttribute(name))));
+  }
+
+  // The key this phone got when it was paired.
+  let token = localStorage.getItem('kresmusic_token') || '';
+  // The one-time code from the QR picture, taken out of the address so it is not kept in the history.
+  const pairCode = new URLSearchParams(location.hash.slice(1)).get('pair');
+  if (pairCode) history.replaceState(null, '', location.pathname);
 
   let ws = null;
   let state = { position: 0, duration: 0, isPlaying: false };
@@ -296,7 +311,7 @@
 
   function renderState(s) {
     state = s || state;
-    $('trackTitle').textContent = state.title || 'Not Playing';
+    $('trackTitle').textContent = state.title || tr('Not Playing');
     $('trackArtist').textContent = state.artist || 'KresMusic';
     $('playBtn').textContent = state.isPlaying ? '⏸' : '▶';
     $('artWrap').classList.toggle('paused', !state.isPlaying);
@@ -329,7 +344,7 @@
   function renderQueue(items) {
     const el = $('queueList');
     if (!items || !items.length) {
-      el.innerHTML = '<div style="color:var(--muted);font-size:13px;">Queue is empty.</div>';
+      el.innerHTML = `<div style="color:var(--muted);font-size:13px;">${escapeHtml(tr('Queue is empty'))}</div>`;
       return;
     }
     el.innerHTML = items.map(it => `
@@ -350,7 +365,7 @@
     lyrics = (data && data.lines) ? data.lines : [];
     const el = $('lyricsList');
     if (!lyrics.length) {
-      el.innerHTML = '<div style="color:var(--muted);font-size:13px;">No lyrics available.</div>';
+      el.innerHTML = `<div style="color:var(--muted);font-size:13px;">${escapeHtml(tr('No lyrics available'))}</div>`;
       return;
     }
     el.innerHTML = lyrics.map((l, i) => `<div class="lyric-line" id="ly-${i}">${escapeHtml(l.text)}</div>`).join('');
@@ -383,7 +398,7 @@
     ws = new WebSocket(url);
     ws.onopen = () => {
       $('statusDot').classList.add('ok');
-      $('statusText').textContent = 'Connected';
+      $('statusText').textContent = tr('Connected');
       $('pairCard').style.display = 'none';
       send({ action: 'get-currentmediaitem' });
     };
@@ -397,7 +412,7 @@
     };
     ws.onclose = () => {
       $('statusDot').classList.remove('ok');
-      $('statusText').textContent = 'Disconnected';
+      $('statusText').textContent = tr('Disconnected');
       if (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
         $('pairCard').style.display = 'block';
       }
@@ -418,9 +433,23 @@
     $('volLabel').textContent = `${Math.round(v * 100)}%`;
     send({ action: 'volume', volume: v });
   };
-  $('pinConnect').onclick = () => {
-    token = $('pinInput').value.trim();
-    localStorage.setItem('kresmusic_token', token);
+  // Swaps the code or the PIN for a key that belongs to this phone alone.
+  async function pair(secret) {
+    try {
+      const reply = await fetch('/api/pair', { method: 'POST', headers: { 'X-KresMusic-Pair': secret } });
+      if (!reply.ok) return false;
+      token = (await reply.json()).key;
+      localStorage.setItem('kresmusic_token', token);
+      return true;
+    } catch { return false; }
+  }
+
+  $('pairForm').onsubmit = async e => {
+    e.preventDefault();
+    const paired = await pair($('pinInput').value.trim());
+    $('pairHint').textContent = paired ? '' : tr('That PIN is not right. After 10 wrong tries, wait 5 minutes.');
+    if (!paired) return;
+    $('pinInput').value = '';
     if (ws) {
       ws.onclose = null; // otherwise the old socket schedules a second connection
       ws.close();
@@ -428,7 +457,14 @@
     connect();
   };
 
-  connect();
+  (async () => {
+    // A phone paired with an older version only has the PIN; it gets a key now.
+    const secret = pairCode || (/^\d{6}$/.test(token) ? token : null);
+    if (secret && !(await pair(secret)) && pairCode && !token) {
+      $('pairHint').textContent = tr('This code was already used or is too old. Scan the new one in KresMusic.');
+    }
+    connect();
+  })();
 })();
 </script>
 </body>

@@ -171,7 +171,7 @@ final class RustCoreBridge {
             case .success(let (saved, status)):
                 self.applyLoaded(saved)
                 self.proxyTestOK = true
-                self.proxyTestStatus = "Saved proxy settings."
+                self.proxyTestStatus = String(localized: "Saved proxy settings.")
                 if let status {
                     self.coreStatus = status
                 }
@@ -190,7 +190,7 @@ final class RustCoreBridge {
         let pw = (passwordOverride?.isEmpty == false) ? passwordOverride : nil
 
         isTestingProxy = true
-        proxyTestStatus = "Testing connection…"
+        proxyTestStatus = String(localized: "Testing connection…")
         proxyTestOK = nil
 
         Task { [weak self] in
@@ -306,6 +306,13 @@ final class RustCoreBridge {
         guard let handle = await resolveHandle() else { return nil }
         return await Task.detached(priority: .userInitiated) {
             try? handle.computeReplay(days: days, limit: limit)
+        }.value
+    }
+
+    func clearHistoryAsync() async -> Bool {
+        guard let handle = await resolveHandle() else { return false }
+        return await Task.detached(priority: .userInitiated) {
+            (try? handle.clearHistory()) != nil
         }.value
     }
 

@@ -151,17 +151,17 @@ public enum YouTubeAuthError: Error, LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .missingSigningCookie:
-            return "Missing YouTube signing cookie (SAPISID / __Secure-3PAPISID / __Secure-1PAPISID)."
+            return String(localized: "Missing YouTube signing cookie (SAPISID / __Secure-3PAPISID / __Secure-1PAPISID).")
         case .sessionExpired:
-            return "Your YouTube Music session has expired. Please sign in again."
+            return String(localized: "Your YouTube Music session has expired. Please sign in again.")
         case .noActiveSession:
-            return "No active YouTube Music session."
+            return String(localized: "Sign in to YouTube Music to save playlists.")
         case .accountNotFound(let id):
-            return "Account not found: \(id)"
+            return String(localized: "Account not found: \(id)")
         case .channelNotFound(let id):
-            return "Channel not found: \(id)"
+            return String(localized: "Channel not found: \(id)")
         case .networkError(let reason):
-            return "Network error during authentication: \(reason)"
+            return String(localized: "Network error during authentication: \(reason)")
         }
     }
 }

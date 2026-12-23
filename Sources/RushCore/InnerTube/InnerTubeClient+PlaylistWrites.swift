@@ -7,9 +7,9 @@ public enum PlaylistWriteError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .notSignedIn: return "Sign in to YouTube Music to create playlists."
-        case .noSongs: return "There are no songs to put in the playlist."
-        case .notCreated: return "YouTube Music did not create the playlist."
+        case .notSignedIn: return String(localized: "Sign in to YouTube Music to save playlists.")
+        case .noSongs: return String(localized: "There are no songs to put in the playlist.")
+        case .notCreated: return String(localized: "YouTube Music did not create the playlist.")
         }
     }
 }

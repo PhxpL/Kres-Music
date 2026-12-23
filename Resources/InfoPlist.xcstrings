@@ -1,0 +1,148 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم KresMusic شبكتك المحلية عند السماح للهواتف بالتحكم في التشغيل."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic používá místní síť, když mají telefony povoleno ovládat přehrávání."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic nutzt dein lokales Netzwerk, wenn Telefone die Wiedergabe steuern dürfen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic uses your local network when phones are allowed to control playback."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic usa tu red local cuando permites que los teléfonos controlen la reproducción."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic utilise votre réseau local lorsque des téléphones sont autorisés à contrôler la lecture."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जब फ़ोन को प्लेबैक नियंत्रित करने की अनुमति हो, तब KresMusic आपके लोकल नेटवर्क का उपयोग करता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic memakai jaringan lokal Anda saat ponsel diizinkan mengontrol pemutaran."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic usa la tua rete locale quando i telefoni possono controllare la riproduzione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマートフォンからの操作を許可している場合に、KresMusicはローカルネットワークを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴대폰으로 재생을 제어하도록 허용하면 KresMusic이 로컬 네트워크를 사용합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic menggunakan rangkaian setempat anda apabila telefon dibenarkan mengawal main balik."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic gebruikt je lokale netwerk als telefoons het afspelen mogen bedienen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic używa sieci lokalnej, gdy telefony mogą sterować odtwarzaniem."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O KresMusic usa sua rede local quando celulares têm permissão para controlar a reprodução."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic использует локальную сеть, когда телефонам разрешено управлять воспроизведением."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic använder ditt lokala nätverk när telefoner får styra uppspelningen."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic ใช้เครือข่ายภายในของคุณเมื่ออนุญาตให้โทรศัพท์ควบคุมการเล่น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic, telefonların çalmayı denetlemesine izin verildiğinde yerel ağınızı kullanır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic використовує локальну мережу, коли телефонам дозволено керувати відтворенням."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic dùng mạng cục bộ của bạn khi điện thoại được phép điều khiển phát nhạc."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许手机控制播放时，KresMusic 会使用你的本地网络。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許手機控制播放時，KresMusic 會使用你的區域網路。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

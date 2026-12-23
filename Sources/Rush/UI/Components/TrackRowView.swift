@@ -33,7 +33,7 @@ struct TrackRowView: View {
                 leading: RushSwipeActionConfig(
                     title: "Play Next",
                     systemImage: "text.insert",
-                    tint: appState.palette.accent
+                    tint: appState.accent
                 ) {
                     appState.engine.playNext(track)
                 },
@@ -54,7 +54,7 @@ struct TrackRowView: View {
                         Text("\(index + 1)")
                             .font(.system(size: 12, weight: isCurrent ? .bold : .medium))
                             .monospacedDigit()
-                            .foregroundStyle(isCurrent ? RushTheme.playingAccent : RushTheme.secondaryText)
+                            .foregroundStyle(isCurrent ? .white : RushTheme.secondaryText)
                             .frame(width: 26, alignment: .trailing)
                     }
 
@@ -78,7 +78,7 @@ struct TrackRowView: View {
                     } else if isCurrent || isHovering {
                         Image(systemName: (isCurrent && appState.engine.isPlaying) ? "speaker.wave.2.fill" : "play.fill")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(isCurrent ? RushTheme.playingAccent : .white)
+                            .foregroundStyle(.white)
                             .frame(width: 18)
                     }
 
@@ -86,7 +86,7 @@ struct TrackRowView: View {
                         HStack(spacing: 6) {
                             Text(track.title)
                                 .font(isCurrent ? RushTheme.rowTitleActive : RushTheme.rowTitle)
-                                .foregroundStyle(isCurrent ? RushTheme.playingAccent : RushTheme.primaryText)
+                                .foregroundStyle(RushTheme.primaryText)
                                 .lineLimit(1)
 
                             if track.isExplicit {
@@ -155,7 +155,7 @@ struct TrackRowView: View {
                                 .frame(width: 26, height: 26)
                         }
                         .buttonStyle(RushPressStyle())
-                        .help(isLiked ? "Unlike Song" : "Like Song")
+                        .iconHelp(isLiked ? "Unlike" : "Like")
                     } else {
                         Spacer().frame(width: 26)
                     }
@@ -200,6 +200,8 @@ struct TrackRowView: View {
 
 /// Compact 48pt-art track row used in BitChord-1.8 4-up Quick Picks & Artist Top Songs columns.
 struct CompactTrackRowView: View {
+    static let height: CGFloat = 60
+
     let track: Track
     let queue: [Track]
 
@@ -240,7 +242,7 @@ struct CompactTrackRowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
                         .font(.system(size: 13, weight: isCurrent ? .semibold : .medium))
-                        .foregroundStyle(isCurrent ? RushTheme.playingAccent : RushTheme.primaryText)
+                        .foregroundStyle(RushTheme.primaryText)
                         .lineLimit(1)
 
                     Text(track.artistDisplay)
@@ -266,7 +268,7 @@ struct CompactTrackRowView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .frame(height: Self.height)
             .background {
                 TrackRowLiquidGlassSelection(
                     isCurrent: isCurrent,
@@ -310,20 +312,20 @@ private struct TrackRowLiquidGlassSelection: View {
             let baseAlpha = (isCurrent ? 0.22 : 0.14) * intensity
             let secondaryAlpha = (isCurrent ? 0.14 : 0.08) * intensity
             let glassTint: Color = hasSongColor
-                ? appState.palette.accent.opacity(min(0.36, baseAlpha))
+                ? appState.accent.opacity(min(0.36, baseAlpha))
                 : Color.white.opacity(isCurrent ? 0.13 : 0.08)
 
             if reduceTransparency {
                 shape
                     .fill(
                         hasSongColor
-                            ? appState.palette.accent.opacity(isCurrent ? 0.24 : 0.16)
+                            ? appState.accent.opacity(isCurrent ? 0.24 : 0.16)
                             : Color.white.opacity(isCurrent ? 0.14 : 0.09)
                     )
                     .overlay {
                         shape.strokeBorder(
                             hasSongColor
-                                ? appState.palette.accent.opacity(isCurrent ? 0.42 : 0.28)
+                                ? appState.accent.opacity(isCurrent ? 0.42 : 0.28)
                                 : Color.white.opacity(0.22),
                             lineWidth: 0.75
                         )
@@ -334,7 +336,7 @@ private struct TrackRowLiquidGlassSelection: View {
                         shape.fill(
                             LinearGradient(
                                 colors: [
-                                    appState.palette.accent.opacity(min(0.26, baseAlpha * 0.85)),
+                                    appState.accent.opacity(min(0.26, baseAlpha * 0.85)),
                                     appState.palette.secondaryAccent.opacity(min(0.18, secondaryAlpha * 0.85))
                                 ],
                                 startPoint: .topLeading,
@@ -357,7 +359,7 @@ private struct TrackRowLiquidGlassSelection: View {
                     shape.strokeBorder(
                         LinearGradient(
                             colors: [
-                                (hasSongColor ? appState.palette.accent : Color.white).opacity(isCurrent ? 0.36 : 0.22),
+                                (hasSongColor ? appState.accent : Color.white).opacity(isCurrent ? 0.36 : 0.22),
                                 Color.white.opacity(isCurrent ? 0.16 : 0.10),
                                 (hasSongColor ? appState.palette.secondaryAccent : Color.white).opacity(isCurrent ? 0.24 : 0.14)
                             ],
@@ -421,7 +423,7 @@ struct TrackContextMenu: View {
         if appState.isSignedIn {
             Divider()
             let liked = appState.isTrackLiked(track.id)
-            Button(liked ? "Remove from Liked Songs" : "Like Song", systemImage: liked ? "heart.slash" : "heart") {
+            Button(liked ? "Unlike" : "Like", systemImage: liked ? "heart.slash" : "heart") {
                 appState.toggleLike(track: track)
             }
         }
@@ -429,7 +431,7 @@ struct TrackContextMenu: View {
         Button("Song Info…", systemImage: "info.circle") {
             appState.openTrackInfo(track)
         }
-        Button("Copy Song Title", systemImage: "doc.on.doc") {
+        Button("Copy Title", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString("\(track.title) — \(track.artistDisplay)", forType: .string)
             RushHaptics.alignment()

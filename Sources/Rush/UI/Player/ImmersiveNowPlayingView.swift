@@ -181,7 +181,7 @@ struct ImmersiveNowPlayingView: View {
                     reduceTransparency: reduceTransparency,
                     castsShadow: false
                 )
-                .help("Minimize Player (Esc / Cmd+L)")
+                .iconHelp("Close (Esc)")
 
                 // Understated audio quality indicator (tapping opens Stats for Nerds popover)
                 if let asset = engine.currentAsset {
@@ -191,7 +191,7 @@ struct ImmersiveNowPlayingView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "waveform")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(appState.palette.accent)
+                                .foregroundStyle(appState.accent)
                             Text(layout.compactChrome ? "\(asset.bitrateKbps)k" : "AAC · \(asset.bitrateKbps) kbps")
                                 .font(.system(size: 11, weight: .medium))
                                 .monospacedDigit()
@@ -219,9 +219,9 @@ struct ImmersiveNowPlayingView: View {
                             statRow("Source", asset.clientName)
                             statRow("Codec", "AAC / MP4")
                             statRow("Bitrate", "\(asset.bitrateKbps) kbps")
-                            statRow("Proxy route", rustCore.proxyProtocol == .off ? "Direct" : "\(rustCore.proxyProtocol)")
+                            statRow("Proxy route", rustCore.proxyProtocol == .off ? String(localized: "Off") : "\(rustCore.proxyProtocol)")
                             if !reduceMotion {
-                                statRow("Canvas", canvasAssetURL.map { $0.isEmpty ? "None" : "Available" } ?? "Checking…")
+                                statRow("Canvas", canvasAssetURL.map { $0.isEmpty ? "–" : "✓" } ?? String(localized: "Checking…"))
                             }
                         }
                         .padding(14)
@@ -239,14 +239,35 @@ struct ImmersiveNowPlayingView: View {
 
                 Spacer()
 
+                Button {
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.startKaraoke() }
+                } label: {
+                    Image(systemName: "music.microphone")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(RushPressStyle())
+                .rustGlassMaterial(
+                    .regular,
+                    in: Circle(),
+                    tint: chromeTint,
+                    interactive: true,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: false
+                )
+                .disabled(engine.currentTrack == nil)
+                .iconHelp("Karaoke: big lyrics and quieter vocals (⇧⌘K)")
+
                 // Unified Output & Audio Labs pill (zero nested glass)
                 HStack(spacing: 4) {
                     AirPlayRoutePickerView(
-                        activeTintColor: NSColor(appState.palette.accent),
+                        activeTintColor: NSColor(appState.accent),
                         buttonTintColor: NSColor.white.withAlphaComponent(0.84)
                     )
                     .frame(width: 28, height: 28)
-                    .help("AirPlay Audio Output")
+                    .iconHelp("AirPlay Audio Output")
 
                     Rectangle()
                         .fill(Color.white.opacity(0.16))
@@ -255,19 +276,19 @@ struct ImmersiveNowPlayingView: View {
                     RustGlassInnerButton(
                         kind: (showAudioPopover || engine.dspSettings.isAnyProcessingActive) ? .filled : .subtle,
                         shape: .capsule,
-                        help: "Audio Labs, EQ, Speed & Quality"
+                        help: "Audio Labs"
                     ) {
                         showAudioPopover.toggle()
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "slider.horizontal.3")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text("Audio")
+                            Text("Audio Labs")
                                 .font(.system(size: 12, weight: .medium))
                         }
                         .foregroundStyle(
                             engine.dspSettings.isAnyProcessingActive
-                                ? appState.palette.accent
+                                ? appState.accent
                                 : .white.opacity(showAudioPopover ? 1.0 : 0.86)
                         )
                         .padding(.horizontal, 10)
@@ -304,7 +325,7 @@ struct ImmersiveNowPlayingView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: mode == .lyrics ? "quote.bubble" : "list.bullet")
                                     .font(.system(size: 11.5, weight: .semibold))
-                                Text(mode.rawValue)
+                                Text(LocalizedStringKey(mode.rawValue))
                                     .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
                             }
                             .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
@@ -313,7 +334,7 @@ struct ImmersiveNowPlayingView: View {
                             .background {
                                 if isSelected {
                                     Capsule()
-                                        .fill(appState.palette.accent.opacity(0.30))
+                                        .fill(appState.accent.opacity(0.30))
                                         .overlay {
                                             Capsule().fill(Color.white.opacity(0.14))
                                         }
@@ -365,11 +386,11 @@ struct ImmersiveNowPlayingView: View {
                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(engine.currentTrack?.title ?? "Not Playing")
+                    Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Text(engine.currentTrack?.artistDisplay ?? "")
+                    Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? "")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.white.opacity(0.74))
                         .lineLimit(1)
@@ -391,9 +412,9 @@ struct ImmersiveNowPlayingView: View {
                     }
 
                     RustGlassInnerButton(
-                        kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
+                        kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
                         shape: .circle,
-                        help: "Play / Pause (Space)"
+                        help: engine.isPlaying ? "Pause" : "Play"
                     ) {
                         engine.togglePlayPause()
                     } label: {
@@ -422,12 +443,13 @@ struct ImmersiveNowPlayingView: View {
                             .contentShape(Circle())
                     }
                 }
+                .environment(\.layoutDirection, .leftToRight)
             }
 
             ImmersiveScrubberCluster(
                 engine: engine,
                 hasTrack: hasTrack,
-                accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
+                accent: hasTrack ? appState.accent : .white.opacity(0.75),
                 reduceTransparencyOverride: appState.reduceTransparencyOverride,
                 reduceMotionOverride: appState.reduceMotionOverride,
                 isDraggingSeek: $isDraggingSeek
@@ -503,7 +525,7 @@ struct ImmersiveNowPlayingView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(engine.currentTrack?.title ?? "Not Playing")
+                        Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
                             .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(2)
@@ -519,7 +541,8 @@ struct ImmersiveNowPlayingView: View {
                         }
                     }
 
-                    if let track = engine.currentTrack,
+                    if engine.errorMessage == nil,
+                       let track = engine.currentTrack,
                        let artist = track.artists.first,
                        let artistId = artist.id, !artistId.isEmpty {
                         Button {
@@ -539,7 +562,7 @@ struct ImmersiveNowPlayingView: View {
                             }
                         }
                     } else {
-                        Text(engine.currentTrack?.artistDisplay ?? "")
+                        Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? "")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.white.opacity(0.74))
                             .lineLimit(1)
@@ -557,7 +580,7 @@ struct ImmersiveNowPlayingView: View {
                         } label: {
                             Image(systemName: liked ? "heart.fill" : "heart")
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.86))
+                                .foregroundStyle(liked ? appState.accent : .white.opacity(0.86))
                                 .frame(width: 36, height: 36)
                                 .contentShape(Circle())
                         }
@@ -565,12 +588,12 @@ struct ImmersiveNowPlayingView: View {
                         .rustGlassMaterial(
                             .clear,
                             in: Circle(),
-                            tint: liked ? appState.palette.accent.opacity(0.28) : chromeTint,
+                            tint: liked ? appState.accent.opacity(0.28) : chromeTint,
                             interactive: true,
                             reduceTransparency: reduceTransparency,
                             castsShadow: false
                         )
-                        .help(liked ? "Unlike Song" : "Like Song")
+                        .iconHelp(liked ? "Unlike" : "Like")
 
                         Menu {
                             TrackContextMenu(track: track, queue: engine.queue)
@@ -592,7 +615,7 @@ struct ImmersiveNowPlayingView: View {
                             reduceTransparency: reduceTransparency,
                             castsShadow: false
                         )
-                        .help("More Track Options")
+                        .iconHelp("More Options")
                     }
                 }
             }
@@ -601,7 +624,7 @@ struct ImmersiveNowPlayingView: View {
             ImmersiveScrubberCluster(
                 engine: engine,
                 hasTrack: hasTrack,
-                accent: hasTrack ? appState.palette.accent : .white.opacity(0.75),
+                accent: hasTrack ? appState.accent : .white.opacity(0.75),
                 reduceTransparencyOverride: appState.reduceTransparencyOverride,
                 reduceMotionOverride: appState.reduceMotionOverride,
                 isDraggingSeek: $isDraggingSeek
@@ -619,7 +642,7 @@ struct ImmersiveNowPlayingView: View {
                     } label: {
                         Image(systemName: "shuffle")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(engine.isShuffleEnabled ? appState.palette.accent : .white.opacity(0.76))
+                            .foregroundStyle(engine.isShuffleEnabled ? appState.accent : .white.opacity(0.76))
                             .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
@@ -637,9 +660,9 @@ struct ImmersiveNowPlayingView: View {
                     }
 
                     RustGlassInnerButton(
-                        kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
+                        kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
                         shape: .circle,
-                        help: "Play / Pause (Space)"
+                        help: engine.isPlaying ? "Pause" : "Play"
                     ) {
                         engine.togglePlayPause()
                     } label: {
@@ -679,13 +702,14 @@ struct ImmersiveNowPlayingView: View {
                     } label: {
                         Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
                             .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.palette.accent)
+                            .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.accent)
                             .frame(width: 38, height: 38)
                             .contentShape(Circle())
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
+                .environment(\.layoutDirection, .leftToRight)
                 .rustGlassMaterial(
                     .regular,
                     in: Capsule(),
@@ -710,7 +734,7 @@ struct ImmersiveNowPlayingView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(engine.volume == 0 ? "Unmute" : "Mute")
+                .iconHelp(engine.volume == 0 ? "Unmute" : "Mute")
 
                 RustGlassDropletSlider(
                     value: Binding(
@@ -756,7 +780,7 @@ struct ImmersiveNowPlayingView: View {
             case .queue:
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("Playing Next")
+                        Text("Up Next")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                         Spacer()
@@ -795,7 +819,7 @@ struct ImmersiveNowPlayingView: View {
         .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: state.nowPlayingPane)
     }
 
-    private func statRow(_ label: String, _ value: String) -> some View {
+    private func statRow(_ label: LocalizedStringKey, _ value: String) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 11, weight: .medium))
@@ -860,5 +884,6 @@ private struct ImmersiveScrubberCluster: View {
             .monospacedDigit()
             .foregroundStyle(.white.opacity(0.68))
         }
+        .environment(\.layoutDirection, .leftToRight)
     }
 }

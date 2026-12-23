@@ -6,13 +6,11 @@ public struct RemoteControlConfig: Sendable, Equatable {
     public var isEnabled: Bool
     public var allowLAN: Bool
     public var port: UInt16
-    public var pairingToken: String
 
-    public init(isEnabled: Bool, allowLAN: Bool, port: UInt16 = 26369, pairingToken: String) {
+    public init(isEnabled: Bool, allowLAN: Bool, port: UInt16 = 26369) {
         self.isEnabled = isEnabled
         self.allowLAN = allowLAN
         self.port = port
-        self.pairingToken = pairingToken
     }
 }
 
@@ -87,7 +85,7 @@ public enum RemoteCommand: Sendable {
 /// Zero-dependency Apple `Network.framework` HTTP + WebSocket server.
 /// - Serves the bundled `bilalgursen/liquid-glass` Web Remote over HTTP (`GET /`).
 /// - Upgrades `/ws` (or `/` with Upgrade: websocket) to RFC 6455 WebSocket with Cider-compatible JSON actions.
-/// - Defaults to `127.0.0.1` (off by default); opt-in LAN mode binds `0.0.0.0` and requires the rotating pairing token.
+/// - Defaults to `127.0.0.1` (off by default); opt-in LAN mode binds `0.0.0.0` and lets in only paired phones and the PIN.
 public actor RemoteControlServer {
     public static let shared = RemoteControlServer()
 
@@ -104,16 +102,18 @@ public actor RemoteControlServer {
     private let queue = DispatchQueue(label: "com.kresmusic.remote-server", qos: .userInitiated)
     private let jsonEncoder = JSONEncoder()
     private var listener: NWListener?
-    private var config = RemoteControlConfig(isEnabled: false, allowLAN: false, port: 26369, pairingToken: RemoteControlServer.generateToken())
+    private var config = RemoteControlConfig(isEnabled: false, allowLAN: false, port: 26369)
+    private var pairing = RemotePairing(pin: RemoteControlServer.generateToken())
+    private var guesses = GuessLimiter()
+    private var onPhonesChanged: (@Sendable ([PairedPhone]) async -> Void)?
     private var webSockets: [ObjectIdentifier: NWConnection] = [:]
+    /// How each connection got in. The Mac itself needs no key and has no entry.
+    private var webSocketAccess: [ObjectIdentifier: RemotePairing.Access] = [:]
     private var latestSnapshot: RemotePlaybackSnapshot?
     private var latestQueueJSON: [[String: Any]] = []
     private var latestLyricsJSON: [String: Any] = [:]
     private var commandHandler: (@Sendable (RemoteCommand) async -> Void)?
     private var webRemoteHTML: Data?
-    private var failedPairings: [String: (tokens: Set<String>, lockedUntil: Date?)] = [:]
-    private static let maxWrongTokensPerHost = 10
-    private static let pairingLockout: TimeInterval = 300
 
     public static func generateToken() -> String {
         let digits = (0..<6).map { _ in String(Int.random(in: 0...9)) }.joined()
@@ -140,17 +140,47 @@ public actor RemoteControlServer {
         }
     }
 
-    public func updateToken(_ token: String) {
-        guard config.pairingToken != token else { return }
-        config.pairingToken = token
-        failedPairings.removeAll()
-        // Clients paired with the old PIN must pair again.
-        if config.allowLAN {
-            for (_, conn) in webSockets {
-                conn.cancel()
-            }
-            webSockets.removeAll()
-        }
+    // MARK: - Pairing
+
+    /// Call before `configure`, so that phones paired earlier are known from the start.
+    public func setPairing(
+        pin: String,
+        phones: [PairedPhone],
+        onPhonesChanged: @escaping @Sendable ([PairedPhone]) async -> Void
+    ) {
+        pairing = RemotePairing(pin: pin, phones: phones)
+        self.onPhonesChanged = onPhonesChanged
+    }
+
+    /// Phones with a key stay connected; whoever came in with the old PIN has to pair again.
+    public func updatePIN(_ pin: String) {
+        guard pairing.pin != pin else { return }
+        pairing.pin = pin
+        guesses.reset()
+        closeWebSockets { $0 == .pin }
+    }
+
+    public func offerPairingCode() -> String {
+        pairing.offerCode()
+    }
+
+    public func withdrawPairingCode() {
+        pairing.withdrawCode()
+    }
+
+    public func removePhone(_ id: UUID) {
+        pairing.remove(id)
+        closeWebSockets { $0 == .phone(id) }
+        reportPhones()
+    }
+
+    private func closeWebSockets(where matches: (RemotePairing.Access) -> Bool) {
+        for (id, access) in webSocketAccess where matches(access) { removeWebSocket(id: id) }
+    }
+
+    private func reportPhones() {
+        let phones = pairing.phones
+        Task { [onPhonesChanged] in await onPhonesChanged?(phones) }
     }
 
     public func broadcastState(_ snapshot: RemotePlaybackSnapshot) {
@@ -264,6 +294,7 @@ public actor RemoteControlServer {
             conn.cancel()
         }
         webSockets.removeAll()
+        webSocketAccess.removeAll()
     }
 
     // MARK: - Connection Handling (HTTP + RFC 6455 WebSocket Upgrade)
@@ -327,10 +358,12 @@ public actor RemoteControlServer {
 
         // Check WebSocket upgrade
         if headers["upgrade"]?.lowercased() == "websocket", let wsKey = headers["sec-websocket-key"] {
-            if config.allowLAN && !isAuthorized(rawPath: rawPath, headers: headers, conn: conn) {
-                sendHTTP(conn: conn, status: "401 Unauthorized", contentType: "application/json", body: Data("{\"error\":\"Invalid pairing token\"}".utf8))
+            let access = access(rawPath: rawPath, headers: headers, conn: conn)
+            guard access != nil || Self.isThisMac(conn) else {
+                sendUnauthorized(conn)
                 return
             }
+            webSocketAccess[ObjectIdentifier(conn)] = access
             completeWebSocketHandshake(conn: conn, wsKey: wsKey, initialBuffer: leftover)
             return
         }
@@ -342,9 +375,14 @@ public actor RemoteControlServer {
             return
         }
 
+        if rawPath == "/api/pair", parts[0] == "POST" {
+            pair(headers: headers, conn: conn)
+            return
+        }
+
         if rawPath.hasPrefix("/api/state") {
-            if config.allowLAN && !isAuthorized(rawPath: rawPath, headers: headers, conn: conn) {
-                sendHTTP(conn: conn, status: "401 Unauthorized", contentType: "application/json", body: Data("{\"error\":\"Invalid pairing token\"}".utf8))
+            guard access(rawPath: rawPath, headers: headers, conn: conn) != nil || Self.isThisMac(conn) else {
+                sendUnauthorized(conn)
                 return
             }
             let data = (try? jsonEncoder.encode(latestSnapshot)) ?? Data("{}".utf8)
@@ -379,44 +417,52 @@ public actor RemoteControlServer {
         return originAuthority == host
     }
 
-    private func isAuthorized(rawPath: String, headers: [String: String], conn: NWConnection) -> Bool {
-        // Localhost connections are always authorized
-        if case .hostPort(let host, _) = conn.endpoint {
-            if host == .ipv4(.loopback) || host == .ipv6(.loopback) {
-                return true
-            }
-            let hostStr = "\(host)"
-            if hostStr == "127.0.0.1" || hostStr == "::1" || hostStr == "localhost" || hostStr == "::ffff:127.0.0.1" {
-                return true
-            }
+    /// Swaps the code from the QR picture, or the PIN, for a key that belongs to this phone.
+    private func pair(headers: [String: String], conn: NWConnection) {
+        let host = Self.address(of: conn)
+        let secret = headers["x-kresmusic-pair"] ?? ""
+        let name = RemotePairing.deviceName(userAgent: headers["user-agent"] ?? "")
+        guard config.allowLAN, !secret.isEmpty, !guesses.isLocked(host),
+              let key = pairing.redeem(secret, name: name) else {
+            guesses.recordFailure(from: host, offered: [secret])
+            sendUnauthorized(conn)
+            return
         }
-        var peer = "unknown"
-        if case .hostPort(let host, _) = conn.endpoint {
-            peer = "\(host)"
-        }
-        var record = failedPairings[peer] ?? (tokens: [], lockedUntil: nil)
-        if let lockedUntil = record.lockedUntil {
-            if lockedUntil > Date() { return false }
-            record = (tokens: [], lockedUntil: nil)
-        }
+        guesses.recordSuccess(from: host)
+        reportPhones()
+        sendHTTP(conn: conn, status: "200 OK", contentType: "application/json", body: Data("{\"key\":\"\(key)\"}".utf8))
+    }
+
+    private func access(rawPath: String, headers: [String: String], conn: NWConnection) -> RemotePairing.Access? {
+        let host = Self.address(of: conn)
+        guard config.allowLAN, !guesses.isLocked(host) else { return nil }
         let queryToken = URLComponents(string: "http://localhost\(rawPath)")?
             .queryItems?.first(where: { $0.name == "token" })?.value
         let offered = [headers["x-kresmusic-token"], queryToken].compactMap { $0 }.filter { !$0.isEmpty }
-        if offered.contains(config.pairingToken) {
-            failedPairings[peer] = nil
-            return true
+        if let access = offered.lazy.compactMap({ self.pairing.access(with: $0) }).first {
+            guesses.recordSuccess(from: host)
+            return access
         }
-        // Only distinct guesses count, so a client retrying a stale PIN is not locked out.
-        record.tokens.formUnion(offered)
-        if record.tokens.count >= Self.maxWrongTokensPerHost {
-            record.lockedUntil = Date().addingTimeInterval(Self.pairingLockout)
-        }
-        failedPairings[peer] = record
-        return false
+        if !Self.isThisMac(conn) { guesses.recordFailure(from: host, offered: offered) }
+        return nil
+    }
+
+    private static func address(of conn: NWConnection) -> String {
+        guard case .hostPort(let host, _) = conn.endpoint else { return "unknown" }
+        return "\(host)"
+    }
+
+    /// Without LAN control the server listens on this Mac only, so everyone who gets here is local.
+    private static func isThisMac(_ conn: NWConnection) -> Bool {
+        ["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"].contains(address(of: conn))
+    }
+
+    private func sendUnauthorized(_ conn: NWConnection) {
+        sendHTTP(conn: conn, status: "401 Unauthorized", contentType: "application/json", body: Data("{\"error\":\"Not paired\"}".utf8))
     }
 
     private func sendHTTP(conn: NWConnection, status: String, contentType: String, body: Data) {
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
         var payload = Data(header.utf8)
         payload.append(body)
         conn.send(content: payload, completion: .contentProcessed { _ in
@@ -457,6 +503,7 @@ public actor RemoteControlServer {
     private func removeWebSocket(id: ObjectIdentifier) {
         webSockets[id]?.cancel()
         webSockets.removeValue(forKey: id)
+        webSocketAccess.removeValue(forKey: id)
     }
 
     private nonisolated func readWebSocketFrame(conn: NWConnection, id: ObjectIdentifier, buffer: Data) {

@@ -6,7 +6,6 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @Namespace private var sortNamespace
-    @State private var isImporting = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -24,10 +23,10 @@ struct LibraryView: View {
 
                     Spacer()
 
-                    Button("Import from Apple Music", systemImage: "square.and.arrow.down") {
-                        isImporting = true
+                    Button("Import from Apple Music or Spotify", systemImage: "square.and.arrow.down") {
+                        appState.showImportSheet = true
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.rush)
 
                     if appState.isSignedIn {
                         GlassEffectContainer(spacing: 4) {
@@ -39,7 +38,7 @@ struct LibraryView: View {
                                             appState.librarySortMode = mode
                                         }
                                     } label: {
-                                        Text(mode.rawValue)
+                                        Text(LocalizedStringKey(mode.rawValue))
                                             .font(.system(size: 12, weight: selected ? .semibold : .medium))
                                             .foregroundStyle(selected ? .white : .white.opacity(0.70))
                                             .padding(.horizontal, 11)
@@ -66,16 +65,12 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
                 .padding(.top, 16)
-                .sheet(isPresented: $isImporting) {
-                    AlbumImportSheet()
-                        .environment(appState)
-                }
 
                 // Quick Links
                 HStack(spacing: 14) {
                     libraryShortcutCard(
                         title: "Liked Music",
-                        subtitle: appState.likedPlaylist.map { "\($0.tracks.count) songs" } ?? (appState.isSignedIn ? (appState.isLoadingLibrary ? "Loading…" : "Couldn't load") : "Sign in to sync"),
+                        subtitle: likedMusicSubtitle,
                         systemImage: "heart.fill",
                         tint: RushTheme.playingAccent
                     ) {
@@ -83,7 +78,7 @@ struct LibraryView: View {
                     }
 
                     libraryShortcutCard(
-                        title: "Up Next Queue",
+                        title: "Up Next",
                         subtitle: appState.engine.queue.isEmpty ? "Queue is empty" : "\(appState.engine.queue.count) tracks queued",
                         systemImage: "list.bullet",
                         tint: .white
@@ -103,14 +98,13 @@ struct LibraryView: View {
                         Text("Sign In for Your Library")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
-                        Text("Connect your Google account to view Liked Music and personal playlists.")
+                        Text("Sign in to sync your library and brand channels.")
                             .font(.system(size: 13))
                             .foregroundStyle(RushTheme.secondaryText)
                         Button("Sign In with Google") {
                             appState.showLoginSheet = true
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(RushTheme.playingAccent)
+                        .buttonStyle(.rushProminent)
                         .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)
@@ -169,9 +163,15 @@ struct LibraryView: View {
         .background(Color.clear)
     }
 
+    private var likedMusicSubtitle: LocalizedStringKey {
+        if let liked = appState.likedPlaylist { return "\(liked.tracks.count) songs" }
+        guard appState.isSignedIn else { return "Sign in to sync" }
+        return appState.isLoadingLibrary ? "Loading…" : "Couldn't load"
+    }
+
     private func libraryShortcutCard(
-        title: String,
-        subtitle: String,
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey,
         systemImage: String,
         tint: Color,
         action: @escaping () -> Void
@@ -257,7 +257,7 @@ struct PlaylistDetailView: View {
             onRefresh: { appState.refreshCurrentPage() }
         ) {
             if isLoading && detail == nil {
-                ProgressView(isAlbum ? "Loading album…" : "Loading playlist…")
+                ProgressView("Loading…")
                     .frame(maxWidth: .infinity, minHeight: 360)
             } else if let detail {
                 let filteredTracks = cachedFilteredTracks
@@ -346,7 +346,7 @@ struct PlaylistDetailView: View {
                     systemImage: appState.isSignedIn ? "exclamationmark.triangle" : "person.crop.circle",
                     description: Text(appState.isSignedIn
                         ? "Check your connection, then press ⌘R to try again."
-                        : "Connect your Google account in Settings to view Liked Music and personal playlists.")
+                        : "Sign in to sync your library and brand channels.")
                 )
                 .frame(maxWidth: .infinity, minHeight: 360)
             }
@@ -392,7 +392,7 @@ struct PlaylistDetailView: View {
         VStack(alignment: .leading, spacing: compact ? 5 : 8) {
             Text(isAlbum ? "Album" : "Playlist")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(RushTheme.playingAccent)
+                .foregroundStyle(appState.accent)
 
             Text(detail.title)
                 .font(RushTheme.pageTitle(compact ? 22 : 30))
@@ -439,12 +439,8 @@ struct PlaylistDetailView: View {
                     }
                 } label: {
                     Label("Play", systemImage: "play.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
                 }
-                .buttonStyle(.glassProminent)
-                .tint(RushTheme.playingAccent)
+                .buttonStyle(.rushProminent)
                 .disabled(activeTracks.isEmpty)
 
                 Button {
@@ -454,11 +450,8 @@ struct PlaylistDetailView: View {
                     }
                 } label: {
                     Label("Shuffle", systemImage: "shuffle")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.rush)
                 .disabled(activeTracks.isEmpty)
 
                 Button {
@@ -468,12 +461,9 @@ struct PlaylistDetailView: View {
                     }
                 } label: {
                     Image(systemName: isFiltering ? "xmark" : "magnifyingglass")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 32, height: 32)
                 }
-                .buttonStyle(RushPressStyle())
-                .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
-                .help("Filter tracks in this list")
+                .buttonStyle(.rushIcon)
+                .iconHelp("Filter tracks in this list")
 
                 Menu {
                     ForEach(PlaylistTrackSort.allCases) { mode in
@@ -483,24 +473,24 @@ struct PlaylistDetailView: View {
                             }
                         } label: {
                             if sortMode == mode {
-                                Label(mode.rawValue, systemImage: "checkmark")
+                                Label(LocalizedStringKey(mode.rawValue), systemImage: "checkmark")
                             } else {
-                                Text(mode.rawValue)
+                                Text(LocalizedStringKey(mode.rawValue))
                             }
                         }
                     }
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(sortMode == .defaultOrder ? .white : appState.palette.accent)
+                        .foregroundStyle(sortMode == .defaultOrder ? .white : appState.accent)
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .frame(width: 32, height: 32)
-                .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
-                .help("Sort tracks (\(sortMode.rawValue))")
+                .background { RustGlassInnerSurface(kind: .filled, shapeStyle: .circle, isHovered: false, isPressed: false) }
+                .iconHelp("Sort Tracks")
 
                 Button {
                     for track in detail.tracks {
@@ -508,13 +498,10 @@ struct PlaylistDetailView: View {
                     }
                 } label: {
                     Image(systemName: "text.append")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 32, height: 32)
                 }
-                .buttonStyle(RushPressStyle())
-                .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
+                .buttonStyle(.rushIcon)
                 .disabled(detail.tracks.isEmpty)
-                .help("Add all to Queue")
+                .iconHelp("Add all to Queue")
             }
         }
     }
@@ -561,7 +548,7 @@ struct ArtistDetailView: View {
             onRefresh: { appState.refreshCurrentPage() }
         ) {
             if isLoading && data == nil {
-                ProgressView("Loading artist…")
+                ProgressView("Loading…")
                     .frame(maxWidth: .infinity, minHeight: 360)
             } else if let data {
                 let detail = data.detail
@@ -579,7 +566,7 @@ struct ArtistDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Artist")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(RushTheme.playingAccent)
+                                .foregroundStyle(appState.accent)
 
                             Text(detail.title.isEmpty ? data.summary.title : detail.title)
                                 .font(RushTheme.pageTitle(32))
@@ -602,12 +589,8 @@ struct ArtistDetailView: View {
                                             }
                                         } label: {
                                             Label("Play", systemImage: "play.fill")
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 6)
                                         }
-                                        .buttonStyle(.glassProminent)
-                                        .tint(RushTheme.playingAccent)
+                                        .buttonStyle(.rushProminent)
 
                                         Button {
                                             if let random = detail.tracks.randomElement() {
@@ -616,11 +599,8 @@ struct ArtistDetailView: View {
                                             }
                                         } label: {
                                             Label("Shuffle", systemImage: "shuffle")
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 6)
                                         }
-                                        .buttonStyle(.glass)
+                                        .buttonStyle(.rush)
                                     }
                                 }
                                 .padding(.top, 4)

@@ -132,6 +132,12 @@ public actor InnerTubeClient {
         return resolved
     }
 
+    /// The visitor token, renewed first if it is still the one YouTube refused.
+    func visitorData(replacing refused: String?) async -> String? {
+        if let refused, visitorData == refused { resetSessionCache() }
+        return await ensureVisitorData()
+    }
+
     public func resetSessionCache() {
         sessionCacheEpoch &+= 1
         visitorDataTask?.cancel()
@@ -286,11 +292,31 @@ public actor InnerTubeClient {
         return YouTubeAuthManager.parseAccountChannels(json, defaultAuthUser: defaultAuthUser)
     }
 
+    /// The code YouTube Music knows a language by. It tells the two kinds of Chinese apart by region.
+    static func interfaceLanguage(for language: Locale.Language) -> String {
+        let code = language.languageCode?.identifier ?? "en"
+        guard code == "zh" else { return code }
+        return language.maximalIdentifier.contains("Hant") ? "zh-TW" : "zh-CN"
+    }
+
     // MARK: - Browse & Discovery
 
-    public func home() async throws -> [HomeSection] {
-        let json = try await post(endpoint: "browse", body: ["browseId": "FEmusic_home"])
-        return InnerTubeParser.parseHomeSections(json)
+    /// The first page of Home, or the one behind a token.
+    public func homePage(token: String?) async throws -> (sections: [HomeSection], next: String?) {
+        let body = token.map { ["continuation": $0] } ?? ["browseId": "FEmusic_home"]
+        let json = try await post(endpoint: "browse", body: body)
+        return (InnerTubeParser.parseHomeSections(json), InnerTubeParser.parseHomeContinuation(json))
+    }
+
+    public func moods() async throws -> [MoodCategory] {
+        let json = try await post(endpoint: "browse", body: ["browseId": "FEmusic_moods_and_genres"])
+        return InnerTubeParser.parseMoods(json)
+    }
+
+    public func moodSections(_ mood: MoodCategory) async throws -> [HomeSection] {
+        var body = ["browseId": mood.browseId]
+        body["params"] = mood.params
+        return InnerTubeParser.parseMoodSections(try await post(endpoint: "browse", body: body))
     }
 
     public func explore() async throws -> [HomeSection] {
@@ -455,7 +481,7 @@ public actor InnerTubeClient {
         }
 
         var context = PlayerClient.webRemix.contextDictionary(
-            hl: language ?? Locale.current.language.languageCode?.identifier ?? "en",
+            hl: language ?? Self.interfaceLanguage(for: Locale.current.language),
             gl: Locale.current.region?.identifier ?? "US",
             visitorData: vd
         )

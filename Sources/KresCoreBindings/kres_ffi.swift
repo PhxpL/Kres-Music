@@ -556,6 +556,11 @@ fileprivate struct FfiConverterString: FfiConverter {
  */
 public protocol KresCoreHandleProtocol: AnyObject, Sendable {
     
+    /**
+     * Deletes every recorded listening event.
+     */
+    func clearHistory() throws 
+    
     func computeReplay(days: UInt32, limit: UInt32) throws  -> FfiReplaySummary
     
     func deleteDownload(trackId: String) throws 
@@ -695,6 +700,15 @@ public static func `open`(dbPath: String, secretStore: FfiSecretStore)throws  ->
 }
     
 
+    
+    /**
+     * Deletes every recorded listening event.
+     */
+open func clearHistory()throws   {try rustCallWithError(FfiConverterTypeKresFfiError_lift) {
+    uniffi_kres_ffi_fn_method_krescorehandle_clear_history(self.uniffiClonePointer(),$0
+    )
+}
+}
     
 open func computeReplay(days: UInt32, limit: UInt32)throws  -> FfiReplaySummary  {
     return try  FfiConverterTypeFfiReplaySummary_lift(try rustCallWithError(FfiConverterTypeKresFfiError_lift) {
@@ -2896,6 +2910,9 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_kres_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_clear_history() != 57712) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kres_ffi_checksum_method_krescorehandle_compute_replay() != 55593) {
         return InitializationResult.apiChecksumMismatch

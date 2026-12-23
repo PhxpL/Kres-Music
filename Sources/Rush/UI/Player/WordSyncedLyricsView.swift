@@ -30,19 +30,13 @@ struct WordSyncedLyricsView: View {
                 Spacer()
             } else if let doc = appState.currentLyrics, !doc.lines.isEmpty {
                 if doc.isSynced {
-                    let isPlaying = appState.engine.isPlaying
-                    let offsetSeconds = appState.lyricsOffsetSeconds
-                    // The word sweep redraws every frame inside the active row. The list around it
-                    // is only rebuilt when the line changes, which a 10Hz clock watches for.
-                    lyricsScrollContent(doc: doc, activeIndex: activeLineIndex, offsetSeconds: offsetSeconds, isPlaying: isPlaying)
-                        .background {
-                            TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !isPlaying)) { context in
-                                let position = appState.engine.interpolatedPosition(at: context.date) + offsetSeconds
-                                let index = Self.activeLineIndex(in: doc.lines, atMs: Int((position * 1000.0).rounded()))
-                                Color.clear
-                                    .onChange(of: index, initial: true) { _, new in activeLineIndex = new }
-                            }
-                        }
+                    lyricsScrollContent(
+                        doc: doc,
+                        activeIndex: activeLineIndex,
+                        offsetSeconds: appState.lyricsOffsetSeconds,
+                        isPlaying: appState.engine.isPlaying
+                    )
+                    .trackingActiveLine(of: doc, appState: appState, index: $activeLineIndex)
                 } else {
                     lyricsScrollContent(doc: doc, activeIndex: nil, offsetSeconds: 0, isPlaying: false)
                 }
@@ -58,9 +52,9 @@ struct WordSyncedLyricsView: View {
             } else {
                 Spacer()
                 ContentUnavailableView(
-                    "No Lyrics Available",
+                    "No lyrics available",
                     systemImage: "quote.bubble",
-                    description: Text("No synced or plain lyrics were found for this track.")
+                    description: Text("No lyrics were found for this song.")
                 )
                 Spacer()
             }
@@ -122,6 +116,13 @@ struct WordSyncedLyricsView: View {
                         .onTapGesture {
                             seek(to: line, in: doc, offsetSeconds: offsetSeconds)
                         }
+                        .contextMenu {
+                            if LyricSnippet.canPick(idx, in: doc) {
+                                Button("Share This Line…", systemImage: "square.and.arrow.up") {
+                                    appState.shareLyrics(line: idx)
+                                }
+                            }
+                        }
                         .accessibilityAddTraits(doc.isSynced ? .isButton : [])
                         .accessibilityAction { seek(to: line, in: doc, offsetSeconds: offsetSeconds) }
                         .accessibilityHint(doc.isSynced ? "Seek to this line" : "")
@@ -159,16 +160,17 @@ struct WordSyncedLyricsView: View {
         let hasOffset = abs(appState.lyricsOffsetSeconds) >= 0.05
 
         GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
+            HStack(spacing: compact ? 6 : 10) {
                 // Consolidated Source + Reload capsule (zero nested glass)
                 HStack(spacing: 6) {
                     Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(appState.palette.accent)
+                        .foregroundStyle(appState.accent)
                     Text(doc.source.rawValue)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.90))
                         .lineLimit(1)
+                        .help(Text(verbatim: doc.source.rawValue))
                     if !compact {
                         Text(doc.isWordSynced ? "· Word-Synced" : (doc.isSynced ? "· Synced" : "· Plain"))
                             .font(.system(size: 11, weight: .medium))
@@ -179,7 +181,7 @@ struct WordSyncedLyricsView: View {
                     Rectangle()
                         .fill(Color.white.opacity(0.16))
                         .frame(width: 0.75, height: 14)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, compact ? 0 : 4)
 
                     RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Reload Lyrics") {
                         isShowingTranslation = false
@@ -208,16 +210,38 @@ struct WordSyncedLyricsView: View {
                         } else {
                             Image(systemName: "translate")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(isShowingTranslation ? appState.palette.accent : .white.opacity(0.84))
+                                .foregroundStyle(isShowingTranslation ? appState.accent : .white.opacity(0.84))
                                 .frame(width: 28, height: 28)
                                 .contentShape(Circle())
                         }
                     }
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                // In the side panel a long source name gives way, so the panel keeps its width.
+                .fixedSize(horizontal: !compact, vertical: false)
                 .padding(.leading, 11)
                 .padding(.trailing, 4)
                 .padding(.vertical, 3)
+                .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
+
+                HStack(spacing: 2) {
+                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Share Lyrics as a Card or Clip") {
+                        appState.shareLyrics(line: activeLineIndex)
+                    } label: {
+                        footerIcon("square.and.arrow.up", isOn: false)
+                    }
+                    if doc.isSynced {
+                        RustGlassInnerButton(
+                            kind: appState.isDesktopLyricsVisible ? .filled : .subtle,
+                            shape: .circle,
+                            help: appState.isDesktopLyricsVisible ? "Hide Desktop Lyrics" : "Show Desktop Lyrics"
+                        ) {
+                            appState.isDesktopLyricsVisible.toggle()
+                        } label: {
+                            footerIcon("macwindow.on.rectangle", isOn: appState.isDesktopLyricsVisible)
+                        }
+                    }
+                }
+                .padding(3)
                 .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
 
                 Spacer(minLength: 4)
@@ -228,15 +252,7 @@ struct WordSyncedLyricsView: View {
                         RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Earlier by 0.2s") {
                             appState.lyricsOffsetSeconds -= 0.2
                         } label: {
-                            Text("-0.2s")
-                                .font(.system(size: 11, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.84))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4.5)
-                                .contentShape(Capsule())
+                            timingStep("-0.2s", symbol: "minus")
                         }
 
                         Rectangle()
@@ -256,7 +272,7 @@ struct WordSyncedLyricsView: View {
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(hasOffset ? .white : .white.opacity(0.68))
-                                .padding(.horizontal, 8)
+                                .padding(.horizontal, compact ? 3 : 8)
                                 .padding(.vertical, 4.5)
                                 .contentShape(Capsule())
                         }
@@ -268,15 +284,7 @@ struct WordSyncedLyricsView: View {
                         RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Later by 0.2s") {
                             appState.lyricsOffsetSeconds += 0.2
                         } label: {
-                            Text("+0.2s")
-                                .font(.system(size: 11, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.84))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4.5)
-                                .contentShape(Capsule())
+                            timingStep("+0.2s", symbol: "plus")
                         }
                     }
                     .padding(.horizontal, 4)
@@ -292,6 +300,34 @@ struct WordSyncedLyricsView: View {
                 isHoveringFooter = hovering
             }
         }
+    }
+
+    @ViewBuilder
+    private func timingStep(_ text: String, symbol: String) -> some View {
+        Group {
+            if compact {
+                Image(systemName: symbol)
+                    .frame(width: 26, height: 22)
+            } else {
+                Text(verbatim: text)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4.5)
+            }
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(.white.opacity(0.84))
+        .contentShape(Capsule())
+    }
+
+    private func footerIcon(_ name: String, isOn: Bool) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(isOn ? appState.accent : .white.opacity(0.84))
+            .frame(width: 28, height: 28)
+            .contentShape(Circle())
     }
 
     private func displayedLine(for line: LyricLine, at idx: Int) -> LyricLine {
@@ -369,7 +405,7 @@ struct WordSyncedLyricsView: View {
     }
 
     /// O(log N) binary search for the latest line whose `startMs <= ms`.
-    static func activeLineIndex(in lines: [LyricLine], atMs ms: Int) -> Int? {
+    nonisolated static func activeLineIndex(in lines: [LyricLine], atMs ms: Int) -> Int? {
         guard !lines.isEmpty else { return nil }
         var low = 0
         var high = lines.count - 1
@@ -453,39 +489,18 @@ private struct LyricLineRow: View {
         let frameAlignment: Alignment = line.alignment == .trailing ? .trailing : .leading
 
         VStack(alignment: horizontalAlignment, spacing: 6) {
-            if line.alignment == .instrumental {
-                if isActive {
-                    TimelineView(.animation(minimumInterval: RushMotion.frameInterval(reduceMotion: reduceMotion), paused: !isPlaying)) { context in
-                        let currentMs = Int(((engine.interpolatedPosition(at: context.date) + offsetSeconds) * 1000.0).rounded())
-                        InstrumentalDotsView(
-                            startMs: line.startMs,
-                            endMs: line.endMs,
-                            currentMs: currentMs,
-                            isActive: true
-                        )
-                    }
-                } else {
-                    InstrumentalDotsView(
-                        startMs: line.startMs,
-                        endMs: line.endMs,
-                        currentMs: 0,
-                        isActive: false
-                    )
-                }
-            } else if isActive && line.isWordSynced {
-                // Split into words once, not on every frame.
-                let wordGroups = line.wordGroups
-                TimelineView(.animation(minimumInterval: RushMotion.frameInterval(reduceMotion: reduceMotion), paused: !isPlaying)) { context in
-                    let currentMs = Int(((engine.interpolatedPosition(at: context.date) + offsetSeconds) * 1000.0).rounded())
-                    WordSweepText(
-                        wordGroups: wordGroups,
-                        text: line.text,
-                        currentMs: currentMs,
-                        fontSize: fontSize,
-                        alignment: line.alignment,
-                        reduceMotion: reduceMotion
-                    )
-                }
+            if isActive {
+                LiveLyricLine(
+                    line: line,
+                    engine: engine,
+                    offsetSeconds: offsetSeconds,
+                    isPlaying: isPlaying,
+                    fontSize: fontSize,
+                    alignment: horizontalAlignment,
+                    reduceMotion: reduceMotion
+                )
+            } else if line.alignment == .instrumental {
+                InstrumentalDotsView(startMs: line.startMs, endMs: line.endMs, currentMs: 0, isActive: false)
             } else {
                 Text(line.text)
                     .font(.system(size: fontSize, weight: .bold))
@@ -514,7 +529,63 @@ private struct LyricLineRow: View {
     }
 }
 
-private struct InstrumentalDotsView: View {
+/// The line being sung, following the music.
+struct LiveLyricLine: View {
+    let line: LyricLine
+    let engine: DualDeckAudioEngine
+    let offsetSeconds: Double
+    let isPlaying: Bool
+    let fontSize: CGFloat
+    let alignment: HorizontalAlignment
+    let reduceMotion: Bool
+
+    var body: some View {
+        if line.alignment == .instrumental || line.isWordSynced {
+            TimelineView(.animation(minimumInterval: RushMotion.frameInterval(reduceMotion: reduceMotion), paused: !isPlaying)) { context in
+                let currentMs = Int(((engine.interpolatedPosition(at: context.date) + offsetSeconds) * 1000.0).rounded())
+                if line.alignment == .instrumental {
+                    InstrumentalDotsView(startMs: line.startMs, endMs: line.endMs, currentMs: currentMs, isActive: true)
+                } else {
+                    WordSweepText(
+                        line: line,
+                        currentMs: currentMs,
+                        fontSize: fontSize,
+                        alignment: alignment,
+                        reduceMotion: reduceMotion
+                    )
+                }
+            }
+        } else {
+            Text(line.text)
+                .font(.system(size: fontSize, weight: .bold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(alignment.textAlignment)
+        }
+    }
+}
+
+extension HorizontalAlignment {
+    var textAlignment: TextAlignment {
+        self == .trailing ? .trailing : (self == .center ? .center : .leading)
+    }
+}
+
+extension View {
+    /// Keeps `index` on the line being sung. The word sweep redraws every frame inside that line;
+    /// what is around it only has to change with the line, which a 10Hz clock watches for.
+    func trackingActiveLine(of doc: LyricDocument, appState: AppState, index: Binding<Int?>) -> some View {
+        background {
+            TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !appState.engine.isPlaying)) { context in
+                let position = appState.engine.interpolatedPosition(at: context.date) + appState.lyricsOffsetSeconds
+                let active = WordSyncedLyricsView.activeLineIndex(in: doc.lines, atMs: Int((position * 1000.0).rounded()))
+                Color.clear
+                    .onChange(of: active, initial: true) { _, new in index.wrappedValue = new }
+            }
+        }
+    }
+}
+
+struct InstrumentalDotsView: View {
     let startMs: Int
     let endMs: Int
     let currentMs: Int
@@ -539,23 +610,22 @@ private struct InstrumentalDotsView: View {
     }
 }
 
-private struct WordSweepText: View {
-    let wordGroups: [[LyricSyllable]]
-    let text: String
+struct WordSweepText: View {
+    let line: LyricLine
     let currentMs: Int
     let fontSize: CGFloat
-    let alignment: LyricAlignment
+    let alignment: HorizontalAlignment
     let reduceMotion: Bool
 
     var body: some View {
         let baseFont = Font.system(size: fontSize, weight: .bold)
         WrappingHStack(
-            horizontalSpacing: 7,
-            verticalSpacing: 4,
-            alignment: alignment == .trailing ? .trailing : .leading,
-            contentKey: "\(fontSize) \(text)"
+            horizontalSpacing: max(7, fontSize * 0.24),
+            verticalSpacing: max(4, fontSize * 0.13),
+            alignment: alignment,
+            contentKey: "\(fontSize) \(line.text)"
         ) {
-            ForEach(Array(wordGroups.enumerated()), id: \.offset) { _, wordSyllables in
+            ForEach(Array(line.wordGroups.enumerated()), id: \.offset) { _, wordSyllables in
                 HStack(spacing: 0) {
                     ForEach(wordSyllables) { syl in
                         let progress = syl.progress(atMs: currentMs)
@@ -585,9 +655,15 @@ private struct WordSweepText: View {
                         }
                     }
                 }
+                .layoutValue(key: EndsWithSpace.self, value: wordSyllables.last?.trailingSpace ?? true)
             }
         }
     }
+}
+
+/// Thai, Chinese and Japanese words follow each other without a gap.
+private struct EndsWithSpace: LayoutValueKey {
+    static let defaultValue = true
 }
 
 private struct WrappingHStack: Layout {
@@ -629,55 +705,52 @@ private struct WrappingHStack: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout CacheData) -> CGSize {
         let maxWidth = proposal.width ?? 500
         let sizes = measuredSizes(for: subviews, maxWidth: maxWidth, cache: &cache)
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        for size in sizes {
-            if x + size.width > maxWidth && x > 0 {
-                x = 0
-                y += rowHeight + verticalSpacing
-                rowHeight = 0
-            }
-            x += size.width + horizontalSpacing
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: maxWidth, height: y + rowHeight)
+        let rows = rows(of: subviews, sizes: sizes, maxWidth: maxWidth)
+        let height = rows.reduce(CGFloat(0)) { $0 + $1.height } + CGFloat(max(0, rows.count - 1)) * verticalSpacing
+        return CGSize(width: maxWidth, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout CacheData) {
         let maxWidth = bounds.width
         let sizes = measuredSizes(for: subviews, maxWidth: maxWidth, cache: &cache)
-        var rows: [[(subview: LayoutSubview, size: CGSize)]] = []
-        var currentRow: [(subview: LayoutSubview, size: CGSize)] = []
-        var rowWidth: CGFloat = 0
-
-        for (index, subview) in subviews.enumerated() {
-            let size = sizes[index]
-            let addedWidth = currentRow.isEmpty ? size.width : (horizontalSpacing + size.width)
-            if rowWidth + addedWidth > maxWidth && !currentRow.isEmpty {
-                rows.append(currentRow)
-                currentRow = [(subview, size)]
-                rowWidth = size.width
-            } else {
-                currentRow.append((subview, size))
-                rowWidth += addedWidth
-            }
-        }
-        if !currentRow.isEmpty {
-            rows.append(currentRow)
-        }
-
         var y = bounds.minY
-        for row in rows {
-            let totalWidth = row.reduce(CGFloat(0)) { $0 + $1.size.width }
-                + CGFloat(max(0, row.count - 1)) * horizontalSpacing
-            let rowHeight = row.reduce(CGFloat(0)) { max($0, $1.size.height) }
-            var x: CGFloat = alignment == .trailing ? max(bounds.minX, bounds.maxX - totalWidth) : bounds.minX
-            for item in row {
-                item.subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(item.size))
-                x += item.size.width + horizontalSpacing
+        for row in rows(of: subviews, sizes: sizes, maxWidth: maxWidth) {
+            let spare = max(0, maxWidth - row.width)
+            var x = bounds.minX + (alignment == .trailing ? spare : (alignment == .center ? spare / 2 : 0))
+            for index in row.items {
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sizes[index]))
+                x += sizes[index].width + gap(after: subviews[index])
             }
-            y += rowHeight + verticalSpacing
+            y += row.height + verticalSpacing
         }
+    }
+
+    private struct Row {
+        var items: Range<Int>
+        var width: CGFloat
+        var height: CGFloat
+    }
+
+    private func gap(after subview: LayoutSubview) -> CGFloat {
+        subview[EndsWithSpace.self] ? horizontalSpacing : 0
+    }
+
+    private func rows(of subviews: Subviews, sizes: [CGSize], maxWidth: CGFloat) -> [Row] {
+        var rows: [Row] = []
+        for index in subviews.indices {
+            let size = sizes[index]
+            if var row = rows.last {
+                let width = row.width + gap(after: subviews[index - 1]) + size.width
+                if width <= maxWidth {
+                    row.items = row.items.lowerBound..<(index + 1)
+                    row.width = width
+                    row.height = max(row.height, size.height)
+                    rows[rows.count - 1] = row
+                    continue
+                }
+            }
+            rows.append(Row(items: index..<(index + 1), width: size.width, height: size.height))
+        }
+        return rows
     }
 }

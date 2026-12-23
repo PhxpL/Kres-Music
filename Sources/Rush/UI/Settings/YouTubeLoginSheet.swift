@@ -16,7 +16,7 @@ struct YouTubeLoginSheet: View {
     let onSignedIn: ((YouTubeAccountInfo) -> Void)?
 
     @State private var mode: LoginMode = .web
-    @State private var statusText = "Sign in to your Google account to sync Liked Music, Playlists, and Channels."
+    @State private var statusText = String(localized: "Sign in to sync your library and brand channels.")
     @State private var errorMessage: String?
     @State private var isVerifying = false
     @State private var canManualCapture = false
@@ -89,14 +89,14 @@ struct YouTubeLoginSheet: View {
                 Button("Cancel") {
                     dismiss()
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.rush)
             }
 
             if pendingAccount == nil {
                 HStack(spacing: 8) {
                     Picker("Sign-In Method", selection: $mode) {
                         ForEach(LoginMode.allCases) { item in
-                            Text(item.rawValue).tag(item)
+                            Text(LocalizedStringKey(item.rawValue)).tag(item)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -110,7 +110,7 @@ struct YouTubeLoginSheet: View {
                             Button("Complete Sign-In") {
                                 captureTrigger += 1
                             }
-                            .buttonStyle(.glassProminent)
+                            .buttonStyle(.rushProminent)
                             .controlSize(.small)
                         }
 
@@ -120,9 +120,9 @@ struct YouTubeLoginSheet: View {
                         } label: {
                             Image(systemName: "arrow.clockwise")
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.rushIcon)
                         .controlSize(.small)
-                        .help("Reload sign-in page")
+                        .help("Refresh")
                     }
                 }
             }
@@ -159,7 +159,7 @@ struct YouTubeLoginSheet: View {
                 onPageReadyChanged: { ready in
                     canManualCapture = ready
                     if ready && !isVerifying {
-                        statusText = "Finishing sign-in and fetching your YouTube Music channels..."
+                        statusText = String(localized: "Finishing sign-in…")
                     }
                 },
                 onCapture: { capture in
@@ -184,10 +184,10 @@ struct YouTubeLoginSheet: View {
 
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Manual Cookie Import")
+                Text("Sign In with a Cookie")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                Text("Open music.youtube.com in Safari or Chrome while signed in, copy the request Cookie header from Web Inspector / DevTools, and paste it below.")
+                Text("Open music.youtube.com in your browser while signed in, copy the Cookie header from the developer tools and paste it below.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -212,7 +212,7 @@ struct YouTubeLoginSheet: View {
                             errorMessage = nil
                         }
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.rush)
                     .controlSize(.small)
                 }
 
@@ -245,16 +245,16 @@ struct YouTubeLoginSheet: View {
                     mode = .web
                     errorMessage = nil
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.rush)
 
                 Spacer()
 
-                Button("Sign In with Cookie") {
+                Button("Sign In with a Cookie") {
                     Task {
                         await handleManualCookieImport()
                     }
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.rushProminent)
                 .disabled(trimmed.isEmpty || isVerifying)
             }
         }
@@ -264,7 +264,7 @@ struct YouTubeLoginSheet: View {
 
     private func channelSelectionView(for account: YouTubeAccountInfo) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Signed in as \(account.name). Select which channel Rush should use:")
+            Text("Signed in as \(account.name). Choose the channel to use:")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -294,7 +294,7 @@ struct YouTubeLoginSheet: View {
                                                 .foregroundStyle(.secondary)
                                         }
                                     }
-                                    Text(channel.handle ?? (channel.isBrandAccount ? "Brand channel" : "Personal channel"))
+                                    Text(channel.handle ?? (channel.isBrandAccount ? String(localized: "Brand Channel") : String(localized: "Personal Account")))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -328,7 +328,7 @@ struct YouTubeLoginSheet: View {
                 Button("Continue with Current") {
                     finishLogin(with: account)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.rushProminent)
                 .disabled(isVerifying)
             }
         }
@@ -364,7 +364,7 @@ struct YouTubeLoginSheet: View {
         guard !isVerifying else { return }
         isVerifying = true
         errorMessage = nil
-        statusText = "Verifying YouTube Music session and loading channels..."
+        statusText = String(localized: "Finishing sign-in…")
         defer { isVerifying = false }
 
         do {
@@ -378,7 +378,7 @@ struct YouTubeLoginSheet: View {
             await accept(account, undo: before)
         } catch {
             errorMessage = error.localizedDescription
-            statusText = "Sign-in failed. You can retry or paste a cookie manually."
+            statusText = String(localized: "Sign-in failed. You can retry or paste a cookie manually.")
         }
     }
 
@@ -386,7 +386,7 @@ struct YouTubeLoginSheet: View {
         guard !isVerifying else { return }
         isVerifying = true
         errorMessage = nil
-        statusText = "Validating cookie with YouTube Music..."
+        statusText = String(localized: "Finishing sign-in…")
         defer { isVerifying = false }
 
         let authUserInput = manualAuthUser.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -399,7 +399,7 @@ struct YouTubeLoginSheet: View {
             await accept(account, undo: before)
         } catch {
             errorMessage = error.localizedDescription
-            statusText = "Cookie validation failed."
+            statusText = String(localized: "Cookie validation failed.")
         }
     }
 
@@ -426,7 +426,7 @@ struct YouTubeLoginSheet: View {
         } else if account.channels.count > 1 {
             attempt.undo = undo
             pendingAccount = account
-            statusText = "Multiple channels available for \(account.name)"
+            statusText = String(localized: "Multiple channels available for \(account.name)")
         } else {
             finishLogin(with: account)
         }
@@ -635,7 +635,7 @@ private struct YouTubeLoginWebView: NSViewRepresentable {
             guard !isProbing else { return }
             guard isYouTubeMusicHost(webView.url) else {
                 if userInitiated {
-                    onCaptureError("Finish signing in until music.youtube.com loads before completing.")
+                    onCaptureError(String(localized: "Finish signing in first, then try again."))
                 }
                 return
             }
@@ -650,7 +650,7 @@ private struct YouTubeLoginWebView: NSViewRepresentable {
                 let cookieHeader = YouTubeAuthManager.buildCookieHeader(from: cookies)
                 guard YouTubeAuthManager.signingSecret(from: cookieHeader) != nil else {
                     if userInitiated {
-                        self.onCaptureError("No YouTube signing cookie found yet. Please finish signing in.")
+                        self.onCaptureError(String(localized: "Finish signing in first, then try again."))
                     }
                     return
                 }

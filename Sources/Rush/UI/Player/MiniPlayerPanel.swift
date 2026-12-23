@@ -117,7 +117,7 @@ private struct MiniPlayerContentView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(engine.currentTrack?.title ?? "Not Playing")
+                        Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
@@ -130,60 +130,63 @@ private struct MiniPlayerContentView: View {
                         }
                     }
 
-                    Text(engine.currentTrack?.artistDisplay ?? "KresMusic Mini Player")
+                    Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? "KresMusic")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.70))
                         .lineLimit(1)
 
                     // Compact transport controls (monochrome + single prominent play/pause per Apple HIG Liquid Glass)
                     HStack(spacing: 6) {
-                        RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Previous") {
-                            engine.previous()
-                        } label: {
-                            Image(systemName: "backward.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 28, height: 28)
-                                .contentShape(Circle())
-                        }
+                        HStack(spacing: 6) {
+                            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Previous") {
+                                engine.previous()
+                            } label: {
+                                Image(systemName: "backward.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Circle())
+                            }
 
-                        RustGlassInnerButton(
-                            kind: .prominent(hasTrack ? appState.palette.accent : Color.white.opacity(0.22)),
-                            shape: .circle,
-                            help: engine.isPlaying ? "Pause" : "Play"
-                        ) {
-                            engine.togglePlayPause()
-                        } label: {
-                            Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .contentShape(Circle())
-                        }
+                            RustGlassInnerButton(
+                                kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
+                                shape: .circle,
+                                help: engine.isPlaying ? "Pause" : "Play"
+                            ) {
+                                engine.togglePlayPause()
+                            } label: {
+                                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .contentShape(Circle())
+                            }
 
-                        RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Next") {
-                            engine.next()
-                        } label: {
-                            Image(systemName: "forward.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 28, height: 28)
-                                .contentShape(Circle())
+                            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Next") {
+                                engine.next()
+                            } label: {
+                                Image(systemName: "forward.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Circle())
+                            }
                         }
+                        .environment(\.layoutDirection, .leftToRight)
 
                         if let track = engine.currentTrack {
                             let liked = appState.isTrackLiked(track.id)
                             RustGlassInnerButton(
                                 kind: liked ? .filled : .subtle,
                                 shape: .circle,
-                                help: liked ? "Unlike Song" : "Like Song"
+                                help: liked ? "Unlike" : "Like"
                             ) {
                                 appState.toggleLike(track: track)
                                 RushHaptics.alignment()
                             } label: {
                                 Image(systemName: liked ? "heart.fill" : "heart")
                                     .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(liked ? appState.palette.accent : .white.opacity(0.76))
+                                    .foregroundStyle(liked ? appState.accent : .white.opacity(0.76))
                                     .frame(width: 26, height: 26)
                                     .contentShape(Circle())
                             }
@@ -207,8 +210,7 @@ private struct MiniPlayerContentView: View {
                             }
 
                             RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Show Main Window") {
-                                NSApp.activate(ignoringOtherApps: true)
-                                NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
+                                MainWindow.show()
                             } label: {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                                     .font(.system(size: 10, weight: .semibold))
@@ -236,7 +238,7 @@ private struct MiniPlayerContentView: View {
             if !isCompactStrip {
                 MiniPlayerScrubberRow(
                     engine: engine,
-                    accent: hasTrack ? appState.palette.accent : .white.opacity(0.7),
+                    accent: hasTrack ? appState.accent : .white.opacity(0.7),
                     reduceTransparencyOverride: appState.reduceTransparencyOverride,
                     reduceMotionOverride: appState.reduceMotionOverride
                 )

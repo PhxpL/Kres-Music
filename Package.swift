@@ -45,9 +45,13 @@ let package = Package(
                 .linkedFramework("UserNotifications")
             ]
         ),
+        .target(
+            name: "KresShared",
+            path: "Sources/KresShared"
+        ),
         .executableTarget(
             name: "Rush",
-            dependencies: ["RushCore", "KresCoreBindings"],
+            dependencies: ["RushCore", "KresCoreBindings", "KresShared"],
             path: "Sources/Rush",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -55,12 +59,25 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("SwiftUI"),
-                .linkedFramework("WebKit")
+                .linkedFramework("WebKit"),
+                .linkedFramework("WidgetKit")
+            ]
+        ),
+        // Scripts/bundle-app.sh wraps this in a .appex, which starts at NSExtensionMain.
+        .executableTarget(
+            name: "KresWidget",
+            dependencies: ["KresShared"],
+            path: "Sources/KresWidget",
+            swiftSettings: [.unsafeFlags(["-application-extension"])],
+            linkerSettings: [
+                .linkedFramework("WidgetKit"),
+                .linkedFramework("SwiftUI"),
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
             ]
         ),
         .testTarget(
             name: "RushTests",
-            dependencies: ["RushCore"],
+            dependencies: ["RushCore", "KresShared"],
             path: "Tests/RushTests"
         )
     ]

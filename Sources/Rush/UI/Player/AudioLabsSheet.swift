@@ -19,7 +19,7 @@ struct AudioLabsSheet: View {
                     Text("Audio Labs")
                         .font(RushTheme.pageTitle(22))
                         .foregroundStyle(.white)
-                    Text("10-Band Parametric EQ, Vibrant Bass, Auto Headroom & Spatial DSP")
+                    Text("Equalizer, bass, spatial sound, speed and sleep timer")
                         .font(.system(size: 12))
                         .foregroundStyle(RushTheme.secondaryText)
                 }
@@ -27,8 +27,7 @@ struct AudioLabsSheet: View {
                 Button("Done") {
                     dismiss()
                 }
-                .buttonStyle(.glassProminent)
-                .tint(appState.palette.accent)
+                .buttonStyle(.rushProminent)
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 16)
@@ -47,12 +46,12 @@ struct AudioLabsSheet: View {
                             Text(String(format: "%.2gx", engine.playbackRate))
                                 .font(.system(size: 12, weight: .bold))
                                 .monospacedDigit()
-                                .foregroundStyle(appState.palette.accent)
+                                .foregroundStyle(appState.accent)
                             if abs(engine.playbackRate - 1.0) > 0.01 {
                                 Button("Reset") {
                                     engine.playbackRate = 1.0
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(.rush)
                                 .controlSize(.small)
                             }
                         }
@@ -71,7 +70,7 @@ struct AudioLabsSheet: View {
                                 Button(String(format: "%.2gx", rate)) {
                                     engine.playbackRate = Float(rate)
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(.rush(isSelected: abs(Double(engine.playbackRate) - rate) < 0.01))
                                 .controlSize(.small)
                             }
                         }
@@ -89,12 +88,12 @@ struct AudioLabsSheet: View {
                                 if state.sleepTimerSelection == -1 {
                                     Text("Stops at end of track")
                                         .font(.system(size: 12))
-                                        .foregroundStyle(appState.palette.accent)
+                                        .foregroundStyle(appState.accent)
                                 } else if state.sleepTimerSelection > 0 {
                                     Text("\(formatTimeDuration(TimeInterval(state.sleepTimerRemainingSecs))) remaining")
                                         .font(.system(size: 12))
                                         .monospacedDigit()
-                                        .foregroundStyle(appState.palette.accent)
+                                        .foregroundStyle(appState.accent)
                                 }
                             }
                             Spacer()
@@ -123,7 +122,7 @@ struct AudioLabsSheet: View {
                                 Text("Skip Silence")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.65))
-                                Text("Coming soon — awaiting live PCM audio tap integration (Rust RMS gate ready)")
+                                Text("Coming soon")
                                     .font(.system(size: 12))
                                     .foregroundStyle(RushTheme.secondaryText)
                             }
@@ -159,7 +158,7 @@ struct AudioLabsSheet: View {
                                 }
                             )) {
                                 ForEach(EQPreset.allCases) { preset in
-                                    Text(preset.rawValue).tag(preset)
+                                    Text(LocalizedStringKey(preset.rawValue)).tag(preset)
                                 }
                             }
                             .labelsHidden()
@@ -173,7 +172,7 @@ struct AudioLabsSheet: View {
                                     Text(String(format: "%+.0f", engine.dspSettings.bandGains[idx]))
                                         .font(.system(size: 10, weight: .semibold))
                                         .monospacedDigit()
-                                        .foregroundStyle(abs(engine.dspSettings.bandGains[idx]) > 0.1 ? appState.palette.accent : RushTheme.secondaryText)
+                                        .foregroundStyle(abs(engine.dspSettings.bandGains[idx]) > 0.1 ? appState.accent : RushTheme.secondaryText)
 
                                     VerticalEQSlider(
                                         value: Binding(
@@ -186,7 +185,7 @@ struct AudioLabsSheet: View {
                                                 }
                                             }
                                         ),
-                                        accent: appState.palette.accent
+                                        accent: appState.accent
                                     )
                                     .frame(width: 28, height: 130)
                                     .opacity(engine.dspSettings.isEQEnabled ? 1.0 : 0.45)
@@ -224,10 +223,10 @@ struct AudioLabsSheet: View {
                         HStack {
                             Toggle(isOn: $engine.dspSettings.autoHeadroomComp) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Auto Headroom Compensation")
+                                    Text("Prevent Distortion")
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(.white)
-                                    Text("Prevents clipping by pulling down pre-gain when boosting EQ or Spatial")
+                                    Text("Lowers the level a little so that boosts do not distort")
                                         .font(.system(size: 11))
                                         .foregroundStyle(RushTheme.secondaryText)
                                 }
@@ -252,19 +251,19 @@ struct AudioLabsSheet: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Toggle(isOn: $engine.dspSettings.isSpatialEnabled) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Spatial Soundstage & Impulse Response")
+                                Text("Spatial Sound")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.white)
-                                Text("Algorithmic soundstage or custom .wav convolution IR")
+                                Text("Makes the sound wider, or like a room you choose")
                                     .font(.system(size: 11))
                                     .foregroundStyle(RushTheme.secondaryText)
                             }
                         }
                         .toggleStyle(.switch)
 
-                        Picker("Spatial Profile", selection: $engine.dspSettings.spatialPreset) {
+                        Picker("Spatial Sound", selection: $engine.dspSettings.spatialPreset) {
                             ForEach(SpatialPreset.allCases) { preset in
-                                Text(preset.rawValue).tag(preset)
+                                Text(LocalizedStringKey(preset.rawValue)).tag(preset)
                             }
                         }
                         .pickerStyle(.segmented)
@@ -272,7 +271,7 @@ struct AudioLabsSheet: View {
 
                         if engine.dspSettings.spatialPreset == .customIR {
                             HStack {
-                                Text(engine.dspSettings.customIRPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No .wav IR file loaded")
+                                Text(engine.dspSettings.customIRPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "–")
                                     .font(.system(size: 12))
                                     .foregroundStyle(RushTheme.secondaryText)
                                     .lineLimit(1)
@@ -280,7 +279,7 @@ struct AudioLabsSheet: View {
                                 Button("Choose .wav IR…") {
                                     pickCustomIR()
                                 }
-                                .buttonStyle(.glass)
+                                .buttonStyle(.rush)
                                 .controlSize(.small)
                             }
                         }
@@ -306,7 +305,6 @@ struct AudioLabsSheet: View {
         panel.allowedContentTypes = [.wav]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        panel.message = "Select a stereo or mono .wav impulse response file"
         if panel.runModal() == .OK, let url = panel.url {
             appState.engine.dspSettings.customIRPath = url.path
             appState.engine.dspSettings.isSpatialEnabled = true

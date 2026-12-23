@@ -304,7 +304,7 @@ private struct ScrollWheelVolumeModifier: ViewModifier {
 // MARK: - Pure-SwiftUI ScrollView-Compatible Swipe Action Row
 
 struct RushSwipeActionConfig {
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String
     let tint: Color
     let action: () -> Void
@@ -478,6 +478,35 @@ struct RushSwipeActionRow<Content: View>: View {
     }
 }
 
+// MARK: - Player bar that makes room while a page scrolls
+
+private struct PagePosition: Equatable {
+    let offset: CGFloat
+    let furthest: CGFloat
+}
+
+private struct ShrinksPlayerBarModifier: ViewModifier {
+    @Environment(AppState.self) private var appState
+
+    func body(content: Content) -> some View {
+        content.onScrollGeometryChange(for: PagePosition.self) { page in
+            PagePosition(
+                offset: (page.contentOffset.y + page.contentInsets.top).rounded(),
+                furthest: (page.contentSize.height + page.contentInsets.top + page.contentInsets.bottom - page.containerSize.height).rounded()
+            )
+        } action: { _, page in
+            appState.pageScrolled(to: page.offset, furthest: page.furthest)
+        }
+    }
+}
+
+extension View {
+    /// For the main scroll view of a page: the player bar becomes small on the way down.
+    func shrinksPlayerBar() -> some View {
+        modifier(ShrinksPlayerBarModifier())
+    }
+}
+
 // MARK: - Native macOS Pull-to-Refresh ScrollView
 
 /// ScrollView with native macOS overscroll pull-to-refresh, Liquid Glass status pill,
@@ -510,6 +539,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
             ScrollView {
                 content()
             }
+            .shrinksPlayerBar()
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 max(0, -(geo.contentOffset.y + geo.contentInsets.top))
             } action: { _, newPull in
@@ -608,7 +638,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
 // MARK: - Hold-to-Seek Transport Button (Tap = Skip, Hold = Continuous Rewind / Fast-Forward)
 
 struct RushHoldSeekButton<Label: View>: View {
-    var helpText: String?
+    var helpText: LocalizedStringKey?
     let onTap: () -> Void
     let onHoldStep: () -> Void
     @ViewBuilder let label: () -> Label
@@ -685,7 +715,7 @@ struct RushHoldSeekButton<Label: View>: View {
             }
 
         if let helpText {
-            base.help(helpText)
+            base.iconHelp(helpText)
         } else {
             base
         }

@@ -1,119 +1,137 @@
-<div align="center">
-
-<img src="https://capsule-render.vercel.app/api?type=waving&height=200&color=0:0B1020,45:1A2A4F,100:0EA5E9&text=KresMusic&fontColor=F8FAFC&fontSize=64&fontAlignY=38&desc=YouTube%20Music%2C%20reimagined%20for%20macOS.&descColor=BAE6FD&descSize=20&descAlignY=62&animation=fadeIn" alt="KresMusic Banner" width="100%" />
-
-<br />
-
-<a href="https://github.com/PhxpL/KresMusic">
-  <img src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=20&duration=2600&pause=900&color=38BDF8&center=true&vCenter=true&width=640&lines=Fast.+Native.+Zero+clutter.;Stunning+Liquid+Glass+design+for+macOS;Word-synced+lyrics+that+move+with+the+beat;Rich+sound.+Effortless+listening." alt="KresMusic Highlights" />
-</a>
-
-<br />
-
-[![Beta](https://img.shields.io/badge/Status-Beta-F59E0B?style=for-the-badge)](https://github.com/PhxpL/KresMusic/issues)
-[![macOS 26+ Apple Silicon](https://img.shields.io/badge/macOS-26%2B%20Apple%20Silicon-0B1020?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/PhxpL/KresMusic/releases/latest)
-[![Latest Release](https://img.shields.io/github/v/release/PhxpL/KresMusic?style=for-the-badge&color=22C55E&logo=github)](https://github.com/PhxpL/KresMusic/releases/latest)
-[![GitHub Stars](https://img.shields.io/github/stars/PhxpL/KresMusic?style=for-the-badge&color=0EA5E9&logo=github)](https://github.com/PhxpL/KresMusic/stargazers)
-[![MIT License](https://img.shields.io/badge/License-MIT-334155?style=for-the-badge)](LICENSE)
-
-<p>
-  <a href="#download"><strong>Download</strong></a> ·
-  <a href="#why-youll-love-it"><strong>Why You'll Love It</strong></a> ·
-  <a href="#screenshots"><strong>Screenshots</strong></a> ·
-  <a href="https://github.com/PhxpL/KresMusic/issues"><strong>Report a Bug</strong></a>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.webp">
+    <img src="docs/images/hero.webp" width="100%" alt="KresMusic, a native Mac player for YouTube Music. Lyrics light up word by word under a drop of glass.">
+  </picture>
 </p>
 
-<br />
+<p align="center">
+  YouTube Music as a real Mac app, with lyrics that follow every word.<br>
+  Free, open source, and built with SwiftUI and Rust.
+</p>
 
-<img src="docs/demo.gif" alt="KresMusic live demo with word-synced lyrics and Liquid Glass UI" width="94%" />
+<p align="center">
+  <a href="https://github.com/PhxpL/KresMusic/releases/latest/download/KresMusic.dmg"><b>Download for macOS</b></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/PhxpL/KresMusic/releases/latest">What's new</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/PhxpL/KresMusic/issues/new/choose">Report a bug</a>
+</p>
 
-</div>
+<p align="center"><sub>Needs macOS 26 or later on a Mac with Apple silicon.</sub></p>
 
-> 🧪 **Beta Notice:** KresMusic is currently in **beta**. Some features are still being polished, and you may run into occasional bugs. If anything feels off or breaks, please [open an issue](https://github.com/PhxpL/KresMusic/issues) — your feedback helps make KresMusic better for everyone! 🙏
+> [!IMPORTANT]
+> **KresMusic is a beta.** Expect rough edges, and please report what breaks. It is an unofficial app: it is not made by, affiliated with, or endorsed by Google or YouTube, and a change on YouTube's side can stop parts of it from working.
 
----
+![The Home page, with quick picks and albums tinted by the song that is playing](docs/images/home.webp)
 
-## ✨ Why You'll Love It
+## Lyrics are the main event
 
-Music on your Mac should feel like it belongs there. KresMusic skips the bloated web wrapper and delivers a **fast, lightweight, gorgeous YouTube Music experience** built natively for macOS.
+![The full-screen player, with the cover on the left and lyrics lighting up word by word on the right](docs/images/lyrics.webp)
 
-- ⚡ **Feels effortless** — Instant launches, buttery-smooth animations, and a dynamic Liquid Glass interface that adapts to your album art.
-- 🎤 **Word-by-word lyrics** — Sing along with beautifully timed, synced lyrics and optional translations.
-- 🎧 **Studio-quality sound** — Seamless gapless playback, smooth crossfades, built-in 10-band EQ, bass boost, and spatial audio presets.
-- 🪟 **Always within reach** — Floating Mini Player, menu bar controls, global shortcuts, and AirPlay 2 support.
-- 📱 **Your music, your way** — Sign in for your full library and playlists, control playback from your phone with Web Remote, track your listening stats, and share what's playing with Discord, Last.fm, or ListenBrainz.
-- 🔒 **Privacy first** — Private Session mode, built-in proxy support, and listening stats that stay right on your Mac.
-
----
-
-## 📸 Screenshots
+Lyrics light up word by word when a timed version exists, and line by line when it doesn't. Click a line to jump to it, translate the song, or float the current line over your other windows.
 
 <table>
   <tr>
-    <td width="50%" align="center">
-      <img src="docs/preview.png" alt="Home view" width="100%" /><br />
-      <sub>🏠 <strong>Home</strong> — Clean, fast, and song-tinted</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/home-lyrics.png" alt="Lyrics drawer" width="100%" /><br />
-      <sub>🎤 <strong>Lyrics</strong> — Synced right next to your music</sub>
-    </td>
+    <td width="50%"><img src="docs/images/karaoke.webp" alt="Karaoke view with very large lyrics and a Quieter Vocals switch"></td>
+    <td width="50%"><img src="docs/images/lyric-cards.webp" alt="Share Lyrics window with a story-sized card preview"></td>
   </tr>
   <tr>
-    <td width="50%" align="center">
-      <img src="docs/now-playing.png" alt="Now Playing" width="100%" /><br />
-      <sub>🎵 <strong>Now Playing</strong> — Immersive full-screen mode</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/lyrics-queue.png" alt="Queue view" width="100%" /><br />
-      <sub>🎶 <strong>Up Next</strong> — Smart, effortless queue</sub>
-    </td>
+    <td valign="top"><b>Karaoke</b><br>Big lyrics, quieter vocals, and nothing else on screen.</td>
+    <td valign="top"><b>Lyric cards and clips</b><br>Pick up to four lines and save them as an image or a short moving clip.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/import.webp" alt="Import window that has found all twelve songs of a Spotify playlist"></td>
+    <td width="50%"><img src="docs/images/phone.webp" alt="The remote on a phone, showing the cover, playback buttons and volume"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Bring your playlists</b><br>Paste an Apple Music or Spotify link. KresMusic finds each song and saves a private YouTube Music playlist.</td>
+    <td valign="top"><b>Your phone is the remote</b><br>Scan a code, and control the music from the sofa. Nothing to install on the phone.</td>
   </tr>
 </table>
 
----
+## Everything else it does
 
-## ⬇️ Download
+**Playback.** Gapless playback, crossfade up to 12 seconds, even volume between songs, AirPlay, and a sleep timer.
 
-1. Grab `KresMusic.dmg` from the [latest release](https://github.com/PhxpL/KresMusic/releases/latest).
-2. Drag **KresMusic** into your **Applications** folder.
-3. On first launch, right-click **KresMusic** and click **Open** (if macOS asks to verify it, you can also run `xattr -dr com.apple.quarantine /Applications/KresMusic.app` in Terminal).
+**Sound.** A 10-band equalizer, bass boost, spatial presets, and playback from 0.5× to 2×.
 
-💻 Requires **macOS 26+** on **Apple Silicon**.
+**On your Mac.** A mini player, menu bar controls, global shortcuts, Siri and Shortcuts actions, and a widget for the desktop.
 
----
+**Your library.** Home that keeps going as you scroll, playlists, liked music, multiple accounts and brand channels, and Replay, a picture of your listening you can share.
 
-## 🛠️ For Contributors & Tinkerers
+**Look.** Liquid Glass controls, colours taken from the cover, and switches for less motion and less transparency.
 
-<details>
-<summary><strong>🔨 Build from source</strong></summary>
+**Connections.** Discord, Last.fm and ListenBrainz, each off until you turn it on. HTTP and SOCKS5 proxies work for the whole app.
+
+**22 languages besides English.** Arabic, Chinese (Simplified and Traditional), Czech, Dutch, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Malay, Polish, Portuguese (Brazil), Russian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. Corrections from native speakers are very welcome.
+
+## Install
+
+1. [Download KresMusic.dmg](https://github.com/PhxpL/KresMusic/releases/latest/download/KresMusic.dmg) and open it.
+2. Drag **KresMusic** into **Applications**.
+3. Open it. macOS will stop the first launch, because the app is not notarized by Apple.
+4. Go to **System Settings › Privacy & Security**, scroll down, and click **Open Anyway**. You do this once.
+
+If you prefer the Terminal, this does the same as step 4:
 
 ```bash
-./Scripts/bundle-app.sh
-open -n build/KresMusic.app
+xattr -dr com.apple.quarantine /Applications/KresMusic.app
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to help out.
+Only do this for apps you trust. You can also [build KresMusic yourself](#build-it-yourself).
 
-</details>
+## Shortcuts
 
-<details>
-<summary><strong>❤️ Credits</strong></summary>
+| Keys | Action |
+| --- | --- |
+| <kbd>Space</kbd> | Play or pause |
+| <kbd>⌘</kbd> <kbd>→</kbd> / <kbd>⌘</kbd> <kbd>←</kbd> | Next or previous song |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>→</kbd> / <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>←</kbd> | Skip 10 seconds |
+| <kbd>⌘</kbd> <kbd>↑</kbd> / <kbd>⌘</kbd> <kbd>↓</kbd> | Volume |
+| <kbd>⌘</kbd> <kbd>F</kbd> | Search |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | Full-screen player |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>K</kbd> | Karaoke |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd> | Desktop lyrics |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | Mini player |
+| <kbd>⌘</kbd> <kbd>E</kbd> | Audio Labs |
 
-Built with inspiration and support from [BitChord](https://github.com/kushagrasinghx/BitChord), [Cider](https://github.com/ciderapp/Cider), [rust-glass](https://github.com/MasterKPG/rust-glass), [liquid-glass](https://github.com/bilalgursen/liquid-glass), [BetterLyrics](https://github.com/boidu/BetterLyrics), [lrc.red](https://lrc.red), and [LRCLIB](https://lrclib.net).
+Global shortcuts, which work while you are in other apps, are set in **Settings**.
 
-</details>
+## Privacy
 
----
+KresMusic has no servers, no analytics and no ads.
 
-<div align="center">
+- **Sign-in** happens on Google's own page. The session stays on your Mac, in a file only your user account can read, and signing out deletes it.
+- **Listening history** for Replay stays on your Mac. You can clear it at any time.
+- **Lyrics sites** get the title, artist, album and length of a song to find its lyrics. A switch in Settings turns that off.
+- **The phone remote** is off by default. When it is on, only phones you pair can connect.
+- **Update checks** ask GitHub once a day and send nothing about you. Nothing installs by itself.
 
-**Found a bug or have an idea?** [Let us know on GitHub Issues](https://github.com/PhxpL/KresMusic/issues).
+Found a security problem? Please follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
-<sub>If you enjoy KresMusic, consider giving it a ⭐ — it really helps!</sub>
+## Not there yet
 
-<br />
+- Songs can't be downloaded for offline listening.
+- Local Library lists the music files on your Mac, but doesn't play them.
+- Skip Silence is visible in Audio Labs but not finished.
+- Quieter Vocals turns down whatever sits in the middle of a mix. On some songs that is more than the voice.
 
-<sub>KresMusic is an unofficial client and is not affiliated with Google or YouTube. Released under the <a href="LICENSE">MIT License</a>.</sub>
+## Build it yourself
 
-</div>
+You need macOS 26, Xcode 26 and [Rust](https://rustup.rs) with the `aarch64-apple-darwin` target.
+
+```bash
+git clone https://github.com/PhxpL/KresMusic.git
+cd KresMusic
+./Scripts/bundle-app.sh
+open build/KresMusic.app
+```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the tests and send a change. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows how the Swift and Rust halves fit together.
+
+## Thanks
+
+Built with inspiration and support from [BitChord](https://github.com/kushagrasinghx/BitChord), [Cider](https://github.com/ciderapp/Cider), [rust-glass](https://github.com/MasterKPG/rust-glass) and [liquid-glass](https://github.com/bilalgursen/liquid-glass). Lyrics come from [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [lrc.red](https://lrc.red) and [LRCLIB](https://lrclib.net).
+
+KresMusic is released under the [MIT License](LICENSE). YouTube and YouTube Music are trademarks of Google LLC; Apple Music is a trademark of Apple Inc.; Spotify is a trademark of Spotify AB. The songs, covers and lyrics in these pictures were made up for this page.

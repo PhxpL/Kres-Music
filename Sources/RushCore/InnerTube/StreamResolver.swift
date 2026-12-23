@@ -21,12 +21,21 @@ public actor StreamResolver: StreamResolving {
     private var preferredClientName: String?
     private var cacheEpoch: UInt64 = 0
 
+    /// Gives the visitor token to ask with. Passing the token YouTube just refused gets a new one.
+    typealias VisitorData = @Sendable (_ refused: String?) async -> String?
+    private let visitorData: VisitorData
+
     public init() {
-        self.session = ProxiedSession(configuration: { Self.makeDefaultConfiguration() })
+        self.init(session: ProxiedSession(configuration: { Self.makeDefaultConfiguration() }))
     }
 
     public init(session: URLSession) {
-        self.session = ProxiedSession(fixed: session)
+        self.init(session: ProxiedSession(fixed: session))
+    }
+
+    init(session: ProxiedSession, visitorData: @escaping VisitorData = { await InnerTubeClient.shared.visitorData(replacing: $0) }) {
+        self.session = session
+        self.visitorData = visitorData
     }
 
     private static func makeDefaultConfiguration() -> URLSessionConfiguration {
@@ -76,17 +85,24 @@ public actor StreamResolver: StreamResolving {
         let epoch = cacheEpoch
         let clients = prioritizedClients()
         let session = self.session
+        let getVisitorData = self.visitorData
         let task = Task<(clientName: String, asset: StreamAsset), Error> {
-            let visitorData = await InnerTubeClient.shared.ensureVisitorData()
+            let token = await getVisitorData(nil)
             try Task.checkCancellation()
-            return try await Self.raceClients(
-                clients,
-                videoId: videoId,
-                visitorData: visitorData,
-                quality: quality,
-                preferProgressiveMP4: preferProgressiveMP4,
-                session: session
-            )
+            do {
+                return try await Self.raceClients(
+                    clients, videoId: videoId, visitorData: token,
+                    quality: quality, preferProgressiveMP4: preferProgressiveMP4, session: session
+                )
+            } catch InnerTubeError.unplayable(let reason) where Self.isAboutToken(reason) {
+                // A refused token would fail every song until the app is restarted.
+                let newToken = await getVisitorData(token)
+                try Task.checkCancellation()
+                return try await Self.raceClients(
+                    clients, videoId: videoId, visitorData: newToken,
+                    quality: quality, preferProgressiveMP4: preferProgressiveMP4, session: session
+                )
+            }
         }
 
         inFlight[cacheKey] = task
@@ -104,6 +120,11 @@ public actor StreamResolver: StreamResolving {
             }
             throw error
         }
+    }
+
+    /// The app always asks in English, so the answer's wording can be recognised.
+    private static func isAboutToken(_ reason: String) -> Bool {
+        reason.localizedCaseInsensitiveContains("reload") || reason.localizedCaseInsensitiveContains("not a bot")
     }
 
     public func prefetch(videoIds: [String], quality: AudioQuality = .high, preferProgressiveMP4: Bool = false) {
@@ -153,7 +174,7 @@ public actor StreamResolver: StreamResolving {
         case hedgeTimeout
     }
 
-    private nonisolated static func raceClients(
+    nonisolated static func raceClients(
         _ clients: [PlayerClient],
         videoId: String,
         visitorData: String?,
@@ -187,70 +208,42 @@ public actor StreamResolver: StreamResolving {
             }
 
             var lastError: Error = InnerTubeError.unplayable("No playable audio stream found for \(videoId)")
+            // HLS can't go through the sound tools, so it waits for the other clients to answer.
+            var hlsFallback: (String, StreamAsset)?
 
             while let event = await group.next() {
                 switch event {
-                case .clientFinished(let clientName, .success(let asset)):
-                    if let asset {
+                case .clientFinished(let clientName, .success(let asset?)):
+                    guard asset.isHLS && preferProgressiveMP4 else {
                         group.cancelAll()
                         return .success((clientName, asset))
                     }
-                    if !launchedRemaining {
-                        launchedRemaining = true
-                        for client in remaining {
-                            group.addTask {
-                                await Self.attemptClient(
-                                    client,
-                                    videoId: videoId,
-                                    visitorData: visitorData,
-                                    quality: quality,
-                                    preferProgressiveMP4: preferProgressiveMP4,
-                                    session: session
-                                )
-                            }
-                        }
-                    }
+                    hlsFallback = hlsFallback ?? (clientName, asset)
+                case .clientFinished(_, .failure(let error)) where !(error is CancellationError):
+                    // One client blaming the token says more than another one's "unplayable".
+                    if case .unplayable(let reason) = lastError as? InnerTubeError, isAboutToken(reason) { break }
+                    lastError = error
+                case .clientFinished, .hedgeTimeout:
+                    break
+                }
 
-                case .clientFinished(_, .failure(let error)):
-                    if !(error is CancellationError) {
-                        lastError = error
-                    }
-                    if !launchedRemaining {
-                        launchedRemaining = true
-                        for client in remaining {
-                            group.addTask {
-                                await Self.attemptClient(
-                                    client,
-                                    videoId: videoId,
-                                    visitorData: visitorData,
-                                    quality: quality,
-                                    preferProgressiveMP4: preferProgressiveMP4,
-                                    session: session
-                                )
-                            }
-                        }
-                    }
-
-                case .hedgeTimeout:
-                    if !launchedRemaining {
-                        launchedRemaining = true
-                        for client in remaining {
-                            group.addTask {
-                                await Self.attemptClient(
-                                    client,
-                                    videoId: videoId,
-                                    visitorData: visitorData,
-                                    quality: quality,
-                                    preferProgressiveMP4: preferProgressiveMP4,
-                                    session: session
-                                )
-                            }
-                        }
+                guard !launchedRemaining else { continue }
+                launchedRemaining = true
+                for client in remaining {
+                    group.addTask {
+                        await Self.attemptClient(
+                            client,
+                            videoId: videoId,
+                            visitorData: visitorData,
+                            quality: quality,
+                            preferProgressiveMP4: preferProgressiveMP4,
+                            session: session
+                        )
                     }
                 }
             }
 
-            return .failure(lastError)
+            return hlsFallback.map { .success($0) } ?? .failure(lastError)
         }
         return try result.get()
     }
@@ -458,16 +451,23 @@ public actor StreamResolver: StreamResolving {
         return nil
     }
 
+    /// The last bytes of a stream. A blocked one plays for a megabyte or two and is refused after that.
+    static func farProbeRange(for url: URL) -> String {
+        let length = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "clen" }?.value.flatMap(Int64.init)
+        guard let length, length > 0 else { return "bytes=1048576-1048831" }
+        return "bytes=\(max(0, length - 256))-\(length - 1)"
+    }
+
     private nonisolated static func probeStreamURL(
         _ url: URL,
         headers: [String: String],
         session: ProxiedSession
     ) async -> Bool {
-        // Probe both start and 1 MB offset concurrently: YouTube serves 0..1MB then 403s on throttled/bot-gated URLs.
         async let startOk = probeSingleRange(url, range: "bytes=0-255", allow416: false, headers: headers, session: session)
-        async let midOk = probeSingleRange(url, range: "bytes=1048576-1048831", allow416: true, headers: headers, session: session)
-        let (s, m) = await (startOk, midOk)
-        return s && m
+        async let farOk = probeSingleRange(url, range: farProbeRange(for: url), allow416: true, headers: headers, session: session)
+        let (start, far) = await (startOk, farOk)
+        return start && far
     }
 
     private nonisolated static func probeSingleRange(

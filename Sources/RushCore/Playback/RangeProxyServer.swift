@@ -326,40 +326,13 @@ public actor RangeProxyServer {
                 return
             }
 
-            // Full non-range GET: stream full content sequentially in bounded windows instead of truncating at 512 KB
-            if rangeHeader == nil {
-                guard totalLength > 0 else {
-                    headers["Content-Length"] = "0"
-                    sendResponse(
-                        status: "200 OK",
-                        headers: headers,
-                        slices: [],
-                        keepAlive: keepAlive,
-                        leftover: leftover,
-                        on: connection
-                    )
-                    return
-                }
-                headers["Content-Length"] = "\(totalLength)"
-                await sendFullStream(
-                    streamId: streamId,
-                    asset: registered.asset,
-                    totalLength: totalLength,
-                    headers: headers,
-                    keepAlive: keepAlive,
-                    leftover: leftover,
-                    on: connection
-                )
-                return
-            }
-
             let parsedRange = Self.parseRangeHeader(rangeHeader)
             let start: Int64
             let clampedEnd: Int64
             switch parsedRange {
             case .open(let s):
                 start = s
-                clampedEnd = min(totalLength - 1, start + windowSize - 1)
+                clampedEnd = totalLength - 1
             case .bounded(let s, let e):
                 start = s
                 clampedEnd = min(totalLength - 1, e)
@@ -380,19 +353,24 @@ public actor RangeProxyServer {
                 return
             }
 
-            let slices = try await readSlices(streamId: streamId, asset: registered.asset, start: start, end: clampedEnd)
-            let totalBytes = slices.reduce(0) { $0 + $1.count }
-            guard totalBytes > 0 else {
-                sendRangeNotSatisfiable(totalLength: totalLength, keepAlive: keepAlive, leftover: leftover, on: connection)
-                return
+            // Fetched before the headers go out, so a refused stream still gets an honest answer.
+            _ = try await fetchWindow(
+                streamId: streamId,
+                asset: registered.asset,
+                windowIndex: start / windowSize,
+                triggerReadAhead: true
+            )
+            headers["Content-Length"] = "\(clampedEnd - start + 1)"
+            if rangeHeader != nil {
+                headers["Content-Range"] = "bytes \(start)-\(clampedEnd)/\(totalLength)"
             }
-            let actualEnd = start + Int64(totalBytes) - 1
-            headers["Content-Length"] = "\(totalBytes)"
-            headers["Content-Range"] = "bytes \(start)-\(actualEnd)/\(totalLength)"
-            sendResponse(
-                status: "206 Partial Content",
+            await sendStream(
+                status: rangeHeader == nil ? "200 OK" : "206 Partial Content",
+                streamId: streamId,
+                asset: registered.asset,
+                from: start,
+                through: clampedEnd,
                 headers: headers,
-                slices: slices,
                 keepAlive: keepAlive,
                 leftover: leftover,
                 on: connection
@@ -424,23 +402,27 @@ public actor RangeProxyServer {
         )
     }
 
-    private func sendFullStream(
+    /// Sends exactly the bytes promised in the headers, one window at a time. AVPlayer gives up on a
+    /// song when an answer is shorter than what it asked for.
+    private func sendStream(
+        status: String,
         streamId: String,
         asset: StreamAsset,
-        totalLength: Int64,
+        from start: Int64,
+        through end: Int64,
         headers: [String: String],
         keepAlive: Bool,
         leftover: Data,
         on connection: NWConnection
     ) async {
-        let headerData = Self.encodeResponseHeaders(status: "200 OK", headers: headers)
+        let headerData = Self.encodeResponseHeaders(status: status, headers: headers)
         guard await Self.sendData(headerData, isComplete: false, on: connection) else {
             connection.cancel()
             return
         }
 
-        var cursor: Int64 = 0
-        while cursor < totalLength {
+        var cursor = start
+        while cursor <= end {
             let windowIndex = cursor / windowSize
             let windowStart = windowIndex * windowSize
             do {
@@ -452,11 +434,11 @@ public actor RangeProxyServer {
                 )
                 let offsetInWindow = Int(cursor - windowStart)
                 guard offsetInWindow < fetched.data.count else { break }
-                let remaining = Int(min(totalLength - cursor, Int64(fetched.data.count - offsetInWindow)))
+                let remaining = Int(min(end - cursor + 1, Int64(fetched.data.count - offsetInWindow)))
                 guard remaining > 0 else { break }
                 let slice = fetched.data[offsetInWindow..<(offsetInWindow + remaining)]
                 cursor += Int64(remaining)
-                let isLast = cursor >= totalLength
+                let isLast = cursor > end
                 guard await Self.sendData(slice, isComplete: isLast && !keepAlive, on: connection) else {
                     connection.cancel()
                     return
@@ -467,7 +449,7 @@ public actor RangeProxyServer {
             }
         }
 
-        if keepAlive && cursor >= totalLength {
+        if keepAlive && cursor > end {
             receiveHTTPRequest(on: connection, buffer: leftover)
         } else {
             connection.cancel()
@@ -480,46 +462,6 @@ public actor RangeProxyServer {
                 continuation.resume(returning: error == nil)
             })
         }
-    }
-
-    private func readSlices(streamId: String, asset: StreamAsset, start: Int64, end: Int64) async throws -> [Data] {
-        var slices: [Data] = []
-        var cursor = start
-        // Cap single HTTP response at 2 MB so AVFoundation streams smoothly without stalling
-        let cappedEnd = min(end, start + 2 * 1024 * 1024 - 1)
-        var lastWindowIndex: Int64 = -1
-        var knownTotal: Int64?
-
-        while cursor <= cappedEnd {
-            let windowIndex = cursor / windowSize
-            let windowStart = windowIndex * windowSize
-            let fetched = try await fetchWindow(
-                streamId: streamId,
-                asset: asset,
-                windowIndex: windowIndex,
-                triggerReadAhead: false
-            )
-            lastWindowIndex = windowIndex
-            knownTotal = fetched.totalLength
-            let offsetInWindow = Int(cursor - windowStart)
-            guard offsetInWindow < fetched.data.count else { break }
-            let remainingWanted = Int(cappedEnd - cursor) + 1
-            let sliceCount = min(remainingWanted, fetched.data.count - offsetInWindow)
-            // Zero-copy slice into cached window Data
-            slices.append(fetched.data[offsetInWindow..<(offsetInWindow + sliceCount)])
-            cursor += Int64(sliceCount)
-            if fetched.data.count < Int(windowSize) { break }
-        }
-
-        if lastWindowIndex >= 0, let knownTotal {
-            scheduleReadAhead(
-                streamId: streamId,
-                asset: asset,
-                nextWindowIndex: lastWindowIndex + 1,
-                totalLength: knownTotal
-            )
-        }
-        return slices
     }
 
     private func fetchWindow(

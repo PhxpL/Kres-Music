@@ -21,14 +21,32 @@ public actor LyricsRepository {
     private var cacheOrder: [String] = []
     private var inFlight: [String: InFlightEntry] = [:]
 
-    public init(session: URLSession? = nil) {
+    public typealias NativeLyrics = @Sendable (_ videoId: String) async -> String?
+
+    private let nativeLyrics: NativeLyrics
+
+    public init(session: URLSession? = nil, nativeLyrics: @escaping NativeLyrics = LyricsRepository.youTubeLyrics) {
         self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
+        self.nativeLyrics = nativeLyrics
     }
 
-    public func fetchLyrics(for track: Track) async -> LyricDocument? {
+    /// Lyrics as YouTube Music has them, which are not timed.
+    @Sendable public static func youTubeLyrics(videoId: String) async -> String? {
+        guard let (_, browseId) = try? await InnerTubeClient.shared.nextQueue(videoId: videoId),
+              !Task.isCancelled, let browseId else { return nil }
+        return try? await InnerTubeClient.shared.fetchYouTubeLyrics(browseId: browseId)
+    }
+
+    /// The lyrics sites are run by other people and get the title and artist. Without them,
+    /// only YouTube Music is asked, which knows the song anyway.
+    public func fetchLyrics(for track: Track, asksLyricsSites: Bool = true) async -> LyricDocument? {
         if let cached = cache[track.id] {
             touchCacheKey(track.id)
             return cached
+        }
+        guard asksLyricsSites else {
+            // Not cached, so the timed version is still looked for next time.
+            return Self.untimed(await nativeLyrics(track.id))
         }
         if let existing = inFlight[track.id], !existing.task.isCancelled {
             return await existing.task.value
@@ -42,6 +60,7 @@ public actor LyricsRepository {
         let durationSec = Int((track.durationSeconds ?? 0).rounded())
         let album = track.album?.name
         let session = self.session
+        let nativeLyrics = self.nativeLyrics
 
         let task = Task<LyricDocument?, Never> {
             guard !Task.isCancelled else { return nil }
@@ -83,16 +102,7 @@ public actor LyricsRepository {
             guard !Task.isCancelled else { return nil }
 
             // 4. YouTube Music native lyrics fallback
-            if let (_, browseId) = try? await InnerTubeClient.shared.nextQueue(videoId: trackId),
-               !Task.isCancelled,
-               let browseId,
-               let plain = try? await InnerTubeClient.shared.fetchYouTubeLyrics(browseId: browseId) {
-                let lines = LRCParser.parsePlain(plain)
-                if !lines.isEmpty {
-                    return LyricDocument(source: .youtubeMusic, lines: lines, isSynced: false)
-                }
-            }
-            return nil
+            return Self.untimed(await nativeLyrics(trackId))
         }
 
         let token = UUID()
@@ -109,6 +119,11 @@ public actor LyricsRepository {
             storeCache(doc, forKey: trackId)
         }
         return doc
+    }
+
+    private static func untimed(_ text: String?) -> LyricDocument? {
+        let lines = LRCParser.parsePlain(text ?? "")
+        return lines.isEmpty ? nil : LyricDocument(source: .youtubeMusic, lines: lines, isSynced: false)
     }
 
     private func touchCacheKey(_ key: String) {

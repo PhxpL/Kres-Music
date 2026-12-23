@@ -37,22 +37,52 @@ enum InnerTubeParser {
                 ?? extractText(shelf["title"])
                 ?? "Recommended"
             guard let contents = shelf["contents"] as? [[String: Any]] else { continue }
-            var items: [HomeItem] = []
-            items.reserveCapacity(contents.count)
-            for entry in contents {
-                if let twoRow = entry["musicTwoRowItemRenderer"] as? [String: Any],
-                   let parsed = parseTwoRowItem(twoRow) {
-                    items.append(parsed)
-                } else if let responsive = entry["musicResponsiveListItemRenderer"] as? [String: Any],
-                          let track = parseResponsiveTrack(responsive) {
-                    items.append(.track(track))
-                }
-            }
+            let items = homeItems(contents)
             if !items.isEmpty {
                 sections.append(HomeSection(title: title, items: items))
             }
         }
         return sections
+    }
+
+    private static func homeItems(_ contents: [[String: Any]]) -> [HomeItem] {
+        contents.compactMap { entry in
+            if let twoRow = entry["musicTwoRowItemRenderer"] as? [String: Any] {
+                return parseTwoRowItem(twoRow)
+            }
+            return (entry["musicResponsiveListItemRenderer"] as? [String: Any])
+                .flatMap(parseResponsiveTrack)
+                .map(HomeItem.track)
+        }
+    }
+
+    static func parseHomeContinuation(_ json: [String: Any]) -> String? {
+        let tabs = json.dict("contents")?.dict("singleColumnBrowseResultsRenderer")?["tabs"] as? [[String: Any]]
+        let list = tabs?.lazy.compactMap { $0.dict("tabRenderer")?.dict("content")?.dict("sectionListRenderer") }.first
+            ?? json.dict("continuationContents")?.dict("sectionListContinuation")
+        return (list?["continuations"] as? [[String: Any]])?.first?.dict("nextContinuationData")?["continuation"] as? String
+    }
+
+    // MARK: - Moods & Genres
+
+    static func parseMoods(_ json: [String: Any]) -> [MoodCategory] {
+        findAllDictionaries(forKeys: ["musicNavigationButtonRenderer"], in: json, stopAtMatch: true).compactMap { button in
+            guard let title = extractText(button["buttonText"]),
+                  let address = button.dict("clickCommand")?.dict("browseEndpoint"),
+                  let browseId = address["browseId"] as? String else { return nil }
+            return MoodCategory(title: title, browseId: browseId, params: address["params"] as? String)
+        }
+    }
+
+    /// Most moods have rows; a few have grids with a heading instead.
+    static func parseMoodSections(_ json: [String: Any]) -> [HomeSection] {
+        let grids = browseSectionContents(json).compactMap { $0["gridRenderer"] as? [String: Any] }.compactMap { grid -> HomeSection? in
+            guard let title = extractText(grid.dict("header")?.dict("gridHeaderRenderer")?["title"]),
+                  let entries = grid["items"] as? [[String: Any]] else { return nil }
+            let items = homeItems(entries)
+            return items.isEmpty ? nil : HomeSection(title: title, items: items)
+        }
+        return parseHomeSections(json) + grids
     }
 
     // MARK: - Grid Playlists
@@ -340,6 +370,9 @@ enum InnerTubeParser {
 
     // MARK: - Next / Queue / Lyrics
 
+    /// The tab is called "Lyrics" in English only, but its address starts the same in every language.
+    private static let lyricsPrefix = "MPLYt"
+
     static func parseNextQueue(_ json: [String: Any]) -> ([Track], String?) {
         var panelItems: [[String: Any]] = []
         var lyricsBrowseId: String?
@@ -351,9 +384,8 @@ enum InnerTubeParser {
             for tabEntry in tabs {
                 guard let tab = tabEntry["tabRenderer"] as? [String: Any] else { continue }
                 if lyricsBrowseId == nil,
-                   let title = tab["title"] as? String,
-                   title.lowercased().contains("lyric"),
-                   let browseId = tab.dict("endpoint")?.dict("browseEndpoint")?["browseId"] as? String {
+                   let browseId = tab.dict("endpoint")?.dict("browseEndpoint")?["browseId"] as? String,
+                   browseId.hasPrefix(lyricsPrefix) {
                     lyricsBrowseId = browseId
                 }
                 if panelItems.isEmpty,
@@ -375,9 +407,8 @@ enum InnerTubeParser {
         if lyricsBrowseId == nil {
             let tabs = findAllDictionaries(forKeys: ["tabRenderer"], in: json, stopAtMatch: false)
             for tab in tabs {
-                if let title = tab["title"] as? String,
-                   title.lowercased().contains("lyric"),
-                   let browseId = tab.dict("endpoint")?.dict("browseEndpoint")?["browseId"] as? String {
+                if let browseId = tab.dict("endpoint")?.dict("browseEndpoint")?["browseId"] as? String,
+                   browseId.hasPrefix(lyricsPrefix) {
                     lyricsBrowseId = browseId
                     break
                 }
@@ -587,7 +618,7 @@ enum InnerTubeParser {
         if let videoId = nav?.dict("watchEndpoint")?["videoId"] as? String {
             let runs = item.dict("subtitle")?["runs"] as? [[String: Any]] ?? []
             let (artists, album, _) = parseRunsMetadata(runs)
-            let finalArtists = artists.isEmpty ? [ArtistRef(name: subtitle ?? "Unknown Artist")] : artists
+            let finalArtists = artists.isEmpty ? [ArtistRef(name: subtitle ?? String(localized: "Unknown Artist"))] : artists
             return .track(Track(
                 id: videoId,
                 title: title,
@@ -664,14 +695,38 @@ enum InnerTubeParser {
         }
     }
 
+    /// What YouTube Music puts before the artist to say what an item is, in the app's languages.
+    private static let typeLabels: Set<String> = [
+        "Song", "Video", "Album", "Single", "EP", "Playlist",
+        "เพลง", "วิดีโอ", "อัลบั้ม", "ซิงเกิล", "เพลย์ลิสต์",
+        "曲", "動画", "アルバム", "シングル", "プレイリスト",
+        "노래", "동영상", "앨범", "싱글", "재생목록",
+        "歌曲", "视频", "专辑", "单曲", "播放列表", "影片", "專輯", "單曲", "播放清單",
+        "Bài hát", "Đĩa nhạc", "Đĩa đơn", "Danh sách phát",
+        "Lagu", "Rekod single", "Senarai Main",
+        "गाना", "वीडियो", "एल्\u{200D}बम", "सिंगल", "प्लेलिस्ट",
+        "أغنية", "فيديو", "ألبوم", "أغنية منفردة", "قائمة تشغيل",
+        "Şarkı", "Albüm", "Oynatma listesi",
+        "Композиция", "Видео", "Альбом", "Сингл", "Плейлист",
+        "Пісня", "Відео", "Список відтворення",
+        "Utwór", "Film", "Singiel", "Playlista",
+        "Titel", "Titre", "Vidéo",
+        "Canción", "Vídeo", "Álbum", "Lista de reproducción", "Música",
+        "Brano", "Singolo", "Nummer",
+        "Låt", "Singel", "Spellista",
+        "Skladba", "Singl"
+    ]
+
     private static func parseRunsMetadata(_ runs: [[String: Any]]) -> ([ArtistRef], AlbumRef?, TimeInterval?) {
         var artists: [ArtistRef] = []
         var album: AlbumRef?
         var duration: TimeInterval?
 
-        for run in runs {
+        for (index, run) in runs.enumerated() {
             guard let text = run["text"] as? String else { continue }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Only the first word can say what the item is; later on it could be a real name.
+            if index == 0, run["navigationEndpoint"] == nil, typeLabels.contains(trimmed) { continue }
             if trimmed.isEmpty || trimmed == "•" || trimmed == "," || trimmed == "&" { continue }
 
             if let browseId = run.dict("navigationEndpoint")?.dict("browseEndpoint")?["browseId"] as? String {
@@ -682,8 +737,7 @@ enum InnerTubeParser {
                 }
             } else if let dur = parseDurationString(trimmed) {
                 duration = dur
-            } else if !["Song", "Video", "Album", "Single", "EP", "Playlist"].contains(trimmed),
-                      !trimmed.hasSuffix("plays"),
+            } else if !trimmed.hasSuffix("plays"),
                       !trimmed.hasSuffix("views"),
                       artists.isEmpty {
                 artists.append(ArtistRef(name: trimmed))

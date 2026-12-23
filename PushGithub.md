@@ -46,8 +46,8 @@ If macOS blocks the first launch, right-click **KresMusic** → **Open**.
 | DMG background | `Resources/dmg-background.tiff` | HiDPI (`1x` + `2x`) installer background (`660×420` / `1320×840`) |
 | DMG first-launch note | `Resources/dmg-readme.txt` | Copied as `README.txt` inside the DMG (tucked below view) |
 | DMG builder script | `Scripts/build-dmg.sh` | Stages app, styles Finder window, sets volume icon, compresses |
-| Hero live demo GIF | `docs/demo.gif` | Animated preview shown at the top of `README.md` (`900×564`) |
-| Screenshots | `docs/preview.png`, `docs/home-lyrics.png`, `docs/now-playing.png`, `docs/lyrics-queue.png` | Static gallery images in `README.md` |
+| Animated banner | `docs/images/hero.webp`, `docs/images/hero-still.webp` | Top of `README.md` (`1600×600`) |
+| Screenshots | `docs/images/*.webp` | App pictures in `README.md`. Use made-up songs, covers and lyrics, and no account pictures |
 
 ---
 

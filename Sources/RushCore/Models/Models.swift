@@ -37,9 +37,9 @@ public enum AudioQuality: String, Sendable, Codable, CaseIterable, Hashable {
 
     public var label: String {
         switch self {
-        case .high: return "High (Up to 256 kbps AAC)"
-        case .medium: return "Medium (128 kbps)"
-        case .low: return "Data Saver (64–96 kbps)"
+        case .high: return String(localized: "High (Up to 256 kbps AAC)")
+        case .medium: return String(localized: "Medium (128 kbps)")
+        case .low: return String(localized: "Data Saver (64–96 kbps)")
         }
     }
 }
@@ -104,7 +104,7 @@ public struct Track: Sendable, Codable, Hashable, Identifiable {
         self.isExplicit = isExplicit
         self.setVideoId = setVideoId
         let joined = artists.lazy.map(\.name).filter { !$0.isEmpty }.joined(separator: ", ")
-        self.artistDisplay = joined.isEmpty ? "Unknown Artist" : joined
+        self.artistDisplay = joined.isEmpty ? String(localized: "Unknown Artist") : joined
         self.highResArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 1200)
         self.mediumArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 300)
         self.cardArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 512)
@@ -331,6 +331,14 @@ public struct StreamAsset: Sendable, Hashable {
         self.mediaHeaders = mediaHeaders
         self.expiresAt = expiresAt
         self.isHLS = isHLS
+    }
+
+    /// The song's length as YouTube puts it in the address.
+    var durationSeconds: Double? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "dur" }?.value
+            .flatMap(Double.init)
+            .flatMap { $0 > 0 ? $0 : nil }
     }
 }
 

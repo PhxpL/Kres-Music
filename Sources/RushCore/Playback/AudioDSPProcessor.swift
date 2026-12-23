@@ -61,13 +61,20 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     public var isSpatialEnabled: Bool = false
     public var spatialPreset: SpatialPreset = .studio
     public var customIRPath: String?
+    /// Karaoke. Left out of `CodingKeys` on purpose, so no song ever starts without its singer.
+    public var reducesVocals: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case isEQEnabled, preset, bandGains, vibrantBass, autoHeadroomComp
+        case isSpatialEnabled, spatialPreset, customIRPath
+    }
 
     public init() {}
 
     public var isAnyProcessingActive: Bool {
         let eqActive = isEQEnabled && (bandGains.contains { abs($0) > 0.05 } || vibrantBass > 0.05)
         let spatialActive = isSpatialEnabled && spatialPreset != .off
-        return eqActive || spatialActive
+        return eqActive || spatialActive || reducesVocals
     }
 
     /// Computes Cider-inspired `intelliGainComp` pre-gain attenuation in dB (<= 0 dB)
@@ -383,6 +390,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             irVersion: snapshot.irVersion,
             isAnyProcessingActive: settings.isAnyProcessingActive,
             isSpatialEnabled: settings.isSpatialEnabled,
+            reducesVocals: settings.reducesVocals,
             spatialPreset: settings.spatialPreset,
             targetGainLinear: targetGainLinear,
             biquadSetup: setup,
@@ -521,6 +529,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         let irVersion: UInt64
         let isAnyProcessingActive: Bool
         let isSpatialEnabled: Bool
+        let reducesVocals: Bool
         let spatialPreset: SpatialPreset
         let targetGainLinear: Float
         let biquadSetup: vDSP_biquad_Setup?
@@ -533,6 +542,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             irVersion: UInt64,
             isAnyProcessingActive: Bool,
             isSpatialEnabled: Bool,
+            reducesVocals: Bool,
             spatialPreset: SpatialPreset,
             targetGainLinear: Float,
             biquadSetup: vDSP_biquad_Setup?,
@@ -544,6 +554,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             self.irVersion = irVersion
             self.isAnyProcessingActive = isAnyProcessingActive
             self.isSpatialEnabled = isSpatialEnabled
+            self.reducesVocals = reducesVocals
             self.spatialPreset = spatialPreset
             self.targetGainLinear = targetGainLinear
             self.biquadSetup = biquadSetup
@@ -589,6 +600,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         private var activeSectionMask: UInt16 = 0
         private var activeIRVersion: UInt64 = 0
         private var currentGainLinear: Float = 1.0
+        private var vocalReducer = VocalReducer(sampleRate: 48_000)
 
         // Pre-allocated contiguous biquad delay memory (channels * delayStride)
         private var delayMem = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
@@ -640,6 +652,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             let isNonInterleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
 
             self.sampleRate = resolvedRate
+            self.vocalReducer = VocalReducer(sampleRate: resolvedRate)
             self.channels = resolvedChannels
             self.isSupportedFormat = isLinearPCM && isFloat32 && (isNonInterleaved || resolvedChannels == 1)
             mailbox.withLock { $0.sampleRate = resolvedRate }
@@ -763,7 +776,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             let needsStaticGain = abs(currentGainLinear - 1.0) > 0.0005
 
             // Fast zero-CPU bypass once disabled and gain has smoothly ramped back to unity.
-            guard isActive || needsGainRamp || needsStaticGain else { return }
+            guard isActive || needsGainRamp || needsStaticGain || vocalReducer.isFading else { return }
 
             let abl = UnsafeMutableAudioBufferListPointer(bufferList)
             guard !abl.isEmpty else { return }
@@ -780,6 +793,13 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             let floatStride = MemoryLayout<Float>.stride
             let delayBase = delayMem.baseAddress
             let biquadSetup = isActive ? config.biquadSetup : nil
+
+            if abl.count >= 2,
+               let left = abl[0].mData?.assumingMemoryBound(to: Float.self),
+               let right = abl[1].mData?.assumingMemoryBound(to: Float.self) {
+                let frames = min(frameCount, Int(min(abl[0].mDataByteSize, abl[1].mDataByteSize)) / floatStride)
+                vocalReducer.process(left: left, right: right, frames: frames, isEnabled: config.reducesVocals)
+            }
 
             // 1. Pre-gain (`intelliGainComp`) + Biquad EQ cascade per non-interleaved channel
             for ch in 0..<abl.count {

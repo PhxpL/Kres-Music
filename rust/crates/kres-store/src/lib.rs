@@ -549,6 +549,19 @@ impl KresStore {
         Ok(())
     }
 
+    /// Forgets the whole listening history. A plain delete leaves the names readable in the
+    /// database and its log, so the freed space is overwritten and the log emptied.
+    pub fn clear_play_events(&self) -> Result<(), CoreError> {
+        let conn = self.lock_conn()?;
+        conn.execute_batch(
+            "PRAGMA secure_delete = ON;
+             DELETE FROM play_events;
+             PRAGMA wal_checkpoint(TRUNCATE);
+             PRAGMA secure_delete = OFF;",
+        )
+        .map_err(|e| CoreError::Storage(e.to_string()))
+    }
+
     /// Streams play events since `since_unix` (newest first) without materializing `Vec<PlayEventRecord>`.
     /// Borrowed `&str` slices come directly from SQLite's row buffer to avoid per-row heap allocations.
     pub fn for_each_play_event_since<F>(&self, since_unix: i64, mut f: F) -> Result<(), CoreError>
@@ -727,6 +740,38 @@ mod tests {
             Some("/tmp/vid1.m4a")
         );
         assert_eq!(store.delete_download("vid1").unwrap(), None);
+    }
+
+    #[test]
+    fn clearing_play_events_leaves_no_trace_in_the_files() {
+        let dir = std::env::temp_dir().join(format!("kres-clear-{}", std::process::id()));
+        let path = dir.join("history.db");
+        let store = KresStore::open(&path).unwrap();
+        for n in 0..200 {
+            store
+                .insert_play_event(&PlayEventRecord {
+                    track_id: format!("t{n}"),
+                    source: "yt".into(),
+                    title: "UnmistakableSongName".into(),
+                    artist: None,
+                    album: None,
+                    started_at: n,
+                    listened_ms: 45_000,
+                    completed: true,
+                })
+                .unwrap();
+        }
+        assert_eq!(store.list_play_events_since(0).unwrap().len(), 200);
+
+        store.clear_play_events().unwrap();
+
+        assert!(store.list_play_events_since(0).unwrap().is_empty());
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let bytes = std::fs::read(file.unwrap().path()).unwrap();
+            assert!(!bytes.windows(20).any(|w| w == b"UnmistakableSongName"));
+        }
+        drop(store);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

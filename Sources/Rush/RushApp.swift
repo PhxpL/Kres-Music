@@ -4,15 +4,17 @@ import SwiftUI
 
 @main
 struct RushApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var appState = AppState.shared
 
     init() {
         SessionPrivacy.purgeSavedCopies()
+        AppLanguage.applyWritingDirection()
         NSApplication.shared.setActivationPolicy(.regular)
     }
 
     var body: some Scene {
-        WindowGroup("KresMusic") {
+        WindowGroup("KresMusic", id: MainWindow.id) {
             RootSplitView()
                 .environment(appState)
                 .environment(\.rustGlassTintLevel, appState.glassTintLevel)
@@ -20,12 +22,13 @@ struct RushApp: App {
                 .frame(minWidth: 540, minHeight: 480)
                 .preferredColorScheme(.dark)
         }
+        .defaultSize(width: 1200, height: 800)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            MainWindowCommands()
             CommandGroup(after: .toolbar) {
-                Button("Refresh Page") {
+                Button("Refresh") {
                     appState.refreshCurrentPage()
                 }
                 .keyboardShortcut("r", modifiers: .command)
@@ -42,12 +45,12 @@ struct RushApp: App {
                 .keyboardShortcut(".", modifiers: .command)
                 .disabled(appState.engine.currentTrack == nil)
 
-                Button("Next Track") {
+                Button("Next Song") {
                     appState.engine.next()
                 }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
 
-                Button("Previous Track") {
+                Button("Previous Song") {
                     appState.engine.previous()
                 }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
@@ -89,7 +92,7 @@ struct RushApp: App {
                 Toggle("Private Session", isOn: $appState.isPrivateSession)
                     .keyboardShortcut("p", modifiers: [.command, .shift])
 
-                Button("Audio Labs & Equalizer…") {
+                Button("Audio Labs") {
                     appState.showAudioLabsSheet = true
                 }
                 .keyboardShortcut("e", modifiers: .command)
@@ -107,7 +110,7 @@ struct RushApp: App {
                 .keyboardShortcut("i", modifiers: .command)
                 .disabled(appState.engine.currentTrack == nil)
 
-                Button("Toggle Queue Panel") {
+                Button("Queue") {
                     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
                     withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
                         appState.toggleSidePanel(.queue)
@@ -115,7 +118,7 @@ struct RushApp: App {
                 }
                 .keyboardShortcut("u", modifiers: [.command, .option])
 
-                Button("Toggle Now Playing & Lyrics") {
+                Button("Now Playing") {
                     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
                     withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
                         appState.isNowPlayingExpanded.toggle()
@@ -123,13 +126,29 @@ struct RushApp: App {
                 }
                 .keyboardShortcut("l", modifiers: .command)
 
-                Button("Toggle Full Screen Player") {
+                Button("Full-Screen Player") {
                     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
                     withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
                         appState.isNowPlayingExpanded.toggle()
                     }
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
+
+                Button(appState.isDesktopLyricsVisible ? "Hide Desktop Lyrics" : "Show Desktop Lyrics") {
+                    appState.isDesktopLyricsVisible.toggle()
+                }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+
+                Button(appState.isKaraokeActive ? "Leave Karaoke" : "Start Karaoke") {
+                    appState.isKaraokeActive ? appState.stopKaraoke() : appState.startKaraoke()
+                }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .disabled(appState.engine.currentTrack == nil && !appState.isKaraokeActive)
+
+                Button("Share Lyrics…") {
+                    appState.shareLyrics(line: nil)
+                }
+                .disabled(appState.currentLyrics == nil)
 
                 Button("Search") {
                     appState.navigate(to: .search)
@@ -182,7 +201,7 @@ private struct MenuBarControllerView: View {
                 ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 8, targetSize: 44)
                     .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(engine.currentTrack?.title ?? "Not Playing")
+                    Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
                         .font(.system(size: 13, weight: .bold))
                         .lineLimit(1)
                     Text(engine.currentTrack?.artistDisplay ?? "KresMusic")
@@ -197,18 +216,18 @@ private struct MenuBarControllerView: View {
                 Button { engine.previous() } label: {
                     Image(systemName: "backward.fill")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.rush)
 
                 Button { engine.togglePlayPause() } label: {
                     Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.rushProminent)
 
                 Button { engine.next() } label: {
                     Image(systemName: "forward.fill")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.rush)
             }
 
             Divider()
@@ -217,24 +236,28 @@ private struct MenuBarControllerView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
+            Toggle("Desktop Lyrics", isOn: Bindable(appState).isDesktopLyricsVisible)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
             HStack {
                 Button(appState.isMiniPlayerVisible ? "Hide Mini Player" : "Mini Player") {
                     appState.toggleMiniPlayer()
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.rush)
                 .controlSize(.small)
 
                 Spacer()
 
                 Button("Open KresMusic") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
+                    MainWindow.show()
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.rush)
                 .controlSize(.small)
             }
         }
         .padding(14)
         .frame(width: 264)
+        .tint(appState.accent)
     }
 }

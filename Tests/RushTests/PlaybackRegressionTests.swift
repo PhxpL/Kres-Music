@@ -247,6 +247,19 @@ final class EngineRegressionTests {
         try await wait("stream is dropped") { await streams.invalidated.contains("dead") }
     }
 
+    /// AVPlayer reads some YouTube files as twice their length and plays silence for the second half.
+    @Test("A song ends when YouTube says it does, not when the file claims to")
+    func testSongLengthComesFromYouTube() async throws {
+        let long = try #require(URL(string: silence.absoluteString + "?dur=1.5"))
+        let engine = DualDeckAudioEngine(streams: StubStreams(files: ["a": long, "b": silence]))
+        let songs = ["a", "b"].map { Track(id: $0, title: $0) }
+        engine.play(track: songs[0], inQueue: songs)
+        try await wait("length is known") { engine.duration > 0 }
+        #expect(abs(engine.duration - 1.5) < 0.01)
+        try await wait("next song starts") { engine.currentTrack?.id == "b" }
+        engine.stop()
+    }
+
     @Test("Unmuting restores the volume from before the mute")
     func testUnmuteRestoresVolume() {
         let engine = DualDeckAudioEngine(streams: StubStreams(files: [:]))

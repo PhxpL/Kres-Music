@@ -1,6 +1,10 @@
-## Summary
-- What changed and why
+## What changes, and why
 
-## Verification
-- [ ] `swift test` passes
-- [ ] `./Scripts/bundle-app.sh` builds and signs cleanly
+
+
+## How you checked it
+
+- [ ] `swift test`
+- [ ] `./Scripts/bundle-app.sh` builds, and the app opens
+- [ ] Rust changes: `cd rust && cargo test --workspace`
+- [ ] Screenshots for changes people can see, without account pictures or real lyrics

@@ -1,7 +1,7 @@
 import RushCore
 import SwiftUI
 
-/// Paste an Apple Music album or playlist link, check the matches, and save them as a YouTube Music playlist.
+/// Paste an Apple Music or Spotify album or playlist link, check the matches, and save them as a YouTube Music playlist.
 struct AlbumImportSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
@@ -20,18 +20,21 @@ struct AlbumImportSheet: View {
     @State private var task: Task<Void, Never>?
     @State private var isSigningIn = false
 
-    private var link: AppleMusicLink? { AppleMusicLink(linkText) }
+    /// Where the songs being shown came from; the text may have changed since.
+    @State private var service = ImportLink.Service.appleMusic
+
+    private var link: ImportLink? { ImportLink(linkText) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Import from Apple Music")
+            Text("Import from Apple Music or Spotify")
                 .font(.system(size: 17, weight: .bold))
             Text("Paste an album or playlist link. KresMusic finds each song on YouTube Music and saves them as a private playlist.")
                 .font(.system(size: 12))
                 .foregroundStyle(RushTheme.secondaryText)
 
             HStack {
-                TextField("https://music.apple.com/…", text: $linkText)
+                TextField("https://music.apple.com/… or https://open.spotify.com/…", text: $linkText)
                     .textFieldStyle(.roundedBorder)
                     .disabled(phase != .link && phase != .review)
                     .onSubmit(find)
@@ -41,10 +44,10 @@ struct AlbumImportSheet: View {
             }
 
             if !linkText.isEmpty && link == nil {
-                message("That isn't an Apple Music album or playlist link.")
+                message(Text("That isn't an album or playlist link from Apple Music or Spotify."))
             }
             if let errorMessage {
-                message(errorMessage)
+                message(Text(errorMessage))
             }
 
             content
@@ -54,6 +57,7 @@ struct AlbumImportSheet: View {
         }
         .padding(20)
         .frame(width: 520, height: 520)
+        .buttonStyle(.rush)
         .background(RushTheme.elevatedSurface)
         .interactiveDismissDisabled(phase == .creating)
         // Presented from here so the link and the matched songs survive signing in.
@@ -69,8 +73,8 @@ struct AlbumImportSheet: View {
         }
     }
 
-    private func message(_ text: String) -> some View {
-        Text(text)
+    private func message(_ text: Text) -> some View {
+        text
             .font(.system(size: 12))
             .foregroundStyle(RushTheme.destructive)
     }
@@ -82,7 +86,7 @@ struct AlbumImportSheet: View {
             Color.clear
         case .matching(let done, let total):
             if total == 0 {
-                ProgressView("Reading from Apple Music…")
+                ProgressView("Reading from \(service.rawValue)…")
             } else {
                 ProgressView("Finding songs… \(done) of \(total)", value: Double(done), total: Double(total))
                     .padding(.horizontal, 40)
@@ -115,10 +119,10 @@ struct AlbumImportSheet: View {
     }
 
     private func summary(_ draft: AlbumImportDraft) -> String {
-        var parts = ["\(draft.videoIds.count) of \(draft.imports.count) songs ready"]
-        if draft.reviewCount > 0 { parts.append("\(draft.reviewCount) to check") }
-        if draft.notFoundCount > 0 { parts.append("\(draft.notFoundCount) not found") }
-        if draft.album.missingTrackCount > 0 { parts.append("\(draft.album.missingTrackCount) not listed by Apple") }
+        var parts = [String(localized: "\(draft.videoIds.count) of \(draft.imports.count) songs ready")]
+        if draft.reviewCount > 0 { parts.append(String(localized: "\(draft.reviewCount) to check")) }
+        if draft.notFoundCount > 0 { parts.append(String(localized: "\(draft.notFoundCount) not found")) }
+        if draft.album.missingTrackCount > 0 { parts.append(String(localized: "\(draft.album.missingTrackCount) not listed by \(service.rawValue)")) }
         return parts.joined(separator: " • ")
     }
 
@@ -186,8 +190,7 @@ struct AlbumImportSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(phase == .creating)
             Button(phase == .creating ? "Creating…" : "Create Playlist", action: create)
-                .buttonStyle(.glassProminent)
-                .tint(RushTheme.playingAccent)
+                .buttonStyle(.rushProminent)
                 .disabled(phase != .review || !appState.isSignedIn || draft?.videoIds.isEmpty != false)
         }
     }
@@ -198,9 +201,10 @@ struct AlbumImportSheet: View {
         draft = nil
         errorMessage = nil
         phase = .matching(done: 0, total: 0)
+        service = link.service
         task = Task {
             do {
-                let album = try await AppleMusicCatalog().album(for: link)
+                let album = try await link.album()
                 phase = .matching(done: 0, total: album.tracks.count)
                 let imports = try await AlbumMatcher().match(album) { done in
                     await MainActor.run { phase = .matching(done: done, total: album.tracks.count) }
@@ -226,7 +230,7 @@ struct AlbumImportSheet: View {
             do {
                 let id = try await InnerTubeClient.shared.createPlaylist(
                     title: draft.album.title,
-                    description: "\(draft.album.artist) — imported from Apple Music",
+                    description: "\(draft.album.artist) — imported from \(service.rawValue)",
                     videoIds: draft.videoIds
                 )
                 // The playlist exists now, so nothing from here may offer to create it again.
@@ -235,7 +239,7 @@ struct AlbumImportSheet: View {
                 }
                 dismiss()
                 appState.openPlaylist(PlaylistSummary(
-                    id: "VL\(id)", title: draft.album.title, subtitle: "Playlist",
+                    id: "VL\(id)", title: draft.album.title, subtitle: String(localized: "Playlist"),
                     artworkURL: nil, isAlbum: false, browseId: "VL\(id)"
                 ))
                 await appState.loadUserLibrary()
