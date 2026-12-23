@@ -24,4 +24,17 @@ struct FoldingMenuTests {
         #expect(TouchMenuPages.folded.first == .home)
         #expect(Set(TouchMenuPages.folded).isDisjoint(with: TouchMenuPages.corner))
     }
+
+    @Test("While the page is scrolled down, Explore is tucked into Search, and Search stays")
+    func tucksAway() {
+        #expect(TouchMenuPages.isTuckedAway(.explore, isScrolledDown: true))
+        #expect(!TouchMenuPages.isTuckedAway(.explore, isScrolledDown: false))
+        #expect(!TouchMenuPages.isTuckedAway(.search, isScrolledDown: true))
+    }
+
+    @Test("The small player below the page sits near the screen's edge, past the home indicator's room")
+    func smallPlayerNearEdge() {
+        #expect(FloatingGlassPlayerBar.pillBottom(safeAreaBottom: 34) == -24)
+        #expect(FloatingGlassPlayerBar.pillBottom(safeAreaBottom: 0) == FloatingGlassPlayerBar.topMargin)
+    }
 }

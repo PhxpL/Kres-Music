@@ -69,6 +69,12 @@ struct FoldingMenu<Icons: View>: View {
 enum TouchMenuPages {
     static let corner: [SidebarDestination] = [.explore, .search]
     static var folded: [SidebarDestination] { [.home] + SidebarDestination.libraryPages() }
+    static let buttonSpacing: CGFloat = 16
+
+    /// Reading down the page, only Search stays in the top right corner.
+    static func isTuckedAway(_ page: SidebarDestination, isScrolledDown: Bool) -> Bool {
+        isScrolledDown && page == .explore
+    }
 }
 
 /// A round button in the top row, like the menu's own.

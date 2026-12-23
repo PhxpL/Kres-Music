@@ -357,13 +357,14 @@ struct RootSplitView: View {
                     appState.goBack()
                     closeSidebarOverPage()
                 }
-                .padding(.leading, 10 + FoldingMenu<EmptyView>.width + 16)
+                .padding(.leading, 10 + FoldingMenu<EmptyView>.width + TouchMenuPages.buttonSpacing)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .transition(.opacity)
             }
 
-            HStack(spacing: 16) {
+            HStack(spacing: TouchMenuPages.buttonSpacing) {
                 ForEach(TouchMenuPages.corner, id: \.self) { page in
+                    let isTuckedAway = TouchMenuPages.isTuckedAway(page, isScrolledDown: appState.isPlayerBarSmall)
                     TopRowButton(
                         title: page == .explore ? "Explore" : "Search",
                         systemImage: page == .explore ? "safari" : "magnifyingglass",
@@ -374,8 +375,15 @@ struct RootSplitView: View {
                         closeSidebarOverPage()
                     }
                     .accessibilityAddTraits(appState.selectedDestination == page ? .isSelected : [])
+                    // Into the button on its right, and out of it again.
+                    .scaleEffect(isTuckedAway && !reduceMotion ? 0.4 : 1)
+                    .offset(x: isTuckedAway && !reduceMotion ? FoldingMenu<EmptyView>.width + TouchMenuPages.buttonSpacing : 0)
+                    .opacity(isTuckedAway ? 0 : 1)
+                    .allowsHitTesting(!isTuckedAway)
+                    .accessibilityHidden(isTuckedAway)
                 }
             }
+            .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
             .padding(.trailing, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
