@@ -26,8 +26,8 @@ struct HeldSongsTests {
         #expect(ids(insert("l", at: 0, into: "a m b c", current: 0, held: ["m"]).queue) == "a l m b c")
     }
 
-    @Test("A guest song the host moved further down keeps its new place")
-    func movedByHost() {
+    @Test("Songs the host puts first do not change whose turn it is")
+    func afterPlayNext() {
         #expect(ids(insert("l", at: 1, into: "a b m c", current: 0, held: ["m"]).queue) == "a b m l c")
     }
 
@@ -68,8 +68,10 @@ struct HeldSongsTests {
 /// In the engine suite, so these never run while another test changes the player's saved settings.
 extension EngineRegressionTests {
     /// Host songs `host`, playing the one at `index`, with guest songs waiting after it.
-    private func party(_ host: String, at index: Int = 0, guests: String, files: [String: URL] = [:]) async throws -> DualDeckAudioEngine {
-        let engine = DualDeckAudioEngine(streams: StubStreams(files: files))
+    private func party(
+        _ host: String, at index: Int = 0, guests: String, files: [String: URL] = [:], broken: Set<String> = []
+    ) async throws -> DualDeckAudioEngine {
+        let engine = DualDeckAudioEngine(streams: StubStreams(files: files, broken: broken))
         let queue = songs(host)
         engine.play(track: queue[index], inQueue: queue)
         try await wait("the song is set") { engine.currentTrack?.id == queue[index].id }
@@ -148,6 +150,91 @@ extension EngineRegressionTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(engine.currentTrack?.id == "a")
         #expect(!engine.isPlaying)
+    }
+
+    @Test("A guest song the host drags down stays there and does not hold up the next one")
+    func draggedDown() async throws {
+        let engine = try await party("a b c d", guests: "m")
+        engine.moveQueueItem(from: 1, to: 3)
+        engine.insertHeld(songs("l")[0], at: 1)
+        #expect(ids(engine.queue) == "a l b c m d")
+        engine.insertHeld(songs("n")[0], at: 0)
+        #expect(ids(engine.queue) == "a n l b c m d")
+    }
+
+    @Test("A guest song that has played does not wait again when the new queue holds it too")
+    func playedSongInNewQueue() async throws {
+        let engine = try await party("h", guests: "m")
+        engine.playQueueItem(at: 1)
+        engine.play(track: songs("x")[0], inQueue: songs("x a b m c"))
+        #expect(engine.upcomingHeld.isEmpty)
+        engine.insertHeld(songs("l")[0], at: 0)
+        #expect(ids(engine.queue) == "x l a b m c")
+    }
+
+    @Test("A guest song that has played does not wait again when the queue starts over")
+    func playedSongAfterWrap() async throws {
+        let engine = try await party("a b", at: 1, guests: "m")
+        engine.repeatMode = .all
+        engine.playQueueItem(at: 2)
+        engine.next()
+        #expect(engine.leadTrack?.id == "a")
+        #expect(engine.upcomingHeld.isEmpty)
+        engine.insertHeld(songs("l")[0], at: 0)
+        #expect(ids(engine.queue) == "a l b m")
+    }
+
+    @Test("While the queue fades back to its start, the song fading out is not waiting")
+    func playedSongDuringWrap() async throws {
+        let engine = try await party("a", guests: "m", files: ["a": silence, "m": silence])
+        defer { engine.stop() }
+        engine.repeatMode = .all
+        engine.playQueueItem(at: 1)
+        try await wait("m plays") { engine.currentTrack?.id == "m" && engine.isPlaying && !engine.isLoading && engine.duration > 0 }
+        engine.crossfadeSeconds = 5
+        engine.seek(to: 5.5)
+        try await wait("a fades in") { engine.leadTrack?.id == "a" && engine.currentTrack?.id == "m" }
+        #expect(engine.upcomingHeld.isEmpty)
+        engine.insertHeld(songs("l")[0], at: 0)
+        #expect(ids(engine.queue) == "a l m")
+    }
+
+    @Test("A guest song that cannot be loaded is passed over")
+    func skippingBrokenSong() async throws {
+        let engine = try await party("a", guests: "m l", files: ["a": silence, "l": silence], broken: ["m"])
+        defer { engine.stop() }
+        engine.next()
+        try await wait("l plays") { engine.currentTrack?.id == "l" && engine.isPlaying }
+    }
+
+    @Test("A guest song whose file turns out unplayable is passed over")
+    func skippingUnplayableFile() async throws {
+        let dead = URL(fileURLWithPath: "/nonexistent/dead.wav")
+        let engine = try await party("a", guests: "m l", files: ["a": silence, "m": dead, "l": silence])
+        defer { engine.stop() }
+        engine.next()
+        try await wait("l plays") { engine.currentTrack?.id == "l" && engine.isPlaying }
+    }
+
+    @Test("After a song that failed, the next one a guest adds starts by itself")
+    func addingAfterFailure() async throws {
+        for host in ["a", "x"] {
+            let engine = try await party(host, guests: host == "a" ? "m" : "", files: ["a": silence, "l": silence], broken: ["m", "x"])
+            if host == "a" { engine.next() }
+            try await wait("the song fails") { engine.errorMessage != nil && !engine.isPlaying }
+            engine.insertHeld(songs("l")[0], at: 0)
+            try await wait("l plays") { engine.currentTrack?.id == "l" && engine.isPlaying }
+            engine.stop()
+        }
+    }
+
+    @Test("Without a connection the guest songs are not all thrown away")
+    func offline() async throws {
+        let engine = try await party("a", guests: "m l n o p", files: ["a": silence], broken: ["m", "l", "n", "o", "p"])
+        engine.next()
+        try await wait("it gives up") { engine.currentTrack?.id == "n" && engine.errorMessage != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(ids(engine.upcomingHeld) == "o p")
     }
 
     @Test("Clearing the queue clears guest songs too")

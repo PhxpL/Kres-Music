@@ -10,17 +10,25 @@ enum HeldSongs {
             ?? currentIndex
     }
 
-    static func upcoming(queue: [Track], leadIndex: Int, held: Set<String>) -> [Track] {
-        queue.dropFirst(leadIndex + 1).filter { held.contains($0.id) }
+    /// Leaves out the current song, which lies ahead of the lead when a crossfade wraps to the start.
+    static func upcoming(queue: [Track], currentIndex: Int, leadIndex: Int, held: Set<String>) -> [Track] {
+        line(queue: queue, currentIndex: currentIndex, leadIndex: leadIndex, held: held).map { queue[$0] }
     }
 
-    /// Puts `track` before the guest song that is `offset`th in line, or after the last one.
+    private static func line(queue: [Track], currentIndex: Int, leadIndex: Int, held: Set<String>) -> [Int] {
+        queue.indices.dropFirst(leadIndex + 1).filter { $0 != currentIndex && held.contains(queue[$0].id) }
+    }
+
+    /// Puts `track` before the guest song that is `offset`th in line, or after the ones before that.
+    /// A song that the host dragged below their own (`moved`) keeps its place, but nobody has to
+    /// wait behind it.
     static func inserting(
         _ track: Track,
         at offset: Int,
         queue: [Track],
         currentIndex: Int,
         held: Set<String>,
+        moved: Set<String> = [],
         incoming: Track?
     ) -> (queue: [Track], currentIndex: Int) {
         let lead = queue.isEmpty ? 0 : leadIndex(queue: queue, currentIndex: currentIndex, incoming: incoming)
@@ -28,8 +36,15 @@ enum HeldSongs {
         guard !queue.isEmpty else { return ([track], 0) }
 
         let newLead = leadIndex(queue: queue, currentIndex: currentIndex, incoming: incoming)
-        let line = queue.indices.dropFirst(newLead + 1).filter { held.contains(queue[$0].id) }
-        let target = line.indices.contains(offset) ? line[offset] : (line.last ?? newLead) + 1
+        let line = line(queue: queue, currentIndex: currentIndex, leadIndex: newLead, held: held)
+        let counts = line.enumerated().map { place, index in
+            index == newLead + 1 + place || !moved.contains(queue[index].id)
+        }
+        let target = if line.indices.contains(offset), counts[offset] {
+            line[offset]
+        } else {
+            (line.indices.prefix(offset).last { counts[$0] }.map { line[$0] } ?? newLead) + 1
+        }
         queue.insert(track, at: target)
         if target <= currentIndex { currentIndex += 1 }
         return (queue, currentIndex)

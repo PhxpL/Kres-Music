@@ -358,7 +358,7 @@
 
   // A party link opened in a tab that already shows this page changes only the part after the #.
   addEventListener('hashchange', () => {
-    if (location.hash.startsWith('#party=')) location.reload();
+    if (/^#(party|pair)=/.test(location.hash)) location.reload();
   });
 
   const scannedParty = new URLSearchParams(location.hash.slice(1)).get('party');
@@ -366,6 +366,11 @@
     // Out of the address, but kept until the guest has joined, in case the page is reloaded.
     sessionStorage.setItem('kresmusic_party_code', scannedParty);
     history.replaceState(null, '', location.pathname);
+  }
+  if (new URLSearchParams(location.hash.slice(1)).get('pair')) {
+    // The host is pairing this phone, so a party it was at no longer matters.
+    sessionStorage.removeItem('kresmusic_party_code');
+    localStorage.removeItem('kresmusic_party_key');
   }
   const partyCode = sessionStorage.getItem('kresmusic_party_code');
   if (partyCode || localStorage.getItem('kresmusic_party_key')) {

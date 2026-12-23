@@ -228,6 +228,24 @@ struct PartyServerTests {
         await #expect(throws: (any Error).self) { try await call("/api/state") }
     }
 
+    @Test("A guest cannot use their own key to go on guessing the PIN", arguments: ["alternating", "together", "rejoining"])
+    func guessingThePIN(how: String) async throws {
+        await configure(isEnabled: true, allowLAN: true, isParty: true)
+        let code = await startParty()
+        let key = try #require(try await join(code, "Mia").json["key"] as? String)
+        for guess in 100_000..<100_012 {
+            if how == "together" {
+                _ = try await call("/api/state?token=\(key)", "GET", ["X-KresMusic-Token": "\(guess)"])
+                continue
+            }
+            _ = try await call("/api/pair", "POST", ["X-KresMusic-Pair": "\(guess)"])
+            if how == "rejoining" { _ = try await join(code, "Mia") }
+            else { _ = try await call("/api/party/me", "GET", ["X-KresMusic-Token": key]) }
+        }
+        #expect(try await call("/api/pair", "POST", ["X-KresMusic-Pair": pin]).status == 401)
+        await server.stop()
+    }
+
     @Test("A guest who guesses codes is locked out")
     func guessing() async throws {
         await configure(isParty: true)

@@ -129,9 +129,14 @@ public final class DualDeckAudioEngine {
     /// Songs added by party guests. They stay right after the current song when the rest of the
     /// queue is replaced or shuffled.
     public var heldTrackIds: Set<String> = []
+    /// Guest songs the host dragged further down.
+    private var movedHeldIds: Set<String> = []
+    /// Guest songs in a row that would not play. Without a connection none would.
+    private var heldFailures = 0
+    private static let maxHeldFailures = 3
 
     private var originalQueue: [Track] = []
-    /// Playback stopped because there was nothing left to play, not because someone paused it.
+    /// Playback stopped because nothing was left or a song would not play, not because someone paused it.
     private var hasRunOut = false
     /// Play/pause intent while a load is in flight.
     private var playWhenReady = true
@@ -269,6 +274,7 @@ public final class DualDeckAudioEngine {
 
     public func play(track: Track, inQueue newQueue: [Track]? = nil) {
         let waiting = waitingHeld(except: track)
+        releaseCurrent(for: track)
         if let newQueue, !newQueue.isEmpty {
             originalQueue = newQueue
             if isShuffleEnabled {
@@ -303,6 +309,7 @@ public final class DualDeckAudioEngine {
         guard queue.indices.contains(index) else { return }
         let target = queue[index]
         let waiting = waitingHeld(except: target)
+        releaseCurrent(for: target)
         currentIndex = index
         placeHeld(waiting)
         startActiveLoad { [weak self] generation in
@@ -319,7 +326,7 @@ public final class DualDeckAudioEngine {
 
     /// Guest songs that have not played yet, in order.
     public var upcomingHeld: [Track] {
-        HeldSongs.upcoming(queue: queue, leadIndex: leadIndex, held: heldTrackIds)
+        HeldSongs.upcoming(queue: queue, currentIndex: currentIndex, leadIndex: leadIndex, held: heldTrackIds)
     }
 
     private var leadIndex: Int {
@@ -330,6 +337,7 @@ public final class DualDeckAudioEngine {
     public func insertHeld(_ track: Track, at offset: Int) {
         let held = heldTrackIds
         heldTrackIds.insert(track.id)
+        movedHeldIds.remove(track.id)
         if queue.isEmpty {
             play(track: track)
             return
@@ -340,6 +348,7 @@ public final class DualDeckAudioEngine {
             queue: queue,
             currentIndex: currentIndex,
             held: held,
+            moved: movedHeldIds,
             incoming: isCrossfading ? standbyTrack : nil
         )
         placeHeldInOriginalQueue(upcomingHeld)
@@ -371,7 +380,23 @@ public final class DualDeckAudioEngine {
         return waiting.filter { $0.id != track.id }
     }
 
+    /// A guest's song has had its turn once playback moves on, even if it is in the queue again.
+    private func releaseCurrent(for next: Track) {
+        guard queue.indices.contains(currentIndex), queue[currentIndex].id != next.id else { return }
+        heldTrackIds.remove(queue[currentIndex].id)
+    }
+
+    /// A guest's song that will not play is passed over, since guests cannot press Next.
+    private func songFailed(_ track: Track) {
+        guard playWhenReady else { return }
+        hasRunOut = true
+        guard heldTrackIds.contains(track.id) else { return }
+        heldFailures += 1
+        if heldFailures < Self.maxHeldFailures { next() }
+    }
+
     private func placeHeld(_ waiting: [Track]) {
+        movedHeldIds = []
         guard !waiting.isEmpty else { return }
         (queue, currentIndex) = HeldSongs.placing(waiting, in: queue, after: currentIndex)
         placeHeldInOriginalQueue(waiting)
@@ -467,6 +492,11 @@ public final class DualDeckAudioEngine {
               destinationIndex != currentIndex else { return }
         let item = queue.remove(at: sourceIndex)
         queue.insert(item, at: destinationIndex)
+        if heldTrackIds.contains(item.id), destinationIndex > sourceIndex {
+            movedHeldIds.insert(item.id)
+        } else {
+            movedHeldIds.remove(item.id)
+        }
         if sourceIndex < currentIndex && destinationIndex >= currentIndex {
             currentIndex -= 1
         } else if sourceIndex > currentIndex && destinationIndex <= currentIndex {
@@ -611,8 +641,10 @@ public final class DualDeckAudioEngine {
         guard !queue.isEmpty else { return }
         let nextIdx = currentIndex + 1
         if nextIdx < queue.count {
+            releaseCurrent(for: queue[nextIdx])
             currentIndex = nextIdx
         } else if repeatMode == .all {
+            releaseCurrent(for: queue[0])
             currentIndex = 0
         } else if isAutoPlayEnabled, let seed = currentTrack {
             startActiveLoad { [weak self] generation in
@@ -797,6 +829,7 @@ public final class DualDeckAudioEngine {
             isPlaying = false
             errorMessage = error.localizedDescription
             notifyObservers(force: true)
+            songFailed(track)
         }
     }
 
@@ -1043,6 +1076,8 @@ public final class DualDeckAudioEngine {
 
     private func promoteStandbyToActive(track: Track, asset: StreamAsset) {
         loadGeneration &+= 1
+        hasRunOut = false
+        heldFailures = 0
         playWhenReady = true
         standbyFailedTrackId = nil
         activeLoadTask?.cancel()
@@ -1095,6 +1130,7 @@ public final class DualDeckAudioEngine {
     }
 
     private func advanceIndexForCrossfade(to targetTrack: Track) {
+        releaseCurrent(for: targetTrack)
         (queue, currentIndex) = Self.advancingCrossfade(
             to: targetTrack,
             queue: queue,
@@ -1268,7 +1304,9 @@ public final class DualDeckAudioEngine {
                     // AVPlayer's own words ("unknown error") help nobody; the log has them.
                     engine.errorMessage = String(localized: "Couldn't play this song")
                     engine.notifyObservers(force: true)
+                    if let track = engine.currentTrack { engine.songFailed(track) }
                 } else if status == .readyToPlay {
+                    engine.heldFailures = 0
                     let dur = current.playableSeconds
                     playbackLog.notice("AVPlayerItem readyToPlay dur=\(dur, privacy: .public)")
                     if dur.isFinite && dur > 0 {

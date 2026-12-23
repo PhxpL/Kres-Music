@@ -506,8 +506,15 @@ public actor RemoteControlServer {
         let queryToken = URLComponents(string: "http://localhost\(rawPath)")?
             .queryItems?.first(where: { $0.name == "token" })?.value
         let offered = [headers["x-kresmusic-token"], queryToken].compactMap { $0 }.filter { !$0.isEmpty }
-        if !guesses.isLocked(host), let access = offered.lazy.compactMap({ self.access(withKey: $0) }).first {
-            guesses.recordSuccess(from: host)
+        if !guesses.isLocked(host), let key = offered.first(where: { self.access(withKey: $0) != nil }),
+           let access = access(withKey: key) {
+            if case .guest = access {
+                // Being a guest must not help to guess the PIN, which opens far more.
+                let others = offered.filter { $0 != key }
+                if !others.isEmpty { guesses.recordFailure(from: host, offered: others) }
+            } else {
+                guesses.recordSuccess(from: host)
+            }
             return access
         }
         if Self.isThisMac(conn) { return config.acceptsThisMac ? .thisMac : nil }

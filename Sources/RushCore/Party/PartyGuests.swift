@@ -56,12 +56,9 @@ struct PartyGuests: Sendable {
 
     /// Nil when nothing readable is left.
     static func cleanName(_ raw: String) -> String? {
-        let kept = raw.unicodeScalars.filter { !isUnwanted($0) }
+        let kept = raw.unicodeScalars.filter { !isUnwanted($0) }.drop { !isVisible($0) }
+        guard !kept.isEmpty else { return nil }
         let trimmed = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespacesAndNewlines)
-        let isReadable = trimmed.unicodeScalars.contains {
-            !$0.properties.isWhitespace && $0.properties.generalCategory != .format
-        }
-        guard isReadable else { return nil }
         let short = String(trimmed.prefix(maxNameLength)).unicodeScalars.prefix(maxNameScalars)
         return String(String.UnicodeScalarView(short))
     }
@@ -71,15 +68,26 @@ struct PartyGuests: Sendable {
     private static func isUnwanted(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.properties.generalCategory {
         case .control, .lineSeparator, .paragraphSeparator: true
-        default: (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
+        default: scalar.properties.isBidiControl
         }
     }
 
+    private static func isVisible(_ scalar: Unicode.Scalar) -> Bool {
+        let properties = scalar.properties
+        return !properties.isWhitespace && !properties.isDefaultIgnorableCodePoint && scalar != "\u{2800}" // blank Braille
+    }
+
+    /// Names that look the same on screen look the same here.
+    private static func visible(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.filter { isVisible($0) || $0.properties.isWhitespace }))
+    }
+
     private func unusedName(like name: String) -> String {
-        let taken = Set(guests.map(\.name))
-        guard taken.contains(name) else { return name }
+        let taken = Set(guests.map { Self.visible($0.name) })
+        let shown = Self.visible(name)
+        guard taken.contains(shown) else { return name }
         var number = 2
-        while taken.contains("\(name) \(number)") { number += 1 }
+        while taken.contains("\(shown) \(number)") { number += 1 }
         return "\(name) \(number)"
     }
 }

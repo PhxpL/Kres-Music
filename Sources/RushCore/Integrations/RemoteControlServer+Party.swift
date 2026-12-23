@@ -138,7 +138,7 @@ extension RemoteControlServer {
         let result = guesses.isLocked(host) ? nil : party?.guests.join(code: code, name: name)
         switch result ?? .failure(.wrongCode) {
         case .success(let (guest, key)):
-            guesses.recordSuccess(from: host)
+            // Wrong guesses stay on record: the PIN opens more than this code does.
             reportGuests()
             sendPartyReply(["key": key, "name": guest.name], status: "200 OK", conn: conn)
         case .failure(let refusal):

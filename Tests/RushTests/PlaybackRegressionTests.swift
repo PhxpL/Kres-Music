@@ -148,11 +148,17 @@ private func asset(_ id: String, url: URL) -> StreamAsset {
 /// Serves local files; an ID without a file never finishes resolving.
 actor StubStreams: StreamResolving {
     private let files: [String: URL]
+    private let broken: Set<String>
     private(set) var invalidated: [String] = []
 
-    init(files: [String: URL]) { self.files = files }
+    /// Songs in `broken` fail at once; songs in neither list keep loading.
+    init(files: [String: URL], broken: Set<String> = []) {
+        self.files = files
+        self.broken = broken
+    }
 
     func resolve(videoId: String, quality: AudioQuality, preferProgressiveMP4: Bool) async throws -> StreamAsset {
+        if broken.contains(videoId) { throw URLError(.resourceUnavailable) }
         guard let url = files[videoId] else {
             try await Task.sleep(for: .seconds(60))
             throw CancellationError()

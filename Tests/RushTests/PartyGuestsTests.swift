@@ -69,6 +69,10 @@ struct PartyGuestsTests {
         #expect(PartyGuests.cleanName("มีอา🎉") == "มีอา🎉")
         #expect(PartyGuests.cleanName("👩‍👩‍👧‍👦") == "👩‍👩‍👧‍👦")
         #expect(PartyGuests.cleanName(String(repeating: "a", count: 50))?.count == 20)
+        #expect(PartyGuests.cleanName("\u{3164}") == nil)
+        #expect(PartyGuests.cleanName("\u{2800}") == nil)
+        #expect(PartyGuests.cleanName(String(repeating: "\u{2060}", count: 20) + "Mia") == "Mia")
+        #expect(PartyGuests.cleanName("\u{200F}\u{061C}Mia\u{200E}") == "Mia")
         let stacked = PartyGuests.cleanName("a" + String(repeating: "\u{0301}", count: 500))
         #expect((stacked?.unicodeScalars.count ?? .max) <= 80)
 
@@ -83,5 +87,7 @@ struct PartyGuestsTests {
         _ = try join(&party, "Mia")
         _ = try join(&party, "Mia")
         #expect(party.guests.map(\.name) == ["Mia", "Mia 2"])
+        _ = try join(&party, "Mi\u{200B}a")
+        #expect(party.guests.last?.name.hasSuffix(" 3") == true)
     }
 }
