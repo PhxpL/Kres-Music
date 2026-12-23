@@ -146,6 +146,8 @@ struct PlayerBarFade: ViewModifier {
                 layer.opacity(isShown ? 1 : 0)
             }
             .allowsHitTesting(isShown)
+            // Hiding alone leaves the buttons inside readable by VoiceOver here.
+            .accessibilityElement(children: isShown ? .contain : .ignore)
             .accessibilityHidden(!isShown)
     }
 }

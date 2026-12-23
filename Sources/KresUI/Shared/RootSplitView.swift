@@ -151,6 +151,8 @@ struct RootSplitView: View {
             // The keyboard covers the player instead of pushing it up over what you are searching.
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .scrollDismissesKeyboard(.immediately)
+            // Covered, but still there: VoiceOver would read the page behind the player.
+            .accessibilityHidden(coversWholeWindow)
             .simultaneousGesture(edgeSwipe(isMenuOpen: isPageCovered), isEnabled: SystemDevice.isTouch && !coversWholeWindow)
             .mainWindowChrome(isHidden: coversWholeWindow) {
                 Button {
@@ -179,6 +181,7 @@ struct RootSplitView: View {
 
             if appState.isNowPlayingExpanded {
                 ImmersiveNowPlayingView(namespace: playerNamespace)
+                    .accessibilityHidden(appState.isKaraokeActive)
                     .zIndex(20)
                     .transition(.opacity)
             }
@@ -912,6 +915,12 @@ private struct SidePanelColumn: View {
         // On a touch screen a list draws on into the room kept for the player, below the box.
         .clipShape(panelShape.inset(by: SystemDevice.isTouch ? 0 : -2000))
         .chromeTextSize()
+        .background {
+            // The box lies on the page's covers on a touch screen, and a bright one hides the words.
+            if SystemDevice.isTouch, !reduceTransparency {
+                panelShape.fill(.black.opacity(0.55))
+            }
+        }
         .rushChromeGlass(
             in: panelShape,
             tint: chromeTint,

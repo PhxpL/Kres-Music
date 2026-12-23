@@ -30,13 +30,13 @@ struct TrackRowView: View {
     /// On an iPhone the song's name gets the room of its number, album and length.
     private var isNarrow: Bool { SystemDevice.isTouch && sizeClass == .compact }
 
-    /// Beside a cover the number only counts the rows. Without one it is the song's place on the album.
     /// In a narrow row the name is too close to where a finger taps to play, so it is plain text there.
     /// "Go to Artist" stays in the row's menu.
     static func opensArtist(_ artist: ArtistRef?, isNarrow: Bool) -> Bool {
         !isNarrow && !(artist?.id ?? "").isEmpty
     }
 
+    /// Beside a cover the number only counts the rows. Without one it is the song's place on the album.
     private var showsNumber: Bool { !(isNarrow && showArtwork) }
 
     var body: some View {
