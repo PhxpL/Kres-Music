@@ -699,7 +699,7 @@ struct ImmersiveNowPlayingView: View {
             // Droplet Volume Row (with mute toggle, scroll-wheel volume & Force Touch detents)
             HStack(spacing: 10) {
                 Button {
-                    engine.volume = engine.volume > 0 ? 0 : 0.85
+                    engine.toggleMute()
                     RushHaptics.alignment()
                 } label: {
                     Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.fill")

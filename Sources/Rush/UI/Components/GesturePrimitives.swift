@@ -736,6 +736,31 @@ private struct SpacebarPlayPauseModifier: ViewModifier {
 
 // MARK: - Two-Finger Trackpad Swipe Back / Forward Navigation
 
+/// The directions in which the shelf under the pointer can still scroll sideways.
+@MainActor
+struct HorizontalScrollRoom: Equatable {
+    var towardStart = false
+    var towardEnd = false
+
+    init() {}
+
+    /// SwiftUI scroll views are backed by `NSScrollView`, so the shelf is found by position.
+    init(under point: NSPoint, in root: NSView?) {
+        guard let root, !root.isHiddenOrHasHiddenAncestor,
+              root.convert(root.visibleRect, to: nil).contains(point) else { return }
+        if let scrollView = root as? NSScrollView, let document = scrollView.documentView {
+            let visible = scrollView.documentVisibleRect
+            towardStart = visible.minX > document.frame.minX + 1
+            towardEnd = visible.maxX < document.frame.maxX - 1
+        }
+        for child in root.subviews {
+            let inner = HorizontalScrollRoom(under: point, in: child)
+            towardStart = towardStart || inner.towardStart
+            towardEnd = towardEnd || inner.towardEnd
+        }
+    }
+}
+
 private struct TrackpadSwipeNavigateModifier: ViewModifier {
     let canGoBack: Bool
     let canGoForward: Bool
@@ -746,6 +771,7 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
     @State private var isHovered = false
     @State private var rawDeltaX: CGFloat = 0
     @State private var crossedThreshold = false
+    @State private var shelfRoom = HorizontalScrollRoom()
     @State private var handlerID = UUID()
 
     private let triggerThreshold: CGFloat = 78
@@ -811,10 +837,13 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
             case .began:
                 rawDeltaX = 0
                 crossedThreshold = false
+                shelfRoom = HorizontalScrollRoom(under: event.locationInWindow, in: event.window?.contentView)
             case .changed:
                 guard abs(dx) > abs(dy) * 1.6 || abs(rawDeltaX) > 14 else { return event }
                 let candidate = rawDeltaX + dx
-                if (candidate > 0 && canGoBack) || (candidate < 0 && canGoForward) {
+                // A shelf that can still scroll that way owns the swipe.
+                if (candidate > 0 && canGoBack && !shelfRoom.towardStart)
+                    || (candidate < 0 && canGoForward && !shelfRoom.towardEnd) {
                     rawDeltaX = candidate
                     let nowCrossed = abs(rawDeltaX) >= triggerThreshold
                     if nowCrossed && !crossedThreshold {

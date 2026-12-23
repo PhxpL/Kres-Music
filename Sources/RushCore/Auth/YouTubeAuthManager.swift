@@ -542,6 +542,36 @@ public actor YouTubeAuthManager {
         return updatedAccount
     }
 
+    /// The stored accounts at one moment, so a sign-in that gets cancelled can be undone exactly.
+    public struct Checkpoint: Sendable {
+        fileprivate let accounts: [YouTubeAccountInfo]
+        fileprivate let activeAccountId: String?
+        fileprivate let cookiesByAccountId: [String: String]
+    }
+
+    public func checkpoint() -> Checkpoint {
+        Checkpoint(accounts: accounts, activeAccountId: activeAccountId, cookiesByAccountId: cookiesByAccountId)
+    }
+
+    public func restore(_ checkpoint: Checkpoint) async {
+        guard !checkpoint.accounts.isEmpty else {
+            await signOutAll()
+            return
+        }
+        authGeneration &+= 1
+        for id in cookiesByAccountId.keys where checkpoint.cookiesByAccountId[id] == nil {
+            KeychainStore.delete(forAccount: Self.cookieAccountKey(for: id))
+        }
+        for (id, cookie) in checkpoint.cookiesByAccountId where cookiesByAccountId[id] != cookie {
+            KeychainStore.saveString(cookie, forAccount: Self.cookieAccountKey(for: id))
+        }
+        accounts = checkpoint.accounts
+        activeAccountId = checkpoint.activeAccountId
+        cookiesByAccountId = checkpoint.cookiesByAccountId
+        rebuildAndPersistState()
+        await InnerTubeClient.shared.resetSessionCache()
+    }
+
     public func signOut() async {
         if let activeId = accountInfo()?.id {
             await signOut(accountId: activeId)

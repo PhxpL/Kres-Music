@@ -248,7 +248,12 @@ final class AppState {
     private var sleepTimerTask: Task<Void, Never>?
     private var loadingPlaylistId: String?
     private var loadingArtistId: String?
-    private var preSleepFadeVolume: Float?
+    private var libraryPagingTask: Task<Void, Never>?
+    /// Identifies the newest library load; results from older ones are ignored.
+    private var libraryLoadID = 0
+    /// The account and channel the loaded library belongs to.
+    private var libraryOwner: String?
+    private var likeChangesSinceLoad: [String: Bool] = [:]
     private var lastRemoteQueueKey: [String] = []
     private var hadActiveIntegrations: Bool = false
     private var playTrackingTrack: Track?
@@ -506,10 +511,7 @@ final class AppState {
     func setSleepTimer(selection: Int) {
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
-        if let saved = preSleepFadeVolume {
-            engine.volume = saved
-            preSleepFadeVolume = nil
-        }
+        engine.sleepFadeGain = 1
 
         sleepTimerSelection = selection
         engine.pauseAtTrackEnd = selection == -1
@@ -533,19 +535,12 @@ final class AppState {
 
                 if tick.shouldPause {
                     self.engine.pause()
-                    if let saved = self.preSleepFadeVolume {
-                        self.engine.volume = saved
-                        self.preSleepFadeVolume = nil
-                    }
+                    self.engine.sleepFadeGain = 1
                     self.sleepTimerSelection = 0
                     self.sleepTimerRemainingSecs = 0
                     break
-                } else if tick.gain < 0.999 {
-                    if self.preSleepFadeVolume == nil {
-                        self.preSleepFadeVolume = self.engine.volume
-                    }
-                    let baseVolume = self.preSleepFadeVolume ?? self.engine.volume
-                    self.engine.volume = max(0, baseVolume * tick.gain)
+                } else {
+                    self.engine.sleepFadeGain = tick.gain
                 }
             }
         }
@@ -642,6 +637,7 @@ final class AppState {
         await InnerTubeClient.shared.resetSessionCache()
         await StreamResolver.shared.clearCache()
         await loadUserLibrary()
+        await libraryPagingTask?.value
         pushRemoteState()
         Task { await loadHome(force: true) }
 
@@ -652,6 +648,7 @@ final class AppState {
     func syncFavoritesNow() async -> Int {
         guard isSignedIn else { return 0 }
         await loadUserLibrary()
+        await libraryPagingTask?.value
         pushRemoteState()
         return likedTrackIds.count
     }
@@ -726,13 +723,7 @@ final class AppState {
             await syncAuthSnapshot()
             await InnerTubeClient.shared.resetSessionCache()
             await StreamResolver.shared.clearCache()
-            if !isSignedIn {
-                userPlaylists = []
-                likedPlaylist = nil
-                likedTrackIds = []
-            } else {
-                await loadUserLibrary()
-            }
+            await loadUserLibrary()
             await loadHome(force: true)
         }
     }
@@ -825,8 +816,17 @@ final class AppState {
             if let detail = try? await InnerTubeClient.shared.browsePlaylist(id: summary.browseId),
                !Task.isCancelled {
                 activePlaylistDetail = detail
+                // The page is usable now; longer playlists keep growing below.
+                isLoadingPlaylist = false
+                loadingPlaylistId = nil
                 let urls = detail.tracks.prefix(20).compactMap(\.mediumArtworkURL)
-                await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 128)
+                async let artwork: Void = ImageCache.shared.prefetch(urls: urls, maxPixelSize: 128)
+                _ = await InnerTubeClient.shared.loadRemainingPages(of: detail) { grown in
+                    await MainActor.run {
+                        if !Task.isCancelled { self.activePlaylistDetail = grown }
+                    }
+                }
+                await artwork
             }
         }
     }
@@ -888,24 +888,65 @@ final class AppState {
         }
     }
 
+    /// Loads playlists and the first page of Liked Music; `libraryPagingTask` fetches the rest.
     func loadUserLibrary() async {
+        libraryPagingTask?.cancel()
+        libraryPagingTask = nil
+        libraryLoadID += 1
+        let loadID = libraryLoadID
         isLoadingLibrary = true
-        defer { isLoadingLibrary = false }
-        isSignedIn = await YouTubeAuthManager.shared.isSignedIn
-        guard isSignedIn else {
+        defer {
+            if loadID == libraryLoadID { isLoadingLibrary = false }
+        }
+
+        let signedIn = await YouTubeAuthManager.shared.isSignedIn
+        let account = await YouTubeAuthManager.shared.accountInfo()
+        guard loadID == libraryLoadID else { return }
+        isSignedIn = signedIn
+        let owner = signedIn ? account.map { "\($0.id)/\($0.activeChannelId ?? "")" } : nil
+        if owner == nil || owner != libraryOwner {
+            // Never show one account's library under another.
             userPlaylists = []
             likedPlaylist = nil
             likedTrackIds = []
-            return
+            libraryOwner = owner
         }
-        async let playlists = InnerTubeClient.shared.userPlaylists()
-        async let liked = InnerTubeClient.shared.likedMusic()
-        userPlaylists = (try? await playlists) ?? []
-        let likedDetail = try? await liked
-        likedPlaylist = likedDetail
-        likedTrackIds = Set(likedDetail?.tracks.map(\.id) ?? [])
+        guard signedIn else { return }
+        likeChangesSinceLoad = [:]
+
+        async let playlistsRequest = InnerTubeClient.shared.userPlaylists()
+        async let likedRequest = InnerTubeClient.shared.likedMusic()
+        let playlists = try? await playlistsRequest
+        let liked = try? await likedRequest
+        guard loadID == libraryLoadID else { return }
+
+        // A failed request keeps what is already on screen.
+        if let playlists { userPlaylists = playlists }
+        if let liked {
+            showLikedMusic(liked, loadID: loadID)
+            libraryPagingTask = Task {
+                _ = await InnerTubeClient.shared.loadRemainingPages(of: liked) { grown in
+                    await self.showLikedMusic(grown, loadID: loadID)
+                }
+            }
+        }
         let urls = userPlaylists.prefix(12).compactMap(\.highResArtworkURL)
         await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
+    }
+
+    private func showLikedMusic(_ detail: PlaylistDetail, loadID: Int) {
+        guard loadID == libraryLoadID else { return }
+        let isComplete = detail.continuation == nil
+        // While refreshing, a partial list must not shrink the longer one on screen.
+        if isComplete || detail.tracks.count >= (likedPlaylist?.tracks.count ?? 0) {
+            likedPlaylist = detail
+        }
+        likedTrackIds = LikedSongs.merge(
+            loaded: Set(detail.tracks.map(\.id)),
+            isComplete: isComplete,
+            previous: likedTrackIds,
+            changedWhileLoading: likeChangesSinceLoad
+        )
     }
 
     /// Refreshes whichever page is currently visible (triggered by Cmd+R or pull-to-refresh).
@@ -946,6 +987,7 @@ final class AppState {
         } else {
             likedTrackIds.insert(track.id)
         }
+        likeChangesSinceLoad[track.id] = !currentlyLiked
         pushRemoteState()
         Task {
             do {
@@ -960,6 +1002,7 @@ final class AppState {
                 } else {
                     likedTrackIds.remove(track.id)
                 }
+                likeChangesSinceLoad[track.id] = currentlyLiked
                 pushRemoteState()
             }
         }
@@ -1009,7 +1052,12 @@ final class AppState {
         searchTask?.cancel()
         searchTask = Task {
             isSearching = true
-            defer { isSearching = false }
+            defer {
+                // A cancelled search was replaced; the replacement owns the flag.
+                if !Task.isCancelled {
+                    isSearching = false
+                }
+            }
             let res = (try? await InnerTubeClient.shared.search(query: trimmed, filter: searchFilter)) ?? SearchResults()
             if !Task.isCancelled {
                 searchResults = res
@@ -1042,12 +1090,19 @@ final class AppState {
 
     func refreshLyrics() {
         guard let track = engine.currentTrack else { return }
+        loadLyrics(for: track)
+    }
+
+    private func loadLyrics(for track: Track) {
         lyricsTask?.cancel()
+        // Set before the task starts so "No Lyrics" never flashes between songs.
+        isLoadingLyrics = true
         lyricsTask = Task {
-            isLoadingLyrics = true
-            defer { isLoadingLyrics = false }
             let doc = await LyricsRepository.shared.fetchLyrics(for: track)
-            if !Task.isCancelled && engine.currentTrack?.id == track.id {
+            // A cancelled load was replaced; the replacement owns the flag.
+            guard !Task.isCancelled else { return }
+            isLoadingLyrics = false
+            if engine.currentTrack?.id == track.id {
                 currentLyrics = doc
                 pushRemoteState(includeQueueAndLyrics: true)
             }
@@ -1118,6 +1173,7 @@ final class AppState {
         paletteTask?.cancel()
 
         guard let track else {
+            isLoadingLyrics = false
             palette = .default
             pushRemoteState(includeQueueAndLyrics: true)
             return
@@ -1134,15 +1190,7 @@ final class AppState {
             guard !Task.isCancelled && engine.currentTrack?.id == track.id else { return }
             palette = extracted
         }
-        lyricsTask = Task {
-            isLoadingLyrics = true
-            defer { isLoadingLyrics = false }
-            let doc = await LyricsRepository.shared.fetchLyrics(for: track)
-            if !Task.isCancelled && engine.currentTrack?.id == track.id {
-                currentLyrics = doc
-                pushRemoteState(includeQueueAndLyrics: true)
-            }
-        }
+        loadLyrics(for: track)
         pushRemoteState(includeQueueAndLyrics: true)
     }
 

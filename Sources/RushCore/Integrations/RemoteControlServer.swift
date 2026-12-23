@@ -593,9 +593,10 @@ public actor RemoteControlServer {
         return nil
     }
 
-    private nonisolated static func jsonInt(_ value: Any?) -> Int? {
+    nonisolated static func jsonInt(_ value: Any?) -> Int? {
         if let i = value as? Int { return i }
-        if let d = value as? Double, d.isFinite { return Int(d) }
+        // `Int(_:)` traps on doubles outside its range.
+        if let d = value as? Double { return Int(exactly: d.rounded(.towardZero)) }
         return nil
     }
 

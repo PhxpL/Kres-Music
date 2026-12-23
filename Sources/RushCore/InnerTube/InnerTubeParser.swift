@@ -127,13 +127,12 @@ enum InnerTubeParser {
             ?? findFirstDictionary(forKey: "musicShelfRenderer", in: json)
         let contents = shelf?["contents"] as? [[String: Any]] ?? []
 
-        var tracks: [Track] = []
-        tracks.reserveCapacity(contents.count)
-        for entry in contents {
-            if let responsive = entry["musicResponsiveListItemRenderer"] as? [String: Any],
-               let track = parseResponsiveTrack(responsive) {
-                tracks.append(track)
-            }
+        var tracks = parseTrackEntries(contents)
+        if id.hasPrefix("MPREb_") || id.hasPrefix("OLAK") {
+            // Album rows leave out whatever the header already says.
+            let headerArtists = parseAlbumArtists(header)
+            let album = AlbumRef(id: id, name: title)
+            tracks = tracks.map { fillGaps(in: $0, artists: headerArtists, album: album, artworkURL: artURL) }
         }
 
         return PlaylistDetail(
@@ -143,8 +142,80 @@ enum InnerTubeParser {
             descriptionText: desc,
             artworkURL: artURL,
             tracks: tracks,
+            continuation: shelf.flatMap { continuationToken(in: $0, entries: contents) },
             isEditable: isEditable
         )
+    }
+
+    /// Reads one follow-up page of a playlist: its tracks and the token for the page after it.
+    static func parsePlaylistContinuation(_ json: [String: Any]) -> (tracks: [Track], continuation: String?) {
+        let shelf = json.dict("continuationContents")?.dict("musicPlaylistShelfContinuation")
+            ?? json.dict("continuationContents")?.dict("musicShelfContinuation")
+            ?? [:]
+        let entries = (shelf["contents"] as? [[String: Any]]) ?? appendedContinuationItems(json)
+        return (parseTrackEntries(entries), continuationToken(in: shelf, entries: entries))
+    }
+
+    /// The token for the next page of a playlist grid, from either a first or a follow-up page.
+    static func parseGridContinuationToken(_ json: [String: Any]) -> String? {
+        let grid = json.dict("continuationContents")?.dict("gridContinuation")
+            ?? findFirstDictionary(forKey: "gridRenderer", in: json)
+            ?? [:]
+        let entries = (grid["items"] as? [[String: Any]]) ?? appendedContinuationItems(json)
+        return continuationToken(in: grid, entries: entries)
+    }
+
+    private static func appendedContinuationItems(_ json: [String: Any]) -> [[String: Any]] {
+        let actions = json["onResponseReceivedActions"] as? [[String: Any]] ?? []
+        return actions.flatMap {
+            $0.dict("appendContinuationItemsAction")?["continuationItems"] as? [[String: Any]] ?? []
+        }
+    }
+
+    /// Newer responses end the list with a `continuationItemRenderer`; older ones carry
+    /// `continuations` next to it.
+    private static func continuationToken(in container: [String: Any], entries: [[String: Any]]) -> String? {
+        if let token = entries.last?.dict("continuationItemRenderer")?
+            .dict("continuationEndpoint")?
+            .dict("continuationCommand")?["token"] as? String {
+            return token
+        }
+        let legacy = (container["continuations"] as? [[String: Any]])?.first
+        return legacy?.dict("nextContinuationData")?["continuation"] as? String
+    }
+
+    private static func parseTrackEntries(_ entries: [[String: Any]]) -> [Track] {
+        entries.compactMap { entry in
+            (entry["musicResponsiveListItemRenderer"] as? [String: Any]).flatMap(parseResponsiveTrack)
+        }
+    }
+
+    private static func fillGaps(
+        in track: Track,
+        artists: [ArtistRef],
+        album: AlbumRef? = nil,
+        artworkURL: URL? = nil
+    ) -> Track {
+        Track(
+            id: track.id,
+            title: track.title,
+            artists: track.artists.isEmpty ? artists : track.artists,
+            album: track.album ?? album,
+            durationSeconds: track.durationSeconds,
+            artworkURL: track.artworkURL ?? artworkURL,
+            isExplicit: track.isExplicit,
+            setVideoId: track.setVideoId
+        )
+    }
+
+    private static func parseAlbumArtists(_ header: [String: Any]?) -> [ArtistRef] {
+        if let runs = header?.dict("straplineTextOne")?["runs"] as? [[String: Any]] {
+            let artists = parseRunsMetadata(runs).0
+            if !artists.isEmpty { return artists }
+        }
+        // Older headers put the linked artist in the subtitle ("Album • Artist • 2007").
+        let subtitleRuns = header?.dict("subtitle")?["runs"] as? [[String: Any]] ?? []
+        return parseRunsMetadata(subtitleRuns).0.filter { $0.id != nil }
     }
 
     // MARK: - Search
@@ -192,6 +263,8 @@ enum InnerTubeParser {
                     appendResponsiveItems(from: contents, into: &listItems)
                 } else if let itemSection = section["itemSectionRenderer"] as? [String: Any],
                           let contents = itemSection["contents"] as? [[String: Any]] {
+                    // Current responses put each result straight into its own section.
+                    appendResponsiveItems(from: contents, into: &listItems)
                     for sub in contents {
                         if cardShelf == nil, let card = sub["musicCardShelfRenderer"] as? [String: Any] {
                             cardShelf = card
@@ -226,13 +299,22 @@ enum InnerTubeParser {
                     artists: artists,
                     album: album,
                     durationSeconds: duration,
-                    artworkURL: art
+                    artworkURL: art,
+                    isExplicit: hasExplicitBadge(card["subtitleBadges"])
                 ))
             }
         }
 
+        // Songs under an artist's top-result card leave out the artist.
+        let cardTitleRuns = cardShelf?.dict("title")?["runs"] as? [[String: Any]] ?? []
+        let cardArtists = parseRunsMetadata(cardTitleRuns).0.filter { $0.id != nil }
+        let cardTrackIds = Set(parseTrackEntries(cardShelf?["contents"] as? [[String: Any]] ?? []).map(\.id))
+
         for item in listItems {
-            if let track = parseResponsiveTrack(item) {
+            if var track = parseResponsiveTrack(item) {
+                if cardTrackIds.contains(track.id) {
+                    track = fillGaps(in: track, artists: cardArtists)
+                }
                 if seenTrackIds.insert(track.id).inserted {
                     tracks.append(track)
                 }
@@ -319,7 +401,8 @@ enum InnerTubeParser {
                 artists: artists,
                 album: album,
                 durationSeconds: durationSec,
-                artworkURL: art
+                artworkURL: art,
+                isExplicit: hasExplicitBadge(item["badges"])
             ))
         }
 
@@ -505,7 +588,14 @@ enum InnerTubeParser {
             let runs = item.dict("subtitle")?["runs"] as? [[String: Any]] ?? []
             let (artists, album, _) = parseRunsMetadata(runs)
             let finalArtists = artists.isEmpty ? [ArtistRef(name: subtitle ?? "Unknown Artist")] : artists
-            return .track(Track(id: videoId, title: title, artists: finalArtists, album: album, artworkURL: art))
+            return .track(Track(
+                id: videoId,
+                title: title,
+                artists: finalArtists,
+                album: album,
+                artworkURL: art,
+                isExplicit: hasExplicitBadge(item["subtitleBadges"])
+            ))
         }
 
         if let browseId = nav?.dict("browseEndpoint")?["browseId"] as? String {
@@ -540,7 +630,13 @@ enum InnerTubeParser {
         } else {
             flex1Runs = []
         }
-        let (artists, album, durationFromFlex) = parseRunsMetadata(flex1Runs)
+        let (artists, inlineAlbum, durationFromFlex) = parseRunsMetadata(flex1Runs)
+        // Playlist rows keep the album in a column of its own.
+        let album = inlineAlbum ?? flexColumns?.dropFirst(2).lazy.compactMap { column in
+            let runs = column.dict("musicResponsiveListItemFlexColumnRenderer")?
+                .dict("text")?["runs"] as? [[String: Any]]
+            return runs.flatMap { parseRunsMetadata($0).1 }
+        }.first
 
         let fixedDurationText = extractText(
             (item["fixedColumns"] as? [[String: Any]])?.first?
@@ -557,8 +653,15 @@ enum InnerTubeParser {
             album: album,
             durationSeconds: duration,
             artworkURL: art,
+            isExplicit: hasExplicitBadge(item["badges"]),
             setVideoId: setVideoId
         )
+    }
+
+    private static func hasExplicitBadge(_ badges: Any?) -> Bool {
+        (badges as? [[String: Any]] ?? []).contains { badge in
+            badge.dict("musicInlineBadgeRenderer")?.dict("icon")?["iconType"] as? String == "MUSIC_EXPLICIT_BADGE"
+        }
     }
 
     private static func parseRunsMetadata(_ runs: [[String: Any]]) -> ([ArtistRef], AlbumRef?, TimeInterval?) {
@@ -571,17 +674,14 @@ enum InnerTubeParser {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty || trimmed == "•" || trimmed == "," || trimmed == "&" { continue }
 
-            if let dur = parseDurationString(trimmed) {
-                duration = dur
-                continue
-            }
-
             if let browseId = run.dict("navigationEndpoint")?.dict("browseEndpoint")?["browseId"] as? String {
                 if browseId.hasPrefix("MPREb_") || browseId.hasPrefix("OLAK") {
                     album = AlbumRef(id: browseId, name: trimmed)
                 } else if browseId.hasPrefix("UC") {
                     artists.append(ArtistRef(id: browseId, name: trimmed))
                 }
+            } else if let dur = parseDurationString(trimmed) {
+                duration = dur
             } else if !["Song", "Video", "Album", "Single", "EP", "Playlist"].contains(trimmed),
                       !trimmed.hasSuffix("plays"),
                       !trimmed.hasSuffix("views"),

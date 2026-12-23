@@ -40,10 +40,17 @@ public final class DualDeckAudioEngine {
         didSet {
             let clamped = min(max(volume, 0.0), 1.0)
             if clamped != volume { volume = clamped; return }
+            // Muting is not remembered, so the app never opens silent.
+            if volume > 0 { UserDefaults.standard.set(volume, forKey: "rush.volume") }
             applyDeckVolumes()
             notifyObservers(force: false)
         }
     }
+    /// Extra output gain for the sleep-timer fade; `volume` keeps the listener's own level.
+    public var sleepFadeGain: Float = 1.0 {
+        didSet { applyDeckVolumes() }
+    }
+    private var volumeBeforeMute: Float?
     public var playbackRate: Float = 1.0 {
         didSet {
             let clamped = min(max(playbackRate, 0.5), 2.0)
@@ -99,7 +106,16 @@ public final class DualDeckAudioEngine {
         }
     }
     public var audioQuality: AudioQuality = .high {
-        didSet { UserDefaults.standard.set(audioQuality.rawValue, forKey: "rush.audioQuality") }
+        didSet {
+            UserDefaults.standard.set(audioQuality.rawValue, forKey: "rush.audioQuality")
+            guard audioQuality != oldValue else { return }
+            if currentAsset?.isHLS == true {
+                activeDeck.currentItem?.preferredPeakBitRate = audioQuality.hlsPeakBitRate
+            }
+            if standbyAsset?.isHLS == true {
+                standbyDeck.currentItem?.preferredPeakBitRate = audioQuality.hlsPeakBitRate
+            }
+        }
     }
     public var repeatMode: RepeatMode = .off
     public var isShuffleEnabled: Bool = false
@@ -114,7 +130,10 @@ public final class DualDeckAudioEngine {
     /// Play/pause intent while a load is in flight.
     private var playWhenReady = true
     private var standbyFailedTrackId: String?
-    private var activeDeck = AVPlayer()
+    private let streams: any StreamResolving
+    private(set) var activeDeck = AVPlayer()
+    /// The active deck still holds the previous song while the next one loads; it must stay silent.
+    private var activeDeckIsRetired = false
     private var standbyDeck = AVPlayer()
     private var activeTimeObserver: Any?
     private var activeEndObserver: NSObjectProtocol?
@@ -150,7 +169,15 @@ public final class DualDeckAudioEngine {
     public var onPausedAtTrackEnd: (() -> Void)?
     public var onTrackRepeated: (() -> Void)?
 
-    public init() {
+    public convenience init() {
+        self.init(streams: StreamResolver.shared)
+    }
+
+    init(streams: any StreamResolving) {
+        self.streams = streams
+        if let savedVolume = UserDefaults.standard.object(forKey: "rush.volume") as? Float, savedVolume > 0 {
+            self.volume = min(savedVolume, 1.0)
+        }
         let savedCrossfade = UserDefaults.standard.double(forKey: "rush.crossfadeSeconds")
         self.crossfadeSeconds = min(max(savedCrossfade, 0.0), 12.0)
         self.loudnessNormalization = UserDefaults.standard.object(forKey: "rush.loudnessNormalization") as? Bool ?? true
@@ -190,6 +217,17 @@ public final class DualDeckAudioEngine {
         volume = max(0.0, volume - step)
     }
 
+    public func toggleMute() {
+        if volume > 0 {
+            volumeBeforeMute = volume
+            volume = 0
+        } else {
+            // Dragged to zero rather than muted: come back quietly.
+            volume = volumeBeforeMute ?? 0.3
+            volumeBeforeMute = nil
+        }
+    }
+
     public func interpolatedPosition(at date: Date = Date()) -> TimeInterval {
         guard isPlaying, activeDeck.timeControlStatus == .playing || position > 0 else { return position }
         let delta = date.timeIntervalSince(lastAnchorTimestamp) * Double(playbackRate)
@@ -208,6 +246,9 @@ public final class DualDeckAudioEngine {
             if !asset.isHLS, let mix = await AudioDSPProcessor.shared.makeAudioMix(for: avAsset) {
                 item.audioMix = mix
             }
+        }
+        if asset.isHLS {
+            item.preferredPeakBitRate = audioQuality.hlsPeakBitRate
         }
         item.audioTimePitchAlgorithm = .spectral
         return item
@@ -257,8 +298,12 @@ public final class DualDeckAudioEngine {
             play(track: track)
             return
         }
-        let insertIdx = min(currentIndex + 1, queue.count)
-        queue.insert(track, at: insertIdx)
+        (queue, currentIndex) = Self.insertingPlayNext(
+            track,
+            queue: queue,
+            currentIndex: currentIndex,
+            incoming: isCrossfading ? standbyTrack : nil
+        )
         if !isShuffleEnabled {
             originalQueue = queue
         } else if let cur = currentTrack,
@@ -440,8 +485,9 @@ public final class DualDeckAudioEngine {
             invalidateStandby()
             applyDeckVolumes()
         }
-        let clamped = max(0, min(seconds, duration > 0 ? duration : seconds))
-        let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
+        // The upper bound keeps absurd remote values away from integer conversions.
+        let clamped = max(0, min(seconds, duration > 0 ? duration : 86_400))
+        let cmTime = CMTime(seconds: clamped, preferredTimescale: 90_000)
         activeDeck.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
         position = clamped
         lastAnchorPosition = clamped
@@ -574,6 +620,7 @@ public final class DualDeckAudioEngine {
             fadeOutActiveDeck(duration: 0.14)
         }
 
+        activeDeckIsRetired = true
         currentTrack = track
         isLoading = true
         errorMessage = nil
@@ -593,11 +640,11 @@ public final class DualDeckAudioEngine {
         do {
             await AppNetwork.shared.waitUntilConfigured()
             let needMP4 = requiresProgressiveStream
-            var asset = try await StreamResolver.shared.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: needMP4)
+            var asset = try await streams.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: needMP4)
             guard generation == loadGeneration, !Task.isCancelled else { return }
             if asset.isHLS && !needMP4 && dspSettings.isAnyProcessingActive {
                 // DSP was switched on while resolving; taps need a progressive stream.
-                asset = try await StreamResolver.shared.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: true)
+                asset = try await streams.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: true)
                 guard generation == loadGeneration, !Task.isCancelled else { return }
             }
 
@@ -612,10 +659,11 @@ public final class DualDeckAudioEngine {
             cleanupActiveObservers()
             cancelMicroFades()
             activeDeck.replaceCurrentItem(with: item)
+            activeDeckIsRetired = false
             activeLoudnessDb = asset.loudnessDb
             currentAsset = asset
 
-            let targetVol = volume * EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
+            let targetVol = outputVolume * EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
             let fadeIn = wasPlayingPrevious && playWhenReady
             activeDeck.volume = fadeIn ? 0 : targetVol
             activeDeck.defaultRate = playbackRate
@@ -665,14 +713,14 @@ public final class DualDeckAudioEngine {
             if !upcoming.isEmpty {
                 let quality = audioQuality
                 Task(priority: .utility) {
-                    await StreamResolver.shared.prefetch(videoIds: upcoming, quality: quality, preferProgressiveMP4: needMP4)
+                    await streams.prefetch(videoIds: upcoming, quality: quality, preferProgressiveMP4: needMP4)
                 }
             }
         }
     }
 
     private func reloadCurrentTrackForDSP(track: Track, resumeAt: TimeInterval, generation: UInt64) async {
-        guard let asset = try? await StreamResolver.shared.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: true),
+        guard let asset = try? await streams.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: true),
               !asset.isHLS,
               generation == loadGeneration,
               !Task.isCancelled,
@@ -696,6 +744,7 @@ public final class DualDeckAudioEngine {
         invalidateStandby()
         cleanupActiveObservers()
         activeDeck.replaceCurrentItem(with: item)
+        activeDeckIsRetired = false
         activeLoudnessDb = asset.loudnessDb
         currentAsset = asset
         applyDeckVolumes()
@@ -742,9 +791,9 @@ public final class DualDeckAudioEngine {
             activeDeck.replaceCurrentItem(with: nil)
             currentAsset = nil
         }
-        startActiveLoad { [weak self] generation in
+        startActiveLoad { [weak self, streams] generation in
             await InnerTubeClient.shared.resetSessionCache()
-            await StreamResolver.shared.clearCache()
+            await streams.clearCache()
             await RangeProxyServer.shared.reset()
             guard let track else { return }
             if wasLoading {
@@ -784,10 +833,10 @@ public final class DualDeckAudioEngine {
         let quality = audioQuality
         let needMP4 = requiresProgressiveStream
 
-        standbyLoadTask = Task { [weak self] in
+        standbyLoadTask = Task { [weak self, streams] in
             guard let self else { return }
             do {
-                let asset = try await StreamResolver.shared.resolve(videoId: nextTrack.id, quality: quality, preferProgressiveMP4: needMP4)
+                let asset = try await streams.resolve(videoId: nextTrack.id, quality: quality, preferProgressiveMP4: needMP4)
                 guard self.standbyGeneration == gen, !Task.isCancelled else { return }
                 try self.rejectUnproxiable(asset)
 
@@ -819,6 +868,7 @@ public final class DualDeckAudioEngine {
                             engine.standbyReady = true
                             engine.standbyDeck.preroll(atRate: engine.playbackRate) { _ in }
                         } else if status == .failed {
+                            engine.dropCachedStream(for: nextTrack.id)
                             engine.invalidateStandby()
                             engine.standbyFailedTrackId = nextTrack.id
                         }
@@ -876,8 +926,8 @@ public final class DualDeckAudioEngine {
 
         let outNorm = EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
         let inNorm = EqualPowerCrossfade.loudnessGain(loudnessDb: standbyLoudnessDb, enabled: loudnessNormalization)
-        activeDeck.volume = volume * outNorm * gains.outgoing
-        standbyDeck.volume = volume * inNorm * gains.incoming
+        activeDeck.volume = outputVolume * outNorm * gains.outgoing
+        standbyDeck.volume = outputVolume * inNorm * gains.incoming
 
         if progress >= 1.0, let nextTrack = standbyTrack, let nextAsset = standbyAsset {
             advanceIndexForCrossfade(to: nextTrack)
@@ -903,6 +953,7 @@ public final class DualDeckAudioEngine {
         activeDeck.replaceCurrentItem(with: nil)
 
         swap(&activeDeck, &standbyDeck)
+        activeDeckIsRetired = false
         activeLoudnessDb = standbyLoudnessDb
         standbyLoudnessDb = nil
         standbyTrack = nil
@@ -938,13 +989,59 @@ public final class DualDeckAudioEngine {
     }
 
     private func advanceIndexForCrossfade(to targetTrack: Track) {
-        if currentIndex + 1 < queue.count && queue[currentIndex + 1].id == targetTrack.id {
-            currentIndex += 1
-        } else if repeatMode == .all, let first = queue.first, first.id == targetTrack.id {
-            currentIndex = 0
-        } else if let idx = queue.firstIndex(where: { $0.id == targetTrack.id }) {
-            currentIndex = idx
+        (queue, currentIndex) = Self.advancingCrossfade(
+            to: targetTrack,
+            queue: queue,
+            currentIndex: currentIndex,
+            repeatAll: repeatMode == .all
+        )
+        if !isShuffleEnabled {
+            originalQueue = queue
         }
+    }
+
+    /// Inserts a "Play Next" track. During a crossfade the `incoming` song is already audible,
+    /// so the new one goes after it.
+    nonisolated static func insertingPlayNext(
+        _ track: Track,
+        queue: [Track],
+        currentIndex: Int,
+        incoming: Track?
+    ) -> (queue: [Track], currentIndex: Int) {
+        var queue = queue
+        var currentIndex = currentIndex
+        var insertIdx = min(currentIndex + 1, queue.count)
+        if let incoming {
+            if insertIdx < queue.count, queue[insertIdx].id == incoming.id {
+                insertIdx += 1
+            } else if insertIdx == queue.count, queue.first?.id == incoming.id {
+                // Repeat-all is wrapping around to the first song.
+                insertIdx = 1
+                if currentIndex >= 1 { currentIndex += 1 }
+            }
+        }
+        queue.insert(track, at: insertIdx)
+        return (queue, currentIndex)
+    }
+
+    /// Moves on to the song that just faded in. If the queue was reordered meanwhile, that song is
+    /// pulled forward so nothing placed before it gets skipped.
+    nonisolated static func advancingCrossfade(
+        to incoming: Track,
+        queue: [Track],
+        currentIndex: Int,
+        repeatAll: Bool
+    ) -> (queue: [Track], currentIndex: Int) {
+        var queue = queue
+        let nextIdx = currentIndex + 1
+        if let idx = queue.indices.dropFirst(nextIdx).first(where: { queue[$0].id == incoming.id }) {
+            queue.insert(queue.remove(at: idx), at: nextIdx)
+            return (queue, nextIdx)
+        }
+        if repeatAll, queue.first?.id == incoming.id {
+            return (queue, 0)
+        }
+        return (queue, queue.firstIndex { $0.id == incoming.id } ?? currentIndex)
     }
 
     private func peekNextTrack() -> Track? {
@@ -1012,7 +1109,7 @@ public final class DualDeckAudioEngine {
                     return
                 }
                 let t = min(max(Date().timeIntervalSince(start) / max(duration, 0.05), 0.0), 1.0)
-                let liveTarget = self.volume * normGain
+                let liveTarget = self.outputVolume * normGain
                 self.activeDeck.volume = liveTarget * Float(sin(t * .pi / 2.0))
                 if t >= 1.0 {
                     self.activeDeck.volume = liveTarget
@@ -1025,16 +1122,24 @@ public final class DualDeckAudioEngine {
         fadeInTimer = timer
     }
 
+    private var outputVolume: Float { volume * min(max(sleepFadeGain, 0), 1) }
+
     private func applyDeckVolumes() {
+        guard !activeDeckIsRetired else { return }
         let outNorm = EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
         if !isCrossfading {
-            activeDeck.volume = volume * outNorm
+            activeDeck.volume = outputVolume * outNorm
         } else {
             let gains = EqualPowerCrossfade.gains(progress: currentCrossfadeProgress())
             let inNorm = EqualPowerCrossfade.loudnessGain(loudnessDb: standbyLoudnessDb, enabled: loudnessNormalization)
-            activeDeck.volume = volume * outNorm * gains.outgoing
-            standbyDeck.volume = volume * inNorm * gains.incoming
+            activeDeck.volume = outputVolume * outNorm * gains.outgoing
+            standbyDeck.volume = outputVolume * inNorm * gains.incoming
         }
+    }
+
+    /// A failed item means its URL is dead; without this, retrying would reuse it for hours.
+    private func dropCachedStream(for videoId: String) {
+        Task { [streams] in await streams.invalidate(videoId: videoId) }
     }
 
     private func attachObservers(to player: AVPlayer, item: AVPlayerItem) {
@@ -1050,6 +1155,9 @@ public final class DualDeckAudioEngine {
                       ObjectIdentifier(current) == observedItemId else { return }
                 if status == .failed {
                     playbackLog.error("AVPlayerItem failed err=\(errMsg ?? "unknown", privacy: .public)")
+                    if let trackId = engine.currentTrack?.id {
+                        engine.dropCachedStream(for: trackId)
+                    }
                     engine.isPlaying = false
                     engine.isLoading = false
                     engine.errorMessage = errMsg ?? "Playback failed"

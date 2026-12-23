@@ -69,6 +69,12 @@ struct WordSyncedLyricsView: View {
         }
     }
 
+    private func seek(to line: LyricLine, in doc: LyricDocument, offsetSeconds: Double) {
+        guard doc.isSynced else { return }
+        appState.engine.seek(to: line.seekTime(offsetSeconds: offsetSeconds))
+        RushHaptics.alignment()
+    }
+
     private func resetTranslationState() {
         translationTask?.cancel()
         translationTask = nil
@@ -115,12 +121,10 @@ struct WordSyncedLyricsView: View {
                         .id(line.id)
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            if doc.isSynced {
-                                appState.engine.seek(to: Double(line.startMs) / 1000.0)
-                                RushHaptics.alignment()
-                            }
+                            seek(to: line, in: doc, offsetSeconds: offsetSeconds)
                         }
                         .accessibilityAddTraits(doc.isSynced ? .isButton : [])
+                        .accessibilityAction { seek(to: line, in: doc, offsetSeconds: offsetSeconds) }
                         .accessibilityHint(doc.isSynced ? "Seek to this line" : "")
                     }
 

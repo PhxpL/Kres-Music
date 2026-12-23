@@ -82,6 +82,11 @@ public struct LyricLine: Sendable, Hashable, Identifiable {
         self.backgroundText = backgroundText
         self.alignment = alignment
     }
+
+    /// The playback position at which this line is highlighted, given the listener's timing offset.
+    public func seekTime(offsetSeconds: Double) -> Double {
+        max(0, Double(startMs) / 1000.0 - offsetSeconds)
+    }
 }
 
 public struct LyricDocument: Sendable, Hashable {

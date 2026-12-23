@@ -29,6 +29,14 @@ struct YouTubeLoginSheet: View {
 
     // Optional channel picker when the account has multiple channels (Personal + Brand)
     @State private var pendingAccount: YouTubeAccountInfo?
+    @State private var attempt = SignInAttempt()
+
+    /// Outlives the sheet, so a sign-in that finishes after it closed can still be undone.
+    @MainActor
+    private final class SignInAttempt {
+        var isClosed = false
+        var undo: YouTubeAuthManager.Checkpoint?
+    }
 
     init(onSignedIn: ((YouTubeAccountInfo) -> Void)? = nil) {
         self.onSignedIn = onSignedIn
@@ -49,6 +57,13 @@ struct YouTubeLoginSheet: View {
         }
         .background(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
         .frame(minWidth: 540, minHeight: 640)
+        .onDisappear {
+            attempt.isClosed = true
+            // Closed at "Choose Channel": the account is already stored, so take it out again.
+            guard let undo = attempt.undo else { return }
+            attempt.undo = nil
+            Task { await YouTubeAuthManager.shared.restore(undo) }
+        }
     }
 
     private var headerBar: some View {
@@ -353,18 +368,14 @@ struct YouTubeLoginSheet: View {
         defer { isVerifying = false }
 
         do {
+            let before = await YouTubeAuthManager.shared.checkpoint()
             let account = try await YouTubeAuthManager.shared.signIn(
                 cookie: capture.cookieHeader,
                 authUser: capture.authUser,
                 pageId: capture.pageId,
                 dataSyncId: capture.dataSyncId
             )
-            if account.channels.count > 1 {
-                pendingAccount = account
-                statusText = "Multiple channels available for \(account.name)"
-            } else {
-                finishLogin(with: account)
-            }
+            await accept(account, undo: before)
         } catch {
             errorMessage = error.localizedDescription
             statusText = "Sign-in failed. You can retry or paste a cookie manually."
@@ -380,16 +391,12 @@ struct YouTubeLoginSheet: View {
 
         let authUserInput = manualAuthUser.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
+            let before = await YouTubeAuthManager.shared.checkpoint()
             let account = try await YouTubeAuthManager.shared.signIn(
                 cookie: pastedCookie,
                 authUser: authUserInput.isEmpty ? nil : authUserInput
             )
-            if account.channels.count > 1 {
-                pendingAccount = account
-                statusText = "Multiple channels available for \(account.name)"
-            } else {
-                finishLogin(with: account)
-            }
+            await accept(account, undo: before)
         } catch {
             errorMessage = error.localizedDescription
             statusText = "Cookie validation failed."
@@ -406,13 +413,27 @@ struct YouTubeLoginSheet: View {
                 channelId: channel.id,
                 accountId: account.id
             )
+            guard !attempt.isClosed else { return }
             finishLogin(with: updated)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    private func accept(_ account: YouTubeAccountInfo, undo: YouTubeAuthManager.Checkpoint) async {
+        if attempt.isClosed {
+            await YouTubeAuthManager.shared.restore(undo)
+        } else if account.channels.count > 1 {
+            attempt.undo = undo
+            pendingAccount = account
+            statusText = "Multiple channels available for \(account.name)"
+        } else {
+            finishLogin(with: account)
+        }
+    }
+
     private func finishLogin(with account: YouTubeAccountInfo) {
+        attempt.undo = nil
         if let onSignedIn {
             onSignedIn(account)
             dismiss()

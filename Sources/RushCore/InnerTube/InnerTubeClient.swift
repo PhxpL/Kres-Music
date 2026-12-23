@@ -298,15 +298,66 @@ public actor InnerTubeClient {
         return InnerTubeParser.parseHomeSections(json)
     }
 
+    /// The first page of Liked Music; see `loadRemainingPages(of:onPage:)` for the rest.
     public func likedMusic() async throws -> PlaylistDetail {
         try await browsePlaylist(id: "LM")
     }
 
     public func userPlaylists() async throws -> [PlaylistSummary] {
-        let json = try await post(endpoint: "browse", body: ["browseId": "FEmusic_liked_playlists"])
-        return InnerTubeParser.parseGridPlaylists(json)
+        var json = try await post(endpoint: "browse", body: ["browseId": "FEmusic_liked_playlists"])
+        var playlists = InnerTubeParser.parseGridPlaylists(json)
+        var seenTokens = Set<String>()
+        while let token = InnerTubeParser.parseGridContinuationToken(json),
+              seenTokens.count < Self.maxPages,
+              seenTokens.insert(token).inserted,
+              !Task.isCancelled,
+              let next = try? await post(endpoint: "browse", body: ["continuation": token]) {
+            json = next
+            let known = Set(playlists.map(\.id))
+            playlists += InnerTubeParser.parseGridPlaylists(json).filter { !known.contains($0.id) }
+        }
+        return playlists
     }
 
+    /// Follows a playlist's continuation pages, reporting the growing list after each one.
+    /// `continuation` is still set on the result when a page could not be loaded.
+    public func loadRemainingPages(
+        of detail: PlaylistDetail,
+        onPage: @Sendable (PlaylistDetail) async -> Void = { _ in }
+    ) async -> PlaylistDetail {
+        await Self.collectPages(first: detail, onPage: onPage) { token in
+            try await self.playlistPage(token: token)
+        }
+    }
+
+    private func playlistPage(token: String) async throws -> (tracks: [Track], continuation: String?) {
+        InnerTubeParser.parsePlaylistContinuation(
+            try await post(endpoint: "browse", body: ["continuation": token])
+        )
+    }
+
+    /// Backstop for a server that never stops handing out tokens (about 10,000 tracks).
+    private static let maxPages = 100
+
+    static func collectPages(
+        first: PlaylistDetail,
+        onPage: @Sendable (PlaylistDetail) async -> Void = { _ in },
+        fetch: @Sendable (String) async throws -> (tracks: [Track], continuation: String?)
+    ) async -> PlaylistDetail {
+        var detail = first
+        var seenTokens = Set<String>()
+        while let token = detail.continuation,
+              seenTokens.count < maxPages,
+              seenTokens.insert(token).inserted,
+              !Task.isCancelled,
+              let page = try? await fetch(token) {
+            detail = detail.appending(tracks: page.tracks, continuation: page.continuation)
+            await onPage(detail)
+        }
+        return detail
+    }
+
+    /// Loads the first page of a playlist, album or artist.
     public func browsePlaylist(id: String) async throws -> PlaylistDetail {
         let browseId = (id.hasPrefix("VL") || id.hasPrefix("MPREb_") || id.hasPrefix("FEmusic_") || id.hasPrefix("UC"))
             ? id

@@ -96,12 +96,13 @@ public enum TTMLParser {
         private var pPlainBuffer = ""
         private var pBgBuffer = ""
 
-        private var spanDepth = 0
+        private enum SpanRole { case main, background, skipped }
+
+        /// One entry per open `<span>`; nested spans inherit a background or skipped role.
+        private var spanRoles: [SpanRole] = []
         private var currentSpanStartMs: Int?
         private var currentSpanEndMs: Int?
         private var currentSpanBuffer = ""
-        private var skippedRoleDepth = 0
-        private var bgRoleDepth = 0
         private var syllableIndex = 0
 
         func parser(
@@ -121,21 +122,17 @@ public enum TTMLParser {
                 pPlainBuffer = ""
                 pBgBuffer = ""
                 syllableIndex = 0
-                spanDepth = 0
-                skippedRoleDepth = 0
-                bgRoleDepth = 0
+                spanRoles = []
             } else if inParagraph && local == "span" {
-                spanDepth += 1
-                let role = attributeValue(attributeDict, suffix: "role")
-                if role == "x-translation" || role == "x-roman" {
-                    skippedRoleDepth += 1
-                    return
+                let inherited = spanRoles.last ?? .main
+                let role: SpanRole
+                switch attributeValue(attributeDict, suffix: "role") {
+                case "x-translation", "x-roman": role = .skipped
+                case "x-bg": role = inherited == .skipped ? .skipped : .background
+                default: role = inherited
                 }
-                if role == "x-bg" {
-                    bgRoleDepth += 1
-                    return
-                }
-                if skippedRoleDepth == 0 && bgRoleDepth == 0 {
+                spanRoles.append(role)
+                if role == .main {
                     currentSpanStartMs = parseTimestampMs(attributeDict["begin"])
                     currentSpanEndMs = parseTimestampMs(attributeDict["end"])
                     currentSpanBuffer = ""
@@ -144,14 +141,15 @@ public enum TTMLParser {
         }
 
         func parser(_ parser: XMLParser, foundCharacters string: String) {
-            guard inParagraph, skippedRoleDepth == 0 else { return }
-            if bgRoleDepth > 0 {
-                pBgBuffer += string
+            guard inParagraph else { return }
+            switch spanRoles.last {
+            case .skipped:
                 return
-            }
-            if spanDepth > 0 {
+            case .background:
+                pBgBuffer += string
+            case .main:
                 currentSpanBuffer += string
-            } else {
+            case nil:
                 // Whitespace between spans separates words
                 if string.contains(where: \.isWhitespace), !pSyllables.isEmpty {
                     let last = pSyllables.removeLast()
@@ -175,11 +173,7 @@ public enum TTMLParser {
         ) {
             let local = elementName.components(separatedBy: ":").last ?? elementName
             if local == "span" && inParagraph {
-                if skippedRoleDepth > 0 {
-                    skippedRoleDepth -= 1
-                } else if bgRoleDepth > 0 {
-                    bgRoleDepth -= 1
-                } else {
+                if spanRoles.popLast() == .main {
                     let trimmed = currentSpanBuffer.trimmingCharacters(in: .newlines)
                     if !trimmed.isEmpty, let s = currentSpanStartMs {
                         let e = currentSpanEndMs ?? (s + 250)
@@ -201,11 +195,10 @@ public enum TTMLParser {
                     currentSpanEndMs = nil
                     currentSpanBuffer = ""
                 }
-                spanDepth = max(0, spanDepth - 1)
             } else if local == "p" && inParagraph {
                 let textFromSyllables = pSyllables.map { $0.text + ($0.trailingSpace ? " " : "") }.joined().trimmingCharacters(in: .whitespaces)
                 let finalText = textFromSyllables.isEmpty ? pPlainBuffer.trimmingCharacters(in: .whitespacesAndNewlines) : textFromSyllables
-                let bg = pBgBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+                let bg = pBgBuffer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 if !finalText.isEmpty {
                     paragraphs.append(RawParagraph(
                         startMs: pStartMs,

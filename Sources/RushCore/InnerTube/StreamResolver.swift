@@ -1,6 +1,14 @@
 import Foundation
 
-public actor StreamResolver {
+/// What the playback engine needs from stream resolution.
+protocol StreamResolving: Sendable {
+    func resolve(videoId: String, quality: AudioQuality, preferProgressiveMP4: Bool) async throws -> StreamAsset
+    func prefetch(videoIds: [String], quality: AudioQuality, preferProgressiveMP4: Bool) async
+    func invalidate(videoId: String) async
+    func clearCache() async
+}
+
+public actor StreamResolver: StreamResolving {
     public static let shared = StreamResolver()
 
     private static let allClients: [PlayerClient] = [.ios, .visionOS, .tvHtml5, .androidVR]
@@ -42,12 +50,25 @@ public actor StreamResolver {
         inFlight.removeAll()
     }
 
+    /// Forgets one song's streams so the next attempt asks YouTube for a fresh URL.
+    public func invalidate(videoId: String) {
+        cache = cache.filter { $0.value.videoId != videoId }
+    }
+
+    private static func cacheKey(_ videoId: String, _ quality: AudioQuality, _ preferProgressiveMP4: Bool) -> String {
+        "\(videoId)-\(quality.rawValue)-\(preferProgressiveMP4 ? "mp4" : "auto")"
+    }
+
+    func cachedAsset(videoId: String, quality: AudioQuality, preferProgressiveMP4: Bool) -> StreamAsset? {
+        let cached = cache[Self.cacheKey(videoId, quality, preferProgressiveMP4)]
+        return cached.flatMap { $0.expiresAt > Date().addingTimeInterval(60) ? $0 : nil }
+    }
+
     public func resolve(videoId: String, quality: AudioQuality = .high, preferProgressiveMP4: Bool = false) async throws -> StreamAsset {
-        let cacheKey = "\(videoId)-\(quality.rawValue)-\(preferProgressiveMP4 ? "mp4" : "auto")"
-        let threshold = Date().addingTimeInterval(60)
-        if let cached = cache[cacheKey], cached.expiresAt > threshold {
+        if let cached = cachedAsset(videoId: videoId, quality: quality, preferProgressiveMP4: preferProgressiveMP4) {
             return cached
         }
+        let cacheKey = Self.cacheKey(videoId, quality, preferProgressiveMP4)
         if let existingTask = inFlight[cacheKey] {
             return try await existingTask.value.asset
         }
@@ -73,7 +94,7 @@ public actor StreamResolver {
             let (winningClientName, asset) = try await task.value
             if cacheEpoch == epoch {
                 inFlight.removeValue(forKey: cacheKey)
-                storeCachedAsset(asset, forKey: cacheKey)
+                storeCachedAsset(asset, videoId: videoId, quality: quality, preferProgressiveMP4: preferProgressiveMP4)
                 preferredClientName = winningClientName
             }
             return asset
@@ -86,13 +107,11 @@ public actor StreamResolver {
     }
 
     public func prefetch(videoIds: [String], quality: AudioQuality = .high, preferProgressiveMP4: Bool = false) {
-        let threshold = Date().addingTimeInterval(60)
         for id in videoIds.prefix(2) {
-            let cacheKey = "\(id)-\(quality.rawValue)-\(preferProgressiveMP4 ? "mp4" : "auto")"
-            if let cached = cache[cacheKey], cached.expiresAt > threshold {
+            if cachedAsset(videoId: id, quality: quality, preferProgressiveMP4: preferProgressiveMP4) != nil {
                 continue
             }
-            if inFlight[cacheKey] != nil {
+            if inFlight[Self.cacheKey(id, quality, preferProgressiveMP4)] != nil {
                 continue
             }
             Task(priority: .utility) {
@@ -113,8 +132,8 @@ public actor StreamResolver {
         return ordered
     }
 
-    private func storeCachedAsset(_ asset: StreamAsset, forKey key: String) {
-        cache[key] = asset
+    func storeCachedAsset(_ asset: StreamAsset, videoId: String, quality: AudioQuality, preferProgressiveMP4: Bool) {
+        cache[Self.cacheKey(videoId, quality, preferProgressiveMP4)] = asset
         guard cache.count > Self.maxCacheEntries else { return }
         let now = Date()
         for (k, v) in cache where v.expiresAt <= now {
@@ -346,10 +365,10 @@ public actor StreamResolver {
            client.clientName == "IOS" || client.clientName == "VISIONOS",
            let hls = streamingData?["hlsManifestUrl"] as? String,
            let hlsURL = URL(string: hls) {
-            let bestAudioBitrate = adaptive
+            let audioBitrates = adaptive
                 .filter { ($0["mimeType"] as? String ?? "").lowercased().contains("audio/mp4") }
                 .compactMap { $0["bitrate"] as? Int }
-                .max()
+            let bestAudioBitrate = quality == .low ? audioBitrates.min() : audioBitrates.max()
             return StreamAsset(
                 videoId: videoId,
                 url: hlsURL,

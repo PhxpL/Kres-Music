@@ -160,7 +160,7 @@ struct TrackRowView: View {
                         Spacer().frame(width: 26)
                     }
 
-                    Text(formatTimeDuration(track.durationSeconds))
+                    Text(track.durationSeconds.map { formatTimeDuration($0) } ?? "")
                         .font(.system(size: 12, weight: .regular))
                         .monospacedDigit()
                         .foregroundStyle(RushTheme.secondaryText)

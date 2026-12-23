@@ -36,7 +36,9 @@ public actor LyricsRepository {
 
         let trackId = track.id
         let title = Self.cleanTitle(track.title)
-        let artist = track.artists.first?.name ?? track.artistDisplay
+        // Never search for the "Unknown Artist" placeholder.
+        let artist = track.artists.first?.name ?? ""
+        let artistNames = track.artists.map(\.name)
         let durationSec = Int((track.durationSeconds ?? 0).rounded())
         let album = track.album?.name
         let session = self.session
@@ -55,7 +57,7 @@ public actor LyricsRepository {
             )
             async let lrcRedDoc = Self.fetchLrcRed(
                 title: title,
-                artist: artist,
+                artists: artistNames,
                 durationSec: durationSec,
                 session: session
             )
@@ -162,12 +164,12 @@ public actor LyricsRepository {
 
     private nonisolated static func fetchLrcRed(
         title: String,
-        artist: String,
+        artists: [String],
         durationSec: Int,
         session: ProxiedSession
     ) async -> LyricDocument? {
         var comps = URLComponents(string: "https://lrc.red/search.json")
-        comps?.queryItems = [URLQueryItem(name: "q", value: "\(title) \(artist)".trimmingCharacters(in: .whitespaces))]
+        comps?.queryItems = [URLQueryItem(name: "q", value: "\(title) \(artists.first ?? "")".trimmingCharacters(in: .whitespaces))]
         guard let url = comps?.url,
               let data = await getData(url, session: session),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -175,15 +177,8 @@ public actor LyricsRepository {
             return nil
         }
 
-        let cleanTarget = title.lowercased()
-        let bestHit = hits.first { hit in
-            let hitTitle = (hit["title"] as? String ?? hit["name"] as? String ?? "").lowercased()
-            let hitDur = (hit["duration"] as? Double) ?? Double(hit["durationMs"] as? Int ?? 0) / 1000.0
-            let durOk = durationSec <= 0 || hitDur <= 0 || abs(hitDur - Double(durationSec)) <= 4.0
-            return durOk && (hitTitle.contains(cleanTarget) || cleanTarget.contains(hitTitle))
-        } ?? hits.first
-
-        guard let rawIsrc = bestHit?["isrc"] as? String else { return nil }
+        guard let hit = bestLrcRedHit(hits, title: title, artists: artists, durationSec: durationSec),
+              let rawIsrc = hit["isrc"] as? String else { return nil }
         let safeIsrc = rawIsrc.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
         guard !safeIsrc.isEmpty,
               let ttmlURL = URL(string: "https://lrc.red/s/\(safeIsrc).ttml"),
@@ -193,6 +188,46 @@ public actor LyricsRepository {
         let lines = TTMLParser.parse(ttml)
         guard !lines.isEmpty else { return nil }
         return LyricDocument(source: .lrcRed, lines: lines, isSynced: true)
+    }
+
+    /// Picks the hit for this song, or nil: no lyrics beat another song's lyrics.
+    private nonisolated static func bestLrcRedHit(
+        _ hits: [[String: Any]],
+        title: String,
+        artists: [String],
+        durationSec: Int
+    ) -> [String: Any]? {
+        let wantedTitle = matchKey(title)
+        let wantedArtists = artists.map(matchKey).filter { !$0.isEmpty }
+
+        func overlaps(_ lhs: String, _ rhs: String) -> Bool {
+            !lhs.isEmpty && !rhs.isEmpty && (lhs.contains(rhs) || rhs.contains(lhs))
+        }
+        func hitTitle(_ hit: [String: Any]) -> String {
+            matchKey(hit["title"] as? String ?? hit["name"] as? String ?? "")
+        }
+        func durationGap(_ hit: [String: Any]) -> Double? {
+            let hitDuration = (hit["duration"] as? Double) ?? Double(hit["durationMs"] as? Int ?? 0) / 1000.0
+            return durationSec > 0 && hitDuration > 0 ? abs(hitDuration - Double(durationSec)) : nil
+        }
+
+        let sameArtist = hits.first { hit in
+            let hitArtist = matchKey(hit["artist"] as? String ?? "")
+            return overlaps(hitTitle(hit), wantedTitle)
+                && (durationGap(hit) ?? 0) <= 4
+                && wantedArtists.contains { overlaps(hitArtist, $0) }
+        }
+        // Artist names can differ by script or spelling, so an exact title and length also count.
+        return sameArtist ?? hits.first { hit in
+            guard let gap = durationGap(hit) else { return false }
+            return !wantedTitle.isEmpty && hitTitle(hit) == wantedTitle && gap <= 2
+        }
+    }
+
+    /// Case-, accent- and punctuation-insensitive form used to compare names.
+    private nonisolated static func matchKey(_ text: String) -> String {
+        String(text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .filter { $0.isLetter || $0.isNumber })
     }
 
     private nonisolated static func fetchLRCLib(

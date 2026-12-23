@@ -408,7 +408,7 @@ struct FloatingGlassPlayerBar: View {
             if showVolumeSlider {
                 HStack(spacing: 6) {
                     Button {
-                        engine.volume = engine.volume > 0 ? 0 : 0.85
+                        engine.toggleMute()
                         RushHaptics.alignment()
                     } label: {
                         Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")

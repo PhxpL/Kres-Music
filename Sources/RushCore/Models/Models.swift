@@ -25,6 +25,16 @@ public enum AudioQuality: String, Sendable, Codable, CaseIterable, Hashable {
         }
     }
 
+    /// Peak bitrate for HLS, where YouTube pairs 48 or 128 kbps audio with a video rendition.
+    /// The caps sit between the two audio groups' smallest renditions; 0 means no limit.
+    public var hlsPeakBitRate: Double {
+        switch self {
+        case .high: return 0
+        case .medium: return 450_000
+        case .low: return 250_000
+        }
+    }
+
     public var label: String {
         switch self {
         case .high: return "High (Up to 256 kbps AAC)"
@@ -189,6 +199,20 @@ public struct PlaylistDetail: Sendable, Hashable {
         self.continuation = continuation
         self.isEditable = isEditable
     }
+
+    /// Adds the next page of tracks; `continuation` is nil once the list is complete.
+    func appending(tracks more: [Track], continuation: String?) -> PlaylistDetail {
+        PlaylistDetail(
+            id: id,
+            title: title,
+            subtitle: subtitle,
+            descriptionText: descriptionText,
+            artworkURL: artworkURL,
+            tracks: tracks + more,
+            continuation: continuation,
+            isEditable: isEditable
+        )
+    }
 }
 
 public enum HomeItem: Sendable, Hashable, Identifiable {
@@ -233,6 +257,23 @@ public struct HomeSection: Sendable, Hashable, Identifiable {
         self.id = id
         self.title = title
         self.items = items
+    }
+}
+
+public enum LikedSongs {
+    /// The liked IDs after a library refresh. A partial load only adds to what was known, and likes
+    /// toggled while it ran win over the older server answer.
+    public static func merge(
+        loaded: Set<String>,
+        isComplete: Bool,
+        previous: Set<String>,
+        changedWhileLoading: [String: Bool]
+    ) -> Set<String> {
+        var result = isComplete ? loaded : loaded.union(previous)
+        for (id, isLiked) in changedWhileLoading {
+            if isLiked { result.insert(id) } else { result.remove(id) }
+        }
+        return result
     }
 }
 
@@ -310,9 +351,10 @@ public enum ArtworkURLHelper {
             }
         }
         if s.contains("i.ytimg.com/vi/") {
-            for variant in ["hqdefault.jpg", "mqdefault.jpg", "default.jpg"] {
+            // Match the whole file name: "sddefault.jpg" also contains "default.jpg".
+            for variant in ["/hqdefault.jpg", "/mqdefault.jpg", "/default.jpg"] {
                 if s.contains(variant),
-                   let hq = URL(string: s.replacingOccurrences(of: variant, with: "sddefault.jpg")) {
+                   let hq = URL(string: s.replacingOccurrences(of: variant, with: "/sddefault.jpg")) {
                     return hq
                 }
             }
