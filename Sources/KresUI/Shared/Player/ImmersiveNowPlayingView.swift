@@ -11,6 +11,7 @@ struct ImmersiveNowPlayingView: View {
     @State private var isDraggingSeek = false
     @State private var showAudioPopover = false
     @State private var showStatsPopover = false
+    @State private var showsPaneMenu = false
     @State private var movingCover: URL?
     @State private var rustCore = RustCoreBridge.shared
     @State private var dismissDragOffset: CGFloat = 0
@@ -83,6 +84,11 @@ struct ImmersiveNowPlayingView: View {
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if showsPaneMenu {
+                paneMenu
             }
         }
         .chromeTextSize()
@@ -299,69 +305,149 @@ struct ImmersiveNowPlayingView: View {
                     )
                 }
 
-                // Unified Liquid Glass Segmented Switcher (single glass capsule + smooth Surface::Glass fill thumb)
-                HStack(spacing: 2) {
-                    ForEach(NowPlayingPane.allCases) { mode in
-                        let isSelected = appState.nowPlayingPane == mode
-                        Button {
-                            withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                                appState.nowPlayingPane = mode
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: mode.icon)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                if !layout.compactChrome {
-                                    Text(LocalizedStringKey(mode.rawValue))
-                                        .font(.kres(12, weight: isSelected ? .semibold : .medium))
+                // On a touch screen the three views are behind one button, which opens downwards.
+                if SystemDevice.isTouch {
+                    paneMenuButton(tint: chromeTint)
+                } else {
+                    // Unified Liquid Glass Segmented Switcher (single glass capsule + smooth Surface::Glass fill thumb)
+                    HStack(spacing: 2) {
+                        ForEach(NowPlayingPane.allCases) { mode in
+                            let isSelected = appState.nowPlayingPane == mode
+                            Button {
+                                withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+                                    appState.nowPlayingPane = mode
                                 }
-                            }
-                            .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
-                            .padding(.horizontal, layout.compactChrome ? 0 : 12)
-                            .frame(minWidth: layout.compactChrome ? side(34) : nil)
-                            .frame(height: side(28))
-                            .background {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(appState.accent.opacity(0.30))
-                                        .overlay {
-                                            Capsule().fill(Color.white.opacity(0.14))
-                                        }
-                                        .overlay {
-                                            Capsule().strokeBorder(
-                                                LinearGradient(
-                                                    colors: [Color.white.opacity(0.42), Color.white.opacity(0.10), Color.white.opacity(0.24)],
-                                                    startPoint: .topLeading,
-                                                    endPoint: .bottomTrailing
-                                                ),
-                                                lineWidth: 0.65
-                                            )
-                                        }
-                                        .matchedGeometryEffect(id: "nowPlayingPaneThumb", in: paneNamespace)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: mode.icon)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                    if !layout.compactChrome {
+                                        Text(LocalizedStringKey(mode.rawValue))
+                                            .font(.kres(12, weight: isSelected ? .semibold : .medium))
+                                    }
                                 }
+                                .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
+                                .padding(.horizontal, layout.compactChrome ? 0 : 12)
+                                .frame(minWidth: layout.compactChrome ? side(34) : nil)
+                                .frame(height: side(28))
+                                .background {
+                                    if isSelected {
+                                        Capsule()
+                                            .fill(appState.accent.opacity(0.30))
+                                            .overlay {
+                                                Capsule().fill(Color.white.opacity(0.14))
+                                            }
+                                            .overlay {
+                                                Capsule().strokeBorder(
+                                                    LinearGradient(
+                                                        colors: [Color.white.opacity(0.42), Color.white.opacity(0.10), Color.white.opacity(0.24)],
+                                                        startPoint: .topLeading,
+                                                        endPoint: .bottomTrailing
+                                                    ),
+                                                    lineWidth: 0.65
+                                                )
+                                            }
+                                            .matchedGeometryEffect(id: "nowPlayingPaneThumb", in: paneNamespace)
+                                    }
+                                }
+                                .contentShape(Capsule())
                             }
-                            .contentShape(Capsule())
+                            .buttonStyle(RushPressStyle(pressedScale: 0.97))
+                            .accessibilityLabel(LocalizedStringKey(mode.rawValue))
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
                         }
-                        .buttonStyle(RushPressStyle(pressedScale: 0.97))
-                        .accessibilityLabel(LocalizedStringKey(mode.rawValue))
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
+                    .padding(SystemDevice.isTouch ? 0 : 3)
+                    .rustGlassMaterial(
+                        .regular,
+                        in: Capsule(),
+                        tint: chromeTint,
+                        interactive: false,
+                        reduceTransparency: reduceTransparency,
+                        castsShadow: false
+                    )
                 }
-                .padding(SystemDevice.isTouch ? 0 : 3)
-                .rustGlassMaterial(
-                    .regular,
-                    in: Capsule(),
-                    tint: chromeTint,
-                    interactive: false,
-                    reduceTransparency: reduceTransparency,
-                    castsShadow: false
-                )
             }
             .frame(height: side(38))
-            .padding(.horizontal, layout.compactChrome ? 18 : 32)
+            .padding(.horizontal, chromePadding)
             .padding(.top, SystemDevice.isTouch ? 8 : 36) // Clears macOS window traffic lights cleanly
             .padding(.bottom, 8)
         }
+    }
+
+    private var chromePadding: CGFloat { layout.compactChrome ? 18 : 32 }
+
+    private func setPaneMenu(open: Bool) {
+        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) { showsPaneMenu = open }
+    }
+
+    private func paneMenuButton(tint: Color) -> some View {
+        Button {
+            setPaneMenu(open: !showsPaneMenu)
+        } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(width: side(34), height: side(34))
+                .contentShape(Circle())
+        }
+        .buttonStyle(RushPressStyle())
+        .rustGlassMaterial(
+            .regular,
+            in: Circle(),
+            tint: tint,
+            interactive: true,
+            reduceTransparency: reduceTransparency,
+            castsShadow: false
+        )
+        .iconHelp("Show")
+        .accessibilityValue(Text(LocalizedStringKey(appState.nowPlayingPane.rawValue)))
+    }
+
+    /// Icons only, hanging under the button. A tap anywhere else closes it.
+    private var paneMenu: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture { setPaneMenu(open: false) }
+                .accessibilityHidden(true)
+
+            VStack(spacing: 2) {
+                ForEach(NowPlayingPane.allCases) { mode in
+                    let isSelected = appState.nowPlayingPane == mode
+                    Button {
+                        setPaneMenu(open: false)
+                        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+                            appState.nowPlayingPane = mode
+                        }
+                    } label: {
+                        Image(systemName: mode.icon)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.9))
+                            .frame(width: side(34), height: side(34))
+                            .background(isSelected ? appState.accent : .clear, in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(RushPressStyle(pressedScale: 0.95))
+                    .accessibilityLabel(LocalizedStringKey(mode.rawValue))
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .rustGlassMaterial(
+                .regular,
+                in: Capsule(),
+                tint: appState.palette.subtleGlassTint,
+                interactive: false,
+                reduceTransparency: reduceTransparency,
+                castsShadow: true
+            )
+            // Under the button: the top row's padding, its height, and a small gap.
+            .padding(.trailing, chromePadding - 3)
+            .padding(.top, 8 + side(38) + 6)
+        }
+        .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.9, anchor: .topTrailing)))
     }
 
     // MARK: - Compact Stacked Header (Narrow Windows < 740pt)
