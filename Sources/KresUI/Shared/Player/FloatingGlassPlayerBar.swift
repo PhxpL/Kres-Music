@@ -26,6 +26,9 @@ private enum PlayerBarLayoutTier: Equatable, Sendable {
 struct FloatingGlassPlayerBar: View {
     static let topMargin: CGFloat = 8
 
+    /// The height pages leave free above them for the full bar.
+    static func room(barHeight: CGFloat) -> CGFloat { barHeight + topMargin + 10 }
+
     static func shapeChange(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.86)
     }
@@ -1026,5 +1029,39 @@ struct FillsPlayerBarRoom: ViewModifier {
         content
             .padding(.top, appState.isPlayerBarSmall ? -(barHeight + FloatingGlassPlayerBar.topMargin) : 0)
             .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
+    }
+}
+
+/// Pages fade out as they scroll up behind the player bar, so their text never shows through it.
+/// Fading the page itself, not covering it, keeps the window's song colours behind.
+struct FadesUnderPlayerBar: ViewModifier {
+    let barHeight: CGFloat
+    let reduceMotion: Bool
+    @Environment(AppState.self) private var appState
+
+    func body(content: Content) -> some View {
+        content.mask {
+            GeometryReader { area in
+                let top = area.safeAreaInsets.top
+                // Beside the small bar only the window's own top edge needs it.
+                let small = top - FloatingGlassPlayerBar.room(barHeight: barHeight) + 44
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black.opacity(0), location: 0.15),
+                            .init(color: .black.opacity(0.10), location: 0.50),
+                            .init(color: .black.opacity(0.45), location: 0.80),
+                            .init(color: .black, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: max(0, appState.isPlayerBarSmall ? small : top))
+                    Color.black
+                }
+                .ignoresSafeArea()
+                .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
+            }
+        }
     }
 }

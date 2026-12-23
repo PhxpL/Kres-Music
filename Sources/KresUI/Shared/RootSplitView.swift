@@ -49,7 +49,7 @@ struct RootSplitView: View {
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if !appState.isNowPlayingExpanded {
                             Color.clear
-                                .frame(height: playerBarHeight + FloatingGlassPlayerBar.topMargin + 10)
+                                .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarHeight))
                                 .allowsHitTesting(false)
                         }
                     }
@@ -175,6 +175,7 @@ struct RootSplitView: View {
 
             destinationContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(FadesUnderPlayerBar(barHeight: playerBarHeight, reduceMotion: reduceMotion))
                 .trackpadSwipeNavigate(
                     canGoBack: appState.canGoBack && !appState.isNowPlayingExpanded,
                     canGoForward: appState.canGoForward && !appState.isNowPlayingExpanded,
