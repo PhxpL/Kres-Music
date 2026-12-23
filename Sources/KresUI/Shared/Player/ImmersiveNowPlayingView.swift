@@ -32,6 +32,9 @@ struct ImmersiveNowPlayingView: View {
     /// Large enough for a finger, and as it was for a pointer.
     private func side(_ size: CGFloat) -> CGFloat { SystemDevice.isTouch ? max(44, size) : size }
 
+    /// On a touch screen the colour is behind the icon, on a Mac in it.
+    private var switchedOn: Color { SystemDevice.isTouch ? appState.onAccent : appState.accent }
+
     private var showsOnlyCover: Bool { appState.nowPlayingPane == .cover }
     private var layout: NowPlayingLayout { showsOnlyCover ? layouts.cover : layouts.split }
     private var movingCoverKey: String? {
@@ -82,6 +85,7 @@ struct ImmersiveNowPlayingView: View {
                 }
             }
         }
+        .chromeTextSize()
         // The window's size, never the content's: a tall cover would otherwise make itself taller.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onGeometryChange(for: Layouts.self) { proxy in
@@ -174,7 +178,7 @@ struct ImmersiveNowPlayingView: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(appState.accent)
                             Text("AAC · \(asset.bitrateKbps) kbps")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.kres(11, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(.white.opacity(0.84))
                         }
@@ -195,7 +199,7 @@ struct ImmersiveNowPlayingView: View {
                     .popover(isPresented: $showStatsPopover, arrowEdge: .bottom) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Stats for nerds")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.kres(13, weight: .semibold))
                                 .foregroundStyle(.primary)
                             Divider()
                             statRow("Source", asset.clientName)
@@ -263,7 +267,7 @@ struct ImmersiveNowPlayingView: View {
                                     .font(.system(size: 12, weight: .semibold))
                                 if !layout.compactChrome {
                                     Text("Audio Labs")
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(.kres(12, weight: .medium))
                                 }
                             }
                             .foregroundStyle(
@@ -309,7 +313,7 @@ struct ImmersiveNowPlayingView: View {
                                     .font(.system(size: 11.5, weight: .semibold))
                                 if !layout.compactChrome {
                                     Text(LocalizedStringKey(mode.rawValue))
-                                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                        .font(.kres(12, weight: isSelected ? .semibold : .medium))
                                 }
                             }
                             .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
@@ -374,11 +378,11 @@ struct ImmersiveNowPlayingView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.kres(16, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? "")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.kres(13, weight: .medium))
                         .foregroundStyle(.white.opacity(0.74))
                         .lineLimit(1)
                 }
@@ -528,14 +532,14 @@ struct ImmersiveNowPlayingView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
-                            .font(.system(size: 22, weight: .bold))
+                            .font(.kres(22, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
 
                         if engine.currentTrack?.isExplicit == true {
                             Text("E")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.kres(9, weight: .bold))
                                 .foregroundStyle(.white.opacity(0.82))
                                 .padding(.horizontal, 4.5)
                                 .padding(.vertical, 2)
@@ -552,7 +556,7 @@ struct ImmersiveNowPlayingView: View {
                             appState.openArtist(id: artistId, name: track.artistDisplay)
                         } label: {
                             Text(track.artistDisplay)
-                                .font(.system(size: 15, weight: .medium))
+                                .font(.kres(15, weight: .medium))
                                 .foregroundStyle(.white.opacity(isHoveringArtist ? 0.96 : 0.74))
                                 .underline(isHoveringArtist, color: .white.opacity(0.45))
                                 .lineLimit(1)
@@ -565,7 +569,7 @@ struct ImmersiveNowPlayingView: View {
                         }
                     } else {
                         Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? "")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.kres(15, weight: .medium))
                             .foregroundStyle(.white.opacity(0.74))
                             .lineLimit(1)
                     }
@@ -714,7 +718,7 @@ struct ImmersiveNowPlayingView: View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 10) {
                 RustGlassInnerButton(
-                    kind: engine.isShuffleEnabled ? .filled : .subtle,
+                    kind: .choice(isOn: engine.isShuffleEnabled, accent: appState.accent),
                     shape: .circle,
                     help: "Shuffle"
                 ) {
@@ -722,7 +726,7 @@ struct ImmersiveNowPlayingView: View {
                 } label: {
                     Image(systemName: "shuffle")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(engine.isShuffleEnabled ? appState.accent : .white.opacity(0.76))
+                        .foregroundStyle(engine.isShuffleEnabled ? switchedOn : .white.opacity(0.76))
                         .frame(width: side(38), height: side(38))
                         .contentShape(Circle())
                 }
@@ -774,7 +778,7 @@ struct ImmersiveNowPlayingView: View {
                 }
 
                 RustGlassInnerButton(
-                    kind: engine.repeatMode == .off ? .subtle : .filled,
+                    kind: .choice(isOn: engine.repeatMode != .off, accent: appState.accent),
                     shape: .circle,
                     help: "Repeat"
                 ) {
@@ -782,7 +786,7 @@ struct ImmersiveNowPlayingView: View {
                 } label: {
                     Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.accent)
+                        .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : switchedOn)
                         .frame(width: side(38), height: side(38))
                         .contentShape(Circle())
                 }
@@ -816,11 +820,11 @@ struct ImmersiveNowPlayingView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Up Next")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.kres(18, weight: .bold))
                             .foregroundStyle(.white)
                         Spacer()
                         Text("\(appState.engine.queue.count) songs")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.kres(12, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(.white.opacity(0.64))
                     }
@@ -857,11 +861,11 @@ struct ImmersiveNowPlayingView: View {
     private func statRow(_ label: LocalizedStringKey, _ value: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 11, weight: .medium))
+                .font(.kres(11, weight: .medium))
                 .foregroundStyle(.secondary)
             Spacer()
             Text(value)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.kres(11, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(.primary)
                 .lineLimit(1)
@@ -915,7 +919,7 @@ private struct ImmersiveScrubberCluster: View {
                 Spacer()
                 Text(engine.duration > 0 ? "-\(formatTimeDuration(remaining))" : "--:--")
             }
-            .font(.system(size: 11, weight: .medium))
+            .font(.kres(11, weight: .medium))
             .monospacedDigit()
             .foregroundStyle(.white.opacity(0.68))
         }
