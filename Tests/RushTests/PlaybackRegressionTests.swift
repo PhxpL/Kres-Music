@@ -146,7 +146,7 @@ private func asset(_ id: String, url: URL) -> StreamAsset {
 }
 
 /// Serves local files; an ID without a file never finishes resolving.
-private actor StubStreams: StreamResolving {
+actor StubStreams: StreamResolving {
     private let files: [String: URL]
     private(set) var invalidated: [String] = []
 
@@ -168,9 +168,9 @@ private actor StubStreams: StreamResolving {
 @Suite("Playback engine regressions", .serialized)
 @MainActor
 final class EngineRegressionTests {
-    private let defaultsKeys = ["rush.volume", "rush.audioQuality", "rush.autoPlayEnabled"]
+    private let defaultsKeys = ["rush.volume", "rush.audioQuality", "rush.autoPlayEnabled", "rush.crossfadeSeconds"]
     private let savedDefaults: [String: Any]
-    private let silence: URL
+    let silence: URL
 
     init() throws {
         savedDefaults = defaultsKeys.reduce(into: [:]) { $0[$1] = UserDefaults.standard.object(forKey: $1) }
@@ -189,7 +189,7 @@ final class EngineRegressionTests {
         try? FileManager.default.removeItem(at: silence)
     }
 
-    private func wait(_ what: Comment, until condition: () async -> Bool) async throws {
+    func wait(_ what: Comment, until condition: () async -> Bool) async throws {
         for _ in 0..<300 {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
@@ -197,7 +197,7 @@ final class EngineRegressionTests {
         try #require(Bool(false), what)
     }
 
-    private func playing(_ engine: DualDeckAudioEngine, _ id: String) async throws {
+    func playing(_ engine: DualDeckAudioEngine, _ id: String) async throws {
         engine.play(track: Track(id: id, title: id))
         try await wait("\(id) loads") { engine.currentTrack?.id == id && !engine.isLoading }
     }

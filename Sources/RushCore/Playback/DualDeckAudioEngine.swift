@@ -126,7 +126,13 @@ public final class DualDeckAudioEngine {
     /// Set by the sleep timer: stop when the current track finishes instead of advancing.
     public var pauseAtTrackEnd = false
 
+    /// Songs added by party guests. They stay right after the current song when the rest of the
+    /// queue is replaced or shuffled.
+    public var heldTrackIds: Set<String> = []
+
     private var originalQueue: [Track] = []
+    /// Playback stopped because there was nothing left to play, not because someone paused it.
+    private var hasRunOut = false
     /// Play/pause intent while a load is in flight.
     private var playWhenReady = true
     private var standbyFailedTrackId: String?
@@ -262,6 +268,7 @@ public final class DualDeckAudioEngine {
     }
 
     public func play(track: Track, inQueue newQueue: [Track]? = nil) {
+        let waiting = waitingHeld(except: track)
         if let newQueue, !newQueue.isEmpty {
             originalQueue = newQueue
             if isShuffleEnabled {
@@ -284,6 +291,7 @@ public final class DualDeckAudioEngine {
             originalQueue = [track]
             currentIndex = 0
         }
+        placeHeld(waiting)
 
         startActiveLoad { [weak self] generation in
             await self?.loadAndPlay(track: track, generation: generation)
@@ -293,11 +301,80 @@ public final class DualDeckAudioEngine {
     /// Jumps to an entry already in the queue without rebuilding or reshuffling it.
     public func playQueueItem(at index: Int) {
         guard queue.indices.contains(index) else { return }
-        currentIndex = index
         let target = queue[index]
+        let waiting = waitingHeld(except: target)
+        currentIndex = index
+        placeHeld(waiting)
         startActiveLoad { [weak self] generation in
             await self?.loadAndPlay(track: target, generation: generation)
         }
+    }
+
+    // MARK: - Party guests' songs
+
+    /// The song playing, or the one fading in.
+    public var leadTrack: Track? {
+        queue.indices.contains(leadIndex) ? queue[leadIndex] : nil
+    }
+
+    /// Guest songs that have not played yet, in order.
+    public var upcomingHeld: [Track] {
+        HeldSongs.upcoming(queue: queue, leadIndex: leadIndex, held: heldTrackIds)
+    }
+
+    private var leadIndex: Int {
+        HeldSongs.leadIndex(queue: queue, currentIndex: currentIndex, incoming: isCrossfading ? standbyTrack : nil)
+    }
+
+    /// Adds a guest's song before the guest song that is `offset`th in line, or after the last one.
+    public func insertHeld(_ track: Track, at offset: Int) {
+        let held = heldTrackIds
+        heldTrackIds.insert(track.id)
+        if queue.isEmpty {
+            play(track: track)
+            return
+        }
+        (queue, currentIndex) = HeldSongs.inserting(
+            track,
+            at: offset,
+            queue: queue,
+            currentIndex: currentIndex,
+            held: held,
+            incoming: isCrossfading ? standbyTrack : nil
+        )
+        placeHeldInOriginalQueue(upcomingHeld)
+        if !isCrossfading {
+            invalidateStandby()
+        }
+        if hasRunOut {
+            next()
+        }
+        notifyObservers(force: true)
+    }
+
+    /// Guest songs that must survive a change of queue. One that was only fading in counts too,
+    /// since the change cuts it off.
+    private func waitingHeld(except track: Track) -> [Track] {
+        var waiting = upcomingHeld
+        if leadIndex != currentIndex, let lead = leadTrack, heldTrackIds.contains(lead.id) {
+            waiting.insert(lead, at: 0)
+        }
+        return waiting.filter { $0.id != track.id }
+    }
+
+    private func placeHeld(_ waiting: [Track]) {
+        guard !waiting.isEmpty else { return }
+        (queue, currentIndex) = HeldSongs.placing(waiting, in: queue, after: currentIndex)
+        placeHeldInOriginalQueue(waiting)
+    }
+
+    private func placeHeldInOriginalQueue(_ waiting: [Track]) {
+        guard isShuffleEnabled else {
+            originalQueue = queue
+            return
+        }
+        guard let current = originalQueue.firstIndex(where: { $0.id == queue[currentIndex].id }) else { return }
+        originalQueue = HeldSongs.placing(waiting, in: originalQueue, after: current).queue
     }
 
     public func playNext(_ track: Track) {
@@ -398,6 +475,7 @@ public final class DualDeckAudioEngine {
     public func toggleShuffle() {
         isShuffleEnabled.toggle()
         guard let current = currentTrack else { return }
+        let waiting = waitingHeld(except: current)
         if isCrossfading {
             cancelCrossfade()
             applyDeckVolumes()
@@ -420,6 +498,7 @@ public final class DualDeckAudioEngine {
             queue = originalQueue
             currentIndex = queue.firstIndex(where: { $0.id == current.id }) ?? 0
         }
+        placeHeld(waiting)
         invalidateStandby()
         notifyObservers(force: true)
     }
@@ -460,6 +539,7 @@ public final class DualDeckAudioEngine {
 
     public func resume() {
         guard let track = currentTrack else { return }
+        hasRunOut = false
         playWhenReady = true
         if isLoading {
             // The deck still holds the previous item; the pending load starts playback.
@@ -487,6 +567,7 @@ public final class DualDeckAudioEngine {
     }
 
     public func seek(to seconds: TimeInterval) {
+        hasRunOut = false
         if isCrossfading {
             cancelCrossfade()
             invalidateStandby()
@@ -530,8 +611,7 @@ public final class DualDeckAudioEngine {
             }
             return
         } else {
-            pause()
-            seek(to: 0)
+            stopAtQueueEnd()
             return
         }
         let target = queue[currentIndex]
@@ -548,22 +628,31 @@ public final class DualDeckAudioEngine {
     }
 
     private func appendAutoPlayAndAdvance(from seed: Track, generation: UInt64) async {
-        let existingIds = Set(queue.map(\.id))
-        if let (radioTracks, _) = try? await InnerTubeClient.shared.nextQueue(videoId: seed.id) {
-            guard generation == loadGeneration, !Task.isCancelled else { return }
-            let extras = radioTracks.filter { !existingIds.contains($0.id) }
-            if !extras.isEmpty {
-                let nextIdx = queue.count
-                queue.append(contentsOf: extras)
-                originalQueue.append(contentsOf: extras)
-                currentIndex = nextIdx
-                await loadAndPlay(track: queue[currentIndex], generation: generation)
-                return
-            }
-        }
+        let radioTracks = try? await InnerTubeClient.shared.nextQueue(videoId: seed.id).0
         guard generation == loadGeneration, !Task.isCancelled else { return }
+        if let radioTracks {
+            let existingIds = Set(queue.map(\.id))
+            let extras = radioTracks.filter { !existingIds.contains($0.id) }
+            queue.append(contentsOf: extras)
+            originalQueue.append(contentsOf: extras)
+        }
+        guard let nextIdx = Self.indexAfterAutoPlay(currentIndex: currentIndex, count: queue.count) else {
+            stopAtQueueEnd()
+            return
+        }
+        currentIndex = nextIdx
+        await loadAndPlay(track: queue[currentIndex], generation: generation)
+    }
+
+    /// The very next song, which may be one that was added while similar songs were being fetched.
+    nonisolated static func indexAfterAutoPlay(currentIndex: Int, count: Int) -> Int? {
+        currentIndex + 1 < count ? currentIndex + 1 : nil
+    }
+
+    private func stopAtQueueEnd() {
         pause()
         seek(to: 0)
+        hasRunOut = true
     }
 
     public func previous() {
@@ -606,6 +695,7 @@ public final class DualDeckAudioEngine {
     private func startActiveLoad(_ work: @escaping @MainActor (UInt64) async -> Void) {
         loadGeneration &+= 1
         let generation = loadGeneration
+        hasRunOut = false
         playWhenReady = true
         activeLoadTask?.cancel()
         autoPlayTask?.cancel()
