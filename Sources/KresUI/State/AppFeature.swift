@@ -56,7 +56,14 @@ enum PlayerBarPlace {
     /// Below the page, within reach of a thumb. The pill goes into the sidebar, off the narrow page.
     case bottom
 
-    static func on(phone: Bool, narrow: Bool) -> PlayerBarPlace {
-        phone && narrow ? .bottom : .top
+    /// A phone on its side is too low for a bar below the page, and its sidebar too short for the pill.
+    static func on(phone: Bool, size: CGSize) -> PlayerBarPlace {
+        phone && size.height > size.width ? .bottom : .top
+    }
+}
+
+extension SpatialPreset {
+    static func choices(canOpenFiles: Bool) -> [SpatialPreset] {
+        canOpenFiles ? allCases : allCases.filter { $0 != .customIR }
     }
 }

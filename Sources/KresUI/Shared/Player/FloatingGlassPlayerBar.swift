@@ -34,6 +34,12 @@ struct FloatingGlassPlayerBar: View {
     static let pillGap: CGFloat = 8
     static let pillRoom = PlayerPill.metrics(.bottom).size.height + pillGap * 2
 
+    /// Beside the lyrics or queue panel, not on top of it, but never off a narrow page.
+    static func pillTrailing(pageWidth: CGFloat, margin: CGFloat, panelWidth: CGFloat) -> CGFloat {
+        let furthest = pageWidth - PlayerPill.metrics(.top).size.width - margin
+        return min(margin + panelWidth, max(margin, furthest))
+    }
+
     static func shapeChange(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.86)
     }
@@ -64,15 +70,26 @@ struct FloatingGlassPlayerBar: View {
             let fullWidth = max(0, area.size.width - sidebarWidth - sideMargin * 2)
             let pillSize = PlayerPill.metrics(place).size
             let size = isSmall ? pillSize : CGSize(width: fullWidth, height: barHeight)
-            // Beside the lyrics or queue panel, not on top of it.
             let panelWidth = isSmall && appState.sidePanel != nil ? RushTheme.sidePanelWidth + 16 : 0
+
+            if place == .bottom, !isSmall {
+                // The page has faded out below the bar, so a touch there must not play a song nobody sees.
+                Color.black.opacity(0.001)
+                    .frame(height: Self.topMargin + area.safeAreaInsets.bottom)
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
+                    .padding(.leading, sidebarWidth)
+                    .offset(y: area.size.height - Self.topMargin)
+            }
 
             surface(isSmall: isSmall, fullWidth: fullWidth, size: size)
                 // Player controls keep their order in right-to-left languages too, as in Apple Music.
                 .environment(\.layoutDirection, .leftToRight)
                 .modifier(PlayerBarPosition(
                     place: place,
-                    trailing: sideMargin + panelWidth,
+                    trailing: isSmall
+                        ? Self.pillTrailing(pageWidth: area.size.width, margin: sideMargin, panelWidth: panelWidth)
+                        : sideMargin,
                     leading: isSmall ? (RushTheme.collapsedSidebarWidth - pillSize.width) / 2 : sidebarWidth + sideMargin,
                     bottom: isSmall ? sidebarFooterHeight + Self.pillGap : Self.topMargin
                 ))

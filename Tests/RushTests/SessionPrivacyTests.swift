@@ -93,6 +93,15 @@ struct SignOutTests {
         #expect(!KeychainStore.directoryURL.path.contains("/Application Support/KresMusic/"))
     }
 
+    @Test("The app finds its own folder wherever it is installed, and nothing else does")
+    func appFolder() {
+        let name = { AppFolder.name(bundleURL: URL(fileURLWithPath: $0)) }
+        #expect(name("/Applications/KresMusic.app") == "KresMusic")
+        #expect(name("/var/containers/Bundle/Application/1/KresMusic.app") == "KresMusic")
+        #expect(name("/Applications/Xcode.app/Contents/Developer/usr/bin") == "KresMusic Tests")
+        #expect(name("/Applications/Xcode.app/Contents/Developer/usr/libexec/swift/pm") == "KresMusic Tests")
+    }
+
     @Test("Signing out deletes every saved sign-in file and leaves the app signed out")
     func testSignOutDeletesEverything() async throws {
         try #require(!KeychainStore.directoryURL.path.contains("/Application Support/KresMusic/"))

@@ -1,3 +1,4 @@
+import CoreGraphics
 import RushCore
 import Testing
 @testable import KresUI
@@ -45,9 +46,27 @@ struct AppFeatureTests {
 
     @Test("Only a phone held upright has the player at the bottom")
     func playerBarPlace() {
-        #expect(PlayerBarPlace.on(phone: true, narrow: true) == .bottom)
-        #expect(PlayerBarPlace.on(phone: true, narrow: false) == .top)
-        #expect(PlayerBarPlace.on(phone: false, narrow: true) == .top)
-        #expect(PlayerBarPlace.on(phone: false, narrow: false) == .top)
+        #expect(PlayerBarPlace.on(phone: true, size: CGSize(width: 402, height: 874)) == .bottom)
+        #expect(PlayerBarPlace.on(phone: false, size: CGSize(width: 402, height: 874)) == .top)
+        // Sideways, with and without the parts of the screen that nothing may cover.
+        for size in [CGSize(width: 667, height: 375), CGSize(width: 750, height: 353), CGSize(width: 956, height: 440)] {
+            #expect(PlayerBarPlace.on(phone: true, size: size) == .top)
+        }
+    }
+
+    @Test("A phone cannot open a sound file, so it does not offer to")
+    func roomSounds() {
+        #expect(SpatialPreset.choices(canOpenFiles: false) == [.off, .studio, .wideStage, .concertHall])
+        #expect(SpatialPreset.choices(canOpenFiles: true) == SpatialPreset.allCases)
+    }
+
+    @MainActor
+    @Test("The small player stays on the page when lyrics or the queue leave no room beside them")
+    func pillBesidePanel() {
+        let panel: CGFloat = 372
+        #expect(FloatingGlassPlayerBar.pillTrailing(pageWidth: 900, margin: 12, panelWidth: panel) == 384)
+        #expect(FloatingGlassPlayerBar.pillTrailing(pageWidth: 900, margin: 12, panelWidth: 0) == 12)
+        // An iPad window as narrow as a phone. The pill is 66 wide.
+        #expect(FloatingGlassPlayerBar.pillTrailing(pageWidth: 315, margin: 12, panelWidth: panel) == 237)
     }
 }
