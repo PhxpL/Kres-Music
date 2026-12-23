@@ -7,3 +7,4 @@
 - Next action: when the workflow ends, tick inventory.md, move bugs into BUGS.md, then iPad (devices.txt: ipad11, ipad13), then Mac
 - Branch: design/audit-2026-12-24 (first commit a1e0edd = earlier bug fixes, apart from the design work)
 - Mac test copy: only with CFFIXED_USER_HOME set. Never open the real app.
+- First job of Phase 4, before design fixes: repair the two regressions of a1e0edd (BUG-001, BUG-002)
