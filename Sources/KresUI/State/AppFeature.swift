@@ -55,11 +55,6 @@ enum PlayerBarPlace {
     case top
     /// Below the page, within reach of a thumb. The pill goes into the sidebar, off the narrow page.
     case bottom
-
-    /// A phone on its side is too low for a bar below the page, and its sidebar too short for the pill.
-    static func on(phone: Bool, size: CGSize) -> PlayerBarPlace {
-        phone && size.height > size.width ? .bottom : .top
-    }
 }
 
 extension SpatialPreset {
@@ -68,7 +63,7 @@ extension SpatialPreset {
     }
 }
 
-/// What a finger moving sideways from the left edge of a phone does.
+/// What a finger moving sideways from the left edge of a touch screen does.
 enum EdgeSwipe: Equatable {
     case back, openMenu, closeMenu
 

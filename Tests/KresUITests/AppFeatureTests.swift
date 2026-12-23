@@ -44,16 +44,6 @@ struct AppFeatureTests {
         #expect(SettingsPage.lyrics.matches("Lyrics Timing", on: .mobile))
     }
 
-    @Test("Only a phone held upright has the player at the bottom")
-    func playerBarPlace() {
-        #expect(PlayerBarPlace.on(phone: true, size: CGSize(width: 402, height: 874)) == .bottom)
-        #expect(PlayerBarPlace.on(phone: false, size: CGSize(width: 402, height: 874)) == .top)
-        // Sideways, with and without the parts of the screen that nothing may cover.
-        for size in [CGSize(width: 667, height: 375), CGSize(width: 750, height: 353), CGSize(width: 956, height: 440)] {
-            #expect(PlayerBarPlace.on(phone: true, size: size) == .top)
-        }
-    }
-
     @Test("A phone cannot open a sound file, so it does not offer to")
     func roomSounds() {
         #expect(SpatialPreset.choices(canOpenFiles: false) == [.off, .studio, .wideStage, .concertHall])
@@ -86,7 +76,7 @@ struct AppFeatureTests {
         #expect(FloatingGlassPlayerBar.pillTrailing(pageWidth: 315, margin: 12, panelWidth: panel) == 237)
     }
 
-    @Test("On a phone, a swipe from the left edge goes back on inner pages and opens the menu on the others")
+    @Test("On a touch screen, a swipe from the left edge goes back on inner pages and opens the menu on the others")
     func edgeSwipe() {
         func swipe(from x: CGFloat = 10, _ dx: CGFloat, _ dy: CGFloat = 0, menu: Bool = false, inner: Bool = false) -> EdgeSwipe? {
             EdgeSwipe.action(
