@@ -40,7 +40,7 @@ struct RootSplitView: View {
         RushHaptics.alignment()
     }
 
-    /// The way back on a touch screen, which has no Back button.
+    /// A swipe from the edge goes back too, as the Back button does.
     private func edgeSwipe(isMenuOpen: Bool) -> some Gesture {
         DragGesture(minimumDistance: 20).onEnded { drag in
             let action = EdgeSwipe.action(
@@ -344,6 +344,22 @@ struct RootSplitView: View {
                     compactSidebarFooter
                 }
                 .padding(.top, 8)
+            }
+
+            // Beside the menu button, on a page that was opened from another.
+            if appState.selectedDestination.isInnerPage, appState.canGoBack {
+                TopRowButton(
+                    title: "Back",
+                    systemImage: "chevron.backward",
+                    tint: .white.opacity(0.92),
+                    reduceTransparency: reduceTransparency
+                ) {
+                    appState.goBack()
+                    closeSidebarOverPage()
+                }
+                .padding(.leading, 10 + FoldingMenu<EmptyView>.width + 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .transition(.opacity)
             }
 
             HStack(spacing: 16) {
