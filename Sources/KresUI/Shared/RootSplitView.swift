@@ -11,6 +11,8 @@ struct RootSplitView: View {
     @State private var playerBarPlace: PlayerBarPlace = SystemDevice.isPhone ? .bottom : .top
     @State private var isSidebarExpanded: Bool = true
     @State private var userToggledSidebar: Bool = false
+    /// The width of the whole screen, on a phone only.
+    @State private var phoneWidth: CGFloat = 0
     @State private var playerBarHeight: CGFloat = 78
     @State private var sidebarFooterHeight: CGFloat = 0
     @Namespace private var playerNamespace
@@ -29,6 +31,33 @@ struct RootSplitView: View {
         withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) { isSidebarExpanded = false }
     }
 
+    private func setSidebar(expanded: Bool) {
+        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+            userToggledSidebar = true
+            isSidebarExpanded = expanded
+        }
+        RushHaptics.alignment()
+    }
+
+    /// The way back on a phone, which has no Back button.
+    private func edgeSwipe(isMenuOpen: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 20).onEnded { drag in
+            let action = EdgeSwipe.action(
+                startX: drag.startLocation.x,
+                translation: drag.translation,
+                isMenuOpen: isMenuOpen,
+                isInnerPage: appState.selectedDestination.isInnerPage,
+                canGoBack: appState.canGoBack
+            )
+            switch action {
+            case .back: appState.goBack()
+            case .openMenu: setSidebar(expanded: true)
+            case .closeMenu: setSidebar(expanded: false)
+            case nil: break
+            }
+        }
+    }
+
     var body: some View {
         @Bindable var state = appState
         let showExpanded = userToggledSidebar ? isSidebarExpanded : !isCompactWidth
@@ -43,10 +72,27 @@ struct RootSplitView: View {
 
             HStack(spacing: 0) {
                 if !appState.isNowPlayingExpanded {
-                    collapsibleSidebar(isExpanded: showExpanded)
+                    VStack(spacing: 0) {
+                        if SystemDevice.isPhone {
+                            menuButton(isExpanded: showExpanded)
+                        }
+                        collapsibleSidebar(isExpanded: showExpanded)
+                    }
                         .frame(width: sidebarWidth)
                         .background(Color.black.opacity(reduceTransparency ? 0.55 : 0.22))
-                        .background(isPageCovered ? RushTheme.baseBackground : .clear)
+                        .background {
+                            if isPageCovered {
+                                // The same song colours as behind the page, in the same place.
+                                Color.clear
+                                    .overlay(alignment: .leading) {
+                                        SongReactiveTranslucentBackdrop().frame(width: phoneWidth)
+                                    }
+                                    .clipped()
+                                    .ignoresSafeArea()
+                                    // Clipping hides the rest of it, but would still take touches over the page.
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .overlay(alignment: .trailing) {
                             Rectangle()
                                 .fill(RushTheme.hairline)
@@ -99,13 +145,11 @@ struct RootSplitView: View {
             // The keyboard covers the player instead of pushing it up over what you are searching.
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .scrollDismissesKeyboard(.immediately)
-            .mainWindowChrome(isHidden: coversWholeWindow) {
+            .simultaneousGesture(edgeSwipe(isMenuOpen: isPageCovered), isEnabled: SystemDevice.isPhone && !coversWholeWindow)
+            // A phone has the menu button in the sidebar and goes back with a swipe.
+            .mainWindowChrome(isHidden: coversWholeWindow || SystemDevice.isPhone) {
                 Button {
-                    withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                        userToggledSidebar = true
-                        isSidebarExpanded = !showExpanded
-                    }
-                    RushHaptics.alignment()
+                    setSidebar(expanded: !showExpanded)
                 } label: {
                     Image(systemName: "sidebar.left")
                 }
@@ -158,6 +202,7 @@ struct RootSplitView: View {
             )
         } action: { size in
             playerBarPlace = .on(phone: SystemDevice.isPhone, size: size)
+            if SystemDevice.isPhone { phoneWidth = size.width }
         }
         .spacebarPlayPause {
             appState.engine.togglePlayPause()
@@ -246,6 +291,23 @@ struct RootSplitView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+    }
+
+    private func menuButton(isExpanded: Bool) -> some View {
+        Button {
+            setSidebar(expanded: !isExpanded)
+        } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RushPressStyle())
+        .iconHelp(isExpanded ? "Collapse Sidebar" : "Expand Sidebar")
+        // The same spot whether the menu is open or closed.
+        .padding(.leading, (RushTheme.collapsedSidebarWidth - 44) / 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder

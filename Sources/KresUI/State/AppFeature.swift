@@ -71,3 +71,28 @@ extension SpatialPreset {
         canOpenFiles ? allCases : allCases.filter { $0 != .customIR }
     }
 }
+
+/// What a finger moving sideways from the left edge of a phone does.
+enum EdgeSwipe: Equatable {
+    case back, openMenu, closeMenu
+
+    static func action(
+        startX: CGFloat, translation: CGSize, isMenuOpen: Bool, isInnerPage: Bool, canGoBack: Bool
+    ) -> EdgeSwipe? {
+        guard abs(translation.width) > 50, abs(translation.width) > abs(translation.height) * 2 else { return nil }
+        if isMenuOpen { return translation.width < 0 ? .closeMenu : nil }
+        // From the sidebar only. Further in, rows of covers move sideways.
+        guard translation.width > 0, startX < RushTheme.collapsedSidebarWidth else { return nil }
+        return isInnerPage && canGoBack ? .back : .openMenu
+    }
+}
+
+extension SidebarDestination {
+    /// Opened from another page and not from the sidebar.
+    var isInnerPage: Bool {
+        switch self {
+        case .playlist, .album, .artist: true
+        default: false
+        }
+    }
+}
