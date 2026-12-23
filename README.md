@@ -107,6 +107,7 @@ KresMusic has no servers, no analytics and no ads.
 - **Sign-in** happens on Google's own page. The session stays on your Mac, in a file only your user account can read, and signing out deletes it.
 - **Listening history** for Replay stays on your Mac. You can clear it at any time.
 - **Lyrics sites** get the title, artist, album and length of a song to find its lyrics. A switch in Settings turns that off.
+- **Apple** gets the title and artist of a song to find its moving cover, while the full-screen player is open. A switch in Settings turns that off.
 - **The phone remote** is off by default. When it is on, only phones you pair can connect.
 - **Party guests** can search and add songs only while a party is running. The app forgets them, and the code, when it ends.
 - **Update checks** ask GitHub once a day and send nothing about you. Nothing installs by itself.

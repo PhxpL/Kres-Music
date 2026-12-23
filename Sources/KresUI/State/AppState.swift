@@ -65,7 +65,9 @@ final class AppState {
     var navigationHistory: [SidebarDestination] = []
     var navigationForwardHistory: [SidebarDestination] = []
     var isNowPlayingExpanded: Bool = false
-    var nowPlayingPane: SidePanelMode = .lyrics
+    var nowPlayingPane = NowPlayingPane(saved: UserDefaults.standard.string(forKey: "rush.nowPlayingPane")) {
+        didSet { UserDefaults.standard.set(nowPlayingPane.rawValue, forKey: "rush.nowPlayingPane") }
+    }
     var sidePanel: SidePanelMode?
     /// Where on the screen the button is that opened the side panel.
     private(set) var sidePanelButton: CGPoint?
@@ -202,6 +204,11 @@ final class AppState {
         }
     }
     private var asksLyricsSites: Bool { !(isPrivateSession && hidesLyricsLookups) }
+    /// Finding one gives Apple the title and artist, so a strict Private Session does without.
+    var showsMovingCovers: Bool { movingCoversEnabled && asksLyricsSites }
+    var movingCoversEnabled = UserDefaults.standard.object(forKey: "rush.movingCovers") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(movingCoversEnabled, forKey: "rush.movingCovers") }
+    }
 
     var availableUpdate: AppRelease?
     var checksForUpdates: Bool {

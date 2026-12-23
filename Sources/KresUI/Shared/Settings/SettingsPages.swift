@@ -327,6 +327,11 @@ struct AppearanceSettings: View {
                 subtitle: "Color the background, buttons and switches from the album cover",
                 isOn: $state.songReactiveBackdropEnabled
             )
+            SettingsToggle(
+                "Moving Covers",
+                subtitle: "Play the album's animated cover in the full-screen player. Apple gets the title and artist to find it.",
+                isOn: $state.movingCoversEnabled
+            )
         }
 
         SettingsGroup("Accessibility") {

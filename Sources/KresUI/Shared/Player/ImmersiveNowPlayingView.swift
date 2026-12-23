@@ -1,55 +1,6 @@
 import RushCore
 import SwiftUI
 
-private struct ImmersiveLayoutMetrics: Equatable, Sendable {
-    let isStacked: Bool
-    let compactChrome: Bool
-    let artSize: CGFloat
-    let columnWidth: CGFloat
-    let horizontalPadding: CGFloat
-    let columnSpacing: CGFloat
-
-    static let standard = ImmersiveLayoutMetrics(
-        isStacked: false,
-        compactChrome: false,
-        artSize: 364,
-        columnWidth: 364,
-        horizontalPadding: 48,
-        columnSpacing: 56
-    )
-
-    init(isStacked: Bool, compactChrome: Bool, artSize: CGFloat, columnWidth: CGFloat, horizontalPadding: CGFloat, columnSpacing: CGFloat) {
-        self.isStacked = isStacked
-        self.compactChrome = compactChrome
-        self.artSize = artSize
-        self.columnWidth = columnWidth
-        self.horizontalPadding = horizontalPadding
-        self.columnSpacing = columnSpacing
-    }
-
-    init(size: CGSize) {
-        let stacked = size.width < 740
-        let compactChrome = size.width < 680
-        if stacked {
-            self.isStacked = true
-            self.compactChrome = compactChrome
-            self.artSize = 72
-            self.columnWidth = max(280, size.width - 36)
-            self.horizontalPadding = 18
-            self.columnSpacing = 14
-        } else {
-            let rawArt = min(364, max(200, min(size.height - 340, (size.width - 140) * 0.38)))
-            let quantizedArt = max(200, min(364, (rawArt / 16).rounded(.down) * 16))
-            self.isStacked = false
-            self.compactChrome = compactChrome
-            self.artSize = quantizedArt
-            self.columnWidth = min(364, max(268, quantizedArt + 8))
-            self.horizontalPadding = size.width >= 1000 ? 48 : 28
-            self.columnSpacing = size.width >= 1000 ? 56 : 28
-        }
-    }
-}
-
 struct ImmersiveNowPlayingView: View {
     let namespace: Namespace.ID
     @Environment(AppState.self) private var appState
@@ -60,14 +11,33 @@ struct ImmersiveNowPlayingView: View {
     @State private var isDraggingSeek = false
     @State private var showAudioPopover = false
     @State private var showStatsPopover = false
-    @State private var canvasAssetURL: String?
+    @State private var movingCover: URL?
     @State private var rustCore = RustCoreBridge.shared
     @State private var dismissDragOffset: CGFloat = 0
     @State private var dismissThresholdCrossed = false
     @State private var artworkPulse = false
     @State private var isHoveringArtist = false
-    @State private var layout: ImmersiveLayoutMetrics = .standard
+    @State private var layouts = Layouts(size: CGSize(width: 1180, height: 820))
 
+    /// Both are measured at once, so that switching never waits for the window to change.
+    private struct Layouts: Equatable {
+        let cover, split: NowPlayingLayout
+
+        init(size: CGSize) {
+            cover = NowPlayingLayout(size: size, pane: .cover)
+            split = NowPlayingLayout(size: size, pane: .lyrics)
+        }
+    }
+
+    /// Large enough for a finger, and as it was for a pointer.
+    private func side(_ size: CGFloat) -> CGFloat { SystemDevice.isTouch ? max(44, size) : size }
+
+    private var showsOnlyCover: Bool { appState.nowPlayingPane == .cover }
+    private var layout: NowPlayingLayout { showsOnlyCover ? layouts.cover : layouts.split }
+    private var movingCoverKey: String? {
+        guard appState.showsMovingCovers, !reduceMotion else { return nil }
+        return appState.engine.currentTrack.map(MovingCoverStore.key)
+    }
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
@@ -96,10 +66,13 @@ struct ImmersiveNowPlayingView: View {
                     // Balanced 2-column landscape layout (Apple Music macOS 26 proportions)
                     HStack(spacing: layout.columnSpacing) {
                         leftPlayerColumn(engine: engine)
-                            .frame(width: layout.columnWidth)
+                            .frame(width: max(layout.columnWidth, layout.artSize))
 
-                        rightContentColumn(state: state)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if !showsOnlyCover {
+                            rightContentColumn(state: state)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .transition(.opacity)
+                        }
                     }
                     .frame(maxWidth: 1180)
                     .padding(.horizontal, layout.horizontalPadding)
@@ -109,10 +82,19 @@ struct ImmersiveNowPlayingView: View {
                 }
             }
         }
-        .onGeometryChange(for: ImmersiveLayoutMetrics.self) { proxy in
-            ImmersiveLayoutMetrics(size: proxy.size)
-        } action: { newLayout in
-            layout = newLayout
+        // The window's size, never the content's: a tall cover would otherwise make itself taller.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .onGeometryChange(for: Layouts.self) { proxy in
+            Layouts(size: proxy.size)
+        } action: { newLayouts in
+            layouts = newLayouts
+        }
+        .task(id: movingCoverKey) {
+            movingCover = nil
+            guard movingCoverKey != nil, let track = engine.currentTrack else { return }
+            let file = await MovingCoverStore.shared.file(for: track)
+            guard !Task.isCancelled else { return }
+            movingCover = file
         }
         .scaleEffect(reduceMotion ? 1.0 : max(0.92, 1.0 - (dismissDragOffset / 1600.0)))
         .offset(y: reduceMotion ? 0 : dismissDragOffset)
@@ -168,7 +150,7 @@ struct ImmersiveNowPlayingView: View {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white.opacity(0.92))
-                        .frame(width: 34, height: 34)
+                        .frame(width: side(34), height: side(34))
                         .contentShape(Circle())
                 }
                 .buttonStyle(RushPressStyle())
@@ -180,10 +162,10 @@ struct ImmersiveNowPlayingView: View {
                     reduceTransparency: reduceTransparency,
                     castsShadow: false
                 )
-                .iconHelp("Close (Esc)")
+                .iconHelp(SystemDevice.isTouch ? "Close" : "Close (Esc)")
 
                 // Understated audio quality indicator (tapping opens Stats for Nerds popover)
-                if let asset = engine.currentAsset {
+                if !showsOnlyCover, !layout.compactChrome, let asset = engine.currentAsset {
                     Button {
                         showStatsPopover.toggle()
                     } label: {
@@ -191,13 +173,14 @@ struct ImmersiveNowPlayingView: View {
                             Image(systemName: "waveform")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(appState.accent)
-                            Text(layout.compactChrome ? "\(asset.bitrateKbps)k" : "AAC · \(asset.bitrateKbps) kbps")
+                            Text("AAC · \(asset.bitrateKbps) kbps")
                                 .font(.system(size: 11, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(.white.opacity(0.84))
                         }
                         .padding(.horizontal, 11)
                         .padding(.vertical, 7)
+                        .frame(minHeight: SystemDevice.isTouch ? 44 : nil)
                         .contentShape(Capsule())
                     }
                     .buttonStyle(RushPressStyle(pressedScale: 0.97))
@@ -220,101 +203,101 @@ struct ImmersiveNowPlayingView: View {
                             statRow("Bitrate", "\(asset.bitrateKbps) kbps")
                             statRow("Proxy route", rustCore.proxyProtocol == .off ? String(localized: "Off") : "\(rustCore.proxyProtocol)")
                             if !reduceMotion {
-                                statRow("Canvas", canvasAssetURL.map { $0.isEmpty ? "–" : "✓" } ?? String(localized: "Checking…"))
+                                statRow("Canvas", movingCover == nil ? "–" : "✓")
                             }
                         }
                         .padding(14)
                         .frame(width: 240)
-                        .task(id: engine.currentTrack?.id) {
-                            canvasAssetURL = nil
-                            guard !reduceMotion, let track = engine.currentTrack else { return }
-                            let asset = await rustCore.resolveCanvas(title: track.title, artist: track.artistDisplay)
-                            guard !Task.isCancelled else { return }
-                            canvasAssetURL = asset?.videoUrl ?? ""
-                        }
                     }
                     .help("Stats for nerds · \(asset.clientName) · \(asset.bitrateKbps) kbps AAC")
                 }
 
                 Spacer()
 
-                Button {
-                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.startKaraoke() }
-                } label: {
-                    Image(systemName: "music.microphone")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.88))
-                        .frame(width: 34, height: 34)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(RushPressStyle())
-                .rustGlassMaterial(
-                    .regular,
-                    in: Circle(),
-                    tint: chromeTint,
-                    interactive: true,
-                    reduceTransparency: reduceTransparency,
-                    castsShadow: false
-                )
-                .disabled(engine.currentTrack == nil)
-                .iconHelp("Karaoke: big lyrics and quieter vocals (⇧⌘K)")
-
-                // Unified Output & Audio Labs pill (zero nested glass)
-                HStack(spacing: 4) {
-                    AirPlayRoutePickerView(
-                        activeTint: appState.accent,
-                        buttonTint: .white.opacity(0.84)
-                    )
-                    .frame(width: 28, height: 28)
-                    .iconHelp("AirPlay Audio Output")
-
-                    Rectangle()
-                        .fill(Color.white.opacity(0.16))
-                        .frame(width: 0.75, height: 14)
-
-                    RustGlassInnerButton(
-                        kind: (showAudioPopover || engine.dspSettings.isAnyProcessingActive) ? .filled : .subtle,
-                        shape: .capsule,
-                        help: "Audio Labs"
-                    ) {
-                        showAudioPopover.toggle()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 12, weight: .semibold))
-                            Text("Audio Labs")
-                                .font(.system(size: 12, weight: .medium))
+                if !showsOnlyCover {
+                    if !layout.compactChrome {
+                        Button {
+                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.startKaraoke() }
+                        } label: {
+                            Image(systemName: "music.microphone")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.88))
+                                .frame(width: side(34), height: side(34))
+                                .contentShape(Circle())
                         }
-                        .foregroundStyle(
-                            engine.dspSettings.isAnyProcessingActive
-                                ? appState.accent
-                                : .white.opacity(showAudioPopover ? 1.0 : 0.86)
+                        .buttonStyle(RushPressStyle())
+                        .rustGlassMaterial(
+                            .regular,
+                            in: Circle(),
+                            tint: chromeTint,
+                            interactive: true,
+                            reduceTransparency: reduceTransparency,
+                            castsShadow: false
                         )
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .contentShape(Capsule())
+                        .disabled(engine.currentTrack == nil)
+                        .iconHelp(SystemDevice.isTouch ? "Karaoke" : "Karaoke: big lyrics and quieter vocals (⇧⌘K)")
                     }
-                    .popover(isPresented: $showAudioPopover) {
-                        AudioQuickControlsPopover()
-                            .environment(appState)
-                            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
-                            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+
+                    // Unified Output & Audio Labs pill (zero nested glass)
+                    HStack(spacing: 4) {
+                        AirPlayRoutePickerView(
+                            activeTint: appState.accent,
+                            buttonTint: .white.opacity(0.84)
+                        )
+                        .frame(width: side(28), height: side(28))
+                        .iconHelp("AirPlay Audio Output")
+
+                        Rectangle()
+                            .fill(Color.white.opacity(0.16))
+                            .frame(width: 0.75, height: 14)
+
+                        RustGlassInnerButton(
+                            kind: (showAudioPopover || engine.dspSettings.isAnyProcessingActive) ? .filled : .subtle,
+                            shape: .capsule,
+                            help: "Audio Labs"
+                        ) {
+                            showAudioPopover.toggle()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 12, weight: .semibold))
+                                if !layout.compactChrome {
+                                    Text("Audio Labs")
+                                        .font(.system(size: 12, weight: .medium))
+                                }
+                            }
+                            .foregroundStyle(
+                                engine.dspSettings.isAnyProcessingActive
+                                    ? appState.accent
+                                    : .white.opacity(showAudioPopover ? 1.0 : 0.86)
+                            )
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .frame(minWidth: SystemDevice.isTouch ? 44 : nil, minHeight: SystemDevice.isTouch ? 44 : nil)
+                            .contentShape(Capsule())
+                        }
+                        .popover(isPresented: $showAudioPopover) {
+                            AudioQuickControlsPopover()
+                                .environment(appState)
+                                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+                        }
                     }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, SystemDevice.isTouch ? 0 : 3)
+                    .rustGlassMaterial(
+                        .regular,
+                        in: Capsule(),
+                        tint: chromeTint,
+                        interactive: false,
+                        reduceTransparency: reduceTransparency,
+                        castsShadow: false
+                    )
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .rustGlassMaterial(
-                    .regular,
-                    in: Capsule(),
-                    tint: chromeTint,
-                    interactive: false,
-                    reduceTransparency: reduceTransparency,
-                    castsShadow: false
-                )
 
                 // Unified Liquid Glass Segmented Switcher (single glass capsule + smooth Surface::Glass fill thumb)
                 HStack(spacing: 2) {
-                    ForEach(SidePanelMode.allCases) { mode in
+                    ForEach(NowPlayingPane.allCases) { mode in
                         let isSelected = appState.nowPlayingPane == mode
                         Button {
                             withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
@@ -322,14 +305,17 @@ struct ImmersiveNowPlayingView: View {
                             }
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: mode == .lyrics ? "quote.bubble" : "list.bullet")
+                                Image(systemName: mode.icon)
                                     .font(.system(size: 11.5, weight: .semibold))
-                                Text(LocalizedStringKey(mode.rawValue))
-                                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                if !layout.compactChrome {
+                                    Text(LocalizedStringKey(mode.rawValue))
+                                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                }
                             }
                             .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
-                            .padding(.horizontal, 12)
-                            .frame(height: 28)
+                            .padding(.horizontal, layout.compactChrome ? 0 : 12)
+                            .frame(minWidth: layout.compactChrome ? side(34) : nil)
+                            .frame(height: side(28))
                             .background {
                                 if isSelected {
                                     Capsule()
@@ -353,9 +339,11 @@ struct ImmersiveNowPlayingView: View {
                             .contentShape(Capsule())
                         }
                         .buttonStyle(RushPressStyle(pressedScale: 0.97))
+                        .accessibilityLabel(LocalizedStringKey(mode.rawValue))
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
-                .padding(3)
+                .padding(SystemDevice.isTouch ? 0 : 3)
                 .rustGlassMaterial(
                     .regular,
                     in: Capsule(),
@@ -365,9 +353,9 @@ struct ImmersiveNowPlayingView: View {
                     castsShadow: false
                 )
             }
-            .frame(height: 38)
+            .frame(height: side(38))
             .padding(.horizontal, layout.compactChrome ? 18 : 32)
-            .padding(.top, 36) // Clears macOS window traffic lights cleanly
+            .padding(.top, SystemDevice.isTouch ? 8 : 36) // Clears macOS window traffic lights cleanly
             .padding(.bottom, 8)
         }
     }
@@ -397,52 +385,59 @@ struct ImmersiveNowPlayingView: View {
 
                 Spacer(minLength: 6)
 
-                HStack(spacing: 6) {
-                    RushHoldSeekButton(
-                        helpText: "Previous (Hold to Rewind)",
-                        onTap: { engine.previous() },
-                        onHoldStep: { engine.seekBy(-4) }
-                    ) {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .contentShape(Circle())
+                if SystemDevice.isTouch {
+                    if let track = engine.currentTrack {
+                        likeButton(track: track)
+                        moreMenu(track: track, engine: engine)
                     }
-
-                    RustGlassInnerButton(
-                        kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
-                        shape: .circle,
-                        help: engine.isPlaying ? "Pause" : "Play"
-                    ) {
-                        engine.togglePlayPause()
-                    } label: {
-                        Group {
-                            if engine.isLoading {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundStyle(.white)
-                            }
+                } else {
+                    HStack(spacing: 6) {
+                        RushHoldSeekButton(
+                            helpText: "Previous (Hold to Rewind)",
+                            onTap: { engine.previous() },
+                            onHoldStep: { engine.seekBy(-4) }
+                        ) {
+                            Image(systemName: "backward.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 34, height: 34)
+                                .contentShape(Circle())
                         }
-                        .frame(width: 40, height: 40)
-                        .contentShape(Circle())
-                    }
 
-                    RushHoldSeekButton(
-                        helpText: "Next (Hold to Fast-Forward)",
-                        onTap: { engine.next() },
-                        onHoldStep: { engine.seekBy(4) }
-                    ) {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
+                        RustGlassInnerButton(
+                            kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
+                            shape: .circle,
+                            help: engine.isPlaying ? "Pause" : "Play"
+                        ) {
+                            engine.togglePlayPause()
+                        } label: {
+                            Group {
+                                if engine.isLoading {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                            .frame(width: 40, height: 40)
                             .contentShape(Circle())
+                        }
+
+                        RushHoldSeekButton(
+                            helpText: "Next (Hold to Fast-Forward)",
+                            onTap: { engine.next() },
+                            onHoldStep: { engine.seekBy(4) }
+                        ) {
+                            Image(systemName: "forward.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 34, height: 34)
+                                .contentShape(Circle())
+                        }
                     }
+                    .environment(\.layoutDirection, .leftToRight)
                 }
-                .environment(\.layoutDirection, .leftToRight)
             }
 
             ImmersiveScrubberCluster(
@@ -453,6 +448,10 @@ struct ImmersiveNowPlayingView: View {
                 reduceMotionOverride: appState.reduceMotionOverride,
                 isDraggingSeek: $isDraggingSeek
             )
+
+            if SystemDevice.isTouch {
+                transportControls(engine: engine)
+            }
         }
         .padding(14)
         .rustGlassMaterial(
@@ -469,7 +468,6 @@ struct ImmersiveNowPlayingView: View {
 
     @ViewBuilder
     private func leftPlayerColumn(engine: DualDeckAudioEngine) -> some View {
-        let chromeTint = appState.palette.subtleGlassTint
         let hasTrack = engine.currentTrack != nil
 
         VStack(spacing: layout.artSize < 260 ? 14 : 22) {
@@ -479,8 +477,13 @@ struct ImmersiveNowPlayingView: View {
             let poseScale: CGFloat = reduceMotion ? 1.0 : (artworkPulse ? 0.955 : (isDraggingSeek ? 0.965 : (engine.isPlaying ? 1.0 : 0.935)))
             let artShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
-            ArtworkImage(url: engine.currentTrack?.highResArtworkURL, cornerRadius: 20, targetSize: layout.artSize)
-                .frame(width: layout.artSize, height: layout.artSize)
+            PlayerCover(
+                url: engine.currentTrack?.highResArtworkURL,
+                loop: movingCover,
+                size: layout.artSize,
+                isMoving: engine.isPlaying && !reduceMotion,
+                driftsWhenStill: showsOnlyCover && appState.movingCoversEnabled
+            )
                 .overlay {
                     artShape.strokeBorder(
                         LinearGradient(
@@ -572,52 +575,12 @@ struct ImmersiveNowPlayingView: View {
 
                 if let track = engine.currentTrack {
                     HStack(spacing: 8) {
-                        let liked = appState.isTrackLiked(track.id)
-                        Button {
-                            appState.toggleLike(track: track)
-                            RushHaptics.alignment()
-                        } label: {
-                            Image(systemName: liked ? "heart.fill" : "heart")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(liked ? appState.accent : .white.opacity(0.86))
-                                .frame(width: 36, height: 36)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(RushPressStyle())
-                        .rustGlassMaterial(
-                            .clear,
-                            in: Circle(),
-                            tint: liked ? appState.accent.opacity(0.28) : chromeTint,
-                            interactive: true,
-                            reduceTransparency: reduceTransparency,
-                            castsShadow: false
-                        )
-                        .iconHelp(liked ? "Unlike" : "Like")
-
-                        Menu {
-                            TrackContextMenu(track: track, queue: engine.queue)
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.86))
-                                .frame(width: 36, height: 36)
-                                .contentShape(Circle())
-                        }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
-                        .frame(width: 36, height: 36)
-                        .rustGlassMaterial(
-                            .clear,
-                            in: Circle(),
-                            tint: chromeTint,
-                            interactive: true,
-                            reduceTransparency: reduceTransparency,
-                            castsShadow: false
-                        )
-                        .iconHelp("More Options")
+                        likeButton(track: track)
+                        moreMenu(track: track, engine: engine)
                     }
                 }
             }
+            .frame(maxWidth: layout.columnWidth)
 
             // Droplet Lens Scrubber with tabular elapsed / remaining (isolated child view for 4Hz position ticks)
             ImmersiveScrubberCluster(
@@ -628,143 +591,214 @@ struct ImmersiveNowPlayingView: View {
                 reduceMotionOverride: appState.reduceMotionOverride,
                 isDraggingSeek: $isDraggingSeek
             )
+            .frame(maxWidth: layout.columnWidth)
 
-            // Unified Song-Tinted Liquid Glass Transport Capsule (Surface::Glass inner buttons — zero nested glass)
-            GlassEffectContainer(spacing: 12) {
+            transportControls(engine: engine)
+
+            if layout.showsVolume {
+                // Droplet Volume Row (with mute toggle, scroll-wheel volume & Force Touch detents)
                 HStack(spacing: 10) {
-                    RustGlassInnerButton(
-                        kind: engine.isShuffleEnabled ? .filled : .subtle,
-                        shape: .circle,
-                        help: "Shuffle"
-                    ) {
-                        engine.toggleShuffle()
+                    Button {
+                        engine.toggleMute()
+                        RushHaptics.alignment()
                     } label: {
-                        Image(systemName: "shuffle")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(engine.isShuffleEnabled ? appState.accent : .white.opacity(0.76))
-                            .frame(width: 38, height: 38)
-                            .contentShape(Circle())
+                        Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .frame(width: side(22), height: side(22))
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .iconHelp(engine.volume == 0 ? "Unmute" : "Mute")
 
-                    RushHoldSeekButton(
-                        helpText: "Previous (Hold to Rewind)",
-                        onTap: { engine.previous() },
-                        onHoldStep: { engine.seekBy(-4) }
-                    ) {
-                        Image(systemName: "backward.fill")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-
-                    RustGlassInnerButton(
-                        kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
-                        shape: .circle,
-                        help: engine.isPlaying ? "Pause" : "Play"
-                    ) {
-                        engine.togglePlayPause()
-                    } label: {
-                        Group {
-                            if engine.isLoading {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 21, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .offset(x: engine.isPlaying ? 0 : 1.5)
+                    RustGlassDropletSlider(
+                        value: Binding(
+                            get: { Double(engine.volume) },
+                            set: { newVal in
+                                let oldVal = Double(engine.volume)
+                                engine.volume = Float(newVal)
+                                RushHaptics.fireIfCrossedDetent(from: oldVal, to: newVal, detents: [0.0, 0.5, 1.0])
                             }
-                        }
-                        .frame(width: 54, height: 54)
-                        .contentShape(Circle())
-                    }
+                        ),
+                        range: 0...1,
+                        scale: 0.80,
+                        accent: .white,
+                        reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                        reduceMotionOverride: appState.reduceMotionOverride
+                    )
 
-                    RushHoldSeekButton(
-                        helpText: "Next (Hold to Fast-Forward)",
-                        onTap: { engine.next() },
-                        onHoldStep: { engine.seekBy(4) }
-                    ) {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-
-                    RustGlassInnerButton(
-                        kind: engine.repeatMode == .off ? .subtle : .filled,
-                        shape: .circle,
-                        help: "Repeat"
-                    ) {
-                        engine.cycleRepeatMode()
-                    } label: {
-                        Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.accent)
-                            .frame(width: 38, height: 38)
-                            .contentShape(Circle())
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 9)
-                .environment(\.layoutDirection, .leftToRight)
-                .rustGlassMaterial(
-                    .regular,
-                    in: Capsule(),
-                    tint: appState.palette.glassTint,
-                    interactive: false,
-                    reduceTransparency: reduceTransparency,
-                    castsShadow: true
-                )
-                .glassEffectID("playerSurface", in: namespace)
-            }
-
-            // Droplet Volume Row (with mute toggle, scroll-wheel volume & Force Touch detents)
-            HStack(spacing: 10) {
-                Button {
-                    engine.toggleMute()
-                    RushHaptics.alignment()
-                } label: {
-                    Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.fill")
+                    Image(systemName: "speaker.wave.3.fill")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.72))
                         .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .iconHelp(engine.volume == 0 ? "Unmute" : "Mute")
-
-                RustGlassDropletSlider(
-                    value: Binding(
-                        get: { Double(engine.volume) },
-                        set: { newVal in
-                            let oldVal = Double(engine.volume)
-                            engine.volume = Float(newVal)
-                            RushHaptics.fireIfCrossedDetent(from: oldVal, to: newVal, detents: [0.0, 0.5, 1.0])
-                        }
-                    ),
-                    range: 0...1,
-                    scale: 0.80,
-                    accent: .white,
-                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                    reduceMotionOverride: appState.reduceMotionOverride
+                .frame(width: min(showsOnlyCover ? layout.columnWidth : 288, layout.columnWidth))
+                .scrollWheelVolume(
+                    volume: Binding(
+                        get: { engine.volume },
+                        set: { engine.volume = $0 }
+                    )
                 )
-
-                Image(systemName: "speaker.wave.3.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .frame(width: 22, height: 22)
             }
-            .frame(width: min(288, layout.columnWidth))
-            .scrollWheelVolume(
-                volume: Binding(
-                    get: { engine.volume },
-                    set: { engine.volume = $0 }
-                )
-            )
 
             Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func likeButton(track: Track) -> some View {
+        let liked = appState.isTrackLiked(track.id)
+        Button {
+            appState.toggleLike(track: track)
+            RushHaptics.alignment()
+        } label: {
+            Image(systemName: liked ? "heart.fill" : "heart")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(liked ? appState.accent : .white.opacity(0.86))
+                .frame(width: side(36), height: side(36))
+                .contentShape(Circle())
+        }
+        .buttonStyle(RushPressStyle())
+        .rustGlassMaterial(
+            .clear,
+            in: Circle(),
+            tint: liked ? appState.accent.opacity(0.28) : appState.palette.subtleGlassTint,
+            interactive: true,
+            reduceTransparency: reduceTransparency,
+            castsShadow: false
+        )
+        .iconHelp(liked ? "Unlike" : "Like")
+    }
+
+    private func moreMenu(track: Track, engine: DualDeckAudioEngine) -> some View {
+        Menu {
+            TrackContextMenu(track: track, queue: engine.queue)
+            // What the top row has no room for.
+            if showsOnlyCover || layout.compactChrome {
+                Divider()
+                Button("Start Karaoke", systemImage: "music.microphone") {
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.startKaraoke() }
+                }
+                Button("Audio Labs", systemImage: "slider.horizontal.3") {
+                    appState.showAudioLabsSheet = true
+                }
+                if let asset = engine.currentAsset {
+                    Text("AAC · \(asset.bitrateKbps) kbps")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.86))
+                .frame(width: side(36), height: side(36))
+                .contentShape(Circle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(width: side(36), height: side(36))
+        .rustGlassMaterial(
+            .clear,
+            in: Circle(),
+            tint: appState.palette.subtleGlassTint,
+            interactive: true,
+            reduceTransparency: reduceTransparency,
+            castsShadow: false
+        )
+        .iconHelp("More Options")
+    }
+
+    @ViewBuilder
+    private func transportControls(engine: DualDeckAudioEngine) -> some View {
+        let hasTrack = engine.currentTrack != nil
+        // Unified Song-Tinted Liquid Glass Transport Capsule (Surface::Glass inner buttons — zero nested glass)
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 10) {
+                RustGlassInnerButton(
+                    kind: engine.isShuffleEnabled ? .filled : .subtle,
+                    shape: .circle,
+                    help: "Shuffle"
+                ) {
+                    engine.toggleShuffle()
+                } label: {
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(engine.isShuffleEnabled ? appState.accent : .white.opacity(0.76))
+                        .frame(width: side(38), height: side(38))
+                        .contentShape(Circle())
+                }
+
+                RushHoldSeekButton(
+                    helpText: "Previous (Hold to Rewind)",
+                    onTap: { engine.previous() },
+                    onHoldStep: { engine.seekBy(-4) }
+                ) {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+
+                RustGlassInnerButton(
+                    kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
+                    shape: .circle,
+                    help: engine.isPlaying ? "Pause" : "Play"
+                ) {
+                    engine.togglePlayPause()
+                } label: {
+                    Group {
+                        if engine.isLoading {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 21, weight: .bold))
+                                .foregroundStyle(.white)
+                                .offset(x: engine.isPlaying ? 0 : 1.5)
+                        }
+                    }
+                    .frame(width: 54, height: 54)
+                    .contentShape(Circle())
+                }
+
+                RushHoldSeekButton(
+                    helpText: "Next (Hold to Fast-Forward)",
+                    onTap: { engine.next() },
+                    onHoldStep: { engine.seekBy(4) }
+                ) {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+
+                RustGlassInnerButton(
+                    kind: engine.repeatMode == .off ? .subtle : .filled,
+                    shape: .circle,
+                    help: "Repeat"
+                ) {
+                    engine.cycleRepeatMode()
+                } label: {
+                    Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.accent)
+                        .frame(width: side(38), height: side(38))
+                        .contentShape(Circle())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .environment(\.layoutDirection, .leftToRight)
+            .rustGlassMaterial(
+                .regular,
+                in: Capsule(),
+                tint: appState.palette.glassTint,
+                interactive: false,
+                reduceTransparency: reduceTransparency,
+                castsShadow: true
+            )
+            .glassEffectID("playerSurface", in: namespace)
         }
     }
 
@@ -774,6 +808,8 @@ struct ImmersiveNowPlayingView: View {
     private func rightContentColumn(state: AppState) -> some View {
         Group {
             switch state.nowPlayingPane {
+            case .cover:
+                EmptyView()
             case .lyrics:
                 WordSyncedLyricsView(compact: false)
             case .queue:

@@ -1,0 +1,154 @@
+import AVFoundation
+import SwiftUI
+
+/// The large cover of the full-screen player: the album's moving cover when it has one,
+/// or the still picture, which can drift slowly so the screen is never frozen.
+struct PlayerCover: View {
+    let url: URL?
+    let loop: URL?
+    let size: CGFloat
+    let isMoving: Bool
+    let driftsWhenStill: Bool
+
+    private var isDrifting: Bool { driftsWhenStill && isMoving && loop == nil }
+
+    var body: some View {
+        ArtworkImage(url: url, cornerRadius: 0, targetSize: size)
+            .frame(width: size, height: size)
+            .scaleEffect(isDrifting ? 1.09 : 1)
+            .animation(
+                isDrifting ? .easeInOut(duration: 14).repeatForever(autoreverses: true) : .easeOut(duration: 0.8),
+                value: isDrifting
+            )
+            .overlay {
+                if let loop {
+                    LoopingVideo(file: loop, isPlaying: isMoving)
+                        .id(loop)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.4), value: loop)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// A silent video that repeats without a gap and without the controls of a video player.
+private struct LoopingVideo {
+    let file: URL
+    let isPlaying: Bool
+
+    @MainActor
+    fileprivate func makeView() -> LoopingVideoView {
+        let view = LoopingVideoView()
+        view.load(file)
+        view.isPlaying = isPlaying
+        return view
+    }
+}
+
+#if os(macOS)
+extension LoopingVideo: NSViewRepresentable {
+    func makeNSView(context: Context) -> LoopingVideoView { makeView() }
+    func updateNSView(_ view: LoopingVideoView, context: Context) { view.isPlaying = isPlaying }
+    static func dismantleNSView(_ view: LoopingVideoView, coordinator: ()) { view.stop() }
+}
+private typealias PlatformView = NSView
+#else
+extension LoopingVideo: UIViewRepresentable {
+    func makeUIView(context: Context) -> LoopingVideoView { makeView() }
+    func updateUIView(_ view: LoopingVideoView, context: Context) { view.isPlaying = isPlaying }
+    static func dismantleUIView(_ view: LoopingVideoView, coordinator: ()) { view.stop() }
+}
+private typealias PlatformView = UIView
+#endif
+
+private final class LoopingVideoView: PlatformView {
+    private let player = AVQueuePlayer()
+    private let videoLayer = AVPlayerLayer()
+    private var looper: AVPlayerLooper?
+    private var readiness: NSKeyValueObservation?
+
+    var isPlaying = false {
+        didSet { if isPlaying != oldValue { applyPlayback() } }
+    }
+
+    /// Nobody sees it while the window is covered or the app is in the background.
+    private var isSeen = true {
+        didSet { if isSeen != oldValue { applyPlayback() } }
+    }
+
+    func load(_ file: URL) {
+        player.isMuted = true
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        // The song goes to the speaker or the television, never this.
+        player.allowsExternalPlayback = false
+        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+
+        videoLayer.player = player
+        videoLayer.videoGravity = .resizeAspectFill
+        // The still cover shows until the first frame is there.
+        videoLayer.opacity = 0
+        readiness = videoLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.videoLayer.isReadyForDisplay else { return }
+                self.videoLayer.opacity = 1
+            }
+        }
+        #if os(macOS)
+        wantsLayer = true
+        layer?.addSublayer(videoLayer)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(visibilityChanged), name: NSWindow.didChangeOcclusionStateNotification, object: nil
+        )
+        #else
+        layer.addSublayer(videoLayer)
+        isUserInteractionEnabled = false
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willEnterForegroundNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged), name: name, object: nil)
+        }
+        #endif
+    }
+
+    func stop() {
+        player.pause()
+        looper?.disableLooping()
+        looper = nil
+        readiness = nil
+        videoLayer.player = nil
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private func applyPlayback() {
+        if isPlaying && isSeen { player.play() } else { player.pause() }
+    }
+
+    @objc private func visibilityChanged(_ notification: Notification) {
+        #if os(macOS)
+        isSeen = window?.occlusionState.contains(.visible) ?? false
+        #else
+        isSeen = notification.name == UIApplication.willEnterForegroundNotification
+        #endif
+    }
+
+    private func fitVideo() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        videoLayer.frame = bounds
+        CATransaction.commit()
+    }
+
+    #if os(macOS)
+    override func layout() {
+        super.layout()
+        fitVideo()
+    }
+
+    /// Double-clicks and swipes belong to the cover under it.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    #else
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        fitVideo()
+    }
+    #endif
+}
