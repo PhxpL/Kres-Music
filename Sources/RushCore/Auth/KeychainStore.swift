@@ -6,14 +6,16 @@ import Foundation
 /// triggers the "wants to use your confidential information in your keychain"
 /// password prompt on first launch after installing a new DMG.
 public enum KeychainStore {
-    private static let directoryURL: URL = {
+    static let directoryURL: URL = {
         let appSupport = FileManager.default.urls(
             for: .applicationSupportDirectory,
             in: .userDomainMask
         ).first ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
             .appendingPathComponent("Library/Application Support", isDirectory: true)
+        // Only the app itself opens the real sign-in. A test run signs out, which must not reach it.
+        let isApp = Bundle.main.bundleIdentifier == "com.kresmusic.player"
         return appSupport
-            .appendingPathComponent("KresMusic", isDirectory: true)
+            .appendingPathComponent(isApp ? "KresMusic" : "KresMusic Tests", isDirectory: true)
             .appendingPathComponent("credentials", isDirectory: true)
     }()
 

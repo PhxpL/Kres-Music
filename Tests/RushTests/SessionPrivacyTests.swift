@@ -84,14 +84,18 @@ struct SessionPrivacyTests {
 @Suite("Sign-out removes the sign-in", .serialized)
 struct SignOutTests {
     private var credentialFiles: [String] {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let folder = support.appendingPathComponent("KresMusic/credentials")
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: KeychainStore.directoryURL.path)) ?? []
         return names.filter { $0.hasPrefix("youtube") }
+    }
+
+    @Test("Tests stay away from the sign-in of the person running them")
+    func testsHaveTheirOwnFolder() {
+        #expect(!KeychainStore.directoryURL.path.contains("/Application Support/KresMusic/"))
     }
 
     @Test("Signing out deletes every saved sign-in file and leaves the app signed out")
     func testSignOutDeletesEverything() async throws {
+        try #require(!KeychainStore.directoryURL.path.contains("/Application Support/KresMusic/"))
         let manager = YouTubeAuthManager.shared
         await manager.signOutAll()
         await manager.saveSession(YouTubeSession(cookie: "SID=fake; SAPISID=fake1234567890"))
