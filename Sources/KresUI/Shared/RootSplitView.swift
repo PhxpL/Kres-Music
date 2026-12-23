@@ -16,6 +16,9 @@ struct RootSplitView: View {
     /// The height of an iPad window's own buttons. None while the app fills the screen.
     @State private var windowButtonsHeight: CGFloat = 0
     @State private var playerBarHeight: CGFloat = 78
+    @State private var playerBarSink: CGFloat = 0
+    /// How far up from the safe area the player reaches, which is what the page makes room for.
+    private var playerBarReach: CGFloat { playerBarHeight - playerBarSink }
     @Namespace private var playerNamespace
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -92,7 +95,7 @@ struct RootSplitView: View {
                     .safeAreaInset(edge: playerBarPlace == .top ? .top : .bottom, spacing: 0) {
                         if !appState.isNowPlayingExpanded {
                             Color.clear
-                                .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarHeight))
+                                .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
                                 .allowsHitTesting(false)
                         }
                     }
@@ -105,7 +108,7 @@ struct RootSplitView: View {
             }
             .overlay {
                 if !appState.isNowPlayingExpanded, playerBarPlace == .bottom {
-                    FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight, place: .bottom)
+                    FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight, sink: $playerBarSink, place: .bottom)
                         .chromeTextSize()
                         .transition(.opacity)
                 }
@@ -250,7 +253,7 @@ struct RootSplitView: View {
                 }
                 // From zero, so a page that is too wide cannot push the sidebar off the screen.
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .modifier(FadesUnderPlayerBar(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
+                .modifier(FadesUnderPlayerBar(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion))
                 .trackpadSwipeNavigate(
                     canGoBack: appState.canGoBack && !appState.isNowPlayingExpanded,
                     canGoForward: appState.canGoForward && !appState.isNowPlayingExpanded,
@@ -261,14 +264,14 @@ struct RootSplitView: View {
 
             if SystemDevice.isTouch {
                 panelBox
-                    .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
+                    .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion))
                     .zIndex(10)
             } else if !appState.isNowPlayingExpanded, let panel = appState.sidePanel {
                 sidePanel(panel)
                     .padding([.trailing, .bottom], 16)
                     .padding(.top, 4)
                     .frame(maxWidth: RushTheme.sidePanelWidth + 20)
-                    .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
+                    .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion))
                     .zIndex(10)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }

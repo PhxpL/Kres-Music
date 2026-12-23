@@ -32,9 +32,15 @@ struct FoldingMenuTests {
         #expect(!TouchMenuPages.isTuckedAway(.search, isScrolledDown: true))
     }
 
-    @Test("The small player below the page sits near the screen's edge, past the home indicator's room")
-    func smallPlayerNearEdge() {
-        #expect(FloatingGlassPlayerBar.pillBottom(safeAreaBottom: 34) == -24)
-        #expect(FloatingGlassPlayerBar.pillBottom(safeAreaBottom: 0) == FloatingGlassPlayerBar.topMargin)
+    @Test("Both players below the page end near the screen's edge, at the same height")
+    func playersNearEdge() {
+        #expect(FloatingGlassPlayerBar.bottomGap(safeAreaBottom: 34) == -24)
+        #expect(FloatingGlassPlayerBar.bottomGap(safeAreaBottom: 0) == FloatingGlassPlayerBar.topMargin)
+    }
+
+    @Test("The page keeps less room for a player that sits lower")
+    func roomFollowsThePlayer() {
+        #expect(FloatingGlassPlayerBar.sink(safeAreaBottom: 34) == 32)
+        #expect(FloatingGlassPlayerBar.sink(safeAreaBottom: 0) == 0)
     }
 }

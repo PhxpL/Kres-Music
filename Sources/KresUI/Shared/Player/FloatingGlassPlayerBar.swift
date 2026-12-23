@@ -33,11 +33,14 @@ struct FloatingGlassPlayerBar: View {
     static let topMargin: CGFloat = 8
 
     /// The height pages leave free above them for the full bar.
-    /// The small player below the page ends this far from the edge of the screen itself. A full bar stays
-    /// above the home indicator, but the small one is in the corner, beside it.
-    static func pillBottom(safeAreaBottom: CGFloat) -> CGFloat {
+    /// The player below the page, full or small, ends this far from the safe area, which is near the edge
+    /// of the screen itself.
+    static func bottomGap(safeAreaBottom: CGFloat) -> CGFloat {
         safeAreaBottom > 0 ? 10 - safeAreaBottom : topMargin
     }
+
+    /// How much lower that is than the player above the home indicator would be.
+    static func sink(safeAreaBottom: CGFloat) -> CGFloat { topMargin - bottomGap(safeAreaBottom: safeAreaBottom) }
 
     static func room(barHeight: CGFloat) -> CGFloat { barHeight + topMargin + 10 }
 
@@ -56,6 +59,8 @@ struct FloatingGlassPlayerBar: View {
     let namespace: Namespace.ID
     /// Height of the full bar, so the window can keep room for it.
     @Binding var barHeight: CGFloat
+    /// Told to the page, for the player below it.
+    var sink: Binding<CGFloat> = .constant(0)
     var place = PlayerBarPlace.top
     /// Only for a bar at the bottom: the sidebar beside the page, and the part of it below the pill.
     @Environment(AppState.self) private var appState
@@ -97,9 +102,12 @@ struct FloatingGlassPlayerBar: View {
                         ? Self.pillTrailing(pageWidth: area.size.width, margin: sideMargin, panelWidth: panelWidth)
                         : sideMargin,
                     leading: sideMargin,
-                    bottom: isSmall ? Self.pillBottom(safeAreaBottom: area.safeAreaInsets.bottom) : Self.topMargin
+                    bottom: Self.bottomGap(safeAreaBottom: area.safeAreaInsets.bottom)
                 ))
                 .animation(Self.shapeChange(reduceMotion: reduceMotion), value: isSmall)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset in
+            sink.wrappedValue = place == .bottom ? Self.sink(safeAreaBottom: inset) : 0
         }
         .onGeometryChange(for: PlayerBarLayoutTier.self) { proxy in
             PlayerBarLayoutTier(pageWidth: proxy.size.width)
