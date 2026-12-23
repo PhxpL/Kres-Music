@@ -321,12 +321,8 @@ final class AppState {
     private var likeChangesSinceLoad: [String: Bool] = [:]
     private var lastRemoteQueueKey: [String] = []
     private var hadActiveIntegrations: Bool = false
-    private var playTrackingTrack: Track?
-    private var playTrackingDuration: TimeInterval = 0
-    private var playTrackingAccumulatedMs: Double = 0
-    private var playTrackingLastTick: Date?
+    private var playTracker = PlayTracker()
     private var isHydratingSecrets: Bool = false
-    private var playTrackingWasPrivate: Bool = false
 
     var canGoBack: Bool { !navigationHistory.isEmpty }
     var canGoForward: Bool { !navigationForwardHistory.isEmpty }
@@ -1296,8 +1292,7 @@ final class AppState {
     /// False when the history could not be deleted.
     func clearListeningHistory() async -> Bool {
         // The song playing now would otherwise be written right after.
-        playTrackingAccumulatedMs = 0
-        playTrackingLastTick = engine.isPlaying ? Date() : nil
+        playTracker.restartCounting(isPlaying: engine.isPlaying)
         let isCleared = await RustCoreBridge.shared.clearHistoryAsync()
         rustLibraryRefreshToken &+= 1
         return isCleared
@@ -1344,42 +1339,23 @@ final class AppState {
     }
 
     private func flushTrackedPlay() {
-        guard let previous = playTrackingTrack else { return }
-        if let lastTick = playTrackingLastTick {
-            playTrackingAccumulatedMs += min(5_000, max(0, Date().timeIntervalSince(lastTick) * 1000.0))
-        }
-        let listenedMs = UInt64(max(0, playTrackingAccumulatedMs.rounded()))
-        let durationMs = playTrackingDuration > 0 ? playTrackingDuration * 1000.0 : 0
-        let completed = durationMs >= 15_000 && Double(listenedMs) >= durationMs * 0.85
-        let wasPrivate = playTrackingWasPrivate || isPrivateSession
-
-        playTrackingTrack = nil
-        playTrackingDuration = 0
-        playTrackingAccumulatedMs = 0
-        playTrackingLastTick = nil
-        playTrackingWasPrivate = false
-
-        guard !wasPrivate, completed || listenedMs >= 30_000 else { return }
+        guard let play = playTracker.finish(isPrivate: isPrivateSession, isParty: false) else { return }
         Task {
             await RustCoreBridge.shared.recordPlayAsync(
-                trackId: previous.id,
+                trackId: play.track.id,
                 source: "ytmusic",
-                title: previous.title,
-                artist: previous.artistDisplay,
-                album: previous.album?.name,
-                listenedMs: listenedMs,
-                completed: completed,
+                title: play.track.title,
+                artist: play.track.artistDisplay,
+                album: play.track.album?.name,
+                listenedMs: play.listenedMs,
+                completed: play.completed,
                 privateSession: false
             )
         }
     }
 
     private func beginTrackedPlay(_ track: Track) {
-        playTrackingTrack = track
-        playTrackingDuration = track.durationSeconds ?? 0
-        playTrackingAccumulatedMs = 0
-        playTrackingLastTick = engine.isPlaying ? Date() : nil
-        playTrackingWasPrivate = isPrivateSession
+        playTracker.begin(track, isPlaying: engine.isPlaying, isPrivate: isPrivateSession, isParty: false)
     }
 
     /// Repeat-one replays count as separate plays without reloading lyrics or notifying again.
@@ -1428,25 +1404,8 @@ final class AppState {
         Self.surfaces?.songChanged(appState: self)
         pushRemoteState(includeQueueAndLyrics: false)
 
-        if let track, playTrackingTrack?.id == track.id {
-            if duration > 0 {
-                playTrackingDuration = duration
-            }
-            if isPrivateSession {
-                playTrackingWasPrivate = true
-            }
-            let now = Date()
-            if isPlaying {
-                if let last = playTrackingLastTick {
-                    playTrackingAccumulatedMs += min(5_000, max(0, now.timeIntervalSince(last) * 1000.0))
-                }
-                playTrackingLastTick = now
-            } else {
-                if let last = playTrackingLastTick {
-                    playTrackingAccumulatedMs += min(5_000, max(0, now.timeIntervalSince(last) * 1000.0))
-                }
-                playTrackingLastTick = nil
-            }
+        if let track, playTracker.track?.id == track.id {
+            playTracker.update(duration: duration, isPlaying: isPlaying, isPrivate: isPrivateSession, isParty: false)
         }
 
         let privateMode = isPrivateSession
