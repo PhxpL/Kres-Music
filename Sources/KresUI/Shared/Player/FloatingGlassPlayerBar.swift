@@ -33,6 +33,12 @@ struct FloatingGlassPlayerBar: View {
     static let topMargin: CGFloat = 8
 
     /// The height pages leave free above them for the full bar.
+    /// The small player below the page ends this far from the edge of the screen itself. A full bar stays
+    /// above the home indicator, but the small one is in the corner, beside it.
+    static func pillBottom(safeAreaBottom: CGFloat) -> CGFloat {
+        safeAreaBottom > 0 ? 10 - safeAreaBottom : topMargin
+    }
+
     static func room(barHeight: CGFloat) -> CGFloat { barHeight + topMargin + 10 }
 
     /// Between the pill and the sidebar's own buttons.
@@ -91,7 +97,7 @@ struct FloatingGlassPlayerBar: View {
                         ? Self.pillTrailing(pageWidth: area.size.width, margin: sideMargin, panelWidth: panelWidth)
                         : sideMargin,
                     leading: sideMargin,
-                    bottom: Self.topMargin
+                    bottom: isSmall ? Self.pillBottom(safeAreaBottom: area.safeAreaInsets.bottom) : Self.topMargin
                 ))
                 .animation(Self.shapeChange(reduceMotion: reduceMotion), value: isSmall)
         }
