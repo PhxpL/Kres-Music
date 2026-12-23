@@ -17,7 +17,7 @@ struct LyricShareSheet: View {
     @State private var snippet: LyricSnippet
     @State private var format = CardFormat.story
     @State private var background = CardBackground.cover
-    @State private var cover: NSImage?
+    @State private var cover: PlatformImage?
     @State private var backdrop: CGImage?
     @State private var clipProgress: Double?
     @State private var clipTask: Task<Void, Never>?

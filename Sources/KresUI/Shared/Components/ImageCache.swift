@@ -1,23 +1,22 @@
-import AppKit
-import RushCore
 import Foundation
+import RushCore
 import ImageIO
 
 private final class MemoryImageStore: @unchecked Sendable {
-    private let cache: NSCache<NSString, NSImage>
+    private let cache: NSCache<NSString, PlatformImage>
 
     init(countLimit: Int, totalCostLimit: Int) {
-        let cache = NSCache<NSString, NSImage>()
+        let cache = NSCache<NSString, PlatformImage>()
         cache.countLimit = countLimit
         cache.totalCostLimit = totalCostLimit
         self.cache = cache
     }
 
-    func image(forKey key: String) -> NSImage? {
+    func image(forKey key: String) -> PlatformImage? {
         cache.object(forKey: key as NSString)
     }
 
-    func insert(_ image: NSImage, forKey key: String, cost: Int) {
+    func insert(_ image: PlatformImage, forKey key: String, cost: Int) {
         cache.setObject(image, forKey: key as NSString, cost: max(1, cost))
     }
 
@@ -37,7 +36,7 @@ actor ImageCache {
     private let urlCache: URLCache
     private let session: ProxiedSession
     private var inFlightData: [URL: Task<Data?, Never>] = [:]
-    private var inFlightImages: [String: Task<NSImage?, Never>] = [:]
+    private var inFlightImages: [String: Task<PlatformImage?, Never>] = [:]
 
     init() {
         let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
@@ -78,7 +77,7 @@ actor ImageCache {
     private nonisolated static let allBuckets = [1200, 768, 512, 256, 128]
 
     /// Synchronous thread-safe memory-cache lookup for zero-flicker SwiftUI rendering.
-    nonisolated func cachedImage(for url: URL?, maxPixelSize: Int, allowAnyBucketFallback: Bool = false) -> NSImage? {
+    nonisolated func cachedImage(for url: URL?, maxPixelSize: Int, allowAnyBucketFallback: Bool = false) -> PlatformImage? {
         guard let url else { return nil }
         let exactKey = Self.cacheKey(url: url, maxPixelSize: maxPixelSize)
         if let exact = memoryStore.image(forKey: exactKey) {
@@ -94,7 +93,7 @@ actor ImageCache {
         return nil
     }
 
-    func image(for url: URL?, maxPixelSize: Int = 512) async -> NSImage? {
+    func image(for url: URL?, maxPixelSize: Int = 512) async -> PlatformImage? {
         guard let url else { return nil }
         let key = Self.cacheKey(url: url, maxPixelSize: maxPixelSize)
         if let hit = memoryStore.image(forKey: key) {
@@ -104,7 +103,7 @@ actor ImageCache {
             return await existingTask.value
         }
 
-        let task = Task<NSImage?, Never> {
+        let task = Task<PlatformImage?, Never> {
             // Only a large cover is worth asking for a bigger file than the list gave.
             let candidates = maxPixelSize > 512 ? ArtworkURLHelper.largeCandidates(for: url) : [url]
             var found: Data?
@@ -208,7 +207,7 @@ actor ImageCache {
     }
 
     @concurrent
-    private nonisolated static func downsample(data: Data, maxPixelSize: Int) async -> (NSImage, Int)? {
+    private nonisolated static func downsample(data: Data, maxPixelSize: Int) async -> (PlatformImage, Int)? {
         let sourceOptions: [CFString: Any] = [
             kCGImageSourceShouldCache: false
         ]
@@ -224,8 +223,7 @@ actor ImageCache {
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
             return nil
         }
-        let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         let byteCost = cgImage.bytesPerRow * cgImage.height
-        return (nsImage, byteCost)
+        return (PlatformImage.from(cgImage), byteCost)
     }
 }

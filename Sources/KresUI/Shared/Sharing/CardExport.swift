@@ -13,12 +13,11 @@ enum CardExport {
     }
 
     static func png(_ image: CGImage) -> Data? {
-        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        ImageFile.png(image)
     }
 
     static func copy(_ image: CGImage) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects([NSImage(cgImage: image, size: .zero)])
+        Clipboard.copy(image)
     }
 
     /// Asks where to save. Nil when the person cancels.

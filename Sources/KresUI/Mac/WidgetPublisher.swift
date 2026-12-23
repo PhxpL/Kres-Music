@@ -54,8 +54,8 @@ final class WidgetPublisher {
 
     private static func cover(of track: Track) async -> Data? {
         guard let image = await ImageCache.shared.image(for: track.mediumArtworkURL ?? track.highResArtworkURL, maxPixelSize: 512),
-              let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        return NSBitmapImageRep(cgImage: pixels).representation(using: .jpeg, properties: [.compressionFactor: 0.85])
+              let pixels = image.pixels else { return nil }
+        return ImageFile.jpeg(pixels, quality: 0.85)
     }
 }
 

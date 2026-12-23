@@ -8,7 +8,7 @@ struct ReplayCard: View {
     let title: String
     let summary: FfiReplaySummary
     let backdrop: Image
-    let cover: NSImage?
+    let cover: PlatformImage?
 
     var body: some View {
         ZStack {
@@ -19,7 +19,7 @@ struct ReplayCard: View {
             VStack(alignment: .leading, spacing: 44) {
                 HStack(alignment: .center, spacing: 34) {
                     if let cover {
-                        Image(nsImage: cover)
+                        Image(platformImage: cover)
                             .resizable()
                             .scaledToFill()
                             .frame(width: 210, height: 210)
@@ -89,7 +89,7 @@ struct ReplayShareSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var background = CardBackground.cover
-    @State private var cover: NSImage?
+    @State private var cover: PlatformImage?
     @State private var coverPalette: ArtworkPalette?
     @State private var backdrop: CGImage?
 
@@ -146,10 +146,10 @@ struct ReplayShareSheet: View {
     }
 
     /// The thumbnail is 4:3, with bars above and below a 16:9 picture that has the cover in the middle.
-    private static func middleSquare(_ image: NSImage) -> NSImage? {
-        guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+    private static func middleSquare(_ image: PlatformImage) -> PlatformImage? {
+        guard let source = image.pixels else { return nil }
         let side = CGFloat(source.width) * 9 / 16
         let rect = CGRect(x: (CGFloat(source.width) - side) / 2, y: (CGFloat(source.height) - side) / 2, width: side, height: side)
-        return source.cropping(to: rect).map { NSImage(cgImage: $0, size: .zero) }
+        return source.cropping(to: rect).map(PlatformImage.from)
     }
 }

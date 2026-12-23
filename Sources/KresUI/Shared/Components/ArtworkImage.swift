@@ -7,7 +7,7 @@ struct ArtworkImage: View {
 
     @Environment(\.displayScale) private var displayScale
     @State private var measuredPointSide: CGFloat?
-    @State private var loadedImage: NSImage?
+    @State private var loadedImage: PlatformImage?
     @State private var loadedKey: LoadKey?
 
     private struct LoadKey: Equatable {
@@ -47,7 +47,7 @@ struct ArtworkImage: View {
                 // Overlay keeps the proposed size, so wide (16:9) thumbnails crop instead of spilling out.
                 Color.clear
                     .overlay {
-                        Image(nsImage: activeImage)
+                        Image(platformImage: activeImage)
                             .resizable().scaledToFill()
                     }
                     .id(loadedKey?.url ?? url)

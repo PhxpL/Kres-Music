@@ -207,7 +207,7 @@ struct YouTubeLoginSheet: View {
                         .foregroundStyle(hasSigningCookie ? .green : .orange)
                     }
                     Button("Paste") {
-                        if let clip = NSPasteboard.general.string(forType: .string) {
+                        if let clip = Clipboard.text {
                             pastedCookie = clip
                             errorMessage = nil
                         }

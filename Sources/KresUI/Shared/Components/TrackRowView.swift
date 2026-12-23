@@ -1,4 +1,3 @@
-import AppKit
 import RushCore
 import SwiftUI
 
@@ -432,8 +431,7 @@ struct TrackContextMenu: View {
             appState.openTrackInfo(track)
         }
         Button("Copy Title", systemImage: "doc.on.doc") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString("\(track.title) — \(track.artistDisplay)", forType: .string)
+            Clipboard.copy("\(track.title) — \(track.artistDisplay)")
             RushHaptics.alignment()
         }
     }

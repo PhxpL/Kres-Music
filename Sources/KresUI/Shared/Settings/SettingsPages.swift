@@ -193,6 +193,7 @@ private struct CookieSignIn: View {
 
 struct GeneralSettings: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.openURL) private var openURL
     @State private var language = AppLanguage.chosen
     @State private var isChecking = false
     @State private var updateMessage: LocalizedStringKey?
@@ -255,7 +256,7 @@ struct GeneralSettings: View {
             do {
                 if let release = try await appState.checkForUpdatesNow() {
                     updateMessage = "KresMusic \(release.version) is available"
-                    NSWorkspace.shared.open(release.page)
+                    openURL(release.page)
                 } else {
                     updateMessage = "You have the latest version"
                 }
@@ -510,7 +511,7 @@ struct RemoteSettings: View {
             } else {
                 SettingsGroup {
                     SettingsRow("Open the Remote on This Mac", subtitle: "\(state.remoteAddress)") {
-                        Button("Copy Link") { copy(state.remoteAddress) }
+                        Button("Copy Link") { Clipboard.copy(state.remoteAddress) }
                     }
                 }
             }
@@ -566,17 +567,12 @@ struct RemoteSettings: View {
             }
         }
     }
-
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
 }
 
 /// Keeps the picture and shares one CIContext, so typing in Settings never redraws the code.
 private struct RemoteQRCodeView: View {
     let text: String
-    @State private var image: NSImage?
+    @State private var image: PlatformImage?
 
     private static let context = CIContext()
 
@@ -585,7 +581,7 @@ private struct RemoteQRCodeView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white)
             if let image {
-                Image(nsImage: image)
+                Image(platformImage: image)
                     .interpolation(.none)
                     .resizable()
                     .padding(8)
@@ -596,14 +592,14 @@ private struct RemoteQRCodeView: View {
         .task(id: text) { image = Self.code(for: text) }
     }
 
-    private static func code(for text: String) -> NSImage? {
+    private static func code(for text: String) -> PlatformImage? {
         guard !text.isEmpty else { return nil }
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 6, y: 6)),
               let pixels = context.createCGImage(output, from: output.extent) else { return nil }
-        return NSImage(cgImage: pixels, size: NSSize(width: 112, height: 112))
+        return PlatformImage.from(pixels)
     }
 }
 

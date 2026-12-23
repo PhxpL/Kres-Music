@@ -1,4 +1,3 @@
-import AppKit
 import CoreGraphics
 import SwiftUI
 
@@ -14,9 +13,8 @@ public struct ArtworkPalette: Sendable, Equatable {
 
     /// White or black, whichever is easier to read on the accent. Some covers give a pale yellow.
     public var onAccent: Color {
-        guard let rgb = NSColor(accent).usingColorSpace(.sRGB) else { return .white }
-        func linear(_ value: CGFloat) -> CGFloat { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
-        let luminance = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        let rgb = accent.resolve(in: EnvironmentValues())
+        let luminance = 0.2126 * rgb.linearRed + 0.7152 * rgb.linearGreen + 0.0722 * rgb.linearBlue
         return 1.05 / (luminance + 0.05) >= 2.6 ? .white : .black.opacity(0.86)
     }
 
@@ -52,7 +50,7 @@ public actor ArtworkColorExtractor {
         if let cached = cache[url] { return cached }
 
         guard let image = await ImageCache.shared.image(for: url, maxPixelSize: 128),
-              let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+              let cgImage = image.pixels else {
             return .default
         }
 

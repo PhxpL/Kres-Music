@@ -1,4 +1,3 @@
-import AppKit
 import RushCore
 import SwiftUI
 
@@ -72,8 +71,7 @@ struct TrackInfoSheet: View {
 
             HStack(spacing: 10) {
                 Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("\(track.title) — \(track.artistDisplay)", forType: .string)
+                    Clipboard.copy("\(track.title) — \(track.artistDisplay)")
                     RushHaptics.alignment()
                 } label: {
                     Label("Copy Title", systemImage: "doc.on.doc")

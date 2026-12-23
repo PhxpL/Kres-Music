@@ -1,44 +1,6 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Native Force Touch Haptics
-
-enum RushHaptics {
-    @MainActor
-    static func alignment() {
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-    }
-
-    @MainActor
-    static func levelChange() {
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-    }
-
-    @MainActor
-    static func generic() {
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-    }
-
-    /// Fires an `.alignment` haptic tick when `value` crosses or lands on any detent in `detents`.
-    @MainActor
-    static func fireIfCrossedDetent(
-        from oldValue: Double,
-        to newValue: Double,
-        detents: [Double],
-        tolerance: Double = 0.015
-    ) {
-        for detent in detents {
-            let wasNear = abs(oldValue - detent) <= tolerance
-            let isNear = abs(newValue - detent) <= tolerance
-            let crossed = (oldValue < detent && newValue > detent) || (oldValue > detent && newValue < detent)
-            if (isNear && !wasNear) || crossed {
-                alignment()
-                return
-            }
-        }
-    }
-}
-
 // MARK: - Rubber-Band Physics (Apple Fluid Interface formula)
 
 enum RushGesturePhysics {

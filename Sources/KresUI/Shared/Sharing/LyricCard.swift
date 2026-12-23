@@ -32,7 +32,7 @@ enum CardBackground: String, CaseIterable, Identifiable {
 /// Sits behind cards and clips. Drawn once per card: blurring a cover is far too slow per frame.
 struct CardBackdrop: View {
     let style: CardBackground
-    let cover: NSImage?
+    let cover: PlatformImage?
     let palette: ArtworkPalette
     let size: CGSize
 
@@ -42,7 +42,7 @@ struct CardBackdrop: View {
             switch style {
             case .cover:
                 if let cover {
-                    Image(nsImage: cover)
+                    Image(platformImage: cover)
                         .resizable()
                         .scaledToFill()
                         .frame(width: size.width * 1.2, height: size.height * 1.2)
@@ -76,7 +76,7 @@ struct CardBackdrop: View {
 struct LyricCard: View {
     let track: Track
     let lines: [LyricLine]
-    let cover: NSImage?
+    let cover: PlatformImage?
     let backdrop: Image
     let size: CGSize
     let fontSize: CGFloat
@@ -113,7 +113,7 @@ struct LyricCard: View {
     private var header: some View {
         HStack(spacing: 28) {
             if let cover {
-                Image(nsImage: cover)
+                Image(platformImage: cover)
                     .resizable()
                     .scaledToFill()
                     .frame(width: 132, height: 132)
@@ -165,7 +165,7 @@ struct LyricCard: View {
         let height = size.height - 2 * margin - 132 - 44 - 80 - (isTall ? 380 : 0)
         let sizes: [CGFloat] = [112, 100, 90, 80, 72, 64, 56, 50, 44, 38, 32]
         return sizes.first { fontSize in
-            let font = NSFont.systemFont(ofSize: fontSize, weight: .bold)
+            let font = PlatformFont.systemFont(ofSize: fontSize, weight: .bold)
             let text = lines.reduce(CGFloat(0)) { total, line in
                 total + (line.text as NSString).boundingRect(
                     // Word-timed lines are spaced a little wider than plain text.
@@ -183,7 +183,7 @@ struct KresMark: View {
 
     var body: some View {
         HStack(spacing: height * 0.32) {
-            Image(nsImage: NSApplication.shared.applicationIconImage)
+            Image(platformImage: .appIcon)
                 .resizable()
                 .frame(width: height, height: height)
             Text(verbatim: "KresMusic")
