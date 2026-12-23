@@ -9,3 +9,4 @@
 - Mac test copy: only with CFFIXED_USER_HOME set. Never open the real app.
 - First job of Phase 4, before design fixes: repair the two regressions of a1e0edd (BUG-001, BUG-002)
 - User's order, 2026-12-24: do not sign in. All three rounds run signed out; signed-in states are reported as not tested
+- User's order, 2026-12-24: keep going until all three rounds are done, no pauses between parts
