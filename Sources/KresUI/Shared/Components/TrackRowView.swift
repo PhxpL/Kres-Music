@@ -31,6 +31,12 @@ struct TrackRowView: View {
     private var isNarrow: Bool { SystemDevice.isTouch && sizeClass == .compact }
 
     /// Beside a cover the number only counts the rows. Without one it is the song's place on the album.
+    /// In a narrow row the name is too close to where a finger taps to play, so it is plain text there.
+    /// "Go to Artist" stays in the row's menu.
+    static func opensArtist(_ artist: ArtistRef?, isNarrow: Bool) -> Bool {
+        !isNarrow && !(artist?.id ?? "").isEmpty
+    }
+
     private var showsNumber: Bool { !(isNarrow && showArtwork) }
 
     var body: some View {
@@ -105,7 +111,7 @@ struct TrackRowView: View {
                         }
 
                         HStack(spacing: 4) {
-                            if let primaryArtist = track.artists.first, let artistId = primaryArtist.id, !artistId.isEmpty {
+                            if Self.opensArtist(track.artists.first, isNarrow: isNarrow), let artistId = track.artists.first?.id {
                                 Button {
                                     appState.openArtist(id: artistId, name: track.artistDisplay)
                                 } label: {

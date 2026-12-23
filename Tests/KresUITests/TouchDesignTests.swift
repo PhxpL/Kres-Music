@@ -1,5 +1,6 @@
 import SwiftUI
 import Testing
+import RushCore
 @testable import KresUI
 
 struct TouchDesignTests {
@@ -45,5 +46,14 @@ struct TouchDesignTests {
         #expect(TouchDesign.coverSide(isTouch: false, isWide: true) == 160)
         #expect(TouchDesign.coverSide(isTouch: true, isWide: false) == 160)
         #expect(TouchDesign.coverSide(isTouch: true, isWide: true) == 200)
+    }
+
+    @Test("In a narrow song row the artist name is not a button of its own")
+    func narrowRowArtist() {
+        let artist = ArtistRef(id: "UCx", name: "Singer")
+        #expect(TrackRowView.opensArtist(artist, isNarrow: false))
+        #expect(!TrackRowView.opensArtist(artist, isNarrow: true))
+        #expect(!TrackRowView.opensArtist(ArtistRef(name: "No page"), isNarrow: false))
+        #expect(!TrackRowView.opensArtist(nil, isNarrow: false))
     }
 }
