@@ -536,7 +536,7 @@
   function startGuest(code) {
     const keyName = 'kresmusic_party_key';
     const refusals = {
-      wrongCode: 'This code no longer works. Scan the one on the Mac again.',
+      wrongCode: "This code no longer works. Scan the host's code again.",
       partyFull: 'The party is full',
       nameNeeded: 'Enter your name first',
       tooManyWaiting: 'You have 10 songs waiting. Add more once one has played.',
@@ -618,7 +618,7 @@
           $('joinHint').textContent = tr(refusals[answer.error] || refusals.wrongCode);
         }
       } catch {
-        $('joinHint').textContent = tr('The Mac does not answer. Check that you are on its Wi-Fi.');
+        $('joinHint').textContent = tr('The host does not answer. Check that you are on the same Wi-Fi.');
       }
       $('joinButton').disabled = false;
     };

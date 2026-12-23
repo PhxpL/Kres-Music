@@ -10,6 +10,14 @@ enum AppWindow {
     static func show() { closeSettings?() }
 }
 
+/// The party screen, a sheet over whatever is on the phone.
+@MainActor
+enum PartyWindow {
+    fileprivate static var open: (() -> Void)?
+
+    static func show() { open?() }
+}
+
 /// A phone shares files instead of asking where they go.
 @MainActor
 enum FilePanel {
@@ -68,8 +76,43 @@ extension View {
         self
     }
 
+    /// Guests cannot scan a code on a screen that has gone dark.
+    func staysAwakeWhileShown() -> some View {
+        onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    func partyAccess() -> some View {
+        modifier(PartySheetAccess())
+    }
+
     func arrowKeyMoves(_ move: @escaping (Int) -> Void) -> some View {
         self
+    }
+}
+
+private struct PartySheetAccess: ViewModifier {
+    @Environment(AppState.self) private var appState
+    @Environment(\.scenePhase) private var phase
+    @State private var isShown = false
+    @State private var wasInBackground = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { PartyWindow.open = { isShown = true } }
+            .onChange(of: phase) {
+                if phase == .background { wasInBackground = true }
+                guard phase == .active, wasInBackground else { return }
+                wasInBackground = false
+                appState.reopenParty()
+            }
+            .sheet(isPresented: $isShown) {
+                PartyView()
+                    .presentationDragIndicator(.visible)
+                    .environment(appState)
+                    .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                    .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+            }
     }
 }
 

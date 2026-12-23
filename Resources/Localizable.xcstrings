@@ -13229,6 +13229,142 @@
         }
       }
     },
+    "Connect to Wi-Fi first": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتصل بشبكة Wi-Fi أولًا"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nejdřív se připojte k Wi-Fi"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde dich zuerst mit dem WLAN"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conéctate primero a una red Wi-Fi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez-vous d’abord au Wi-Fi"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पहले Wi-Fi से कनेक्ट करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sambungkan ke Wi-Fi dulu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima connettiti al Wi-Fi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先にWi-Fiに接続してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 Wi-Fi에 연결하세요"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sambung ke Wi-Fi dahulu"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maak eerst verbinding met wifi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najpierw połącz się z Wi-Fi"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte-se ao Wi-Fi primeiro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала подключитесь к Wi-Fi"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anslut till wifi först"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เชื่อมต่อ Wi-Fi ก่อน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önce Wi-Fi'ye bağlanın"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спершу під’єднайтеся до Wi-Fi"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hãy kết nối Wi-Fi trước"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先连接 Wi-Fi"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先連接 Wi-Fi"
+          }
+        }
+      }
+    },
     "Connected": {
       "localizations": {
         "ar": {
@@ -59079,142 +59215,6 @@
         }
       }
     },
-    "The Mac does not answer. Check that you are on its Wi-Fi.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "الـ Mac لا يستجيب. تأكد من أنك على شبكة Wi-Fi نفسها."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac neodpovídá. Zkontrolujte, že jste na jeho Wi-Fi."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Mac antwortet nicht. Prüfe, ob du in seinem WLAN bist."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El Mac no responde. Comprueba que estás en su red Wi-Fi."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le Mac ne répond pas. Vérifiez que vous êtes sur son Wi-Fi."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac जवाब नहीं दे रहा। देखें कि आप उसी के Wi-Fi पर हैं।"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac tidak merespons. Pastikan Anda berada di Wi-Fi yang sama."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il Mac non risponde. Controlla di essere sulla sua rete Wi-Fi."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Macが応答しません。同じWi-Fiに接続しているか確認してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac이 응답하지 않습니다. 같은 Wi-Fi에 있는지 확인하세요."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac tidak menjawab. Pastikan anda berada pada Wi-Fi yang sama."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "De Mac reageert niet. Controleer of je op hetzelfde wifi-netwerk zit."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac nie odpowiada. Sprawdź, czy jesteś w jego sieci Wi-Fi."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Mac não responde. Verifique se você está no mesmo Wi-Fi."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac не отвечает. Проверьте, что вы в его сети Wi-Fi."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac-datorn svarar inte. Kontrollera att du är på samma wifi."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac ไม่ตอบสนอง ตรวจสอบว่าคุณใช้ Wi-Fi เดียวกัน"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac yanıt vermiyor. Aynı Wi-Fi ağında olduğunuzdan emin olun."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac не відповідає. Перевірте, чи ви в його мережі Wi-Fi."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Máy Mac không phản hồi. Hãy kiểm tra xem bạn có dùng cùng Wi-Fi không."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac 没有响应。请检查你是否连接了同一个 Wi-Fi。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mac 沒有回應。請檢查你是否連接同一個 Wi-Fi。"
-          }
-        }
-      }
-    },
     "The clip could not be saved: %@": {
       "localizations": {
         "ar": {
@@ -59619,6 +59619,142 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法清除記錄"
+          }
+        }
+      }
+    },
+    "The host does not answer. Check that you are on the same Wi-Fi.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المضيف لا يستجيب. تأكد من أنك على شبكة Wi-Fi نفسها."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hostitel neodpovídá. Zkontrolujte, že jste na stejné Wi-Fi."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Gastgeber antwortet nicht. Prüfe, ob du im selben WLAN bist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El anfitrión no responde. Comprueba que estás en la misma red Wi-Fi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’hôte ne répond pas. Vérifiez que vous êtes sur le même Wi-Fi."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "मेज़बान जवाब नहीं दे रहा। देखें कि आप उसी Wi-Fi पर हैं।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuan rumah tidak merespons. Pastikan Anda berada di Wi-Fi yang sama."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'host non risponde. Controlla di essere sulla stessa rete Wi-Fi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホストが応答しません。同じWi-Fiに接続しているか確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "호스트가 응답하지 않습니다. 같은 Wi-Fi에 있는지 확인하세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hos tidak menjawab. Pastikan anda berada pada Wi-Fi yang sama."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De gastheer reageert niet. Controleer of je op hetzelfde wifi-netwerk zit."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gospodarz nie odpowiada. Sprawdź, czy jesteś w tej samej sieci Wi-Fi."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O anfitrião não responde. Verifique se você está no mesmo Wi-Fi."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хозяин не отвечает. Проверьте, что вы в той же сети Wi-Fi."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Värden svarar inte. Kontrollera att du är på samma wifi."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เครื่องของเจ้าของปาร์ตี้ไม่ตอบสนอง ตรวจสอบว่าคุณใช้ Wi-Fi เดียวกัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ev sahibi yanıt vermiyor. Aynı Wi-Fi ağında olduğunuzdan emin olun."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Господар не відповідає. Перевірте, чи ви в тій самій мережі Wi-Fi."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chủ tiệc không phản hồi. Hãy kiểm tra xem bạn có dùng cùng Wi-Fi không."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主人没有响应。请检查你是否连接了同一个 Wi-Fi。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主人沒有回應。請檢查你是否連接同一個 Wi-Fi。"
           }
         }
       }
@@ -60575,138 +60711,138 @@
         }
       }
     },
-    "This code no longer works. Scan the one on the Mac again.": {
+    "This code no longer works. Scan the host's code again.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "لم يعد هذا الرمز صالحًا. امسح الرمز الظاهر على الـ Mac مرة أخرى."
+            "value": "لم يعد هذا الرمز صالحًا. امسح رمز المضيف مرة أخرى."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tento kód už neplatí. Naskenujte znovu kód na Macu."
+            "value": "Tento kód už neplatí. Naskenujte znovu kód hostitele."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Code gilt nicht mehr. Scanne den Code auf dem Mac noch einmal."
+            "value": "Dieser Code gilt nicht mehr. Scanne den Code des Gastgebers noch einmal."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este código ya no funciona. Vuelve a escanear el del Mac."
+            "value": "Este código ya no funciona. Vuelve a escanear el del anfitrión."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce code ne fonctionne plus. Scannez à nouveau celui du Mac."
+            "value": "Ce code ne fonctionne plus. Scannez à nouveau celui de l’hôte."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "यह कोड अब काम नहीं करता। Mac पर दिख रहा कोड फिर से स्कैन करें।"
+            "value": "यह कोड अब काम नहीं करता। मेज़बान का कोड फिर से स्कैन करें।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kode ini sudah tidak berlaku. Pindai lagi kode di Mac."
+            "value": "Kode ini sudah tidak berlaku. Pindai lagi kode tuan rumah."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo codice non funziona più. Scansiona di nuovo quello sul Mac."
+            "value": "Questo codice non funziona più. Scansiona di nuovo quello dell'host."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このコードはもう使えません。Macのコードをもう一度読み取ってください。"
+            "value": "このコードはもう使えません。ホストのコードをもう一度読み取ってください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 코드는 더 이상 사용할 수 없습니다. Mac의 코드를 다시 스캔하세요."
+            "value": "이 코드는 더 이상 사용할 수 없습니다. 호스트의 코드를 다시 스캔하세요."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kod ini tidak lagi berfungsi. Imbas semula kod pada Mac."
+            "value": "Kod ini tidak lagi berfungsi. Imbas semula kod hos."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deze code werkt niet meer. Scan de code op de Mac opnieuw."
+            "value": "Deze code werkt niet meer. Scan de code van de gastheer opnieuw."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ten kod już nie działa. Zeskanuj ponownie kod na Macu."
+            "value": "Ten kod już nie działa. Zeskanuj ponownie kod gospodarza."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este código não funciona mais. Escaneie de novo o código no Mac."
+            "value": "Este código não funciona mais. Escaneie de novo o código do anfitrião."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот код больше не действует. Отсканируйте код на Mac ещё раз."
+            "value": "Этот код больше не действует. Отсканируйте код хозяина ещё раз."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Den här koden fungerar inte längre. Skanna koden på Mac-datorn igen."
+            "value": "Den här koden fungerar inte längre. Skanna värdens kod igen."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "รหัสนี้ใช้ไม่ได้แล้ว สแกนรหัสบน Mac อีกครั้ง"
+            "value": "รหัสนี้ใช้ไม่ได้แล้ว สแกนรหัสของเจ้าของปาร์ตี้อีกครั้ง"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu kod artık çalışmıyor. Mac'teki kodu yeniden tarayın."
+            "value": "Bu kod artık çalışmıyor. Ev sahibinin kodunu yeniden tarayın."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цей код більше не діє. Відскануйте код на Mac ще раз."
+            "value": "Цей код більше не діє. Відскануйте код господаря ще раз."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mã này không còn dùng được. Hãy quét lại mã trên máy Mac."
+            "value": "Mã này không còn dùng được. Hãy quét lại mã của chủ tiệc."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此二维码已失效。请重新扫描 Mac 上的二维码。"
+            "value": "此二维码已失效。请重新扫描主人的二维码。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此條碼已失效。請重新掃描 Mac 上的條碼。"
+            "value": "此條碼已失效。請重新掃描主人的條碼。"
           }
         }
       }

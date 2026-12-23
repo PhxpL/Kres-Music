@@ -14,6 +14,7 @@ public struct MobileApp: App {
         WindowGroup {
             RootSplitView()
                 .appSettingsAccess()
+                .partyAccess()
                 .environment(appState)
                 .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                 .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)

@@ -91,6 +91,11 @@ extension View {
         frame(minWidth: minWidth, minHeight: minHeight)
     }
 
+    /// A Mac's display follows its own settings.
+    func staysAwakeWhileShown() -> some View {
+        self
+    }
+
     /// Makes the window full screen while this view is shown.
     func fillsScreenWhileShown() -> some View {
         modifier(FullScreenWhileShown())

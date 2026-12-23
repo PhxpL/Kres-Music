@@ -209,7 +209,7 @@ Buttons get a touch area of at least 44 points (48 on Android), even where the d
 | Play to other speakers | AirPlay | AirPlay | The system's own output picker |
 | Desktop lyrics, mini player window, menu bar, global shortcuts, Discord | Yes | No | No |
 | Phone remote | Yes | No | No |
-| Party Mode | Next update | Later | Later |
+| Party Mode | Yes | Yes | Later |
 | Downloads page | Yes | No | No |
 | Local Library page | Yes | No | No |
 

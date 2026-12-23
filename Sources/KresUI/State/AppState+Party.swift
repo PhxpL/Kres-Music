@@ -19,7 +19,7 @@ extension AppState {
     }
 
     func startParty() async {
-        guard AppFeature.phoneRemote.isAvailable(), !isPartyActive else { return }
+        guard AppFeature.party.isAvailable(), !isPartyActive else { return }
         // Guest songs would wait forever behind a song that repeats.
         if engine.repeatMode == .one { engine.repeatMode = .off }
         party = PartyQueue()
@@ -51,6 +51,12 @@ extension AppState {
         partyCode = nil
         engine.heldTrackIds = []
         syncRemoteServer()
+    }
+
+    /// iOS closes the connections of an app it puts to sleep. Guests' pages come back by themselves.
+    func reopenParty() {
+        guard isPartyActive else { return }
+        Task { await RemoteControlServer.shared.reopen() }
     }
 
     /// Also takes out the guest's waiting songs, and replaces the code so the old one is no way back.

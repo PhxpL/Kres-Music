@@ -10,9 +10,9 @@ struct AppFeatureTests {
         #expect(AppFeature.allCases.allSatisfy { $0.isAvailable(on: .mac) })
     }
 
-    @Test("A phone has none of the features that need a computer")
+    @Test("A phone can host a party, and has none of the features that need a computer")
     func aPhoneHasNoneOfTheComputerFeatures() {
-        #expect(!AppFeature.allCases.contains { $0.isAvailable(on: .mobile) })
+        #expect(AppFeature.allCases.filter { $0.isAvailable(on: .mobile) } == [.party])
     }
 
     @Test("A phone leaves out settings that would do nothing")

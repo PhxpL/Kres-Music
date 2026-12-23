@@ -139,6 +139,9 @@ public actor RemoteControlServer {
     private let queue = DispatchQueue(label: "com.kresmusic.remote-server", qos: .userInitiated)
     private let jsonEncoder = JSONEncoder()
     private var listener: NWListener?
+    /// Still giving its port back. A new listener cannot have the port before that.
+    private var closing: NWListener?
+    private var startsWhenClosed = false
     private var config = RemoteControlConfig(isEnabled: false, allowLAN: false, port: 26369)
     private var pairing = RemotePairing(pin: RemoteControlServer.generateToken())
     var guesses = GuessLimiter()
@@ -317,6 +320,10 @@ public actor RemoteControlServer {
     // MARK: - Listener Lifecycle
 
     private func start() {
+        guard closing == nil else {
+            startsWhenClosed = true
+            return
+        }
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         if !config.opensLAN {
@@ -343,8 +350,30 @@ public actor RemoteControlServer {
         }
     }
 
+    /// Starts listening again with the same settings, guests and keys.
+    public func reopen() {
+        guard config.listens else { return }
+        stop()
+        start()
+    }
+
+    private func closed(_ old: NWListener) {
+        guard closing === old else { return }
+        closing = nil
+        guard startsWhenClosed else { return }
+        startsWhenClosed = false
+        start()
+    }
+
     public func stop() {
-        listener?.cancel()
+        startsWhenClosed = false
+        if let old = listener {
+            closing = old
+            old.stateUpdateHandler = { [weak self] state in
+                if case .cancelled = state { Task { await self?.closed(old) } }
+            }
+            old.cancel()
+        }
         listener = nil
         for (_, conn) in webSockets {
             conn.cancel()

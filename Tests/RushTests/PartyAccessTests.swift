@@ -94,7 +94,8 @@ struct PartyServerTests {
 
     private let server = RemoteControlServer()
     private let log = Log()
-    private let port = UInt16.random(in: 40_000...60_000)
+    /// Below the ports macOS hands out to other programs.
+    private let port = UInt16.random(in: 30_000...49_000)
     private let pin = "482913"
 
     private func configure(isEnabled: Bool = false, allowLAN: Bool = false, isParty: Bool) async {
@@ -243,6 +244,28 @@ struct PartyServerTests {
             else { _ = try await call("/api/party/me", "GET", ["X-KresMusic-Token": key]) }
         }
         #expect(try await call("/api/pair", "POST", ["X-KresMusic-Pair": pin]).status == 401)
+        await server.stop()
+    }
+
+    @Test("After the host's phone was asleep, guests come back with the same key")
+    func reopening() async throws {
+        await configure(isParty: true)
+        let code = await startParty()
+        let key = try #require(try await join(code, "Mia").json["key"] as? String)
+        await server.reopen()
+        #expect(try await call("/api/party/me", "GET", ["X-KresMusic-Token": key]).status == 200)
+
+        await configure(isParty: false)
+        await server.reopen()
+        await #expect(throws: (any Error).self) { try await call("/") }
+    }
+
+    @Test("A party opens the network when the remote was on for this computer only")
+    func widening() async throws {
+        await configure(isEnabled: true, isParty: false)
+        #expect(try await call("/").status == 200)
+        await configure(isEnabled: true, isParty: true)
+        #expect(try await call("/").status == 200)
         await server.stop()
     }
 

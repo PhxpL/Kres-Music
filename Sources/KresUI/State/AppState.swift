@@ -517,7 +517,7 @@ final class AppState {
     }
 
     func syncRemoteServer() {
-        guard AppFeature.phoneRemote.isAvailable() else { return }
+        guard AppFeature.phoneRemote.isAvailable() || AppFeature.party.isAvailable() else { return }
         let previous = remoteSyncTask
         remoteSyncTask = Task { [weak self] in
             // One at a time, so the newest settings are always the ones that stay.

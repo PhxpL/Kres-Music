@@ -15,13 +15,17 @@ enum AppPlatform {
     }
 }
 
-/// Features that only make sense on a computer. The one place that decides where they exist.
+/// Features that not every device has. The one place that decides where they exist.
 enum AppFeature: CaseIterable {
     case desktopLyrics, miniPlayer, menuBarControls, globalShortcuts, discord
     case phoneRemote, songNotifications, downloads, localLibrary, seeThroughWindow
+    case party
 
     func isAvailable(on platform: AppPlatform = .current) -> Bool {
-        platform == .mac
+        switch self {
+        case .party: true
+        default: platform == .mac
+        }
     }
 }
 

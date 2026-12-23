@@ -948,18 +948,18 @@ struct QueuePanelView: View {
     }
 }
 
-/// Opens the party window, where the host starts, watches and ends a party.
+/// Opens the party screen, where the host starts, watches and ends a party.
 private struct PartyButton: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
-        if AppFeature.phoneRemote.isAvailable() {
+        if AppFeature.party.isAvailable() {
             RustGlassInnerButton(
                 kind: appState.isPartyActive ? .filled : .subtle,
                 shape: .capsule,
                 help: appState.isPartyActive ? "Show Party" : "Start Party"
             ) {
-                AppState.surfaces?.showParty()
+                PartyWindow.show()
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "party.popper.fill")
