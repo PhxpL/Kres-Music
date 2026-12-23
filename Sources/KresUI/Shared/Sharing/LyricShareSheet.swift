@@ -64,7 +64,7 @@ struct LyricShareSheet: View {
             footer
         }
         .padding(20)
-        .frame(width: 720, height: 610)
+        .sheetSize(width: 720, height: 610)
         .buttonStyle(.rush)
         .background(RushTheme.elevatedSurface)
         .preferredColorScheme(.dark)

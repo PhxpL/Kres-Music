@@ -261,7 +261,7 @@ struct AudioLabsSheet: View {
                         .toggleStyle(.switch)
 
                         Picker("Spatial Sound", selection: $engine.dspSettings.spatialPreset) {
-                            ForEach(SpatialPreset.allCases) { preset in
+                            ForEach(SpatialPreset.choices(canOpenFiles: FilePanel.isAvailable)) { preset in
                                 Text(LocalizedStringKey(preset.rawValue)).tag(preset)
                             }
                         }
@@ -290,7 +290,7 @@ struct AudioLabsSheet: View {
             }
         }
         .background(RushTheme.baseBackground)
-        .frame(width: 600, height: 610)
+        .sheetSize(width: 600, height: 610)
         .onAppear {
             headroomDb = engine.dspSettings.computedHeadroomAttenuationDb()
         }

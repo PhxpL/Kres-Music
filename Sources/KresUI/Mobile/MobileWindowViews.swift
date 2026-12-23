@@ -54,6 +54,16 @@ extension View {
         modifier(SettingsSheetAccess())
     }
 
+    /// The Mac's size where it fits, as on an iPad. A phone is narrower, so there a sheet fills the width.
+    func sheetSize(width: CGFloat, height: CGFloat? = nil) -> some View {
+        frame(idealWidth: width, maxWidth: .infinity, idealHeight: height, maxHeight: .infinity)
+            .presentationSizing(.fitted)
+    }
+
+    func sheetSize(minWidth: CGFloat, minHeight: CGFloat) -> some View {
+        sheetSize(width: minWidth, height: minHeight)
+    }
+
     func fillsScreenWhileShown() -> some View {
         self
     }
@@ -80,7 +90,6 @@ private struct SettingsSheetAccess: ViewModifier {
                     .environment(appState)
                     .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                     .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
-                    .presentationSizing(.fitted)
             }
     }
 }

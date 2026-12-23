@@ -42,13 +42,7 @@ final class RustCoreBridge {
     private init() {
         // Nothing may leave the app until the saved proxy is known.
         AppNetwork.shared.holdUntilConfigured()
-        let appSupport = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)
-            .first ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let dbPath = appSupport
-            .appendingPathComponent("KresMusic", isDirectory: true)
-            .appendingPathComponent("kres.db")
-            .path
+        let dbPath = AppFolder.url.appendingPathComponent("kres.db").path
 
         openTask = Task.detached(priority: .userInitiated) { [weak self] in
             do {

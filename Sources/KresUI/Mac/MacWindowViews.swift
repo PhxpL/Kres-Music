@@ -81,6 +81,16 @@ extension View {
         modifier(SettingsWindowAccess())
     }
 
+    /// The size of a sheet or of the Settings window. Nil leaves that side to the content.
+    func sheetSize(width: CGFloat, height: CGFloat? = nil) -> some View {
+        frame(width: width, height: height)
+    }
+
+    /// The smallest size of a sheet that can grow with its content.
+    func sheetSize(minWidth: CGFloat, minHeight: CGFloat) -> some View {
+        frame(minWidth: minWidth, minHeight: minHeight)
+    }
+
     /// Makes the window full screen while this view is shown.
     func fillsScreenWhileShown() -> some View {
         modifier(FullScreenWhileShown())

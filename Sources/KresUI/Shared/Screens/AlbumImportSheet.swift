@@ -56,7 +56,7 @@ struct AlbumImportSheet: View {
             footer
         }
         .padding(20)
-        .frame(width: 520, height: 520)
+        .sheetSize(width: 520, height: 520)
         .buttonStyle(.rush)
         .background(RushTheme.elevatedSurface)
         .interactiveDismissDisabled(phase == .creating)

@@ -2,18 +2,23 @@ import RushCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-private enum PlayerBarLayoutTier: Equatable, Sendable {
+enum PlayerBarLayoutTier: Equatable, Sendable {
     case ultraCompact
     case compact
     case medium
     case wide
 
-    init(width: CGFloat) {
-        if width < 430 {
+    var isCompact: Bool { self == .compact || self == .ultraCompact }
+    var sideMargin: CGFloat { isCompact ? 12 : 20 }
+
+    /// From the width of the page and not of the bar. The bar's margins depend on the layout, so a layout
+    /// chosen from the bar's own width could change that width and flip back and forth without end.
+    init(pageWidth: CGFloat) {
+        if pageWidth < 454 {
             self = .ultraCompact
-        } else if width < 780 {
+        } else if pageWidth < 820 {
             self = .compact
-        } else if width < 1080 {
+        } else if pageWidth < 1120 {
             self = .medium
         } else {
             self = .wide
@@ -21,10 +26,24 @@ private enum PlayerBarLayoutTier: Equatable, Sendable {
     }
 }
 
-/// The player bar. While the page scrolls down it becomes a slim pill in the top corner: one piece of
-/// glass that changes shape, with the cover travelling along and the controls fading over.
+/// The player bar. While the page scrolls down it becomes a slim pill in the top corner, or on a phone in
+/// the sidebar: one piece of glass that changes shape, with the cover travelling along and the controls
+/// fading over.
 struct FloatingGlassPlayerBar: View {
     static let topMargin: CGFloat = 8
+
+    /// The height pages leave free above them for the full bar.
+    static func room(barHeight: CGFloat) -> CGFloat { barHeight + topMargin + 10 }
+
+    /// Between the pill and the sidebar's own buttons.
+    static let pillGap: CGFloat = 8
+    static let pillRoom = PlayerPill.metrics(.bottom).size.height + pillGap * 2
+
+    /// Beside the lyrics or queue panel, not on top of it, but never off a narrow page.
+    static func pillTrailing(pageWidth: CGFloat, margin: CGFloat, panelWidth: CGFloat) -> CGFloat {
+        let furthest = pageWidth - PlayerPill.metrics(.top).size.width - margin
+        return min(margin + panelWidth, max(margin, furthest))
+    }
 
     static func shapeChange(reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : .spring(response: 0.48, dampingFraction: 0.86)
@@ -33,6 +52,10 @@ struct FloatingGlassPlayerBar: View {
     let namespace: Namespace.ID
     /// Height of the full bar, so the window can keep room for it.
     @Binding var barHeight: CGFloat
+    var place = PlayerBarPlace.top
+    /// Only for a bar at the bottom: the sidebar beside the page, and the part of it below the pill.
+    var sidebarWidth: CGFloat = 0
+    var sidebarFooterHeight: CGFloat = 0
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
@@ -43,24 +66,44 @@ struct FloatingGlassPlayerBar: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
-    private var isCompact: Bool { layoutTier == .compact || layoutTier == .ultraCompact }
-    private var sideMargin: CGFloat { isCompact ? 12 : 20 }
+    private var isCompact: Bool { layoutTier.isCompact }
+    private var sideMargin: CGFloat { layoutTier.sideMargin }
 
     var body: some View {
         GeometryReader { area in
             let isSmall = appState.isPlayerBarSmall
-            let fullWidth = max(0, area.size.width - sideMargin * 2)
-            let size = isSmall ? PlayerPill.size : CGSize(width: fullWidth, height: barHeight)
-            // Beside the lyrics or queue panel, not on top of it.
+            let fullWidth = max(0, area.size.width - sidebarWidth - sideMargin * 2)
+            let pillSize = PlayerPill.metrics(place).size
+            let size = isSmall ? pillSize : CGSize(width: fullWidth, height: barHeight)
             let panelWidth = isSmall && appState.sidePanel != nil ? RushTheme.sidePanelWidth + 16 : 0
+
+            if place == .bottom, !isSmall {
+                // The page has faded out below the bar, so a touch there must not play a song nobody sees.
+                Color.black.opacity(0.001)
+                    .frame(height: Self.topMargin + area.safeAreaInsets.bottom)
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
+                    .padding(.leading, sidebarWidth)
+                    .offset(y: area.size.height - Self.topMargin)
+            }
 
             surface(isSmall: isSmall, fullWidth: fullWidth, size: size)
                 // Player controls keep their order in right-to-left languages too, as in Apple Music.
                 .environment(\.layoutDirection, .leftToRight)
-                .padding(.trailing, sideMargin + panelWidth)
-                .padding(.top, Self.topMargin)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .modifier(PlayerBarPosition(
+                    place: place,
+                    trailing: isSmall
+                        ? Self.pillTrailing(pageWidth: area.size.width, margin: sideMargin, panelWidth: panelWidth)
+                        : sideMargin,
+                    leading: isSmall ? (RushTheme.collapsedSidebarWidth - pillSize.width) / 2 : sidebarWidth + sideMargin,
+                    bottom: isSmall ? sidebarFooterHeight + Self.pillGap : Self.topMargin
+                ))
                 .animation(Self.shapeChange(reduceMotion: reduceMotion), value: isSmall)
+        }
+        .onGeometryChange(for: PlayerBarLayoutTier.self) { [sidebarWidth] proxy in
+            PlayerBarLayoutTier(pageWidth: proxy.size.width - sidebarWidth)
+        } action: { newTier in
+            layoutTier = newTier
         }
     }
 
@@ -68,6 +111,9 @@ struct FloatingGlassPlayerBar: View {
         let engine = appState.engine
         let hasTrack = engine.currentTrack != nil
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let pill = PlayerPill.metrics(place)
+        // The corner that stays put, or nearly so.
+        let corner: Alignment = place == .top ? .topTrailing : .bottomLeading
 
         return GlassEffectContainer(spacing: isCompact ? 10 : 14) {
             Color.black.opacity(0.001)
@@ -76,7 +122,7 @@ struct FloatingGlassPlayerBar: View {
                 // Stops clicks from reaching the page. A click beside the pill's buttons opens the full bar.
                 .onTapGesture { appState.showFullPlayerBar() }
                 // Laid out at full width all along, so nothing inside moves while the glass changes shape.
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: corner) {
                     fullBar(engine: engine, hasTrack: hasTrack)
                         .frame(width: fullWidth)
                         .fixedSize(horizontal: false, vertical: true)
@@ -84,9 +130,9 @@ struct FloatingGlassPlayerBar: View {
                         .modifier(PlayerBarFade(isShown: !isSmall, reduceMotion: reduceMotion))
                 }
                 // Kept at the edge where the pill ends up, so its buttons do not slide in with the glass.
-                .overlay(alignment: .topTrailing) {
-                    PlayerPill()
-                        .frame(width: PlayerPill.size.width, height: PlayerPill.size.height)
+                .overlay(alignment: corner) {
+                    PlayerPill(metrics: pill)
+                        .frame(width: pill.size.width, height: pill.size.height)
                         .modifier(PlayerBarFade(isShown: isSmall, reduceMotion: reduceMotion))
                 }
                 .overlay(alignment: .topLeading) {
@@ -114,7 +160,8 @@ struct FloatingGlassPlayerBar: View {
 
     /// The cover belongs to both shapes. The buttons under it take the clicks.
     private func cover(track: Track?, isSmall: Bool) -> some View {
-        let side = isSmall ? PlayerPill.coverSize : barCoverSize
+        let pill = PlayerPill.metrics(place)
+        let side = isSmall ? pill.coverSize : barCoverSize
         let shape = RoundedRectangle(cornerRadius: isSmall ? side / 2 : 10, style: .circular)
         return ArtworkImage(url: track?.mediumArtworkURL, cornerRadius: 0, targetSize: 54)
             .frame(width: side, height: side)
@@ -126,8 +173,8 @@ struct FloatingGlassPlayerBar: View {
                     .padding(-4)
                     .modifier(PlayerBarFade(isShown: isSmall, reduceMotion: reduceMotion))
             }
-            .padding(.leading, isSmall ? PlayerPill.coverInset : (isCompact ? 14 : 20))
-            .padding(.top, isSmall ? PlayerPill.coverInset : (isCompact ? 10 : max(0, (barHeight - side) / 2)))
+            .padding(.leading, isSmall ? pill.coverInset : (isCompact ? 14 : 20))
+            .padding(.top, isSmall ? pill.coverInset : (isCompact ? 10 : max(0, (barHeight - side) / 2)))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -160,11 +207,6 @@ struct FloatingGlassPlayerBar: View {
         }
         .padding(.horizontal, isCompact ? 14 : 20)
         .padding(.vertical, isCompact ? 10 : 12)
-        .onGeometryChange(for: PlayerBarLayoutTier.self) { proxy in
-            PlayerBarLayoutTier(width: proxy.size.width)
-        } action: { newTier in
-            layoutTier = newTier
-        }
     }
 
     private func scrubber(engine: DualDeckAudioEngine, hasTrack: Bool) -> some View {
@@ -1060,13 +1102,81 @@ private struct QueueTrackRow: View {
 
 /// The side panel grows into the room of the full bar while the bar is small.
 struct FillsPlayerBarRoom: ViewModifier {
+    let place: PlayerBarPlace
     let barHeight: CGFloat
     let reduceMotion: Bool
     @Environment(AppState.self) private var appState
 
     func body(content: Content) -> some View {
         content
-            .padding(.top, appState.isPlayerBarSmall ? -(barHeight + FloatingGlassPlayerBar.topMargin) : 0)
+            .padding(place == .top ? .top : .bottom, appState.isPlayerBarSmall ? -(barHeight + FloatingGlassPlayerBar.topMargin) : 0)
             .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
+    }
+}
+
+/// Pages fade out as they scroll up behind the player bar, so their text never shows through it.
+/// Fading the page itself, not covering it, keeps the window's song colours behind.
+struct FadesUnderPlayerBar: ViewModifier {
+    let place: PlayerBarPlace
+    let barHeight: CGFloat
+    let reduceMotion: Bool
+    @Environment(AppState.self) private var appState
+
+    func body(content: Content) -> some View {
+        content.mask {
+            GeometryReader { area in
+                let isSmall = appState.isPlayerBarSmall
+                let room = FloatingGlassPlayerBar.room(barHeight: barHeight)
+                let top = area.safeAreaInsets.top
+                VStack(spacing: 0) {
+                    // Beside the small bar only the window's own top edge needs it.
+                    fade(from: .top, to: .bottom, halfAt: 0.80)
+                        .frame(height: max(0, place == .top && isSmall ? top - room + 44 : top))
+                    Color.black
+                    if place == .bottom {
+                        // No window edge above this bar to fade in, so it starts a little before the bar.
+                        fade(from: .bottom, to: .top, halfAt: 0.88)
+                            .frame(height: isSmall ? 0 : area.safeAreaInsets.bottom + 24)
+                    }
+                }
+                .ignoresSafeArea()
+                .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
+            }
+        }
+    }
+
+    private func fade(from edge: UnitPoint, to page: UnitPoint, halfAt half: Double) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .black.opacity(0), location: 0.15),
+                .init(color: .black.opacity(0.10), location: half - 0.30),
+                .init(color: .black.opacity(0.45), location: half),
+                .init(color: .black, location: 1)
+            ],
+            startPoint: edge,
+            endPoint: page
+        )
+    }
+}
+
+private struct PlayerBarPosition: ViewModifier {
+    let place: PlayerBarPlace
+    let trailing: CGFloat
+    let leading: CGFloat
+    let bottom: CGFloat
+
+    func body(content: Content) -> some View {
+        switch place {
+        case .top:
+            content
+                .padding(.trailing, trailing)
+                .padding(.top, FloatingGlassPlayerBar.topMargin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        case .bottom:
+            content
+                .padding(.leading, leading)
+                .padding(.bottom, bottom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
     }
 }

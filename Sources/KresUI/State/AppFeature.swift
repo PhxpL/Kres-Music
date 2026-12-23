@@ -48,3 +48,22 @@ extension SidebarDestination {
         }
     }
 }
+
+/// Where the player bar is.
+enum PlayerBarPlace {
+    /// Above the page. While the page scrolls it becomes a pill in the top corner.
+    case top
+    /// Below the page, within reach of a thumb. The pill goes into the sidebar, off the narrow page.
+    case bottom
+
+    /// A phone on its side is too low for a bar below the page, and its sidebar too short for the pill.
+    static func on(phone: Bool, size: CGSize) -> PlayerBarPlace {
+        phone && size.height > size.width ? .bottom : .top
+    }
+}
+
+extension SpatialPreset {
+    static func choices(canOpenFiles: Bool) -> [SpatialPreset] {
+        canOpenFiles ? allCases : allCases.filter { $0 != .customIR }
+    }
+}

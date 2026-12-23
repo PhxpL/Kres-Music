@@ -55,7 +55,7 @@ struct YouTubeLoginSheet: View {
             }
         }
         .background(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
-        .frame(minWidth: 540, minHeight: 640)
+        .sheetSize(minWidth: 540, minHeight: 640)
         .onDisappear {
             attempt.isClosed = true
             // Closed at "Choose Channel": the account is already stored, so take it out again.

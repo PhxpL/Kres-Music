@@ -23,3 +23,15 @@ extension EnvironmentValues {
         set { self[SettingsOpenerKey.self] = newValue }
     }
 }
+
+enum SystemDevice {
+    /// Not an iPad, which has room for the Mac's layout.
+    @MainActor
+    static var isPhone: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .phone
+        #else
+        false
+        #endif
+    }
+}

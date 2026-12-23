@@ -1,0 +1,3 @@
+import KresUI
+
+MobileApp.main()

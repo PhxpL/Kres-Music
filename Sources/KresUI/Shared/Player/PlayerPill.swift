@@ -3,10 +3,21 @@ import SwiftUI
 
 /// The controls of the player bar while it is small: cover, play, repeat, queue, lyrics and volume.
 struct PlayerPill: View {
-    static let size = CGSize(width: 66, height: 274)
-    static let coverSize: CGFloat = 46
-    static let coverInset: CGFloat = 10
+    struct Metrics {
+        let size: CGSize
+        let coverSize: CGFloat
+        let coverInset: CGFloat
+    }
 
+    static func metrics(_ place: PlayerBarPlace) -> Metrics {
+        switch place {
+        case .top: Metrics(size: CGSize(width: 66, height: 274), coverSize: 46, coverInset: 10)
+        // Slim enough for the sidebar of a phone.
+        case .bottom: Metrics(size: CGSize(width: 52, height: 262), coverSize: 36, coverInset: 8)
+        }
+    }
+
+    let metrics: Metrics
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @State private var showVolume = false
@@ -25,7 +36,7 @@ struct PlayerPill: View {
             } label: {
                 // The cover travels here from the full bar and is drawn over this spot.
                 Color.clear
-                    .frame(width: Self.coverSize + 8, height: Self.coverSize + 8)
+                    .frame(width: metrics.coverSize + 8, height: metrics.coverSize + 8)
                     .contentShape(Circle())
             }
             .buttonStyle(RushPressStyle(pressedScale: 0.96))
@@ -65,7 +76,7 @@ struct PlayerPill: View {
             .scrollWheelVolume(volume: Binding(get: { engine.volume }, set: { engine.volume = $0 }))
             .popover(isPresented: $showVolume, arrowEdge: .leading) { volumePopover }
         }
-        .padding(.top, Self.coverInset - 4)
+        .padding(.top, metrics.coverInset - 4)
         .padding(.bottom, 10)
         .onChange(of: appState.isPlayerBarSmall) { _, isSmall in
             if !isSmall { showVolume = false }

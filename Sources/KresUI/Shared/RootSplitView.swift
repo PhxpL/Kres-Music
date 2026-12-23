@@ -7,10 +7,12 @@ struct RootSplitView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @AppStorage("kres.sidebar.playlistsExpanded") private var isPlaylistsExpanded: Bool = true
-    @State private var isCompactWidth: Bool = false
+    @State private var isCompactWidth: Bool = SystemDevice.isPhone
+    @State private var playerBarPlace: PlayerBarPlace = SystemDevice.isPhone ? .bottom : .top
     @State private var isSidebarExpanded: Bool = true
     @State private var userToggledSidebar: Bool = false
     @State private var playerBarHeight: CGFloat = 78
+    @State private var sidebarFooterHeight: CGFloat = 0
     @Namespace private var playerNamespace
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -19,10 +21,19 @@ struct RootSplitView: View {
     /// The full-screen player and karaoke use every part of the window.
     private var coversWholeWindow: Bool { appState.isNowPlayingExpanded || appState.isKaraokeActive }
 
+    /// An upright phone has no room beside an open sidebar, so there it slides over the page.
+    private var sidebarCoversPage: Bool { playerBarPlace == .bottom }
+
+    private func closeSidebarOverPage() {
+        guard sidebarCoversPage else { return }
+        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) { isSidebarExpanded = false }
+    }
+
     var body: some View {
         @Bindable var state = appState
         let showExpanded = userToggledSidebar ? isSidebarExpanded : !isCompactWidth
-        let sidebarWidth: CGFloat = showExpanded ? RushTheme.sidebarWidth : 60
+        let sidebarWidth: CGFloat = showExpanded ? RushTheme.sidebarWidth : RushTheme.collapsedSidebarWidth
+        let isPageCovered = showExpanded && sidebarCoversPage
 
         ZStack {
             if !appState.isNowPlayingExpanded {
@@ -35,31 +46,59 @@ struct RootSplitView: View {
                     collapsibleSidebar(isExpanded: showExpanded)
                         .frame(width: sidebarWidth)
                         .background(Color.black.opacity(reduceTransparency ? 0.55 : 0.22))
+                        .background(isPageCovered ? RushTheme.baseBackground : .clear)
                         .overlay(alignment: .trailing) {
                             Rectangle()
                                 .fill(RushTheme.hairline)
                                 .frame(width: 0.5)
                         }
+                        .frame(width: sidebarCoversPage ? RushTheme.collapsedSidebarWidth : nil, alignment: .leading)
                         .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: showExpanded)
+                        .zIndex(1)
                 }
 
                 detailContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // The room for the bar stays when the bar is small, so the page never jumps.
-                    .safeAreaInset(edge: .top, spacing: 0) {
+                    .safeAreaInset(edge: playerBarPlace == .top ? .top : .bottom, spacing: 0) {
                         if !appState.isNowPlayingExpanded {
                             Color.clear
-                                .frame(height: playerBarHeight + FloatingGlassPlayerBar.topMargin + 10)
+                                .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarHeight))
                                 .allowsHitTesting(false)
                         }
                     }
                     .overlay {
-                        if !appState.isNowPlayingExpanded {
+                        if !appState.isNowPlayingExpanded, playerBarPlace == .top {
                             FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight)
                                 .transition(.opacity)
                         }
                     }
+                    .overlay {
+                        if isPageCovered, !appState.isNowPlayingExpanded {
+                            Color.black.opacity(0.5)
+                                .ignoresSafeArea()
+                                .onTapGesture { closeSidebarOverPage() }
+                                .accessibilityHidden(true)
+                                .transition(.opacity)
+                        }
+                    }
             }
+            // Over the sidebar too, where its pill goes.
+            .overlay {
+                if !appState.isNowPlayingExpanded, playerBarPlace == .bottom, !isPageCovered {
+                    FloatingGlassPlayerBar(
+                        namespace: playerNamespace,
+                        barHeight: $playerBarHeight,
+                        place: .bottom,
+                        sidebarWidth: RushTheme.collapsedSidebarWidth,
+                        sidebarFooterHeight: sidebarFooterHeight
+                    )
+                    .transition(.opacity)
+                }
+            }
+            // The keyboard covers the player instead of pushing it up over what you are searching.
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .scrollDismissesKeyboard(.immediately)
             .mainWindowChrome(isHidden: coversWholeWindow) {
                 Button {
                     withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
@@ -109,6 +148,16 @@ struct RootSplitView: View {
                 userToggledSidebar = false
                 isSidebarExpanded = !newCollapsed
             }
+        }
+        .onGeometryChange(for: CGSize.self) { proxy in
+            // The whole screen, so the keyboard does not count as a change of shape.
+            let insets = proxy.safeAreaInsets
+            return CGSize(
+                width: proxy.size.width + insets.leading + insets.trailing,
+                height: proxy.size.height + insets.top + insets.bottom
+            )
+        } action: { size in
+            playerBarPlace = .on(phone: SystemDevice.isPhone, size: size)
         }
         .spacebarPlayPause {
             appState.engine.togglePlayPause()
@@ -174,7 +223,9 @@ struct RootSplitView: View {
                 .ignoresSafeArea()
 
             destinationContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // From zero, so a page that is too wide cannot push the sidebar off the screen.
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .modifier(FadesUnderPlayerBar(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
                 .trackpadSwipeNavigate(
                     canGoBack: appState.canGoBack && !appState.isNowPlayingExpanded,
                     canGoForward: appState.canGoForward && !appState.isNowPlayingExpanded,
@@ -190,7 +241,7 @@ struct RootSplitView: View {
                     }
                 }
                 .frame(maxWidth: RushTheme.sidePanelWidth + 20)
-                .modifier(FillsPlayerBarRoom(barHeight: playerBarHeight, reduceMotion: reduceMotion))
+                .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
                 .zIndex(10)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
@@ -269,6 +320,7 @@ struct RootSplitView: View {
                                             let selected = appState.selectedDestination == .playlist(playlist)
                                             Button {
                                                 appState.navigate(to: .playlist(playlist))
+                                                closeSidebarOverPage()
                                             } label: {
                                                 HStack(spacing: 8) {
                                                     Image(systemName: "music.note.list")
@@ -315,6 +367,19 @@ struct RootSplitView: View {
                 .padding(.vertical, 12)
             }
 
+            if playerBarPlace == .bottom, !isExpanded {
+                Color.clear
+                    .frame(height: appState.isPlayerBarSmall ? FloatingGlassPlayerBar.pillRoom : 0)
+                    .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
+            }
+
+            sidebarFooter(isExpanded: isExpanded)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sidebarFooterHeight = $0 }
+        }
+    }
+
+    private func sidebarFooter(isExpanded: Bool) -> some View {
+        VStack(spacing: 0) {
             Rectangle()
                 .fill(RushTheme.hairline)
                 .frame(height: 0.5)
@@ -367,6 +432,7 @@ struct RootSplitView: View {
         let isSelected = appState.selectedDestination == destination
         Button {
             appState.navigate(to: destination)
+            closeSidebarOverPage()
         } label: {
             if isExpanded {
                 HStack(spacing: 10) {

@@ -98,6 +98,8 @@ struct SettingsView: View {
     @SceneStorage("settings.page") private var page = SettingsPage.account
     @State private var query = ""
     @FocusState private var isSidebarFocused: Bool
+    /// On a phone the page list shows only its icons, as the main sidebar does.
+    @State private var isNarrow = false
 
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
     private var pages: [SettingsPage] { SettingsPage.available().filter { $0.matches(query) } }
@@ -124,7 +126,12 @@ struct SettingsView: View {
         }
         .buttonStyle(.rush)
         .tint(appState.accent)
-        .frame(width: 780, height: 600)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 600 } action: { narrow in
+            isNarrow = narrow
+            // The search field goes away, so what it hid must come back.
+            if narrow { query = "" }
+        }
+        .sheetSize(width: 780, height: 600)
         .background { SongReactiveTranslucentBackdrop().ignoresSafeArea() }
         .defaultFocus($isSidebarFocused, true)
         .onChange(of: query) {
@@ -134,24 +141,7 @@ struct SettingsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.62))
-                TextField("Search", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.white)
-                if !query.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.white.opacity(0.62))
-                }
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 32)
-            .background(.white.opacity(0.10), in: Capsule())
+            if !isNarrow { searchField }
 
             VStack(spacing: 2) {
                 ForEach(pages) { item in
@@ -171,8 +161,8 @@ struct SettingsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(10)
-        .frame(width: 204)
+        .padding(isNarrow ? 6 : 10)
+        .frame(width: isNarrow ? 52 : 204)
         .rustGlassMaterial(
             .regular,
             in: RoundedRectangle(cornerRadius: 18, style: .continuous),
@@ -180,6 +170,27 @@ struct SettingsView: View {
             reduceTransparency: reduceTransparency,
             castsShadow: false
         )
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.62))
+            TextField("Search", text: $query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(.white)
+            if !query.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white.opacity(0.62))
+            }
+        }
+        .padding(.horizontal, 11)
+        .frame(height: 32)
+        .background(.white.opacity(0.10), in: Capsule())
     }
 
     private func sidebarRow(_ item: SettingsPage) -> some View {
@@ -192,18 +203,21 @@ struct SettingsView: View {
                 Image(systemName: item.symbol)
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: 20)
-                Text(item.title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                if !isNarrow {
+                    Text(item.title)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
             }
             .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.86))
             .padding(.horizontal, 10)
-            .frame(height: 32)
+            .frame(height: isNarrow ? 40 : 32)
             .background(isSelected ? appState.accent.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))
+        .accessibilityLabel(Text(item.title))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

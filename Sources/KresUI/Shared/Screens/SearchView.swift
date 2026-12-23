@@ -411,61 +411,76 @@ struct SearchView: View {
                 .font(RushTheme.sectionTitle(20))
                 .foregroundStyle(.white)
 
-            HStack(spacing: 16) {
-                ArtworkImage(url: track.mediumArtworkURL ?? track.highResArtworkURL, cornerRadius: 10, targetSize: 76)
-                    .frame(width: 76, height: 76)
-                    .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(track.title)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text("Song • \(track.artistDisplay)")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.72))
-                        .lineLimit(1)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    topResultSong(track)
+                    topResultButtons(track)
                 }
-                .layoutPriority(1)
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 8) {
-                    RustGlassInnerButton(
-                        kind: .prominent(activeThemeAccent),
-                        shape: .rounded(11),
-                        help: "Play Top Result"
-                    ) {
-                        appState.engine.play(track: track, inQueue: appState.searchResults.tracks)
-                    } label: {
-                        Label("Play", systemImage: "play.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                    }
-
-                    RustGlassInnerButton(
-                        kind: .filled,
-                        shape: .rounded(11),
-                        help: "Play Next"
-                    ) {
-                        appState.engine.playNext(track)
-                    } label: {
-                        Label("Play Next", systemImage: "text.insert")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                    }
+                // A phone has no room for the buttons beside the title.
+                VStack(alignment: .leading, spacing: 12) {
+                    topResultSong(track)
+                    topResultButtons(track)
                 }
-                .fixedSize()
             }
             .padding(14)
             .background {
                 searchGlassSurface(cornerRadius: 16, emphasized: true)
             }
         }
+    }
+
+    private func topResultSong(_ track: Track) -> some View {
+        HStack(spacing: 16) {
+            ArtworkImage(url: track.mediumArtworkURL ?? track.highResArtworkURL, cornerRadius: 10, targetSize: 76)
+                .frame(width: 76, height: 76)
+                .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(track.title)
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text("Song • \(track.artistDisplay)")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1)
+            }
+            // A long title is cut short before the buttons move.
+            .frame(idealWidth: 60, maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func topResultButtons(_ track: Track) -> some View {
+        HStack(spacing: 8) {
+            RustGlassInnerButton(
+                kind: .prominent(activeThemeAccent),
+                shape: .rounded(11),
+                help: "Play Top Result"
+            ) {
+                appState.engine.play(track: track, inQueue: appState.searchResults.tracks)
+            } label: {
+                Label("Play", systemImage: "play.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+            }
+
+            RustGlassInnerButton(
+                kind: .filled,
+                shape: .rounded(11),
+                help: "Play Next"
+            ) {
+                appState.engine.playNext(track)
+            } label: {
+                Label("Play Next", systemImage: "text.insert")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
+        }
+        .fixedSize()
     }
 }
 
