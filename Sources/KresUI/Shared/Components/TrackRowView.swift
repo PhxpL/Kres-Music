@@ -12,6 +12,7 @@ struct TrackRowView: View {
 
     @State private var isHovering = false
     @Environment(AppState.self) private var appState
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
@@ -25,6 +26,12 @@ struct TrackRowView: View {
     private var isLiked: Bool {
         appState.isTrackLiked(track.id)
     }
+
+    /// On an iPhone the song's name gets the room of its number, album and length.
+    private var isNarrow: Bool { SystemDevice.isTouch && sizeClass == .compact }
+
+    /// Beside a cover the number only counts the rows. Without one it is the song's place on the album.
+    private var showsNumber: Bool { !(isNarrow && showArtwork) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,9 +56,9 @@ struct TrackRowView: View {
                 appState.engine.play(track: track, inQueue: queue)
             } label: {
                 HStack(spacing: 12) {
-                    if let index {
+                    if let index, showsNumber {
                         Text("\(index + 1)")
-                            .font(.system(size: 12, weight: isCurrent ? .bold : .medium))
+                            .font(.kres(12, weight: isCurrent ? .bold : .medium))
                             .monospacedDigit()
                             .foregroundStyle(isCurrent ? .white : RushTheme.secondaryText)
                             .frame(width: 26, alignment: .trailing)
@@ -90,7 +97,7 @@ struct TrackRowView: View {
 
                             if track.isExplicit {
                                 Text("E")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(.kres(10, weight: .bold))
                                     .foregroundStyle(RushTheme.secondaryText)
                                     .frame(width: 16, height: 16)
                                     .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -114,14 +121,22 @@ struct TrackRowView: View {
                                     .foregroundStyle(RushTheme.secondaryText)
                                     .lineLimit(1)
                             }
+                            if isNarrow, let length = songLength(track.durationSeconds) {
+                                Text(verbatim: "· \(length)")
+                                    .font(RushTheme.rowSubtitle)
+                                    .monospacedDigit()
+                                    .foregroundStyle(RushTheme.secondaryText)
+                                    .lineLimit(1)
+                                    .layoutPriority(1)
+                            }
                         }
                     }
                     .frame(minWidth: 110, alignment: .leading)
                     .layoutPriority(1)
 
-                    Spacer(minLength: 12)
+                    Spacer(minLength: isNarrow ? 0 : 12)
 
-                    if showAlbum, let album = track.album, !album.name.isEmpty {
+                    if showAlbum, !isNarrow, let album = track.album, !album.name.isEmpty {
                         if let albumId = album.id, !albumId.isEmpty {
                             Button {
                                 appState.openPlaylist(PlaylistSummary(id: albumId, title: album.name, subtitle: track.artistDisplay, artworkURL: track.artworkURL, isAlbum: true, browseId: albumId))
@@ -144,7 +159,14 @@ struct TrackRowView: View {
                         }
                     }
 
-                    if isHovering || isLiked {
+                    if SystemDevice.isTouch {
+                        if isLiked {
+                            Image(systemName: "heart.fill")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(RushTheme.playingAccent)
+                                .accessibilityLabel("Liked Music")
+                        }
+                    } else if isHovering || isLiked {
                         Button {
                             appState.toggleLike(track: track)
                         } label: {
@@ -159,11 +181,16 @@ struct TrackRowView: View {
                         Spacer().frame(width: 26)
                     }
 
-                    Text(track.durationSeconds.map { formatTimeDuration($0) } ?? "")
-                        .font(.system(size: 12, weight: .regular))
-                        .monospacedDigit()
-                        .foregroundStyle(RushTheme.secondaryText)
-                        .frame(width: 46, alignment: .trailing)
+                    if !isNarrow {
+                        Text(songLength(track.durationSeconds) ?? "")
+                            .font(.kres(12, weight: .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(RushTheme.secondaryText)
+                            .frame(minWidth: 46, alignment: .trailing)
+                    }
+
+                    // The room of the button that lies over the row.
+                    if SystemDevice.isTouch { Color.clear.frame(width: isNarrow ? 24 : 32, height: 1) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
@@ -187,11 +214,14 @@ struct TrackRowView: View {
             .contextMenu {
                 TrackContextMenu(track: track, queue: queue)
             }
+            .overlay(alignment: .trailing) {
+                if SystemDevice.isTouch { TrackMenuButton(track: track, queue: queue) }
+            }
             }
 
             if showHairline {
                 RushHairline()
-                    .padding(.leading, showArtwork ? 68 : (index != nil ? 48 : 12))
+                    .padding(.leading, showArtwork ? 68 : (index != nil && showsNumber ? 48 : 12))
             }
         }
     }
@@ -200,6 +230,9 @@ struct TrackRowView: View {
 /// Compact 48pt-art track row used in BitChord-1.8 4-up Quick Picks & Artist Top Songs columns.
 struct CompactTrackRowView: View {
     static let height: CGFloat = 60
+
+    /// Grows with the text size setting, so two lines always fit.
+    @ScaledMetric(relativeTo: .body) private var height = Self.height
 
     let track: Track
     let queue: [Track]
@@ -240,19 +273,22 @@ struct CompactTrackRowView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
-                        .font(.system(size: 13, weight: isCurrent ? .semibold : .medium))
+                        .font(SystemDevice.isTouch ? (isCurrent ? RushTheme.rowTitleActive : RushTheme.rowTitle) : .kres(13, weight: isCurrent ? .semibold : .medium))
                         .foregroundStyle(RushTheme.primaryText)
                         .lineLimit(1)
 
                     Text(track.artistDisplay)
-                        .font(.system(size: 12))
+                        .font(RushTheme.rowSubtitle)
                         .foregroundStyle(RushTheme.secondaryText)
                         .lineLimit(1)
                 }
 
                 Spacer(minLength: 6)
 
-                if isHovering {
+                if SystemDevice.isTouch {
+                    // The room of the button that lies over the row.
+                    Color.clear.frame(width: 32, height: 1)
+                } else if isHovering {
                     Menu {
                         TrackContextMenu(track: track, queue: queue)
                     } label: {
@@ -267,7 +303,7 @@ struct CompactTrackRowView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: Self.height)
+            .frame(height: max(Self.height, height))
             .background {
                 TrackRowLiquidGlassSelection(
                     isCurrent: isCurrent,
@@ -288,6 +324,29 @@ struct CompactTrackRowView: View {
         .contextMenu {
             TrackContextMenu(track: track, queue: queue)
         }
+        .overlay(alignment: .trailing) {
+            if SystemDevice.isTouch { TrackMenuButton(track: track, queue: queue) }
+        }
+    }
+}
+
+/// What a right-click does on a Mac, as a button. It lies over the row and not in it, where a tap would play the song.
+struct TrackMenuButton: View {
+    let track: Track
+    let queue: [Track]
+
+    var body: some View {
+        Menu {
+            TrackContextMenu(track: track, queue: queue)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+                .frame(width: TouchDesign.fingerSize, height: TouchDesign.fingerSize)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More Options")
+        .accessibilityValue(track.title)
     }
 }
 

@@ -235,8 +235,8 @@ struct FloatingGlassPlayerBar: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
-                                .font(.system(size: isCompact ? 13 : 15, weight: .bold))
+                            title(engine.currentTrack?.title ?? String(localized: "Not Playing"))
+                                .font(.kres(isCompact ? 13 : 15, weight: .bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             if appState.isPrivateSession {
@@ -247,7 +247,7 @@ struct FloatingGlassPlayerBar: View {
                             }
                         }
                         Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? String(localized: "Select a track to start KresMusic"))
-                            .font(.system(size: isCompact ? 11.5 : 13, weight: .medium))
+                            .font(.kres(isCompact ? 11.5 : 13, weight: .medium))
                             .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(1)
                     }
@@ -271,12 +271,22 @@ struct FloatingGlassPlayerBar: View {
                         .foregroundStyle(.white.opacity(0.78))
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
+                        .fingerSized()
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .frame(width: 32, height: 32)
                 .iconHelp("More Options")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func title(_ text: String) -> some View {
+        if SystemDevice.isTouch {
+            ScrollingTitle(text: text, reduceMotion: reduceMotion)
+        } else {
+            Text(text)
         }
     }
 
@@ -470,6 +480,7 @@ struct FloatingGlassPlayerBar: View {
                             .foregroundStyle(.white.opacity(0.78))
                             .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
+                            .fingerSized()
                     }
                     .buttonStyle(.plain)
                     .iconHelp(engine.volume == 0 ? "Unmute" : "Mute")
@@ -559,7 +570,7 @@ private struct PlayerBarScrubberCluster: View {
                 Spacer()
                 Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
             }
-            .font(.system(size: 11, weight: .medium))
+            .font(.kres(11, weight: .medium))
             .monospacedDigit()
             .foregroundStyle(.white.opacity(0.72))
         }
@@ -578,12 +589,12 @@ struct AudioQuickControlsPopover: View {
 
         VStack(alignment: .leading, spacing: 14) {
             Text("Audio & Playback")
-                .font(.system(size: 14, weight: .bold))
+                .font(.kres(14, weight: .bold))
                 .foregroundStyle(.white)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Streaming Quality")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.kres(11, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.72))
                 Picker("Streaming Quality", selection: $engine.audioQuality) {
                     ForEach(AudioQuality.allCases, id: \.self) { q in
@@ -597,10 +608,10 @@ struct AudioQuickControlsPopover: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Crossfade")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.kres(12, weight: .medium))
                     Spacer()
                     Text(engine.crossfadeSeconds < 1.0 ? "Gapless" : "\(Int(engine.crossfadeSeconds))s")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.kres(12, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.72))
                 }
@@ -618,10 +629,10 @@ struct AudioQuickControlsPopover: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("Playback Speed")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.kres(12, weight: .medium))
                     Spacer()
                     Text(String(format: "%.2gx", engine.playbackRate))
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.kres(12, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.72))
                 }
@@ -638,7 +649,7 @@ struct AudioQuickControlsPopover: View {
 
             Toggle(isOn: $engine.loudnessNormalization) {
                 Text("Even Out Volume")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.kres(12, weight: .medium))
             }
             .toggleStyle(.switch)
             .tint(appState.accent)
@@ -651,7 +662,7 @@ struct AudioQuickControlsPopover: View {
                     "Audio Labs",
                     systemImage: "waveform.badge.magnifyingglass"
                 )
-                .font(.system(size: 12, weight: .semibold))
+                .font(.kres(12, weight: .semibold))
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.rush)
@@ -660,11 +671,11 @@ struct AudioQuickControlsPopover: View {
                 RushHairline()
                 HStack {
                     Text("Active Stream")
-                        .font(.system(size: 11))
+                        .font(.kres(11))
                         .foregroundStyle(.white.opacity(0.72))
                     Spacer()
                     Text("\(asset.clientName) • \(asset.bitrateKbps) kbps")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.kres(11, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                 }
@@ -733,48 +744,16 @@ struct QueuePanelView: View {
                         }
 
                         let upcomingStart = engine.currentIndex + 1
-                        HStack(spacing: 8) {
-                            sectionHeader("Up Next")
-                            Spacer()
-                            PartyButton()
-                            RustGlassInnerButton(
-                                kind: engine.isAutoPlayEnabled ? .filled : .subtle,
-                                shape: .capsule,
-                                help: engine.isAutoPlayEnabled ? "AutoPlay On — Plays similar songs when queue ends" : "AutoPlay Off"
-                            ) {
-                                engine.isAutoPlayEnabled.toggle()
-                                RushHaptics.alignment()
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "infinity")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                    Text("AutoPlay")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                }
-                                .foregroundStyle(engine.isAutoPlayEnabled ? appState.accent : .white.opacity(0.66))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .contentShape(Capsule())
+                        // On one line where the names fit, and under the title where they do not.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                sectionHeader("Up Next")
+                                Spacer()
+                                queueButtons
                             }
-
-                            if upcomingStart < engine.queue.count {
-                                RustGlassInnerButton(
-                                    kind: .subtle,
-                                    shape: .capsule,
-                                    help: "Clear Upcoming Queue"
-                                ) {
-                                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                        engine.clearUpcomingQueue()
-                                    }
-                                    RushHaptics.alignment()
-                                } label: {
-                                    Text("Clear")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.72))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .contentShape(Capsule())
-                                }
+                            VStack(alignment: .leading, spacing: 4) {
+                                sectionHeader("Up Next")
+                                HStack(spacing: 8) { queueButtons }
                             }
                         }
                         .padding(.top, 10)
@@ -883,9 +862,63 @@ struct QueuePanelView: View {
         }
     }
 
+    @ViewBuilder
+    private var queueButtons: some View {
+        let engine = appState.engine
+        PartyButton()
+        RustGlassInnerButton(
+            kind: .choice(isOn: engine.isAutoPlayEnabled, accent: appState.accent),
+            shape: .capsule,
+            help: engine.isAutoPlayEnabled ? "AutoPlay On — Plays similar songs when queue ends" : "AutoPlay Off"
+        ) {
+            engine.isAutoPlayEnabled.toggle()
+            RushHaptics.alignment()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "infinity")
+                    .font(.system(size: 10.5, weight: .bold))
+                Text("AutoPlay")
+                    .lineLimit(1)
+                    .fixedSize()
+                    .font(.kres(10.5, weight: .semibold))
+            }
+            .foregroundStyle(choiceText(isOn: engine.isAutoPlayEnabled))
+            .padding(.horizontal, SystemDevice.isTouch ? 10 : 8)
+            .padding(.vertical, SystemDevice.isTouch ? 7 : 4)
+            .contentShape(Capsule())
+        }
+
+        if engine.currentIndex + 1 < engine.queue.count {
+            RustGlassInnerButton(
+                kind: .subtle,
+                shape: .capsule,
+                help: "Clear Upcoming Queue"
+            ) {
+                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                    engine.clearUpcomingQueue()
+                }
+                RushHaptics.alignment()
+            } label: {
+                Text("Clear")
+                    .lineLimit(1)
+                    .fixedSize()
+                    .font(.kres(10.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .contentShape(Capsule())
+            }
+        }
+    }
+
+    private func choiceText(isOn: Bool) -> Color {
+        guard isOn else { return .white.opacity(SystemDevice.isTouch ? 0.84 : 0.66) }
+        return SystemDevice.isTouch ? appState.onAccent : appState.accent
+    }
+
     private func sectionHeader(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.kres(12, weight: .semibold))
             .foregroundStyle(.white.opacity(0.68))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
@@ -899,7 +932,7 @@ private struct PartyButton: View {
     var body: some View {
         if AppFeature.party.isAvailable() {
             RustGlassInnerButton(
-                kind: appState.isPartyActive ? .filled : .subtle,
+                kind: .choice(isOn: appState.isPartyActive, accent: appState.accent),
                 shape: .capsule,
                 help: appState.isPartyActive ? "Show Party" : "Start Party"
             ) {
@@ -909,13 +942,18 @@ private struct PartyButton: View {
                     Image(systemName: "party.popper.fill")
                         .font(.system(size: 10, weight: .bold))
                     Text("Party")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .font(.kres(10.5, weight: .semibold))
                 }
-                .foregroundStyle(appState.isPartyActive ? appState.accent : .white.opacity(0.66))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                // 44 points high for a finger, 22 to look at.
-                .contentShape(Capsule().inset(by: SystemDevice.isTouch ? -11 : 0))
+                .foregroundStyle(
+                    appState.isPartyActive
+                        ? (SystemDevice.isTouch ? appState.onAccent : appState.accent)
+                        : .white.opacity(SystemDevice.isTouch ? 0.84 : 0.66)
+                )
+                .padding(.horizontal, SystemDevice.isTouch ? 10 : 8)
+                .padding(.vertical, SystemDevice.isTouch ? 7 : 4)
+                .contentShape(Capsule())
             }
         }
     }
@@ -973,7 +1011,7 @@ private struct QueueTrackRow: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
-                        .font(.system(size: 13, weight: isCurrent ? .bold : .medium))
+                        .font(.kres(13, weight: isCurrent ? .bold : .medium))
                         .foregroundStyle(isCurrent ? .white : .white.opacity(0.92))
                         .lineLimit(1)
                     HStack(spacing: 5) {
@@ -985,7 +1023,7 @@ private struct QueueTrackRow: View {
                                 .layoutPriority(1)
                         }
                     }
-                    .font(.system(size: 11, weight: .regular))
+                    .font(.kres(11, weight: .regular))
                     .lineLimit(1)
                 }
 
@@ -1000,8 +1038,8 @@ private struct QueueTrackRow: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.65))
                 } else {
-                    Text(formatTimeDuration(track.durationSeconds))
-                        .font(.system(size: 11, weight: .medium))
+                    Text(songLength(track.durationSeconds) ?? "")
+                        .font(.kres(11, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.60))
                 }

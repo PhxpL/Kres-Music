@@ -26,10 +26,10 @@ struct PartyView: View {
                 .foregroundStyle(appState.accent)
                 .accessibilityHidden(true)
             Text("Party")
-                .font(.system(size: 24, weight: .bold))
+                .font(.kres(24, weight: .bold))
                 .foregroundStyle(.white)
             Text("Guests scan a code and add songs to your queue from their phones. They can't control the player.")
-                .font(.system(size: 13))
+                .font(.kres(13))
                 .foregroundStyle(.white.opacity(0.66))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -62,10 +62,10 @@ private struct RunningParty: View {
     private var details: some View {
         VStack(spacing: 4) {
             Text("Scan to add songs")
-                .font(.system(size: 20, weight: .bold))
+                .font(.kres(20, weight: .bold))
                 .foregroundStyle(.white)
             Text("Guests must be on the same Wi-Fi")
-                .font(.system(size: 12))
+                .font(.kres(12))
                 .foregroundStyle(.white.opacity(0.62))
         }
         guestList
@@ -89,7 +89,7 @@ private struct RunningParty: View {
                 ProgressView()
             } else {
                 Text("Connect to Wi-Fi first")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.kres(14, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
                     .multilineTextAlignment(.center)
             }
@@ -102,14 +102,14 @@ private struct RunningParty: View {
             VStack(spacing: 6) {
                 if appState.partyGuests.isEmpty {
                     Text("No guests yet")
-                        .font(.system(size: 13))
+                        .font(.kres(13))
                         .foregroundStyle(.white.opacity(0.62))
                         .padding(.top, 24)
                 }
                 ForEach(appState.partyGuests) { guest in
                     HStack {
                         Text(verbatim: guest.name)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.kres(14, weight: .medium))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Spacer()

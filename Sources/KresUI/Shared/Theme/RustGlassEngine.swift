@@ -404,6 +404,13 @@ enum RustGlassInnerKind: Equatable {
     case filled
     /// Active/selected or primary action fill (`accent` with specular rim).
     case prominent(Color)
+
+    /// A switch in the form of a button. On a touch screen the colour is behind the words, never in them:
+    /// a cover's colour on glass of the same colour cannot be read.
+    static func choice(isOn: Bool, accent: Color) -> RustGlassInnerKind {
+        guard isOn else { return .subtle }
+        return SystemDevice.isTouch ? .prominent(accent) : .filled
+    }
 }
 
 enum RustGlassInnerShape: Equatable {
@@ -480,6 +487,7 @@ private struct RustGlassInnerButtonStyle: ButtonStyle {
             .background {
                 RustGlassInnerSurface(kind: kind, shapeStyle: shapeStyle, isHovered: isHovered, isPressed: pressed)
             }
+            .fingerSized()
             .scaleEffect(scale)
             .animation(
                 pressed ? RustGlassTuning.pressDown(reduceMotion: reduceMotion) : RustGlassTuning.pressRelease(reduceMotion: reduceMotion),

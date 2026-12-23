@@ -32,6 +32,8 @@ private struct RushButtonBody: View {
     let configuration: ButtonStyleConfiguration
 
     @State private var isHovered = false
+    @ScaledMetric(relativeTo: .subheadline) private var textPercent: CGFloat = 100
+    private var textScale: CGFloat { textPercent / 100 }
     @Environment(AppState.self) private var appState: AppState?
     @Environment(\.controlSize) private var controlSize
     @Environment(\.isEnabled) private var isEnabled
@@ -45,15 +47,17 @@ private struct RushButtonBody: View {
         let shape: RustGlassInnerShape = kind == .icon ? .circle : .capsule
 
         configuration.label
-            .font(.system(size: metrics.font, weight: .semibold))
+            .font(.kres(metrics.font, weight: .semibold))
             .lineLimit(1)
+            .minimumScaleFactor(SystemDevice.isTouch ? 0.6 : 1)
             .foregroundStyle(foreground)
             .padding(.horizontal, kind == .icon ? 0 : metrics.padding)
-            .frame(width: kind == .icon ? metrics.height : nil, height: metrics.height)
+            .frame(width: kind == .icon ? height : nil, height: height)
             .background {
                 RustGlassInnerSurface(kind: surface, shapeStyle: shape, isHovered: isHovered && isEnabled, isPressed: pressed)
             }
             .contentShape(Capsule())
+            .fingerSized()
             .opacity(isEnabled ? 1 : 0.42)
             .scaleEffect(pressed && !reduceMotion ? 0.97 : 1)
             .animation(
@@ -79,8 +83,20 @@ private struct RushButtonBody: View {
         }
     }
 
+    /// Room for its text at every text size.
+    private var height: CGFloat { (metrics.height * textScale).rounded() }
+
     private var metrics: (height: CGFloat, padding: CGFloat, font: CGFloat) {
-        switch controlSize {
+        // On a touch screen a little bigger, as the text is.
+        if SystemDevice.isTouch {
+            return switch controlSize {
+            case .mini: (26, 10, 11)
+            case .small: (32, 12, 12)
+            case .large, .extraLarge: (44, 20, 14)
+            default: (36, 15, 13)
+            }
+        }
+        return switch controlSize {
         case .mini: (22, 9, 11)
         case .small: (26, 11, 12)
         case .large, .extraLarge: (40, 20, 14)

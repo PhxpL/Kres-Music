@@ -80,7 +80,7 @@ struct RushSwipeActionRow<Content: View>: View {
                 .font(.system(size: 12, weight: .bold))
             if progress > 0.55 {
                 Text(config.title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.kres(11, weight: .semibold))
                     .lineLimit(1)
             }
         }
@@ -228,7 +228,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
                             .controlSize(.small)
                             .scaleEffect(0.82)
                         Text("Refreshing…")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.kres(12, weight: .semibold))
                             .foregroundStyle(.white)
                     } else {
                         Image(systemName: "arrow.down")
@@ -238,7 +238,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
                             .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.78), value: isArmed)
 
                         Text(isArmed ? "Release to refresh" : "Pull to refresh")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.kres(12, weight: .medium))
                             .foregroundStyle(.white.opacity(isArmed ? 0.96 : 0.78))
                     }
                 }
@@ -253,6 +253,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
                     castsShadow: true
                 )
                 .padding(.top, 10)
+                .chromeTextSize()
                 .scaleEffect((isRefreshing || showRefreshingPill) ? 1.0 : (0.86 + 0.14 * progress))
                 .opacity((isRefreshing || showRefreshingPill) ? 1.0 : Double(min(1.0, progress * 1.35)))
                 .allowsHitTesting(false)
@@ -330,6 +331,7 @@ struct RushHoldSeekButton<Label: View>: View {
                     isHovered = hovering
                 }
             }
+            .fingerSized()
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in

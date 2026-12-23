@@ -55,7 +55,7 @@ struct SearchView: View {
                                 )
                             )
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 15, weight: .regular))
+                                .font(.kres(15, weight: .regular))
                                 .foregroundStyle(.white)
                                 .focused($searchFieldFocused)
                                 .onSubmit {
@@ -98,10 +98,10 @@ struct SearchView: View {
                                             }
                                         } label: {
                                             Text(LocalizedStringKey(filter.rawValue))
-                                                .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                                .font(.kres(12, weight: selected ? .semibold : .medium))
                                                 .foregroundStyle(selected ? .white : .white.opacity(0.84))
                                                 .padding(.horizontal, 14)
-                                                .padding(.vertical, 7)
+                                                .padding(.vertical, SystemDevice.isTouch ? 9 : 7)
                                                 .background {
                                                     if selected {
                                                         Capsule()
@@ -130,7 +130,7 @@ struct SearchView: View {
                                         .buttonStyle(RushPressStyle())
                                     }
                                 }
-                                .padding(.vertical, 2)
+                                .padding(.vertical, SystemDevice.isTouch ? 5 : 2)
                             }
                         }
                     }
@@ -252,7 +252,7 @@ struct SearchView: View {
                     Button("Clear") {
                         appState.clearRecentSearches()
                     }
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.kres(12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.72))
                     .buttonStyle(RushPressStyle())
                 }
@@ -282,7 +282,7 @@ struct SearchView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(.white.opacity(0.65))
                         Text(query)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.kres(14, weight: .medium))
                             .foregroundStyle(.white)
                         Spacer()
                     }
@@ -334,7 +334,7 @@ struct SearchView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.65))
                         Text(suggestion)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.kres(13, weight: .medium))
                             .foregroundStyle(.white)
                         Spacer()
                     }
@@ -437,11 +437,11 @@ struct SearchView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(track.title)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.kres(18, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Text("Song • \(track.artistDisplay)")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.kres(13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(1)
             }
@@ -460,7 +460,7 @@ struct SearchView: View {
                 appState.engine.play(track: track, inQueue: appState.searchResults.tracks)
             } label: {
                 Label("Play", systemImage: "play.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.kres(12, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -474,7 +474,7 @@ struct SearchView: View {
                 appState.engine.playNext(track)
             } label: {
                 Label("Play Next", systemImage: "text.insert")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.kres(12, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

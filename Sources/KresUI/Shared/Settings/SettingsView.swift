@@ -155,7 +155,7 @@ struct SettingsView: View {
 
             if pages.isEmpty {
                 Text("No Results")
-                    .font(.system(size: 12))
+                    .font(.kres(12))
                     .foregroundStyle(.white.opacity(0.62))
                     .frame(maxWidth: .infinity)
             }
@@ -179,7 +179,7 @@ struct SettingsView: View {
                 .foregroundStyle(.white.opacity(0.62))
             TextField("Search", text: $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(.kres(13))
                 .foregroundStyle(.white)
             if !query.isEmpty {
                 Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
@@ -205,7 +205,7 @@ struct SettingsView: View {
                     .frame(width: 20)
                 if !isNarrow {
                     Text(item.title)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .font(.kres(13, weight: isSelected ? .semibold : .medium))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }

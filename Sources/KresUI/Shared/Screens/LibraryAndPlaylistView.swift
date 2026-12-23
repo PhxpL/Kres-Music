@@ -5,7 +5,11 @@ struct LibraryView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Namespace private var sortNamespace
+
+    /// An iPhone, or a small window on an iPad.
+    private var isNarrow: Bool { SystemDevice.isTouch && sizeClass == .compact }
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -16,58 +20,37 @@ struct LibraryView: View {
             onRefresh: { appState.refreshCurrentPage() }
         ) {
             VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .center) {
-                    Text("Library")
-                        .font(RushTheme.pageTitle(28))
-                        .foregroundStyle(.white)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center) {
+                        Text("Library")
+                            .font(RushTheme.pageTitle(28))
+                            .foregroundStyle(.white)
 
-                    Spacer()
+                        Spacer()
 
-                    Button("Import from Apple Music or Spotify", systemImage: "square.and.arrow.down") {
-                        appState.showImportSheet = true
-                    }
-                    .buttonStyle(.rush)
-
-                    if appState.isSignedIn {
-                        GlassEffectContainer(spacing: 4) {
-                            HStack(spacing: 2) {
-                                ForEach(LibrarySortMode.allCases) { mode in
-                                    let selected = appState.librarySortMode == mode
-                                    Button {
-                                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                            appState.librarySortMode = mode
-                                        }
-                                    } label: {
-                                        Text(LocalizedStringKey(mode.rawValue))
-                                            .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                                            .foregroundStyle(selected ? .white : .white.opacity(0.70))
-                                            .padding(.horizontal, 11)
-                                            .padding(.vertical, 6)
-                                            .background {
-                                                if selected {
-                                                    Capsule()
-                                                        .fill(Color.white.opacity(0.18))
-                                                        .overlay(
-                                                            Capsule()
-                                                                .strokeBorder(RushTheme.strongHairline, lineWidth: RushTheme.hairlineWidth)
-                                                        )
-                                                        .matchedGeometryEffect(id: "librarySort", in: sortNamespace)
-                                                }
-                                            }
-                                    }
-                                    .buttonStyle(RushPressStyle())
-                                }
+                        if isNarrow {
+                            Button {
+                                appState.showImportSheet = true
+                            } label: {
+                                Image(systemName: "square.and.arrow.down")
                             }
-                            .padding(3)
-                            .rushChromeGlass(in: Capsule(), reduceTransparency: reduceTransparency)
+                            .buttonStyle(.rushIcon)
+                            .iconHelp("Import from Apple Music or Spotify")
+                        } else {
+                            Button("Import from Apple Music or Spotify", systemImage: "square.and.arrow.down") {
+                                appState.showImportSheet = true
+                            }
+                            .buttonStyle(.rush)
+                            if appState.isSignedIn { sortPicker }
                         }
                     }
+                    if isNarrow, appState.isSignedIn { sortPicker }
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
                 .padding(.top, 16)
 
                 // Quick Links
-                HStack(spacing: 14) {
+                (isNarrow ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))) {
                     libraryShortcutCard(
                         title: "Liked Music",
                         subtitle: likedMusicSubtitle,
@@ -96,10 +79,10 @@ struct LibraryView: View {
                             .font(.system(size: 36))
                             .foregroundStyle(RushTheme.secondaryText)
                         Text("Sign In for Your Library")
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.kres(17, weight: .bold))
                             .foregroundStyle(.white)
                         Text("Sign in to sync your library and brand channels.")
-                            .font(.system(size: 13))
+                            .font(.kres(13))
                             .foregroundStyle(RushTheme.secondaryText)
                         Button("Sign In with Google") {
                             appState.showLoginSheet = true
@@ -120,12 +103,12 @@ struct LibraryView: View {
 
                         if appState.sortedUserPlaylists.isEmpty {
                             Text("No playlists found on this channel yet.")
-                                .font(.system(size: 13))
+                                .font(.kres(13))
                                 .foregroundStyle(RushTheme.secondaryText)
                                 .padding(.horizontal, RushTheme.pageGutter)
                         } else {
                             LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: 156, maximum: 192), spacing: 16)],
+                                columns: [albumColumn],
                                 spacing: 20
                             ) {
                                 ForEach(appState.sortedUserPlaylists) { playlist in
@@ -163,6 +146,49 @@ struct LibraryView: View {
         .background(Color.clear)
     }
 
+    /// Two covers in a row on an iPhone, and bigger ones on an iPad.
+    private var albumColumn: GridItem {
+        guard SystemDevice.isTouch else { return GridItem(.adaptive(minimum: 156, maximum: 192), spacing: 16) }
+        return isNarrow
+            ? GridItem(.adaptive(minimum: 130, maximum: 192), spacing: 16)
+            : GridItem(.adaptive(minimum: 196, maximum: 240), spacing: 16)
+    }
+
+    private var sortPicker: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 2) {
+                ForEach(LibrarySortMode.allCases) { mode in
+                    let selected = appState.librarySortMode == mode
+                    Button {
+                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                            appState.librarySortMode = mode
+                        }
+                    } label: {
+                        Text(LocalizedStringKey(mode.rawValue))
+                            .font(.kres(12, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? .white : .white.opacity(0.70))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background {
+                                if selected {
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.18))
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(RushTheme.strongHairline, lineWidth: RushTheme.hairlineWidth)
+                                        )
+                                        .matchedGeometryEffect(id: "librarySort", in: sortNamespace)
+                                }
+                            }
+                    }
+                    .buttonStyle(RushPressStyle())
+                }
+            }
+            .padding(3)
+            .rushChromeGlass(in: Capsule(), reduceTransparency: reduceTransparency)
+        }
+    }
+
     private var likedMusicSubtitle: LocalizedStringKey {
         if let liked = appState.likedPlaylist { return "\(liked.tracks.count) songs" }
         guard appState.isSignedIn else { return "Sign in to sync" }
@@ -196,10 +222,10 @@ struct LibraryView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.kres(14, weight: .semibold))
                         .foregroundStyle(.white)
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.kres(12))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.68))
                 }
@@ -307,7 +333,7 @@ struct PlaylistDetailView: View {
                                 .foregroundStyle(RushTheme.secondaryText)
                             TextField("Filter tracks…", text: $filterText)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 13))
+                                .font(.kres(13))
                             if !filterText.isEmpty {
                                 Button {
                                     filterText = ""
@@ -345,7 +371,7 @@ struct PlaylistDetailView: View {
                     appState.isSignedIn ? "Couldn't Load Playlist" : "Sign In for Your Library",
                     systemImage: appState.isSignedIn ? "exclamationmark.triangle" : "person.crop.circle",
                     description: Text(appState.isSignedIn
-                        ? "Check your connection, then press ⌘R to try again."
+                        ? (SystemDevice.isTouch ? "Check your connection, then pull down to try again." : "Check your connection, then press ⌘R to try again.")
                         : "Sign in to sync your library and brand channels.")
                 )
                 .frame(maxWidth: .infinity, minHeight: 360)
@@ -391,7 +417,7 @@ struct PlaylistDetailView: View {
     private func collectionMetadataBlock(detail: PlaylistDetail, totalSeconds: TimeInterval, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 5 : 8) {
             Text(isAlbum ? "Album" : "Playlist")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.kres(12, weight: .semibold))
                 .foregroundStyle(appState.accent)
 
             Text(detail.title)
@@ -401,7 +427,7 @@ struct PlaylistDetailView: View {
 
             if let sub = detail.subtitle, !sub.isEmpty {
                 Text(sub)
-                    .font(.system(size: compact ? 13 : 14, weight: .medium))
+                    .font(.kres(compact ? 13 : 14, weight: .medium))
                     .foregroundStyle(RushTheme.secondaryText)
                     .lineLimit(1)
             }
@@ -413,13 +439,13 @@ struct PlaylistDetailView: View {
                     Text(formatCollectionDuration(totalSeconds))
                 }
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(.kres(12, weight: .medium))
             .monospacedDigit()
             .foregroundStyle(RushTheme.secondaryText)
 
             if !compact, let desc = detail.descriptionText, !desc.isEmpty {
                 Text(desc)
-                    .font(.system(size: 12))
+                    .font(.kres(12))
                     .foregroundStyle(RushTheme.secondaryText)
                     .lineLimit(2)
                     .padding(.top, 2)
@@ -430,6 +456,18 @@ struct PlaylistDetailView: View {
     @ViewBuilder
     private func collectionActionBar(detail: PlaylistDetail, filteredTracks: [Track]) -> some View {
         let activeTracks = filteredTracks.isEmpty ? detail.tracks : filteredTracks
+        if SystemDevice.isTouch {
+            // A name cut to one letter says less than its icon.
+            ViewThatFits(in: .horizontal) {
+                actionButtons(detail: detail, activeTracks: activeTracks, showsShuffleName: true)
+                actionButtons(detail: detail, activeTracks: activeTracks, showsShuffleName: false)
+            }
+        } else {
+            actionButtons(detail: detail, activeTracks: activeTracks, showsShuffleName: true)
+        }
+    }
+
+    private func actionButtons(detail: PlaylistDetail, activeTracks: [Track], showsShuffleName: Bool) -> some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 Button {
@@ -449,9 +487,14 @@ struct PlaylistDetailView: View {
                         appState.engine.play(track: random, inQueue: activeTracks)
                     }
                 } label: {
-                    Label("Shuffle", systemImage: "shuffle")
+                    if showsShuffleName {
+                        Label("Shuffle", systemImage: "shuffle")
+                    } else {
+                        Image(systemName: "shuffle")
+                    }
                 }
-                .buttonStyle(.rush)
+                .buttonStyle(showsShuffleName ? RushButtonStyle.rush : .rushIcon)
+                .accessibilityLabel("Shuffle")
                 .disabled(activeTracks.isEmpty)
 
                 Button {
@@ -541,6 +584,11 @@ struct ArtistDetailView: View {
     let isLoading: Bool
 
     @Environment(AppState.self) private var appState
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var coverSide: CGFloat {
+        SystemDevice.isTouch ? TouchDesign.coverSide(isWide: sizeClass == .regular) : 156
+    }
 
     var body: some View {
         RushPullToRefreshScrollView(
@@ -556,16 +604,18 @@ struct ArtistDetailView: View {
 
                 VStack(alignment: .leading, spacing: 26) {
                     // Solid elevated artist header (ZERO gradients)
-                    HStack(alignment: .center, spacing: 24) {
-                        ArtworkImage(url: artwork, cornerRadius: 72, targetSize: 144)
-                            .frame(width: 144, height: 144)
+                    let isNarrow = SystemDevice.isTouch && sizeClass == .compact
+                    let side: CGFloat = isNarrow ? 112 : 144
+                    (isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 24))) {
+                        ArtworkImage(url: artwork, cornerRadius: side / 2, targetSize: side)
+                            .frame(width: side, height: side)
                             .clipShape(Circle())
                             .background(RushTheme.baseBackground, in: Circle())
                             .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
 
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Artist")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.kres(12, weight: .semibold))
                                 .foregroundStyle(appState.accent)
 
                             Text(detail.title.isEmpty ? data.summary.title : detail.title)
@@ -575,7 +625,7 @@ struct ArtistDetailView: View {
 
                             if let sub = detail.subtitle ?? data.summary.subtitle, !sub.isEmpty {
                                 Text(sub)
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.kres(13, weight: .medium))
                                     .foregroundStyle(RushTheme.secondaryText)
                             }
 
@@ -607,8 +657,9 @@ struct ArtistDetailView: View {
                             }
                         }
 
-                        Spacer()
+                        if !isNarrow { Spacer() }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(22)
                     .rushElevatedCard(cornerRadius: 16)
                     .padding(.horizontal, RushTheme.pageGutter)
@@ -620,7 +671,7 @@ struct ArtistDetailView: View {
                                 .font(RushTheme.sectionTitle(18))
                                 .foregroundStyle(.white)
                             Text(desc)
-                                .font(.system(size: 13))
+                                .font(.kres(13))
                                 .foregroundStyle(RushTheme.secondaryText)
                                 .lineLimit(4)
                         }
@@ -647,7 +698,7 @@ struct ArtistDetailView: View {
                                                 CompactTrackRowView(track: track, queue: topTracks)
                                             }
                                         }
-                                        .frame(width: 344)
+                                        .songColumnWidth()
                                         .id(colIdx)
                                     }
                                 }
@@ -671,8 +722,8 @@ struct ArtistDetailView: View {
                                             appState.openPlaylist(album)
                                         } label: {
                                             VStack(alignment: .leading, spacing: 8) {
-                                                ArtworkImage(url: album.highResArtworkURL, cornerRadius: 10, targetSize: 156)
-                                                    .frame(width: 156, height: 156)
+                                                ArtworkImage(url: album.highResArtworkURL, cornerRadius: 10, targetSize: coverSide)
+                                                    .frame(width: coverSide, height: coverSide)
                                                     .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
@@ -680,14 +731,14 @@ struct ArtistDetailView: View {
                                                     .font(RushTheme.cardTitle)
                                                     .foregroundStyle(.white)
                                                     .lineLimit(1)
-                                                    .frame(width: 156, alignment: .leading)
+                                                    .frame(width: coverSide, alignment: .leading)
 
                                                 if let sub = album.subtitle, !sub.isEmpty {
                                                     Text(sub)
                                                         .font(RushTheme.cardSubtitle)
                                                         .foregroundStyle(RushTheme.secondaryText)
                                                         .lineLimit(1)
-                                                        .frame(width: 156, alignment: .leading)
+                                                        .frame(width: coverSide, alignment: .leading)
                                                 }
                                             }
                                             .contentShape(Rectangle())

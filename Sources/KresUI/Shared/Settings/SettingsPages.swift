@@ -9,32 +9,7 @@ struct AccountSettings: View {
 
     var body: some View {
         SettingsGroup {
-            HStack(spacing: 12) {
-                avatar(appState.activeChannel?.avatarURL ?? appState.accountInfo?.avatarURL, size: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    if let account = appState.accountInfo {
-                        Text(verbatim: account.name).font(.system(size: 14, weight: .semibold))
-                        if let detail = account.email ?? account.handle {
-                            Text(verbatim: detail).font(.system(size: 12)).foregroundStyle(.white.opacity(0.62))
-                        }
-                    } else {
-                        Text("Browsing as Guest").font(.system(size: 14, weight: .semibold))
-                        Text("Sign in to sync your library and brand channels.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.62))
-                    }
-                }
-                .foregroundStyle(.white)
-                Spacer()
-                if appState.isSignedIn {
-                    Button("Add Account", action: signIn)
-                    Button("Sign Out All", role: .destructive) { appState.signOutGoogle() }
-                } else {
-                    Button("Sign In with Google", action: signIn)
-                        .buttonStyle(.rushProminent)
-                }
-            }
-            .controlSize(.small)
+            accountRow
         }
 
         if let account = appState.accountInfo, !account.channels.isEmpty {
@@ -57,6 +32,56 @@ struct AccountSettings: View {
         CookieSignIn()
     }
 
+    @ViewBuilder
+    private var accountRow: some View {
+        if SystemDevice.isTouch {
+            SideOrBelow(minimumText: 210) {
+                accountName
+                accountButtons
+            }
+            .controlSize(.small)
+        } else {
+            HStack(spacing: 12) {
+                accountName
+                Spacer()
+                accountButtons
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private var accountName: some View {
+        HStack(spacing: 12) {
+            avatar(appState.activeChannel?.avatarURL ?? appState.accountInfo?.avatarURL, size: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                if let account = appState.accountInfo {
+                    Text(verbatim: account.name).font(.kres(14, weight: .semibold))
+                    if let detail = account.email ?? account.handle {
+                        Text(verbatim: detail).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
+                    }
+                } else {
+                    Text("Browsing as Guest").font(.kres(14, weight: .semibold))
+                    Text("Sign in to sync your library and brand channels.")
+                        .font(.kres(12))
+                        .foregroundStyle(.white.opacity(0.62))
+                }
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    private var accountButtons: some View {
+        HStack(spacing: 12) {
+            if appState.isSignedIn {
+                Button("Add Account", action: signIn)
+                Button("Sign Out All", role: .destructive) { appState.signOutGoogle() }
+            } else {
+                Button("Sign In with Google", action: signIn)
+                    .buttonStyle(.rushProminent)
+            }
+        }
+    }
+
     private func signIn() {
         appState.showLoginSheet = true
         AppWindow.show()
@@ -70,7 +95,7 @@ struct AccountSettings: View {
             HStack(spacing: 10) {
                 avatar(channel.avatarURL ?? account.avatarURL, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: channel.name).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                    Text(verbatim: channel.name).font(.kres(13, weight: .medium)).foregroundStyle(.white)
                     Group {
                         if let handle = channel.handle {
                             Text(verbatim: handle)
@@ -78,7 +103,7 @@ struct AccountSettings: View {
                             Text(channel.isBrandAccount ? "Brand Channel" : "Personal Account")
                         }
                     }
-                    .font(.system(size: 11))
+                    .font(.kres(11))
                     .foregroundStyle(.white.opacity(0.62))
                 }
                 Spacer()
@@ -132,9 +157,9 @@ private struct CookieSignIn: View {
             if isExpanded {
                 VStack(spacing: 10) {
                     SettingsField("Cookie Header", text: $cookie, isSecret: true)
-                    HStack(spacing: 10) {
+                    FieldRow {
                         SettingsField("AuthUser (default 0)", text: $authUser)
-                            .frame(width: 160)
+                            .frame(maxWidth: SystemDevice.isTouch ? nil : 160)
                         SettingsField("Brand Page ID (optional)", text: $pageId)
                         Button("Sign In", action: signIn)
                             .buttonStyle(.rushProminent)
@@ -150,7 +175,7 @@ private struct CookieSignIn: View {
             }
             if let status {
                 status
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.kres(12, weight: .medium))
                     .foregroundStyle(failed ? RushTheme.destructive : .green)
             }
         }
@@ -207,7 +232,7 @@ struct GeneralSettings: View {
                 subtitle: language == Self.languageAtLaunch ? nil : "Quit and reopen KresMusic to use the new language."
             ) {
                 Picker("Language", selection: $language) {
-                    Text("Same as This Mac").tag(String?.none)
+                    Text(SystemDevice.isTouch ? "Same as This Device" : "Same as This Mac").tag(String?.none)
                     Divider()
                     ForEach(AppLanguage.choices, id: \.code) { choice in
                         Text(verbatim: choice.name).tag(String?.some(choice.code))
@@ -410,7 +435,7 @@ struct LyricsSettings: View {
             SettingsRow("Where Lyrics Come From", subtitle: "BetterLyrics, lrc.red, LRCLIB, then YouTube Music") {
                 if let document = state.currentLyrics {
                     Text(verbatim: document.source.rawValue)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.kres(12, weight: .semibold))
                         .foregroundStyle(state.accent)
                 }
             }
@@ -438,6 +463,10 @@ struct PrivacySettings: View {
     @State private var isConfirming = false
     @State private var historyMessage: LocalizedStringKey?
 
+    private var keptHere: LocalizedStringKey {
+        SystemDevice.isTouch ? "Kept only on this device, for Replay" : "Kept only on this Mac, for Replay"
+    }
+
     var body: some View {
         @Bindable var state = appState
 
@@ -455,7 +484,7 @@ struct PrivacySettings: View {
         }
 
         SettingsGroup {
-            SettingsRow("Listening History", subtitle: historyMessage ?? "Kept only on this Mac, for Replay") {
+            SettingsRow("Listening History", subtitle: historyMessage ?? keptHere) {
                 Button("Clear…", role: .destructive) { isConfirming = true }
             }
             .confirmationDialog("Clear your listening history?", isPresented: $isConfirming) {
@@ -525,7 +554,7 @@ struct RemoteSettings: View {
                         QRCodeView(text: link)
                     } else {
                         Text("Connect this Mac to Wi-Fi first")
-                            .font(.system(size: 12))
+                            .font(.kres(12))
                             .foregroundStyle(.white.opacity(0.62))
                             .multilineTextAlignment(.center)
                     }
@@ -533,10 +562,10 @@ struct RemoteSettings: View {
                 .frame(width: 128, height: 128)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Scan this with your phone's camera")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.kres(14, weight: .semibold))
                         .foregroundStyle(.white)
                     Text("Your phone must be on the same Wi-Fi. Each code works once and changes every 2 minutes.")
-                        .font(.system(size: 12))
+                        .font(.kres(12))
                         .foregroundStyle(.white.opacity(0.62))
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -546,7 +575,7 @@ struct RemoteSettings: View {
             SettingsRow("No camera? Use the PIN", subtitle: "Open \(appState.remoteAddress) on your phone") {
                 HStack(spacing: 10) {
                     Text(verbatim: appState.remotePairingToken)
-                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .font(.kres(15, weight: .bold, design: .monospaced))
                         .foregroundStyle(appState.accent)
                         .textSelection(.enabled)
                         .accessibilityLabel("Pairing PIN")
@@ -610,11 +639,11 @@ private struct LastFmSettings: View {
                 }
             } else if state.lastFmEnabled {
                 VStack(spacing: 10) {
-                    HStack(spacing: 10) {
+                    FieldRow {
                         SettingsField("Last.fm API Key", text: $state.lastFmApiKey)
                         SettingsField("Last.fm Shared Secret", text: $state.lastFmApiSecret, isSecret: true)
                     }
-                    HStack(spacing: 10) {
+                    FieldRow {
                         SettingsField("Username", text: $username)
                         SettingsField("Password", text: $password, isSecret: true)
                         Button("Sign In", action: signIn)
@@ -625,7 +654,7 @@ private struct LastFmSettings: View {
             }
             if let status {
                 status
-                    .font(.system(size: 12))
+                    .font(.kres(12))
                     .foregroundStyle(.white.opacity(0.62))
             }
         }
@@ -678,17 +707,17 @@ struct NetworkSettings: View {
 
             if core.proxyProtocol != .off {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 10) {
+                    FieldRow {
                         SettingsField("Host", text: $core.proxyHost)
                         SettingsField("Port", text: $core.proxyPort)
                             .frame(width: 96)
                     }
-                    HStack(spacing: 10) {
+                    FieldRow {
                         SettingsField("Username (optional)", text: $core.proxyUsername)
                         SettingsField(core.proxyHasPassword ? "Password saved in Keychain" : "Password (optional)", text: $password, isSecret: true)
                     }
                     Text("Songs that are only offered as HLS won't play through a proxy.")
-                        .font(.system(size: 12))
+                        .font(.kres(12))
                         .foregroundStyle(.white.opacity(0.62))
                 }
             }
@@ -720,14 +749,14 @@ struct NetworkSettings: View {
                             .foregroundStyle(worked ? .green : .orange)
                     }
                     Text(verbatim: core.proxyTestStatus)
-                        .font(.system(size: 12))
+                        .font(.kres(12))
                         .foregroundStyle(.white.opacity(0.62))
                 }
             }
         }
 
         Text(verbatim: core.coreStatus)
-            .font(.system(size: 11))
+            .font(.kres(11))
             .foregroundStyle(.white.opacity(0.5))
             .textSelection(.enabled)
             .padding(.horizontal, 14)
