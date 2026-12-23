@@ -970,7 +970,8 @@ private struct PartyButton: View {
                 .foregroundStyle(appState.isPartyActive ? appState.accent : .white.opacity(0.66))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .contentShape(Capsule())
+                // 44 points high for a finger, 22 to look at.
+                .contentShape(Capsule().inset(by: SystemDevice.isTouch ? -11 : 0))
             }
         }
     }
