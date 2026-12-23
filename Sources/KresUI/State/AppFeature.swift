@@ -57,7 +57,7 @@ extension SidebarDestination {
 enum PlayerBarPlace {
     /// Above the page. While the page scrolls it becomes a pill in the top corner.
     case top
-    /// Below the page, within reach of a thumb. The pill goes into the sidebar, off the narrow page.
+    /// Below the page, within reach of a thumb. The pill stays in the bottom left corner.
     case bottom
 }
 
