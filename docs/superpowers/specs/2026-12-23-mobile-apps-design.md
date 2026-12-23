@@ -120,12 +120,12 @@ The Mac app is the reference. When a screen differs from it, that is a bug unles
 
 | Space available | Arrangement |
 | --- | --- |
-| Under 600 points wide, or under 500 high | Phone |
-| 600 to 779 wide | Mac layout with the icon-only sidebar, as the Mac does today |
+| A phone held upright | Phone |
+| Under 780 wide: a phone on its side, a narrow iPad or Mac window | Mac layout with the icon-only sidebar, as the Mac does today |
 | 780 and wider | Full Mac layout |
 
-This depends on size and not device, so iPad Split View, Android tablets and folding phones work
-without special cases **(my call)**.
+Changed on 2026-12-23: the first version used the phone arrangement for every window under 600 points
+wide. The user then decided that the iPad is always the Mac app, so only a phone gets it.
 
 ### Phone arrangement
 
@@ -145,8 +145,11 @@ without special cases **(my call)**.
 
 - **Sidebar:** the same sidebar with the same order, sliding in from the left. Swiping right from the
   left edge opens it on a top-level page. On inner pages that swipe goes back.
-- **Player bar:** the same glass bar and pill, at the bottom. Tapping it opens the full-screen player,
-  and swiping down closes that.
+- **Player bar:** the same glass bar, at the bottom. While the page scrolls it becomes the pill, which goes
+  into the sidebar under the icons (drawn by the user on 2026-12-23). Tapping the cover opens the
+  full-screen player, and swiping down closes that. The keyboard covers the bar, and scrolling puts the
+  keyboard away.
+- **Fade:** pages fade out behind the bar, on the Mac, iPad and iPhone (asked for by the user on 2026-12-23).
 - **Lyrics and queue:** side panels on wide screens, inside the full-screen player on phones.
 - **Phone held sideways:** the cover and lyrics sit side by side, as in the Mac's full-screen player.
 - **Sheets:** Audio Labs, import, sharing and song info fill the width. Import is a fixed
