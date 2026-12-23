@@ -17,6 +17,10 @@ public struct RemotePairing: Sendable {
     public enum Access: Equatable, Sendable {
         case phone(UUID)
         case pin
+        /// Someone at a party. They never control the player.
+        case guest(UUID)
+        /// A browser on the Mac itself, which needs no key.
+        case thisMac
     }
 
     public static let codeLifetime: TimeInterval = 120

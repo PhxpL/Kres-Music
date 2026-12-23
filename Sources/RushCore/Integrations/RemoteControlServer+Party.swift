@@ -1,0 +1,178 @@
+import Foundation
+import Network
+
+public enum GuestRequest: Sendable, Equatable {
+    case search(String)
+    case add(String)
+    case remove(String)
+}
+
+public enum GuestReply: Sendable {
+    case results([Track])
+    case added(String)
+    case removed(String)
+    case refused(PartyRefusal)
+}
+
+/// Guests at a party: a role that can search, add songs and read, and never control the player.
+extension RemoteControlServer {
+    struct Party {
+        var guests = PartyGuests()
+        let onGuestsChanged: @Sendable ([PartyGuest]) async -> Void
+        let onRequest: @Sendable (PartyGuest, GuestRequest) async -> GuestReply
+    }
+
+    private static let partyActions: Set<String> = ["party-search", "party-add", "party-remove"]
+    private static let readActions: Set<String> = ["get-queue", "get-lyrics", "get-status", "get-currentmediaitem"]
+    private static let maxQueryLength = 100
+    /// Guests see what comes next, not the whole library someone put in the queue.
+    private static let maxQueueForGuests = 100
+
+    /// Guests get a list of what they may do, so an action added to the remote later is not theirs.
+    nonisolated static func isAllowed(_ action: String, for access: RemotePairing.Access?) -> Bool {
+        switch access {
+        case nil: false
+        case .guest: partyActions.contains(action) || readActions.contains(action)
+        case .phone, .pin, .thisMac: !partyActions.contains(action)
+        }
+    }
+
+    nonisolated static func guestRequest(from json: [String: Any]) -> GuestRequest? {
+        func text(_ key: String) -> String? {
+            let value = (json[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value?.isEmpty == false ? value : nil
+        }
+        return switch (json["action"] as? String)?.lowercased() {
+        case "party-search": text("query").map { .search(String($0.prefix(maxQueryLength))) }
+        case "party-add": text("id").map { .add($0) }
+        case "party-remove": text("id").map { .remove($0) }
+        default: nil
+        }
+    }
+
+    /// `viewer` is the guest the list is for, or nil for someone who controls the player.
+    nonisolated static func queuePayload(
+        _ tracks: [Track],
+        currentIndex: Int,
+        owners: [String: PartyGuest],
+        viewer: UUID?
+    ) -> [[String: Any]] {
+        var rows = Array(zip(tracks.indices, tracks))
+        if viewer != nil { rows = Array(rows.dropFirst(max(0, currentIndex)).prefix(maxQueueForGuests)) }
+        return rows.map { index, track in
+            var row = songPayload(track)
+            row["index"] = index
+            row["isCurrent"] = index == currentIndex
+            // A song that has played may be in the queue a second time, waiting.
+            let owner = index >= currentIndex ? owners[track.id] : nil
+            if let owner { row["addedBy"] = owner.name }
+            if let viewer { row["isMine"] = owner?.id == viewer }
+            return row
+        }
+    }
+
+    private nonisolated static func songPayload(_ track: Track) -> [String: Any] {
+        [
+            "id": track.id,
+            "title": track.title,
+            "artist": track.artistDisplay,
+            "artworkURL": track.mediumArtworkURL?.absoluteString ?? "",
+            "duration": track.durationSeconds ?? 0
+        ]
+    }
+
+    // MARK: - Starting and ending
+
+    public var guestsAtParty: [PartyGuest] { party?.guests.guests ?? [] }
+
+    /// Returns the code that guests join with. The network opens with `configure` and `isParty`.
+    public func startParty(
+        onGuestsChanged: @escaping @Sendable ([PartyGuest]) async -> Void,
+        onRequest: @escaping @Sendable (PartyGuest, GuestRequest) async -> GuestReply
+    ) -> String {
+        let party = Party(onGuestsChanged: onGuestsChanged, onRequest: onRequest)
+        self.party = party
+        return party.guests.code
+    }
+
+    /// Returns the new code; the old one no longer lets anyone in.
+    public func removeGuest(_ id: UUID) -> String? {
+        party?.guests.remove(id)
+        dismissGuests(message: "party-kicked") { $0 == .guest(id) }
+        reportGuests()
+        return party?.guests.code
+    }
+
+    public func endParty() {
+        party = nil
+        dismissGuests(message: "party-over") { if case .guest = $0 { true } else { false } }
+    }
+
+    /// Access ends at once. The connection stays only until the goodbye is on its way.
+    private func dismissGuests(message: String, where matches: (RemotePairing.Access) -> Bool) {
+        let goodbye = try? JSONSerialization.data(withJSONObject: ["status": 0, "type": message])
+        for (id, access) in webSocketAccess where matches(access) {
+            webSocketAccess[id] = nil
+            guard let conn = webSockets.removeValue(forKey: id) else { continue }
+            var frames = Self.encodeWebSocketFrame(opcode: 0x1, payload: goodbye ?? Data())
+            frames.append(Self.encodeWebSocketFrame(opcode: 0x8, payload: Data()))
+            conn.send(content: frames, completion: .contentProcessed { _ in conn.cancel() })
+            Task { // A sleeping phone may never take the message.
+                try? await Task.sleep(for: .seconds(2))
+                conn.cancel()
+            }
+        }
+    }
+
+    private func reportGuests() {
+        guard let party else { return }
+        Task { await party.onGuestsChanged(party.guests.guests) }
+    }
+
+    // MARK: - Requests
+
+    func joinParty(headers: [String: String], conn: NWConnection) {
+        let host = Self.address(of: conn)
+        let code = headers["x-kresmusic-party"] ?? ""
+        let name = headers["x-kresmusic-name"]?.removingPercentEncoding ?? ""
+        let result = guesses.isLocked(host) ? nil : party?.guests.join(code: code, name: name)
+        switch result ?? .failure(.wrongCode) {
+        case .success(let (guest, key)):
+            guesses.recordSuccess(from: host)
+            reportGuests()
+            sendPartyReply(["key": key, "name": guest.name], status: "200 OK", conn: conn)
+        case .failure(let refusal):
+            if refusal == .wrongCode { guesses.recordFailure(from: host, offered: [code]) }
+            let status = refusal == .wrongCode ? "401 Unauthorized" : "409 Conflict"
+            sendPartyReply(["error": refusal.rawValue], status: status, conn: conn)
+        }
+    }
+
+    /// Lets a page that lost its connection tell a finished party from bad Wi-Fi.
+    func confirmGuest(_ access: RemotePairing.Access?, conn: NWConnection) {
+        guard case .guest(let id) = access, let guest = party?.guests.guest(withId: id) else {
+            sendUnauthorized(conn)
+            return
+        }
+        sendPartyReply(["name": guest.name], status: "200 OK", conn: conn)
+    }
+
+    private func sendPartyReply(_ object: [String: String], status: String, conn: NWConnection) {
+        let body = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
+        sendHTTP(conn: conn, status: status, contentType: "application/json", body: body)
+    }
+
+    func handleGuestRequest(_ request: GuestRequest, from guestId: UUID, conn: NWConnection) async {
+        guard let party, let guest = party.guests.guest(withId: guestId) else { return }
+        let reply = await party.onRequest(guest, request)
+        // The guest may have been removed, or the party ended, while a search was running.
+        guard webSocketAccess[ObjectIdentifier(conn)] == .guest(guestId) else { return }
+        let (type, data): (String, Any) = switch reply {
+        case .results(let tracks): ("party-results", tracks.map(Self.songPayload))
+        case .added(let id): ("party-added", id)
+        case .removed(let id): ("party-removed", id)
+        case .refused(let refusal): ("party-refused", refusal.rawValue)
+        }
+        sendJSON(to: conn, object: ["status": 0, "type": type, "message": "OK", "data": data])
+    }
+}

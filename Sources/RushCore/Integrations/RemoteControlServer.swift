@@ -6,12 +6,21 @@ public struct RemoteControlConfig: Sendable, Equatable {
     public var isEnabled: Bool
     public var allowLAN: Bool
     public var port: UInt16
+    /// A party opens the server to Wi-Fi for guests, whatever the two switches say.
+    public var isParty: Bool
 
-    public init(isEnabled: Bool, allowLAN: Bool, port: UInt16 = 26369) {
+    public init(isEnabled: Bool, allowLAN: Bool, port: UInt16 = 26369, isParty: Bool = false) {
         self.isEnabled = isEnabled
         self.allowLAN = allowLAN
         self.port = port
+        self.isParty = isParty
     }
+
+    var listens: Bool { isEnabled || isParty }
+    var opensLAN: Bool { acceptsPhones || isParty }
+    /// Paired phones and the PIN.
+    var acceptsPhones: Bool { isEnabled && allowLAN }
+    var acceptsThisMac: Bool { isEnabled }
 }
 
 public struct RemotePlaybackSnapshot: Codable, Sendable {
@@ -99,18 +108,48 @@ public actor RemoteControlServer {
         let data: RemotePlaybackSnapshot
     }
 
+    /// What guests may know: not the volume, the likes or whether the session is private.
+    private struct GuestStateEnvelope: Encodable {
+        struct Song: Encodable {
+            let title: String
+            let artist: String
+            let artworkURL: String?
+            let isPlaying: Bool
+            let position: Double
+            let duration: Double
+        }
+
+        let status = 0
+        let type = "playbackStateUpdate"
+        let message = "OK"
+        let data: Song
+
+        init(_ snapshot: RemotePlaybackSnapshot) {
+            data = Song(
+                title: snapshot.title,
+                artist: snapshot.artist,
+                artworkURL: snapshot.artworkURL,
+                isPlaying: snapshot.isPlaying,
+                position: snapshot.position,
+                duration: snapshot.duration
+            )
+        }
+    }
+
     private let queue = DispatchQueue(label: "com.kresmusic.remote-server", qos: .userInitiated)
     private let jsonEncoder = JSONEncoder()
     private var listener: NWListener?
     private var config = RemoteControlConfig(isEnabled: false, allowLAN: false, port: 26369)
     private var pairing = RemotePairing(pin: RemoteControlServer.generateToken())
-    private var guesses = GuessLimiter()
+    var guesses = GuessLimiter()
+    /// Kept apart from `pairing`, which is replaced whenever the remote's settings change.
+    var party: Party?
     private var onPhonesChanged: (@Sendable ([PairedPhone]) async -> Void)?
-    private var webSockets: [ObjectIdentifier: NWConnection] = [:]
-    /// How each connection got in. The Mac itself needs no key and has no entry.
-    private var webSocketAccess: [ObjectIdentifier: RemotePairing.Access] = [:]
+    var webSockets: [ObjectIdentifier: NWConnection] = [:]
+    /// How each connection got in. A connection without an entry may do nothing.
+    var webSocketAccess: [ObjectIdentifier: RemotePairing.Access] = [:]
     private var latestSnapshot: RemotePlaybackSnapshot?
-    private var latestQueueJSON: [[String: Any]] = []
+    private var latestQueue: (tracks: [Track], currentIndex: Int, owners: [String: PartyGuest]) = ([], 0, [:])
     private var latestLyricsJSON: [String: Any] = [:]
     private var commandHandler: (@Sendable (RemoteCommand) async -> Void)?
     private var webRemoteHTML: Data?
@@ -127,16 +166,26 @@ public actor RemoteControlServer {
     ) {
         self.webRemoteHTML = webRemoteHTML
         self.commandHandler = onCommand
-        let needsRestart = (self.config.isEnabled != config.isEnabled)
-            || (self.config.allowLAN != config.allowLAN)
+        let needsRestart = (self.config.listens != config.listens)
+            || (self.config.opensLAN != config.opensLAN)
             || (self.config.port != config.port)
         self.config = config
 
-        if !config.isEnabled {
+        if !config.listens {
             stop()
         } else if needsRestart || listener == nil {
             stop()
             start()
+        } else {
+            closeWebSockets { !isAccepted($0) }
+        }
+    }
+
+    private func isAccepted(_ access: RemotePairing.Access) -> Bool {
+        switch access {
+        case .phone, .pin: config.acceptsPhones
+        case .thisMac: config.acceptsThisMac
+        case .guest: config.isParty
         }
     }
 
@@ -186,27 +235,34 @@ public actor RemoteControlServer {
     public func broadcastState(_ snapshot: RemotePlaybackSnapshot) {
         latestSnapshot = snapshot
         guard !webSockets.isEmpty else { return }
-        guard let data = try? jsonEncoder.encode(StateEnvelope(data: snapshot)) else { return }
-        broadcastTextPayload(data)
+        let full = try? jsonEncoder.encode(StateEnvelope(data: snapshot))
+        let reduced = try? jsonEncoder.encode(GuestStateEnvelope(snapshot))
+        broadcast { access in if case .guest = access { reduced } else { full } }
     }
 
-    public func updateQueue(_ tracks: [Track], currentIndex: Int) {
-        latestQueueJSON = tracks.enumerated().map { idx, t in
-            [
-                "index": idx,
-                "id": t.id,
-                "title": t.title,
-                "artist": t.artistDisplay,
-                "artworkURL": t.mediumArtworkURL?.absoluteString ?? "",
-                "duration": t.durationSeconds ?? 0,
-                "isCurrent": idx == currentIndex
-            ]
+    public func updateQueue(_ tracks: [Track], currentIndex: Int, owners: [String: PartyGuest] = [:]) {
+        latestQueue = (tracks, currentIndex, owners)
+        guard !webSockets.isEmpty else { return }
+        let full = Self.message(type: "queue", data: queueJSON(for: nil))
+        broadcast { access in
+            guard case .guest = access else { return full }
+            return Self.message(type: "queue", data: queueJSON(for: access))
         }
-        broadcastJSON(type: "queue", data: latestQueueJSON)
+    }
+
+    private func queueJSON(for access: RemotePairing.Access?) -> [[String: Any]] {
+        var viewer: UUID?
+        if case .guest(let id) = access { viewer = id }
+        return Self.queuePayload(
+            latestQueue.tracks, currentIndex: latestQueue.currentIndex, owners: latestQueue.owners, viewer: viewer
+        )
     }
 
     public func updateLyrics(_ doc: LyricDocument?) {
-        defer { broadcastJSON(type: "lyrics", data: latestLyricsJSON) }
+        defer {
+            let message = Self.message(type: "lyrics", data: latestLyricsJSON)
+            broadcast { _ in message }
+        }
         guard let doc else {
             latestLyricsJSON = ["lines": [], "source": "None"]
             return
@@ -263,7 +319,7 @@ public actor RemoteControlServer {
     private func start() {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
-        if !config.allowLAN {
+        if !config.opensLAN {
             params.requiredLocalEndpoint = NWEndpoint.hostPort(
                 host: .ipv4(.loopback),
                 port: NWEndpoint.Port(rawValue: config.port) ?? 26369
@@ -272,7 +328,7 @@ public actor RemoteControlServer {
 
         do {
             let newListener: NWListener
-            if config.allowLAN {
+            if config.opensLAN {
                 newListener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: config.port) ?? 26369)
             } else {
                 newListener = try NWListener(using: params)
@@ -358,8 +414,7 @@ public actor RemoteControlServer {
 
         // Check WebSocket upgrade
         if headers["upgrade"]?.lowercased() == "websocket", let wsKey = headers["sec-websocket-key"] {
-            let access = access(rawPath: rawPath, headers: headers, conn: conn)
-            guard access != nil || Self.isThisMac(conn) else {
+            guard let access = access(rawPath: rawPath, headers: headers, conn: conn) else {
                 sendUnauthorized(conn)
                 return
             }
@@ -380,8 +435,21 @@ public actor RemoteControlServer {
             return
         }
 
+        if rawPath == "/api/party/join", parts[0] == "POST" {
+            joinParty(headers: headers, conn: conn)
+            return
+        }
+
+        if rawPath == "/api/party/me" {
+            confirmGuest(access(rawPath: rawPath, headers: headers, conn: conn), conn: conn)
+            return
+        }
+
         if rawPath.hasPrefix("/api/state") {
-            guard access(rawPath: rawPath, headers: headers, conn: conn) != nil || Self.isThisMac(conn) else {
+            // Everything about the player, so only for those who control it.
+            switch access(rawPath: rawPath, headers: headers, conn: conn) {
+            case .phone, .pin, .thisMac: break
+            case .guest, nil:
                 sendUnauthorized(conn)
                 return
             }
@@ -422,7 +490,7 @@ public actor RemoteControlServer {
         let host = Self.address(of: conn)
         let secret = headers["x-kresmusic-pair"] ?? ""
         let name = RemotePairing.deviceName(userAgent: headers["user-agent"] ?? "")
-        guard config.allowLAN, !secret.isEmpty, !guesses.isLocked(host),
+        guard config.acceptsPhones, !secret.isEmpty, !guesses.isLocked(host),
               let key = pairing.redeem(secret, name: name) else {
             guesses.recordFailure(from: host, offered: [secret])
             sendUnauthorized(conn)
@@ -435,33 +503,37 @@ public actor RemoteControlServer {
 
     private func access(rawPath: String, headers: [String: String], conn: NWConnection) -> RemotePairing.Access? {
         let host = Self.address(of: conn)
-        guard config.allowLAN, !guesses.isLocked(host) else { return nil }
         let queryToken = URLComponents(string: "http://localhost\(rawPath)")?
             .queryItems?.first(where: { $0.name == "token" })?.value
         let offered = [headers["x-kresmusic-token"], queryToken].compactMap { $0 }.filter { !$0.isEmpty }
-        if let access = offered.lazy.compactMap({ self.pairing.access(with: $0) }).first {
+        if !guesses.isLocked(host), let access = offered.lazy.compactMap({ self.access(withKey: $0) }).first {
             guesses.recordSuccess(from: host)
             return access
         }
-        if !Self.isThisMac(conn) { guesses.recordFailure(from: host, offered: offered) }
+        if Self.isThisMac(conn) { return config.acceptsThisMac ? .thisMac : nil }
+        if !guesses.isLocked(host) { guesses.recordFailure(from: host, offered: offered) }
         return nil
     }
 
-    private static func address(of conn: NWConnection) -> String {
+    private func access(withKey key: String) -> RemotePairing.Access? {
+        if config.isParty, let guest = party?.guests.guest(withKey: key) { return .guest(guest.id) }
+        return config.acceptsPhones ? pairing.access(with: key) : nil
+    }
+
+    static func address(of conn: NWConnection) -> String {
         guard case .hostPort(let host, _) = conn.endpoint else { return "unknown" }
         return "\(host)"
     }
 
-    /// Without LAN control the server listens on this Mac only, so everyone who gets here is local.
     private static func isThisMac(_ conn: NWConnection) -> Bool {
         ["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"].contains(address(of: conn))
     }
 
-    private func sendUnauthorized(_ conn: NWConnection) {
+    func sendUnauthorized(_ conn: NWConnection) {
         sendHTTP(conn: conn, status: "401 Unauthorized", contentType: "application/json", body: Data("{\"error\":\"Not paired\"}".utf8))
     }
 
-    private func sendHTTP(conn: NWConnection, status: String, contentType: String, body: Data) {
+    func sendHTTP(conn: NWConnection, status: String, contentType: String, body: Data) {
         let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
         var payload = Data(header.utf8)
         payload.append(body)
@@ -492,12 +564,17 @@ public actor RemoteControlServer {
     }
 
     private func sendInitialState(to conn: NWConnection) {
-        if let snap = latestSnapshot,
-           let data = try? jsonEncoder.encode(StateEnvelope(data: snap)) {
-            sendTextPayload(data, to: conn)
+        guard let access = webSocketAccess[ObjectIdentifier(conn)] else { return }
+        if let snap = latestSnapshot {
+            let state = if case .guest = access {
+                try? jsonEncoder.encode(GuestStateEnvelope(snap))
+            } else {
+                try? jsonEncoder.encode(StateEnvelope(data: snap))
+            }
+            if let state { sendTextPayload(state, to: conn) }
         }
-        sendJSON(to: conn, object: ["status": 0, "type": "queue", "message": "OK", "data": latestQueueJSON])
-        sendJSON(to: conn, object: ["status": 0, "type": "lyrics", "message": "OK", "data": latestLyricsJSON])
+        sendJSON(to: conn, object: Self.object(type: "queue", data: queueJSON(for: access)))
+        sendJSON(to: conn, object: Self.object(type: "lyrics", data: latestLyricsJSON))
     }
 
     private func removeWebSocket(id: ObjectIdentifier) {
@@ -587,6 +664,13 @@ public actor RemoteControlServer {
               let action = (json["action"] as? String)?.lowercased() else {
             return
         }
+        // Asked again for every message: the sender may have been removed since the last one.
+        let access = webSocketAccess[ObjectIdentifier(conn)]
+        guard Self.isAllowed(action, for: access) else { return }
+        if case .guest(let id) = access, let request = Self.guestRequest(from: json) {
+            await handleGuestRequest(request, from: id, conn: conn)
+            return
+        }
 
         switch action {
         case "play":
@@ -624,9 +708,9 @@ public actor RemoteControlServer {
                 await commandHandler?(.playQueueIndex(idx))
             }
         case "get-queue":
-            sendJSON(to: conn, object: ["status": 0, "type": "queue", "message": "OK", "data": latestQueueJSON])
+            sendJSON(to: conn, object: Self.object(type: "queue", data: queueJSON(for: access)))
         case "get-lyrics":
-            sendJSON(to: conn, object: ["status": 0, "type": "lyrics", "message": "OK", "data": latestLyricsJSON])
+            sendJSON(to: conn, object: Self.object(type: "lyrics", data: latestLyricsJSON))
         case "get-currentmediaitem", "get-status":
             sendInitialState(to: conn)
         default:
@@ -647,15 +731,20 @@ public actor RemoteControlServer {
         return nil
     }
 
-    private func broadcastTextPayload(_ data: Data) {
-        let frame = Self.encodeWebSocketFrame(opcode: 0x1, payload: data)
+    /// Sends everyone the message meant for how they got in.
+    private func broadcast(_ message: (RemotePairing.Access) -> Data?) {
         for (id, conn) in webSockets {
-            conn.send(content: frame, completion: .contentProcessed { [weak self] error in
-                if error != nil {
-                    Task { await self?.removeWebSocket(id: id) }
-                }
-            })
+            guard let access = webSocketAccess[id], let data = message(access) else { continue }
+            sendTextPayload(data, to: conn)
         }
+    }
+
+    private nonisolated static func object(type: String, data: Any) -> [String: Any] {
+        ["status": 0, "type": type, "message": "OK", "data": data]
+    }
+
+    private nonisolated static func message(type: String, data: Any) -> Data? {
+        try? JSONSerialization.data(withJSONObject: object(type: type, data: data))
     }
 
     private func sendTextPayload(_ data: Data, to conn: NWConnection) {
@@ -668,18 +757,12 @@ public actor RemoteControlServer {
         })
     }
 
-    private func broadcastJSON(type: String, data payload: Any) {
-        guard !webSockets.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: ["status": 0, "type": type, "message": "OK", "data": payload]) else { return }
-        broadcastTextPayload(data)
-    }
-
-    private func sendJSON(to conn: NWConnection, object: [String: Any]) {
+    func sendJSON(to conn: NWConnection, object: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
         sendTextPayload(data, to: conn)
     }
 
-    private nonisolated static func encodeWebSocketFrame(opcode: UInt8, payload: Data) -> Data {
+    nonisolated static func encodeWebSocketFrame(opcode: UInt8, payload: Data) -> Data {
         var frame = Data()
         frame.append(0x80 | opcode)
         if payload.count < 126 {
