@@ -51,7 +51,7 @@ struct DownloadsView: View {
                             .font(RushTheme.pageTitle(26))
                             .foregroundStyle(.white)
                         Text("Songs you can play without internet")
-                            .font(.system(size: 13))
+                            .font(.kres(13))
                             .foregroundStyle(RushTheme.secondaryText)
                     }
                     Spacer()
@@ -98,11 +98,11 @@ struct DownloadsView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.kres(13, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(subtitle(for: item))
-                        .font(.system(size: 11))
+                        .font(.kres(11))
                         .foregroundStyle(RushTheme.secondaryText)
                         .monospacedDigit()
                         .lineLimit(1)
@@ -160,7 +160,7 @@ struct LocalLibraryView: View {
                             .font(RushTheme.pageTitle(26))
                             .foregroundStyle(.white)
                         Text("Songs on this Mac: FLAC, ALAC, M4A, MP3, Opus and WAV")
-                            .font(.system(size: 13))
+                            .font(.kres(13))
                             .foregroundStyle(RushTheme.secondaryText)
                     }
                     Spacer()
@@ -183,7 +183,7 @@ struct LocalLibraryView: View {
 
                 if !statusMessage.isEmpty {
                     Text(statusMessage)
-                        .font(.system(size: 12))
+                        .font(.kres(12))
                         .foregroundStyle(RushTheme.secondaryText)
                 }
 
@@ -220,11 +220,11 @@ struct LocalLibraryView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.kres(13, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(track.artist ?? String(localized: "Unknown Artist"))
-                        .font(.system(size: 11))
+                        .font(.kres(11))
                         .foregroundStyle(RushTheme.secondaryText)
                         .lineLimit(1)
                 }
@@ -233,7 +233,7 @@ struct LocalLibraryView: View {
 
                 if let codec = track.codec?.uppercased() {
                     Text(codec)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.kres(10, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.76))
                         .padding(.horizontal, 7)
@@ -280,6 +280,7 @@ struct ReplayView: View {
     @State private var windowDays: UInt32 = 30
     @State private var summary: FfiReplaySummary?
     @State private var isSharing = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var shareTitle: String {
         switch windowDays {
@@ -294,8 +295,8 @@ struct ReplayView: View {
             Text("Replay")
                 .font(RushTheme.pageTitle(26))
                 .foregroundStyle(.white)
-            Text("Your listening history. It stays on this Mac.")
-                .font(.system(size: 13))
+            Text(SystemDevice.isTouch ? "Your listening history. It stays on this device." : "Your listening history. It stays on this Mac.")
+                .font(.kres(13))
                 .foregroundStyle(RushTheme.secondaryText)
         }
     }
@@ -330,25 +331,34 @@ struct ReplayView: View {
                         shareButton
                     }
                     VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .firstTextBaseline) {
-                            heading
-                            Spacer()
-                            shareButton
+                        if SystemDevice.isTouch {
+                            SideOrBelow(minimumText: textSize.isAccessibilitySize ? 400 : 130) {
+                                heading
+                                shareButton
+                            }
+                        } else {
+                            HStack(alignment: .firstTextBaseline) {
+                                heading
+                                Spacer()
+                                shareButton
+                            }
                         }
                         rangePicker
                     }
                 }
 
                 if let summary, summary.totalPlays > 0 {
-                    HStack(spacing: 14) {
+                    (textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 14))) {
                         statCard(title: "Plays", value: "\(summary.totalPlays)")
                         statCard(title: "Minutes listened", value: "\(summary.totalMinutes)")
                         statCard(title: "Artists", value: "\(summary.topArtists.count)")
                     }
+                    // As high as the highest, where a name takes two lines.
+                    .fixedSize(horizontal: false, vertical: true)
 
                     if !summary.topTracks.isEmpty {
                         Text("Top Songs")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.kres(14, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.88))
                         OpaqueContentCard {
                             ForEach(Array(summary.topTracks.enumerated()), id: \.element.key) { idx, entry in
@@ -362,7 +372,7 @@ struct ReplayView: View {
 
                     if !summary.topArtists.isEmpty {
                         Text("Top Artists")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.kres(14, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.88))
                         OpaqueContentCard {
                             ForEach(Array(summary.topArtists.enumerated()), id: \.element.key) { idx, entry in
@@ -399,34 +409,34 @@ struct ReplayView: View {
         OpaqueContentCard {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.kres(11, weight: .medium))
                     .foregroundStyle(RushTheme.secondaryText)
                 Text(value)
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.kres(24, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(.white)
             }
             .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
     private func replayRow(rank: Int, entry: FfiReplayEntry) -> some View {
         HStack(spacing: 12) {
             Text("\(rank)")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.kres(12, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(RushTheme.secondaryText)
                 .frame(width: 22)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.label)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.kres(13, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 if let sub = entry.subtitle, !sub.isEmpty {
                     Text(sub)
-                        .font(.system(size: 11))
+                        .font(.kres(11))
                         .foregroundStyle(RushTheme.secondaryText)
                         .lineLimit(1)
                 }
@@ -435,7 +445,7 @@ struct ReplayView: View {
             Spacer()
 
             Text("\(entry.playCount)× · \(entry.totalMs / 60_000) min")
-                .font(.system(size: 11, weight: .medium))
+                .font(.kres(11, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(RushTheme.secondaryText)
         }

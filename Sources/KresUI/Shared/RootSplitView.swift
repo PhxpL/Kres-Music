@@ -82,6 +82,7 @@ struct RootSplitView: View {
                         }
                         collapsibleSidebar(isExpanded: showExpanded)
                     }
+                        .chromeTextSize()
                         .frame(width: sidebarWidth)
                         .background(Color.black.opacity(reduceTransparency ? 0.55 : 0.22))
                         .background {
@@ -143,6 +144,7 @@ struct RootSplitView: View {
                         sidebarWidth: RushTheme.collapsedSidebarWidth,
                         sidebarFooterHeight: sidebarFooterHeight
                     )
+                    .chromeTextSize()
                     .transition(.opacity)
                 }
             }
@@ -202,6 +204,7 @@ struct RootSplitView: View {
         .onGeometryChange(for: CGFloat.self) { proxy in
             SystemDevice.isTouch ? max(0, proxy.containerCornerInsets.topLeading.height - proxy.safeAreaInsets.top) : 0
         } action: { windowButtonsHeight = $0 }
+        .pageTextSize()
         .spacebarPlayPause {
             appState.engine.togglePlayPause()
         }
@@ -376,11 +379,11 @@ struct RootSplitView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Text("Playlists")
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .font(.kres(11, weight: .semibold))
                                         .foregroundStyle(RushTheme.secondaryText)
                                     if !appState.userPlaylists.isEmpty {
                                         Text("\(appState.userPlaylists.count)")
-                                            .font(.system(size: 10, weight: .semibold))
+                                            .font(.kres(10, weight: .semibold))
                                             .monospacedDigit()
                                             .foregroundStyle(.secondary)
                                             .padding(.horizontal, 5)
@@ -403,7 +406,7 @@ struct RootSplitView: View {
                             if isPlaylistsExpanded {
                                 if appState.userPlaylists.isEmpty {
                                     Label(appState.isSignedIn ? "No playlists yet" : "Sign in to sync", systemImage: "music.note.list")
-                                        .font(.system(size: 12))
+                                        .font(.kres(12))
                                         .foregroundStyle(RushTheme.secondaryText)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 6)
@@ -422,7 +425,7 @@ struct RootSplitView: View {
                                                         .foregroundStyle(selected ? appState.accent : RushTheme.secondaryText)
                                                         .frame(width: 18)
                                                     Text(playlist.title)
-                                                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                                                        .font(.kres(13, weight: selected ? .semibold : .regular))
                                                         .foregroundStyle(selected ? .white : .white.opacity(0.84))
                                                         .lineLimit(1)
                                                     Spacer(minLength: 4)
@@ -494,7 +497,7 @@ struct RootSplitView: View {
         VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 2 : 4) {
             if isExpanded {
                 Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.kres(11, weight: .semibold))
                     .foregroundStyle(RushTheme.secondaryText)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 2)
@@ -535,7 +538,7 @@ struct RootSplitView: View {
                         .foregroundStyle(isSelected ? appState.accent : .white.opacity(0.76))
                         .frame(width: 18)
                     Text(title)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .font(.kres(13, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? .white : .white.opacity(0.86))
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -670,10 +673,10 @@ struct RootSplitView: View {
                         .foregroundStyle(appState.accent)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("KresMusic \(release.version)")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.kres(12, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("See what's new")
-                            .font(.system(size: 11))
+                            .font(.kres(11))
                             .foregroundStyle(RushTheme.secondaryText)
                     }
                     Spacer(minLength: 0)
@@ -682,7 +685,7 @@ struct RootSplitView: View {
             }
             Button("Not Now", systemImage: "xmark") { appState.dismissUpdate() }
                 .labelStyle(.iconOnly)
-                .font(.system(size: 9, weight: .bold))
+                .font(.kres(9, weight: .bold))
                 .foregroundStyle(RushTheme.secondaryText)
                 .iconHelp("Hide until the next version")
         }
@@ -702,10 +705,10 @@ struct RootSplitView: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(activeDisplayName)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.kres(13, weight: .semibold))
                             .foregroundStyle(.white)
                         Text(activeDisplaySubtitle)
-                            .font(.system(size: 11))
+                            .font(.kres(11))
                             .foregroundStyle(RushTheme.secondaryText)
                     }
                     .lineLimit(1)
@@ -843,7 +846,7 @@ private struct SidePanelColumn: View {
                                 Image(systemName: tab == .lyrics ? "quote.bubble" : "list.bullet")
                                     .font(.system(size: 11, weight: .semibold))
                                 Text(LocalizedStringKey(tab.rawValue))
-                                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                    .font(.kres(12, weight: selected ? .semibold : .medium))
                             }
                             .foregroundStyle(selected ? .white : .white.opacity(0.70))
                             .padding(.horizontal, 12)
@@ -874,7 +877,7 @@ private struct SidePanelColumn: View {
 
                 Spacer(minLength: 4)
 
-                RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Close (Esc)") {
+                RustGlassInnerButton(kind: .subtle, shape: .circle, help: SystemDevice.isTouch ? "Close" : "Close (Esc)") {
                     onClose()
                 } label: {
                     Image(systemName: "xmark")
@@ -906,6 +909,9 @@ private struct SidePanelColumn: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // On a touch screen a list draws on into the room kept for the player, below the box.
+        .clipShape(panelShape.inset(by: SystemDevice.isTouch ? 0 : -2000))
+        .chromeTextSize()
         .rushChromeGlass(
             in: panelShape,
             tint: chromeTint,
@@ -931,7 +937,7 @@ struct AccountSwitcherPopover: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Accounts & Channels")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.kres(15, weight: .bold))
                     .foregroundStyle(.white)
                 Spacer()
                 if appState.isSwitchingAccount {
@@ -942,7 +948,7 @@ struct AccountSwitcherPopover: View {
 
             if let error = appState.authErrorMessage {
                 Text(error)
-                    .font(.system(size: 11))
+                    .font(.kres(11))
                     .foregroundStyle(RushTheme.destructive)
                     .lineLimit(2)
             }
@@ -954,7 +960,7 @@ struct AccountSwitcherPopover: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text(account.email ?? account.handle ?? account.name)
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.kres(11, weight: .semibold))
                                     .foregroundStyle(RushTheme.secondaryText)
                                     .lineLimit(1)
                                 Spacer()
@@ -962,7 +968,7 @@ struct AccountSwitcherPopover: View {
                                     Button("Sign Out", role: .destructive) {
                                         appState.signOutGoogle(accountId: account.id)
                                     }
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.kres(11, weight: .semibold))
                                     .foregroundStyle(RushTheme.destructive)
                                     .buttonStyle(.plain)
                                 }
@@ -986,12 +992,12 @@ struct AccountSwitcherPopover: View {
 
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(channel.name)
-                                                    .font(.system(size: 13, weight: .semibold))
+                                                    .font(.kres(13, weight: .semibold))
                                                     .foregroundStyle(.white)
                                                     .lineLimit(1)
 
                                                 Text(channel.handle ?? (channel.isBrandAccount ? String(localized: "Brand Channel") : String(localized: "Personal Account")))
-                                                    .font(.system(size: 11))
+                                                    .font(.kres(11))
                                                     .foregroundStyle(RushTheme.secondaryText)
                                                     .lineLimit(1)
                                             }

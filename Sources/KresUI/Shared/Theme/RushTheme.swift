@@ -46,18 +46,19 @@ enum RushTheme {
     // MARK: - Typography (Regular, Medium, Semibold, Bold, Heavy — never Light/Ultralight/Thin)
 
     static func pageTitle(_ size: CGFloat = 28) -> Font {
-        .system(size: size, weight: .bold)
+        .kres(size, weight: .bold)
     }
 
     static func sectionTitle(_ size: CGFloat = 20) -> Font {
-        .system(size: size, weight: .bold)
+        .kres(size, weight: .bold)
     }
 
-    static let cardTitle = Font.system(size: 13, weight: .semibold)
-    static let cardSubtitle = Font.system(size: 12, weight: .regular)
-    static let rowTitle = Font.system(size: 14, weight: .medium)
-    static let rowTitleActive = Font.system(size: 14, weight: .semibold)
-    static let rowSubtitle = Font.system(size: 12, weight: .regular)
+    static let cardTitle = Font.kres(13, weight: .semibold)
+    static let cardSubtitle = Font.kres(12)
+    /// Song names are the text people read most, so on a touch screen they get the full reading size.
+    static let rowTitle = SystemDevice.isTouch ? Font.body.weight(.medium) : Font.system(size: 14, weight: .medium)
+    static let rowTitleActive = SystemDevice.isTouch ? Font.body.weight(.semibold) : Font.system(size: 14, weight: .semibold)
+    static let rowSubtitle = SystemDevice.isTouch ? Font.subheadline : Font.system(size: 12, weight: .regular)
 }
 
 // MARK: - Apple Fluid Motion & Accessibility Springs
@@ -103,6 +104,7 @@ struct RushPressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .fingerSized()
             .scaleEffect(configuration.isPressed && !reduceMotion ? pressedScale : 1.0)
             .opacity(configuration.isPressed ? pressedOpacity : 1.0)
             .animation(RushMotion.press(reduceMotion: reduceMotion), value: configuration.isPressed)
@@ -174,6 +176,12 @@ extension View {
 }
 
 // MARK: - Formatting Helpers
+
+/// A song's length, or nothing while it is not known.
+func songLength(_ seconds: TimeInterval?) -> String? {
+    guard let seconds, seconds.isFinite, seconds > 0 else { return nil }
+    return formatTimeDuration(seconds)
+}
 
 func formatTimeDuration(_ seconds: TimeInterval?) -> String {
     guard let seconds, seconds.isFinite, seconds > 0 else { return "0:00" }

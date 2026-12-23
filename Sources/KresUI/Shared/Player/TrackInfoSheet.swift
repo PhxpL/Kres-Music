@@ -23,13 +23,13 @@ struct TrackInfoSheet: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         Text(track.title)
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.kres(18, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(2)
 
                         if track.isExplicit {
                             Text("E")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.kres(9, weight: .bold))
                                 .foregroundStyle(.white.opacity(0.82))
                                 .padding(.horizontal, 4.5)
                                 .padding(.vertical, 2)
@@ -38,13 +38,13 @@ struct TrackInfoSheet: View {
                     }
 
                     Text(track.artistDisplay)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.kres(14, weight: .medium))
                         .foregroundStyle(.white.opacity(0.76))
                         .lineLimit(1)
 
                     if let album = track.album, !album.name.isEmpty {
                         Text(album.name)
-                            .font(.system(size: 12, weight: .regular))
+                            .font(.kres(12, weight: .regular))
                             .foregroundStyle(.white.opacity(0.58))
                             .lineLimit(1)
                     }
@@ -113,11 +113,11 @@ struct TrackInfoSheet: View {
     private func infoRow(label: LocalizedStringKey, value: String, monospaced: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
-                .font(.system(size: 12, weight: .medium))
+                .font(.kres(12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.60))
             Spacer()
             Text(value)
-                .font(.system(size: 12, weight: .semibold, design: monospaced ? .monospaced : .default))
+                .font(.kres(12, weight: .semibold, design: monospaced ? .monospaced : .default))
                 .foregroundStyle(.white.opacity(0.92))
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)

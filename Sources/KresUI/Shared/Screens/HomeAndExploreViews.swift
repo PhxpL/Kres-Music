@@ -75,7 +75,7 @@ struct HomeAndExploreView: View {
         case .failed:
             HStack(spacing: 12) {
                 Text("Couldn't load more music")
-                    .font(.system(size: 13))
+                    .font(.kres(13))
                     .foregroundStyle(.white.opacity(0.62))
                 Button("Try Again") { appState.loadMoreHome() }
                     .buttonStyle(.rush)
@@ -88,6 +88,25 @@ struct HomeAndExploreView: View {
     }
 
     private var signInBanner: some View {
+        Group {
+            if SystemDevice.isTouch {
+                SideOrBelow(minimumText: 220) {
+                    signInText
+                    signInButton
+                }
+            } else {
+                HStack(spacing: 16) {
+                    signInText
+                    Spacer()
+                    signInButton
+                }
+            }
+        }
+        .padding(14)
+        .rushElevatedCard(cornerRadius: 14)
+    }
+
+    private var signInText: some View {
         HStack(spacing: 16) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -100,22 +119,20 @@ struct HomeAndExploreView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sign in to YouTube Music")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.kres(14, weight: .semibold))
                     .foregroundStyle(.white)
                 Text("Sign in to sync your library and brand channels.")
-                    .font(.system(size: 12))
+                    .font(.kres(12))
                     .foregroundStyle(RushTheme.secondaryText)
             }
-
-            Spacer()
-
-            Button("Sign In") {
-                appState.showLoginSheet = true
-            }
-            .buttonStyle(.rushProminent)
         }
-        .padding(14)
-        .rushElevatedCard(cornerRadius: 14)
+    }
+
+    private var signInButton: some View {
+        Button("Sign In") {
+            appState.showLoginSheet = true
+        }
+        .buttonStyle(.rushProminent)
     }
 
     private var loadingSkeleton: some View {
@@ -169,6 +186,14 @@ private struct HomeSectionView: View {
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     private static let titleHeight: CGFloat = 30
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// 1 on a Mac, and more or less with the text size setting of an iPhone or iPad.
+    @ScaledMetric(relativeTo: .body) private var textPercent: CGFloat = 100
+    private var textScale: CGFloat { textPercent / 100 }
+
+    private var cardSize: HomeCardSize {
+        HomeCardSize(side: TouchDesign.coverSide(isWide: sizeClass == .regular), textScale: textScale)
+    }
 
     var body: some View {
         let tracks = section.tracks
@@ -189,7 +214,7 @@ private struct HomeSectionView: View {
                 }
             }
             .padding(.horizontal, RushTheme.pageGutter)
-            .frame(height: Self.titleHeight)
+            .frame(height: Self.titleHeight * max(1, textScale))
 
             if showsColumns {
                 songColumns(tracks)
@@ -203,13 +228,13 @@ private struct HomeSectionView: View {
         PagedHorizontalShelf(itemCount: section.items.count) {
             LazyHStack(alignment: .top, spacing: 14) {
                 ForEach(section.items.indices, id: \.self) { idx in
-                    HomeCardView(item: section.items[idx], sectionItems: section.items)
+                    HomeCardView(item: section.items[idx], sectionItems: section.items, size: cardSize)
                         .id(idx)
                 }
             }
             .padding(.horizontal, RushTheme.pageGutter)
         }
-        .frame(height: HomeCardView.height)
+        .frame(height: cardSize.height)
     }
 
     /// A row of songs, four to a column.
@@ -227,13 +252,13 @@ private struct HomeSectionView: View {
                             CompactTrackRowView(track: track, queue: tracks)
                         }
                     }
-                    .frame(width: 344)
+                    .songColumnWidth()
                     .id(idx)
                 }
             }
             .padding(.horizontal, RushTheme.pageGutter)
         }
-        .frame(height: rows * CompactTrackRowView.height + (rows - 1) * 2)
+        .frame(height: rows * CompactTrackRowView.height * max(1, textScale) + (rows - 1) * 2)
     }
 
     private var layoutModePicker: some View {
@@ -267,6 +292,7 @@ private struct HomeSectionView: View {
                 }
         }
         .buttonStyle(RushPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -352,13 +378,38 @@ struct PagedHorizontalShelf<Content: View>: View {
     }
 }
 
+/// Worked out once for a whole row, so no card is asked for its height.
+struct HomeCardSize {
+    let side: CGFloat
+    let textHeight: CGFloat
+    var height: CGFloat { side + 8 + textHeight }
+    var isLarge: Bool { side > 160 }
+
+    init(side: CGFloat, textScale: CGFloat, isTouch: Bool = SystemDevice.isTouch) {
+        self.side = side
+        textHeight = isTouch ? ((side > 160 ? 46 : 42) * max(1, textScale)).rounded(.up) : 38
+    }
+}
+
+extension View {
+    /// A column of songs in a sideways row. On a phone it is as wide as the page, less a glimpse of the next.
+    @ViewBuilder
+    func songColumnWidth() -> some View {
+        if SystemDevice.isTouch {
+            containerRelativeFrame(.horizontal, alignment: .leading) { page, _ in
+                min(page >= 700 ? 380 : 344, page - RushTheme.pageGutter - 26)
+            }
+        } else {
+            frame(width: 344)
+        }
+    }
+}
+
 private struct HomeCardView: View {
     let item: HomeItem
     let sectionItems: [HomeItem]
 
-    private static let side: CGFloat = 160
-    private static let textHeight: CGFloat = 38
-    static let height = side + 8 + textHeight
+    let size: HomeCardSize
 
     @State private var isHovering = false
     @Environment(AppState.self) private var appState
@@ -374,8 +425,8 @@ private struct HomeCardView: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .bottomTrailing) {
-                    ArtworkImage(url: item.artworkURL, cornerRadius: 10, targetSize: 160)
-                        .frame(width: 160, height: 160)
+                    ArtworkImage(url: item.artworkURL, cornerRadius: 10, targetSize: size.side)
+                        .frame(width: size.side, height: size.side)
                         .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .shadow(color: .black.opacity(isHovering ? 0.45 : 0.25), radius: isHovering ? 16 : 8, y: isHovering ? 8 : 4)
@@ -395,16 +446,16 @@ private struct HomeCardView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(RushTheme.cardTitle)
+                        .font(size.isLarge ? .body.weight(.semibold) : RushTheme.cardTitle)
                         .foregroundStyle(.white)
                         .lineLimit(1)
 
                     Text(item.subtitle)
-                        .font(RushTheme.cardSubtitle)
+                        .font(size.isLarge ? .subheadline : RushTheme.cardSubtitle)
                         .foregroundStyle(RushTheme.secondaryText)
                         .lineLimit(1)
                 }
-                .frame(width: Self.side, height: Self.textHeight, alignment: .topLeading)
+                .frame(width: size.side, height: size.textHeight, alignment: .topLeading)
             }
             .contentShape(Rectangle())
         }

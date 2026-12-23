@@ -36,9 +36,9 @@ struct LyricShareSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Share Lyrics")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.kres(17, weight: .bold))
                 Text("Pick up to four lines that follow each other.")
-                    .font(.system(size: 12))
+                    .font(.kres(12))
                     .foregroundStyle(RushTheme.secondaryText)
             }
 
@@ -116,7 +116,7 @@ struct LyricShareSheet: View {
             snippet = snippet.toggling(index, in: document)
         } label: {
             Text(verbatim: document.lines[index].text)
-                .font(.system(size: 14, weight: isChosen ? .semibold : .regular))
+                .font(.kres(14, weight: isChosen ? .semibold : .regular))
                 .foregroundStyle(isChosen ? .white : .white.opacity(0.62))
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -134,7 +134,7 @@ struct LyricShareSheet: View {
     private var footer: some View {
         if let clipProgress {
             HStack(spacing: 12) {
-                ProgressView(value: clipProgress) { Text("Making the clip…").font(.system(size: 12)) }
+                ProgressView(value: clipProgress) { Text("Making the clip…").font(.kres(12)) }
                 Button("Cancel") { clipTask?.cancel() }
                     .keyboardShortcut(.cancelAction)
             }
@@ -148,7 +148,7 @@ struct LyricShareSheet: View {
                 }
                 if let message {
                     Text(message)
-                        .font(.system(size: 11))
+                        .font(.kres(11))
                         .foregroundStyle(RushTheme.secondaryText)
                         .lineLimit(2)
                 }

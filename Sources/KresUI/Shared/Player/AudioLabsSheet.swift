@@ -19,7 +19,7 @@ struct AudioLabsSheet: View {
                         .font(RushTheme.pageTitle(22))
                         .foregroundStyle(.white)
                     Text("Equalizer, bass, spatial sound, speed and sleep timer")
-                        .font(.system(size: 12))
+                        .font(.kres(12))
                         .foregroundStyle(RushTheme.secondaryText)
                 }
                 Spacer()
@@ -39,11 +39,11 @@ struct AudioLabsSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text("Playback Speed")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.kres(13, weight: .semibold))
                                 .foregroundStyle(.white)
                             Spacer()
                             Text(String(format: "%.2gx", engine.playbackRate))
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.kres(12, weight: .bold))
                                 .monospacedDigit()
                                 .foregroundStyle(appState.accent)
                             if abs(engine.playbackRate - 1.0) > 0.01 {
@@ -79,23 +79,23 @@ struct AudioLabsSheet: View {
 
                     // Sleep Timer & Skip Silence (Rust kres-audio)
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
+                        labsRow {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Sleep Timer")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.kres(13, weight: .semibold))
                                     .foregroundStyle(.white)
                                 if state.sleepTimerSelection == -1 {
                                     Text("Stops at end of track")
-                                        .font(.system(size: 12))
+                                        .font(.kres(12))
                                         .foregroundStyle(appState.accent)
                                 } else if state.sleepTimerSelection > 0 {
                                     Text("\(formatTimeDuration(TimeInterval(state.sleepTimerRemainingSecs))) remaining")
-                                        .font(.system(size: 12))
+                                        .font(.kres(12))
                                         .monospacedDigit()
                                         .foregroundStyle(appState.accent)
                                 }
                             }
-                            Spacer()
+                        } control: {
                             Picker(
                                 "Sleep Timer",
                                 selection: Binding(
@@ -119,10 +119,10 @@ struct AudioLabsSheet: View {
                         Toggle(isOn: .constant(false)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Skip Silence")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.kres(13, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.65))
                                 Text("Coming soon")
-                                    .font(.system(size: 12))
+                                    .font(.kres(12))
                                     .foregroundStyle(RushTheme.secondaryText)
                             }
                         }
@@ -134,16 +134,14 @@ struct AudioLabsSheet: View {
 
                     // 10-Band ISO Equalizer
                     VStack(alignment: .leading, spacing: 14) {
-                        HStack {
+                        labsRow {
                             Toggle(isOn: $engine.dspSettings.isEQEnabled) {
                                 Text("10-Band Equalizer")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.kres(13, weight: .semibold))
                                     .foregroundStyle(.white)
                             }
                             .toggleStyle(.switch)
-
-                            Spacer()
-
+                        } control: {
                             Picker("Preset", selection: Binding(
                                 get: { engine.dspSettings.preset },
                                 set: { newPreset in
@@ -161,15 +159,17 @@ struct AudioLabsSheet: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: 150)
+                            .frame(width: SystemDevice.isTouch ? nil : 150)
+                            // A menu brings its own room at the sides on a touch screen.
+                            .padding(.leading, SystemDevice.isTouch ? -12 : 0)
                         }
 
                         // Vertical 10-band sliders
-                        HStack(alignment: .bottom, spacing: 10) {
+                        HStack(alignment: .bottom, spacing: SystemDevice.isTouch ? 3 : 10) {
                             ForEach(0..<min(10, engine.dspSettings.bandGains.count), id: \.self) { idx in
                                 VStack(spacing: 6) {
                                     Text(String(format: "%+.0f", engine.dspSettings.bandGains[idx]))
-                                        .font(.system(size: 10, weight: .semibold))
+                                        .font(.kres(10, weight: .semibold))
                                         .monospacedDigit()
                                         .foregroundStyle(abs(engine.dspSettings.bandGains[idx]) > 0.1 ? appState.accent : RushTheme.secondaryText)
 
@@ -186,11 +186,12 @@ struct AudioLabsSheet: View {
                                         ),
                                         accent: appState.accent
                                     )
-                                    .frame(width: 28, height: 130)
+                                    .frame(height: 130)
+                                    .frame(maxWidth: 28)
                                     .opacity(engine.dspSettings.isEQEnabled ? 1.0 : 0.45)
 
                                     Text(AudioDSPSettings.bandLabels[idx])
-                                        .font(.system(size: 10, weight: .medium))
+                                        .font(.kres(10, weight: .medium))
                                         .foregroundStyle(RushTheme.secondaryText)
                                 }
                                 .frame(maxWidth: .infinity)
@@ -204,11 +205,11 @@ struct AudioLabsSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text("Vibrant Bass")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.kres(12, weight: .semibold))
                                     .foregroundStyle(.white)
                                 Spacer()
                                 Text(String(format: "%.1f / 10", engine.dspSettings.vibrantBass))
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.kres(11, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(RushTheme.secondaryText)
                             }
@@ -223,10 +224,10 @@ struct AudioLabsSheet: View {
                             Toggle(isOn: $engine.dspSettings.autoHeadroomComp) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Prevent Distortion")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.kres(12, weight: .semibold))
                                         .foregroundStyle(.white)
                                     Text("Lowers the level a little so that boosts do not distort")
-                                        .font(.system(size: 11))
+                                        .font(.kres(11))
                                         .foregroundStyle(RushTheme.secondaryText)
                                 }
                             }
@@ -235,7 +236,7 @@ struct AudioLabsSheet: View {
                             Spacer()
 
                             Text(String(format: "%.1f dB", headroomDb))
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.kres(12, weight: .bold))
                                 .monospacedDigit()
                                 .foregroundStyle(headroomDb < -0.1 ? .orange : RushTheme.secondaryText)
                                 .padding(.horizontal, 8)
@@ -251,10 +252,10 @@ struct AudioLabsSheet: View {
                         Toggle(isOn: $engine.dspSettings.isSpatialEnabled) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Spatial Sound")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.kres(13, weight: .semibold))
                                     .foregroundStyle(.white)
                                 Text("Makes the sound wider, or like a room you choose")
-                                    .font(.system(size: 11))
+                                    .font(.kres(11))
                                     .foregroundStyle(RushTheme.secondaryText)
                             }
                         }
@@ -271,7 +272,7 @@ struct AudioLabsSheet: View {
                         if engine.dspSettings.spatialPreset == .customIR {
                             HStack {
                                 Text(engine.dspSettings.customIRPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "–")
-                                    .font(.system(size: 12))
+                                    .font(.kres(12))
                                     .foregroundStyle(RushTheme.secondaryText)
                                     .lineLimit(1)
                                 Spacer()
@@ -296,6 +297,23 @@ struct AudioLabsSheet: View {
         }
         .onChange(of: engine.dspSettings) { _, newSettings in
             headroomDb = newSettings.computedHeadroomAttenuationDb()
+        }
+    }
+
+    /// A name with its control at the other end of the row, or below it on a phone.
+    @ViewBuilder
+    private func labsRow(@ViewBuilder name: () -> some View, @ViewBuilder control: () -> some View) -> some View {
+        if SystemDevice.isTouch {
+            SideOrBelow(minimumText: 200) {
+                name()
+                control()
+            }
+        } else {
+            HStack {
+                name()
+                Spacer()
+                control()
+            }
         }
     }
 

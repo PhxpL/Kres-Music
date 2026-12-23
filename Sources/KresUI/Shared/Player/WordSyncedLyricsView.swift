@@ -43,7 +43,7 @@ struct WordSyncedLyricsView: View {
 
                 if let status = translationStatus, !status.isEmpty {
                     Text(status)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.kres(11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.68))
                         .lineLimit(1)
                 }
@@ -160,20 +160,20 @@ struct WordSyncedLyricsView: View {
         let hasOffset = abs(appState.lyricsOffsetSeconds) >= 0.05
 
         GlassEffectContainer(spacing: 10) {
-            HStack(spacing: compact ? 6 : 10) {
+            HStack(spacing: compact ? (SystemDevice.isTouch ? 3 : 6) : 10) {
                 // Consolidated Source + Reload capsule (zero nested glass)
                 HStack(spacing: 6) {
                     Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(appState.accent)
                     Text(doc.source.rawValue)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.kres(11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.90))
                         .lineLimit(1)
                         .help(Text(verbatim: doc.source.rawValue))
                     if !compact {
                         Text(doc.isWordSynced ? "· Word-Synced" : (doc.isSynced ? "· Synced" : "· Plain"))
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.kres(11, weight: .medium))
                             .foregroundStyle(.white.opacity(0.62))
                             .lineLimit(1)
                     }
@@ -244,7 +244,7 @@ struct WordSyncedLyricsView: View {
                 .padding(3)
                 .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
 
-                Spacer(minLength: 4)
+                Spacer(minLength: SystemDevice.isTouch ? 0 : 4)
 
                 // Consolidated Sync Offset stepper capsule (zero nested glass)
                 if doc.isSynced {
@@ -267,7 +267,7 @@ struct WordSyncedLyricsView: View {
                             appState.lyricsOffsetSeconds = 0
                         } label: {
                             Text(String(format: "%+.1fs", appState.lyricsOffsetSeconds))
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.kres(11, weight: .semibold))
                                 .monospacedDigit()
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -317,7 +317,7 @@ struct WordSyncedLyricsView: View {
                     .padding(.vertical, 4.5)
             }
         }
-        .font(.system(size: 11, weight: .semibold))
+        .font(.kres(11, weight: .semibold))
         .foregroundStyle(.white.opacity(0.84))
         .contentShape(Capsule())
     }
@@ -464,13 +464,12 @@ private struct LyricLineRow: View {
 
     @State private var isHovered = false
 
-    private var fontSize: CGFloat {
-        compact ? 21 : 30
-    }
+    /// 1 on a Mac, and more or less with the text size setting of an iPhone or iPad.
+    @ScaledMetric(relativeTo: .title) private var textPercent: CGFloat = 100
+    private var textScale: CGFloat { textPercent / 100 }
 
-    private var backingFontSize: CGFloat {
-        compact ? 14 : 18
-    }
+    private var fontSize: CGFloat { ((compact ? 21 : 30) * textScale).rounded() }
+    private var backingFontSize: CGFloat { ((compact ? 14 : 18) * textScale).rounded() }
 
     private var focusOpacity: Double {
         guard isSynced else { return 0.90 }

@@ -28,9 +28,9 @@ struct AlbumImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Import from Apple Music or Spotify")
-                .font(.system(size: 17, weight: .bold))
+                .font(.kres(17, weight: .bold))
             Text("Paste an album or playlist link. KresMusic finds each song on YouTube Music and saves them as a private playlist.")
-                .font(.system(size: 12))
+                .font(.kres(12))
                 .foregroundStyle(RushTheme.secondaryText)
 
             HStack {
@@ -75,7 +75,7 @@ struct AlbumImportSheet: View {
 
     private func message(_ text: Text) -> some View {
         text
-            .font(.system(size: 12))
+            .font(.kres(12))
             .foregroundStyle(RushTheme.destructive)
     }
 
@@ -101,10 +101,10 @@ struct AlbumImportSheet: View {
     private func review(_ draft: AlbumImportDraft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(draft.album.title) — \(draft.album.artist)")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.kres(13, weight: .semibold))
                 .lineLimit(1)
             Text(summary(draft))
-                .font(.system(size: 12))
+                .font(.kres(12))
                 .foregroundStyle(RushTheme.secondaryText)
 
             ScrollView {
@@ -140,9 +140,9 @@ struct AlbumImportSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.source.title).font(.system(size: 13)).lineLimit(1)
+                Text(item.source.title).font(.kres(13)).lineLimit(1)
                 Text(item.source.artist)
-                    .font(.system(size: 11))
+                    .font(.kres(11))
                     .foregroundStyle(RushTheme.secondaryText)
                     .lineLimit(1)
             }
@@ -180,7 +180,7 @@ struct AlbumImportSheet: View {
         HStack {
             if !appState.isSignedIn {
                 Text("Sign in to YouTube Music to save playlists.")
-                    .font(.system(size: 11))
+                    .font(.kres(11))
                     .foregroundStyle(RushTheme.secondaryText)
                 Button("Sign In") { isSigningIn = true }
                     .controlSize(.small)

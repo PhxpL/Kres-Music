@@ -15,7 +15,7 @@ struct SettingsGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.kres(13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 14)
                     .accessibilityAddTraits(.isHeader)
@@ -51,25 +51,41 @@ struct SettingsRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.62))
-                }
+        if SystemDevice.isTouch {
+            SideOrBelow {
+                names
+                fixedControl
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            control
-                .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
+            .frame(minHeight: 28)
+        } else {
+            HStack(spacing: 16) {
+                names
+                Spacer(minLength: 0)
+                fixedControl
+            }
+            .frame(minHeight: 28)
         }
-        .frame(minHeight: 28)
+    }
+
+    private var fixedControl: some View {
+        control
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+    }
+
+    private var names: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.kres(13, weight: .medium))
+                .foregroundStyle(.white)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.kres(12))
+                    .foregroundStyle(.white.opacity(0.62))
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -107,11 +123,11 @@ struct SettingsSlider<Accessory: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.kres(13, weight: .medium))
                     .foregroundStyle(.white)
                 Spacer()
                 value
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.kres(12, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.62))
                 accessory
@@ -157,10 +173,10 @@ struct SettingsField: View {
             }
         }
         .textFieldStyle(.plain)
-        .font(.system(size: 13))
+        .font(.kres(13))
         .foregroundStyle(.white)
         .padding(.horizontal, 11)
-        .frame(height: 30)
+        .frame(minHeight: SystemDevice.isTouch ? 44 : 30)
         .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .rushHairlineBorder(RoundedRectangle(cornerRadius: 9, style: .continuous), color: RushTheme.strongHairline)
     }

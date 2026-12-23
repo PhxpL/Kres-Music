@@ -58,6 +58,8 @@ extension View {
     func sheetSize(width: CGFloat, height: CGFloat? = nil) -> some View {
         frame(idealWidth: width, maxWidth: .infinity, idealHeight: height, maxHeight: .infinity)
             .presentationSizing(.fitted)
+            // A sheet does not take the limit of the page behind it.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     func sheetSize(minWidth: CGFloat, minHeight: CGFloat) -> some View {
