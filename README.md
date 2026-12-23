@@ -56,6 +56,8 @@ Lyrics light up word by word when a timed version exists, and line by line when 
 
 **Sound.** A 10-band equalizer, bass boost, spatial presets, and playback from 0.5× to 2×.
 
+**Party Mode.** Guests scan a code and add songs to your queue from their phones, taking turns. They can't skip, pause or change the volume. Start one from the Playback menu.
+
 **On your Mac.** A mini player, menu bar controls, global shortcuts, Siri and Shortcuts actions, and a widget for the desktop.
 
 **Your library.** Home that keeps going as you scroll, playlists, liked music, multiple accounts and brand channels, and Replay, a picture of your listening you can share.
@@ -106,6 +108,7 @@ KresMusic has no servers, no analytics and no ads.
 - **Listening history** for Replay stays on your Mac. You can clear it at any time.
 - **Lyrics sites** get the title, artist, album and length of a song to find its lyrics. A switch in Settings turns that off.
 - **The phone remote** is off by default. When it is on, only phones you pair can connect.
+- **Party guests** can search and add songs only while a party is running. Your Mac forgets them, and the code, when it ends.
 - **Update checks** ask GitHub once a day and send nothing about you. Nothing installs by itself.
 
 Found a security problem? Please follow [SECURITY.md](SECURITY.md) instead of opening an issue.
