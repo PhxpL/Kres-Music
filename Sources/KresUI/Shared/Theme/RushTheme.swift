@@ -40,6 +40,7 @@ enum RushTheme {
     static let pageGutter: CGFloat = 24
     static let hairlineWidth: CGFloat = 0.5
     static let sidebarWidth: CGFloat = 224
+    static let collapsedSidebarWidth: CGFloat = 60
     static let sidePanelWidth: CGFloat = 356
 
     // MARK: - Typography (Regular, Medium, Semibold, Bold, Heavy — never Light/Ultralight/Thin)

@@ -42,4 +42,12 @@ struct AppFeatureTests {
         #expect(!SettingsPage.connections.matches("Discord", on: .mobile))
         #expect(SettingsPage.lyrics.matches("Lyrics Timing", on: .mobile))
     }
+
+    @Test("Only a phone held upright has the player at the bottom")
+    func playerBarPlace() {
+        #expect(PlayerBarPlace.on(phone: true, narrow: true) == .bottom)
+        #expect(PlayerBarPlace.on(phone: true, narrow: false) == .top)
+        #expect(PlayerBarPlace.on(phone: false, narrow: true) == .top)
+        #expect(PlayerBarPlace.on(phone: false, narrow: false) == .top)
+    }
 }
