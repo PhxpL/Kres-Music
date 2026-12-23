@@ -1,0 +1,57 @@
+{
+ "round": 1,
+ "platform": "iPad",
+ "prefix": "IPAD",
+ "repo": "/Users/mac/Documents/Projects/ytplayer",
+ "app": "/private/tmp/claude-501/s/668684789140/scratchpad/builds/r1.app",
+ "lanes": [
+  {
+   "small": "6C4FD620-FBE0-4EDC-9F27-7A6CEBFF9286",
+   "large": "C52835DD-D973-49FE-B08C-051B93940DCC"
+  },
+  {
+   "small": "89FD0B20-9005-4F0C-BCFA-06CE3DF0892E",
+   "large": "C1C8720C-5F0F-45CA-A5D5-E00F7A556E20"
+  }
+ ],
+ "extra": "iPad: check portrait and landscape on both sizes, and Split View, Slide Over or a resized window down to the narrowest width where the simulator allows it; say plainly if it does not. Check pointer hover and hardware keyboard shortcuts, by code where the simulator cannot show them, labelled code-only.",
+ "screens": [
+  "Home",
+  "Explore",
+  "Search (empty, typing, results, each filter, no results)",
+  "Library (signed out)",
+  "Liked Music (signed out)",
+  "Replay",
+  "Playlist",
+  "Album",
+  "Artist",
+  "Icon capsule menu",
+  "Player bar",
+  "Player pill",
+  "Volume popover",
+  "Lyrics box",
+  "Queue box (empty, filled, Party)",
+  "Full-screen player: Cover",
+  "Full-screen player: Lyrics",
+  "Full-screen player: Queue",
+  "Audio popover and quality popover",
+  "Karaoke",
+  "Audio Labs",
+  "Song Info",
+  "Share Lyrics",
+  "Share Replay",
+  "Import",
+  "Sign-in: Google and Paste Cookie",
+  "Song row menu and swipe actions",
+  "Settings: Account",
+  "Settings: General",
+  "Settings: Appearance",
+  "Settings: Playback",
+  "Settings: Lyrics",
+  "Settings: Privacy",
+  "Settings: Connections",
+  "Settings: Network",
+  "Launch, loading, offline and error states",
+  "App icon and lock screen"
+ ]
+}
