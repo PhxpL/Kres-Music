@@ -118,14 +118,14 @@ The Mac app is the reference. When a screen differs from it, that is a bug unles
 
 ### Which arrangement is used
 
-| Space available | Arrangement |
+| Device | Arrangement |
 | --- | --- |
-| A phone (always upright) | Phone |
-| Under 780 wide: a narrow iPad or Mac window | Mac layout with the icon-only sidebar, as the Mac does today |
-| 780 and wider | Full Mac layout |
+| iPhone (always upright) | Phone |
+| iPad, upright, sideways or in a window | Phone, wider |
+| Mac | Mac. Under 780 points wide, with the icon-only sidebar |
 
-Changed on 2026-12-23: the first version used the phone arrangement for every window under 600 points
-wide. The user then decided that the iPad is always the Mac app, so only a phone gets it.
+Changed on 2026-12-23: the user first decided that the iPad is the Mac app with touch, and then that its
+layout is the same as the iPhone's, only wider.
 
 ### Phone arrangement
 
@@ -159,10 +159,10 @@ wide. The user then decided that the iPad is always the Mac app, so only a phone
 
 ### iPad
 
-Decided by the user on 2026-12-23: the iPad app **is** the MacBook app, with touch gestures. It gets the
-full Mac layout: the same sidebar, glass player bar, and lyrics and queue beside the page. Nothing is
-rearranged for it. A narrow Split View window follows the size table above, as a narrow Mac window does.
-Only the extras that need a computer are missing (see Features on each device).
+Decided by the user on 2026-12-23: the iPad has the iPhone's layout, only wider. The three-line icon, the
+sidebar that slides over the page in the song's colours, the player at the bottom and its pill in the
+sidebar are all the same. Lyrics and queue open beside the page, because there is room. In an iPad window
+the three-line icon moves below the window's own buttons. Unlike the iPhone, the iPad turns sideways.
 
 ### Mouse and keyboard
 
@@ -367,7 +367,7 @@ Party Mode is already approved as the next Mac update. It changes the queue code
 | Stage | Work | Done when |
 | --- | --- | --- |
 | 1. Make room | Move files into `KresUI`, separate Mac-only code, create `Apps/iOS` | The Mac app behaves the same and passes its tests. The iPhone app opens to Home |
-| 2. iPhone and iPad | Phone arrangement, touch, audio additions, widget, `.ipa` | Every "Yes" in the feature table works on a real iPhone, and an iPad matches the Mac layout |
+| 2. iPhone and iPad | Phone arrangement, touch, audio additions, widget, `.ipa` | Every "Yes" in the feature table works on a real iPhone, and an iPad has the same layout, wider |
 | 3. Android proof | Smallest possible app: search, then play one song through the bridge | It works on a real Android phone, with sign-in tested and the app size known |
 | 4. Android logic | Split `KresState`, `PlaybackQueue` and sound settings, then complete the bridge | The Mac and iPhone apps still pass, and Android can reach every shared feature |
 | 5. Android app | Screens, sound, background play, widget, `.apk` | Every "Yes" in the feature table works on a real Android phone |

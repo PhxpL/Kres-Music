@@ -25,13 +25,10 @@ extension EnvironmentValues {
 }
 
 enum SystemDevice {
-    /// Not an iPad, which has room for the Mac's layout.
-    @MainActor
-    static var isPhone: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-        #else
-        false
-        #endif
-    }
+    /// An iPhone or iPad. Both have the same layout, wider on an iPad.
+    #if os(iOS)
+    static let isTouch = true
+    #else
+    static let isTouch = false
+    #endif
 }

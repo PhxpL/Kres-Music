@@ -2,7 +2,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Closes Settings, which covers the main screen on a phone.
+/// Closes Settings, which covers the main screen.
 @MainActor
 enum AppWindow {
     fileprivate static var closeSettings: (() -> Void)?
@@ -45,17 +45,9 @@ struct ShortcutSettings: View {
 }
 
 extension View {
-    /// The same buttons at the top left as in the Mac's window.
+    /// Nothing here. The menu button is in the sidebar, and a swipe from the left edge goes back.
     func mainWindowChrome(isHidden: Bool, @ViewBuilder buttons: () -> some View) -> some View {
-        let buttons = buttons()
-        return NavigationStack {
-            toolbar(isHidden ? .hidden : .visible, for: .navigationBar)
-                .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-                .toolbar {
-                    ToolbarItemGroup(placement: .topBarLeading) { buttons }
-                }
-                .containerBackground(.clear, for: .navigation)
-        }
+        self
     }
 
     func appSettingsAccess() -> some View {

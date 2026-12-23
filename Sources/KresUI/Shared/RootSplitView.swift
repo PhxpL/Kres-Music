@@ -7,12 +7,14 @@ struct RootSplitView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @AppStorage("kres.sidebar.playlistsExpanded") private var isPlaylistsExpanded: Bool = true
-    @State private var isCompactWidth: Bool = SystemDevice.isPhone
-    @State private var playerBarPlace: PlayerBarPlace = SystemDevice.isPhone ? .bottom : .top
+    @State private var isCompactWidth: Bool = false
+    private let playerBarPlace: PlayerBarPlace = SystemDevice.isTouch ? .bottom : .top
     @State private var isSidebarExpanded: Bool = true
     @State private var userToggledSidebar: Bool = false
-    /// The width of the whole screen, on a phone only.
-    @State private var phoneWidth: CGFloat = 0
+    /// The width behind the page, on a touch screen only.
+    @State private var touchScreenWidth: CGFloat = 0
+    /// The height of an iPad window's own buttons. None while the app fills the screen.
+    @State private var windowButtonsHeight: CGFloat = 0
     @State private var playerBarHeight: CGFloat = 78
     @State private var sidebarFooterHeight: CGFloat = 0
     @Namespace private var playerNamespace
@@ -23,7 +25,7 @@ struct RootSplitView: View {
     /// The full-screen player and karaoke use every part of the window.
     private var coversWholeWindow: Bool { appState.isNowPlayingExpanded || appState.isKaraokeActive }
 
-    /// An upright phone has no room beside an open sidebar, so there it slides over the page.
+    /// On a touch screen the open sidebar slides over the page. A phone has no room beside it.
     private var sidebarCoversPage: Bool { playerBarPlace == .bottom }
 
     private func closeSidebarOverPage() {
@@ -39,7 +41,7 @@ struct RootSplitView: View {
         RushHaptics.alignment()
     }
 
-    /// The way back on a phone, which has no Back button.
+    /// The way back on a touch screen, which has no Back button.
     private func edgeSwipe(isMenuOpen: Bool) -> some Gesture {
         DragGesture(minimumDistance: 20).onEnded { drag in
             let action = EdgeSwipe.action(
@@ -60,7 +62,7 @@ struct RootSplitView: View {
 
     var body: some View {
         @Bindable var state = appState
-        let showExpanded = userToggledSidebar ? isSidebarExpanded : !isCompactWidth
+        let showExpanded = userToggledSidebar ? isSidebarExpanded : !isCompactWidth && !sidebarCoversPage
         let sidebarWidth: CGFloat = showExpanded ? RushTheme.sidebarWidth : RushTheme.collapsedSidebarWidth
         let isPageCovered = showExpanded && sidebarCoversPage
 
@@ -73,8 +75,9 @@ struct RootSplitView: View {
             HStack(spacing: 0) {
                 if !appState.isNowPlayingExpanded {
                     VStack(spacing: 0) {
-                        if SystemDevice.isPhone {
+                        if SystemDevice.isTouch {
                             menuButton(isExpanded: showExpanded)
+                                .padding(.top, windowButtonsHeight)
                         }
                         collapsibleSidebar(isExpanded: showExpanded)
                     }
@@ -85,7 +88,7 @@ struct RootSplitView: View {
                                 // The same song colours as behind the page, in the same place.
                                 Color.clear
                                     .overlay(alignment: .leading) {
-                                        SongReactiveTranslucentBackdrop().frame(width: phoneWidth)
+                                        SongReactiveTranslucentBackdrop().frame(width: touchScreenWidth)
                                     }
                                     .clipped()
                                     .ignoresSafeArea()
@@ -145,9 +148,8 @@ struct RootSplitView: View {
             // The keyboard covers the player instead of pushing it up over what you are searching.
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .scrollDismissesKeyboard(.immediately)
-            .simultaneousGesture(edgeSwipe(isMenuOpen: isPageCovered), isEnabled: SystemDevice.isPhone && !coversWholeWindow)
-            // A phone has the menu button in the sidebar and goes back with a swipe.
-            .mainWindowChrome(isHidden: coversWholeWindow || SystemDevice.isPhone) {
+            .simultaneousGesture(edgeSwipe(isMenuOpen: isPageCovered), isEnabled: SystemDevice.isTouch && !coversWholeWindow)
+            .mainWindowChrome(isHidden: coversWholeWindow) {
                 Button {
                     setSidebar(expanded: !showExpanded)
                 } label: {
@@ -193,17 +195,12 @@ struct RootSplitView: View {
                 isSidebarExpanded = !newCollapsed
             }
         }
-        .onGeometryChange(for: CGSize.self) { proxy in
-            // The whole screen, so the keyboard does not count as a change of shape.
-            let insets = proxy.safeAreaInsets
-            return CGSize(
-                width: proxy.size.width + insets.leading + insets.trailing,
-                height: proxy.size.height + insets.top + insets.bottom
-            )
-        } action: { size in
-            playerBarPlace = .on(phone: SystemDevice.isPhone, size: size)
-            if SystemDevice.isPhone { phoneWidth = size.width }
-        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            SystemDevice.isTouch ? proxy.size.width : 0
+        } action: { touchScreenWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            SystemDevice.isTouch ? max(0, proxy.containerCornerInsets.topLeading.height - proxy.safeAreaInsets.top) : 0
+        } action: { windowButtonsHeight = $0 }
         .spacebarPlayPause {
             appState.engine.togglePlayPause()
         }
