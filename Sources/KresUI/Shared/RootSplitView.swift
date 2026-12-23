@@ -13,11 +13,9 @@ struct RootSplitView: View {
     @State private var isSidebarExpanded: Bool = true
     @State private var userToggledSidebar: Bool = false
     /// The width behind the page, on a touch screen only.
-    @State private var touchScreenWidth: CGFloat = 0
     /// The height of an iPad window's own buttons. None while the app fills the screen.
     @State private var windowButtonsHeight: CGFloat = 0
     @State private var playerBarHeight: CGFloat = 78
-    @State private var sidebarFooterHeight: CGFloat = 0
     @Namespace private var playerNamespace
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -74,36 +72,16 @@ struct RootSplitView: View {
             }
 
             HStack(spacing: 0) {
-                if !appState.isNowPlayingExpanded {
-                    VStack(spacing: 0) {
-                        if SystemDevice.isTouch {
-                            menuButton(isExpanded: showExpanded)
-                                .padding(.top, windowButtonsHeight)
-                        }
-                        collapsibleSidebar(isExpanded: showExpanded)
-                    }
+                if !appState.isNowPlayingExpanded, !SystemDevice.isTouch {
+                    collapsibleSidebar(isExpanded: showExpanded)
                         .chromeTextSize()
                         .frame(width: sidebarWidth)
                         .background(Color.black.opacity(reduceTransparency ? 0.55 : 0.22))
-                        .background {
-                            if isPageCovered {
-                                // The same song colours as behind the page, in the same place.
-                                Color.clear
-                                    .overlay(alignment: .leading) {
-                                        SongReactiveTranslucentBackdrop().frame(width: touchScreenWidth)
-                                    }
-                                    .clipped()
-                                    .ignoresSafeArea()
-                                    // Clipping hides the rest of it, but would still take touches over the page.
-                                    .allowsHitTesting(false)
-                            }
-                        }
                         .overlay(alignment: .trailing) {
                             Rectangle()
                                 .fill(RushTheme.hairline)
                                 .frame(width: 0.5)
                         }
-                        .frame(width: sidebarCoversPage ? RushTheme.collapsedSidebarWidth : nil, alignment: .leading)
                         .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: showExpanded)
                         .zIndex(1)
                 }
@@ -124,28 +102,21 @@ struct RootSplitView: View {
                                 .transition(.opacity)
                         }
                     }
-                    .overlay {
-                        if isPageCovered, !appState.isNowPlayingExpanded {
-                            Color.black.opacity(0.5)
-                                .ignoresSafeArea()
-                                .onTapGesture { closeSidebarOverPage() }
-                                .accessibilityHidden(true)
-                                .transition(.opacity)
-                        }
-                    }
             }
-            // Over the sidebar too, where its pill goes.
             .overlay {
-                if !appState.isNowPlayingExpanded, playerBarPlace == .bottom, !isPageCovered {
-                    FloatingGlassPlayerBar(
-                        namespace: playerNamespace,
-                        barHeight: $playerBarHeight,
-                        place: .bottom,
-                        sidebarWidth: RushTheme.collapsedSidebarWidth,
-                        sidebarFooterHeight: sidebarFooterHeight
-                    )
-                    .chromeTextSize()
-                    .transition(.opacity)
+                if !appState.isNowPlayingExpanded, playerBarPlace == .bottom {
+                    FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight, place: .bottom)
+                        .chromeTextSize()
+                        .transition(.opacity)
+                }
+            }
+            // Over the player, which a long menu may reach.
+            .overlay {
+                if !appState.isNowPlayingExpanded, SystemDevice.isTouch {
+                    touchMenu(isOpen: showExpanded)
+                        .padding(.top, windowButtonsHeight)
+                        .chromeTextSize()
+                        .transition(.opacity)
                 }
             }
             // The keyboard covers the player instead of pushing it up over what you are searching.
@@ -201,9 +172,6 @@ struct RootSplitView: View {
                 isSidebarExpanded = !newCollapsed
             }
         }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            SystemDevice.isTouch ? proxy.size.width : 0
-        } action: { touchScreenWidth = $0 }
         .onGeometryChange(for: CGFloat.self) { proxy in
             SystemDevice.isTouch ? max(0, proxy.containerCornerInsets.topLeading.height - proxy.safeAreaInsets.top) : 0
         } action: { windowButtonsHeight = $0 }
@@ -272,6 +240,14 @@ struct RootSplitView: View {
                 .ignoresSafeArea()
 
             destinationContent
+                // The menu button has the top left corner to itself.
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if SystemDevice.isTouch {
+                        Color.clear
+                            .frame(height: FoldingMenu<EmptyView>.room + windowButtonsHeight)
+                            .allowsHitTesting(false)
+                    }
+                }
                 // From zero, so a page that is too wide cannot push the sidebar off the screen.
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .modifier(FadesUnderPlayerBar(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
@@ -331,21 +307,69 @@ struct RootSplitView: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    private func menuButton(isExpanded: Bool) -> some View {
-        Button {
-            setSidebar(expanded: !isExpanded)
-        } label: {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+    private func touchMenu(isOpen: Bool) -> some View {
+        ZStack {
+            if isOpen {
+                // A touch beside the menu closes it, and does nothing to the page.
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { closeSidebarOverPage() }
+                    .accessibilityHidden(true)
+            }
+            FoldingMenu(
+                isOpen: isOpen,
+                reduceMotion: reduceMotion,
+                reduceTransparency: reduceTransparency,
+                toggle: { setSidebar(expanded: !isOpen) }
+            ) {
+                VStack(spacing: 4) {
+                    ForEach(TouchMenuPages.folded, id: \.self) { page in
+                        if page == .home {
+                            sidebarNavButton(title: "Home", systemImage: "house", destination: page, isExpanded: false)
+                            menuDivider
+                        } else {
+                            libraryNavButton(page, isExpanded: false)
+                        }
+                    }
+                    menuDivider
+                    if let update = appState.availableUpdate {
+                        Link(destination: update.page) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(appState.accent)
+                                .frame(width: 38, height: 38)
+                        }
+                        .accessibilityLabel("See what's new")
+                    }
+                    compactSidebarFooter
+                }
+                .padding(.top, 8)
+            }
+
+            HStack(spacing: 16) {
+                ForEach(TouchMenuPages.corner, id: \.self) { page in
+                    TopRowButton(
+                        title: page == .explore ? "Explore" : "Search",
+                        systemImage: page == .explore ? "safari" : "magnifyingglass",
+                        tint: appState.selectedDestination == page ? appState.accent : .white.opacity(0.92),
+                        reduceTransparency: reduceTransparency
+                    ) {
+                        appState.navigate(to: page)
+                        closeSidebarOverPage()
+                    }
+                    .accessibilityAddTraits(appState.selectedDestination == page ? .isSelected : [])
+                }
+            }
+            .padding(.trailing, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
-        .buttonStyle(RushPressStyle())
-        .iconHelp(isExpanded ? "Collapse Sidebar" : "Expand Sidebar")
-        // The same spot whether the menu is open or closed.
-        .padding(.leading, (RushTheme.collapsedSidebarWidth - 44) / 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var menuDivider: some View {
+        Rectangle()
+            .fill(RushTheme.hairline)
+            .frame(width: 28, height: 0.5)
+            .padding(.vertical, 4)
     }
 
     @ViewBuilder
@@ -467,14 +491,7 @@ struct RootSplitView: View {
                 .padding(.vertical, 12)
             }
 
-            if playerBarPlace == .bottom, !isExpanded {
-                Color.clear
-                    .frame(height: appState.isPlayerBarSmall ? FloatingGlassPlayerBar.pillRoom : 0)
-                    .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
-            }
-
             sidebarFooter(isExpanded: isExpanded)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sidebarFooterHeight = $0 }
         }
     }
 
@@ -583,6 +600,7 @@ struct RootSplitView: View {
             .accountList(isPresented: accountListBinding)
 
             Button {
+                closeSidebarOverPage()
                 showAppSettings()
             } label: {
                 Image(systemName: "gearshape")

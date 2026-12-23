@@ -36,8 +36,6 @@ struct FloatingGlassPlayerBar: View {
     static func room(barHeight: CGFloat) -> CGFloat { barHeight + topMargin + 10 }
 
     /// Between the pill and the sidebar's own buttons.
-    static let pillGap: CGFloat = 8
-    static let pillRoom = PlayerPill.metrics(.bottom).size.height + pillGap * 2
 
     /// Beside the lyrics or queue panel, not on top of it, but never off a narrow page.
     static func pillTrailing(pageWidth: CGFloat, margin: CGFloat, panelWidth: CGFloat) -> CGFloat {
@@ -54,8 +52,6 @@ struct FloatingGlassPlayerBar: View {
     @Binding var barHeight: CGFloat
     var place = PlayerBarPlace.top
     /// Only for a bar at the bottom: the sidebar beside the page, and the part of it below the pill.
-    var sidebarWidth: CGFloat = 0
-    var sidebarFooterHeight: CGFloat = 0
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
@@ -72,7 +68,7 @@ struct FloatingGlassPlayerBar: View {
     var body: some View {
         GeometryReader { area in
             let isSmall = appState.isPlayerBarSmall
-            let fullWidth = max(0, area.size.width - sidebarWidth - sideMargin * 2)
+            let fullWidth = max(0, area.size.width - sideMargin * 2)
             let pillSize = PlayerPill.metrics(place).size
             let size = isSmall ? pillSize : CGSize(width: fullWidth, height: barHeight)
             let panelWidth = isSmall && appState.sidePanel != nil ? RushTheme.sidePanelWidth + 16 : 0
@@ -83,7 +79,6 @@ struct FloatingGlassPlayerBar: View {
                     .frame(height: Self.topMargin + area.safeAreaInsets.bottom)
                     .onTapGesture {}
                     .accessibilityHidden(true)
-                    .padding(.leading, sidebarWidth)
                     .offset(y: area.size.height - Self.topMargin)
             }
 
@@ -95,13 +90,13 @@ struct FloatingGlassPlayerBar: View {
                     trailing: isSmall
                         ? Self.pillTrailing(pageWidth: area.size.width, margin: sideMargin, panelWidth: panelWidth)
                         : sideMargin,
-                    leading: isSmall ? (RushTheme.collapsedSidebarWidth - pillSize.width) / 2 : sidebarWidth + sideMargin,
-                    bottom: isSmall ? sidebarFooterHeight + Self.pillGap : Self.topMargin
+                    leading: sideMargin,
+                    bottom: Self.topMargin
                 ))
                 .animation(Self.shapeChange(reduceMotion: reduceMotion), value: isSmall)
         }
-        .onGeometryChange(for: PlayerBarLayoutTier.self) { [sidebarWidth] proxy in
-            PlayerBarLayoutTier(pageWidth: proxy.size.width - sidebarWidth)
+        .onGeometryChange(for: PlayerBarLayoutTier.self) { proxy in
+            PlayerBarLayoutTier(pageWidth: proxy.size.width)
         } action: { newTier in
             layoutTier = newTier
         }
