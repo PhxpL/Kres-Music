@@ -152,7 +152,8 @@ layout is the same as the iPhone's, only wider.
   full-screen player, and swiping down closes that. The keyboard covers the bar, and scrolling puts the
   keyboard away.
 - **Fade:** pages fade out behind the bar, on the Mac, iPad and iPhone (asked for by the user on 2026-12-23).
-- **Lyrics and queue:** side panels on wide screens, inside the full-screen player on phones.
+- **Lyrics and queue:** a small box at the bottom right, above the player. It grows out of the icon you tap and
+  shrinks back into it. They are inside the full-screen player too.
 - **Phone held sideways:** the app stays upright (decided by the user on 2026-12-23). The iPad still turns.
 - **Sheets:** Audio Labs, import, sharing and song info fill the width. Import is a fixed
   520-point square today, so it needs a flexible size.

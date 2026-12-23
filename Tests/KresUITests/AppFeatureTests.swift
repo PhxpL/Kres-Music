@@ -1,5 +1,6 @@
 import CoreGraphics
 import RushCore
+import SwiftUI
 import Testing
 @testable import KresUI
 
@@ -92,6 +93,25 @@ struct AppFeatureTests {
         #expect(swipe(from: 200, 80) == nil)
         #expect(swipe(-80) == nil)
         #expect(swipe(80, menu: true) == nil)
+    }
+
+    @Test("On a touch screen, lyrics and the queue open in a small box above the player")
+    func panelBox() {
+        // The page of an upright 13-inch iPad, above the player bar.
+        let iPad = PanelBox.frame(in: CGRect(x: 56, y: 24, width: 896, height: 1128))
+        #expect(iPad == CGRect(x: 636, y: 596, width: 300, height: 540))
+        // An iPhone, and an iPad on its side with little height left: never larger than the page.
+        #expect(PanelBox.frame(in: CGRect(x: 56, y: 60, width: 346, height: 640)).size == CGSize(width: 300, height: 540))
+        let low = PanelBox.frame(in: CGRect(x: 56, y: 24, width: 264, height: 300))
+        #expect(low == CGRect(x: 72, y: 40, width: 232, height: 268))
+    }
+
+    @Test("The box grows out of the button that was tapped")
+    func panelGrowsFromItsButton() {
+        let box = CGRect(x: 600, y: 500, width: 300, height: 500)
+        #expect(PanelBox.anchor(from: CGPoint(x: 750, y: 1100), in: box) == UnitPoint(x: 0.5, y: 1.2))
+        // Opened from elsewhere, like the library: out of the corner next to the player.
+        #expect(PanelBox.anchor(from: nil, in: box) == .bottomTrailing)
     }
 
     @Test("Playlists, albums and artists are inner pages")

@@ -67,6 +67,8 @@ final class AppState {
     var isNowPlayingExpanded: Bool = false
     var nowPlayingPane: SidePanelMode = .lyrics
     var sidePanel: SidePanelMode?
+    /// Where on the screen the button is that opened the side panel.
+    private(set) var sidePanelButton: CGPoint?
     var showAccountSwitcher: Bool = false
     var showLoginSheet: Bool = false
     var showAudioLabsSheet: Bool = false
@@ -896,7 +898,8 @@ final class AppState {
         navigate(to: nextDest, recordHistory: false)
     }
 
-    func toggleSidePanel(_ mode: SidePanelMode) {
+    func toggleSidePanel(_ mode: SidePanelMode, from button: CGPoint? = nil) {
+        sidePanelButton = button
         if sidePanel == mode {
             sidePanel = nil
         } else {

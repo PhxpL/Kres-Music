@@ -67,6 +67,27 @@ extension SpatialPreset {
     }
 }
 
+/// Lyrics or the queue on a touch screen: a small box at the bottom right, above the player.
+enum PanelBox {
+    static let margin: CGFloat = 16
+
+    static func frame(in page: CGRect) -> CGRect {
+        let size = CGSize(
+            width: max(0, min(300, page.width - margin * 2)),
+            height: max(0, min(540, page.height - margin * 2))
+        )
+        return CGRect(
+            origin: CGPoint(x: page.maxX - margin - size.width, y: page.maxY - margin - size.height), size: size
+        )
+    }
+
+    /// The point the box grows out of, which may be outside of it.
+    static func anchor(from button: CGPoint?, in box: CGRect) -> UnitPoint {
+        guard let button, box.width > 0, box.height > 0 else { return .bottomTrailing }
+        return UnitPoint(x: (button.x - box.minX) / box.width, y: (button.y - box.minY) / box.height)
+    }
+}
+
 /// What a finger moving sideways from the left edge of a touch screen does.
 enum EdgeSwipe: Equatable {
     case back, openMenu, closeMenu

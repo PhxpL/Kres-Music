@@ -4,6 +4,7 @@ import SwiftUI
 struct RootSplitView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.showAppSettings) private var showAppSettings
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @AppStorage("kres.sidebar.playlistsExpanded") private var isPlaylistsExpanded: Bool = true
@@ -276,18 +277,52 @@ struct RootSplitView: View {
                     onForward: { appState.goForward() }
                 )
 
-            if !appState.isNowPlayingExpanded, let panel = appState.sidePanel {
-                SidePanelColumn(mode: panel) {
-                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                        appState.sidePanel = nil
-                    }
-                }
-                .frame(maxWidth: RushTheme.sidePanelWidth + 20)
-                .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
-                .zIndex(10)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+            if SystemDevice.isTouch {
+                panelBox
+                    .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
+                    .zIndex(10)
+            } else if !appState.isNowPlayingExpanded, let panel = appState.sidePanel {
+                sidePanel(panel)
+                    .padding([.trailing, .bottom], 16)
+                    .padding(.top, 4)
+                    .frame(maxWidth: RushTheme.sidePanelWidth + 20)
+                    .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarHeight, reduceMotion: reduceMotion))
+                    .zIndex(10)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+    }
+
+    private func sidePanel(_ panel: SidePanelMode) -> some View {
+        SidePanelColumn(mode: panel) {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                appState.sidePanel = nil
+            }
+        }
+    }
+
+    /// Lyrics or the queue on a touch screen.
+    private var panelBox: some View {
+        GeometryReader { page in
+            let box = PanelBox.frame(in: page.frame(in: .global))
+            ZStack(alignment: .bottomTrailing) {
+                Color.clear.allowsHitTesting(false)
+                if !appState.isNowPlayingExpanded, let panel = appState.sidePanel {
+                    sidePanel(panel)
+                        .environment(\.layoutDirection, layoutDirection)
+                        .frame(width: box.width, height: box.height)
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .scale(scale: 0.05, anchor: PanelBox.anchor(from: appState.sidePanelButton, in: box))
+                                    .combined(with: .opacity)
+                        )
+                }
+            }
+            .padding(PanelBox.margin)
+        }
+        // The player's buttons are on the right in every language, and the box belongs above them.
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     private func menuButton(isExpanded: Bool) -> some View {
@@ -877,9 +912,6 @@ private struct SidePanelColumn: View {
             reduceTransparency: reduceTransparency,
             castsShadow: true
         )
-        .padding(.trailing, 16)
-        .padding(.bottom, 16)
-        .padding(.top, 4)
     }
 }
 

@@ -65,8 +65,8 @@ struct PlayerPill: View {
                 icon(engine.repeatMode == .one ? "repeat.1" : "repeat", isOn: engine.repeatMode != .off)
             }
 
-            panelButton(.queue, symbol: "list.bullet", help: "Queue")
-            panelButton(.lyrics, symbol: appState.sidePanel == .lyrics ? "quote.bubble.fill" : "quote.bubble", help: "Lyrics")
+            SidePanelButton(mode: .queue, iconSize: 16, size: 38, opacity: 0.88)
+            SidePanelButton(mode: .lyrics, iconSize: 16, size: 38, opacity: 0.88)
 
             RustGlassInnerButton(kind: showVolume ? .filled : .subtle, shape: .circle, help: "Volume") {
                 showVolume.toggle()
@@ -80,17 +80,6 @@ struct PlayerPill: View {
         .padding(.bottom, 10)
         .onChange(of: appState.isPlayerBarSmall) { _, isSmall in
             if !isSmall { showVolume = false }
-        }
-    }
-
-    private func panelButton(_ panel: SidePanelMode, symbol: String, help: LocalizedStringKey) -> some View {
-        let isOpen = appState.sidePanel == panel
-        return RustGlassInnerButton(kind: isOpen ? .filled : .subtle, shape: .circle, help: help) {
-            withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                appState.toggleSidePanel(panel)
-            }
-        } label: {
-            icon(symbol, isOn: isOpen)
         }
     }
 

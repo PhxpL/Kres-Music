@@ -386,37 +386,9 @@ struct FloatingGlassPlayerBar: View {
             if showSidePanelButtons {
                 if let track { likeButton(track: track) }
 
-                RustGlassInnerButton(
-                    kind: appState.sidePanel == .lyrics ? .filled : .subtle,
-                    shape: .circle,
-                    help: "Lyrics"
-                ) {
-                    withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                        appState.toggleSidePanel(.lyrics)
-                    }
-                } label: {
-                    Image(systemName: appState.sidePanel == .lyrics ? "quote.bubble.fill" : "quote.bubble")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(appState.sidePanel == .lyrics ? appState.accent : .white.opacity(0.78))
-                        .frame(width: 32, height: 32)
-                        .contentShape(Circle())
-                }
+                SidePanelButton(mode: .lyrics, iconSize: 13, size: 32)
 
-                RustGlassInnerButton(
-                    kind: appState.sidePanel == .queue ? .filled : .subtle,
-                    shape: .circle,
-                    help: "Queue"
-                ) {
-                    withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                        appState.toggleSidePanel(.queue)
-                    }
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(appState.sidePanel == .queue ? appState.accent : .white.opacity(0.78))
-                        .frame(width: 32, height: 32)
-                        .contentShape(Circle())
-                }
+                SidePanelButton(mode: .queue, iconSize: 13, size: 32)
             }
 
             RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Full-Screen Player") {
@@ -483,37 +455,9 @@ struct FloatingGlassPlayerBar: View {
                 }
             }
 
-            RustGlassInnerButton(
-                kind: appState.sidePanel == .lyrics ? .filled : .subtle,
-                shape: .circle,
-                help: "Lyrics"
-            ) {
-                withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                    appState.toggleSidePanel(.lyrics)
-                }
-            } label: {
-                Image(systemName: appState.sidePanel == .lyrics ? "quote.bubble.fill" : "quote.bubble")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(appState.sidePanel == .lyrics ? appState.accent : .white.opacity(0.78))
-                    .frame(width: 34, height: 34)
-                    .contentShape(Circle())
-            }
+            SidePanelButton(mode: .lyrics, iconSize: 14, size: 34)
 
-            RustGlassInnerButton(
-                kind: appState.sidePanel == .queue ? .filled : .subtle,
-                shape: .circle,
-                help: "Queue"
-            ) {
-                withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                    appState.toggleSidePanel(.queue)
-                }
-            } label: {
-                Image(systemName: "list.bullet")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(appState.sidePanel == .queue ? appState.accent : .white.opacity(0.78))
-                    .frame(width: 34, height: 34)
-                    .contentShape(Circle())
-            }
+            SidePanelButton(mode: .queue, iconSize: 14, size: 34)
 
             if showVolumeSlider {
                 HStack(spacing: 6) {
