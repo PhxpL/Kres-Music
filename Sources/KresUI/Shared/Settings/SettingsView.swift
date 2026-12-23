@@ -36,17 +36,24 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     /// What is on the page, as it is shown, so the search works in every language.
-    private var contents: [LocalizedStringResource] {
-        switch self {
+    private func contents(on platform: AppPlatform) -> [LocalizedStringResource] {
+        func only(_ feature: AppFeature, _ names: [LocalizedStringResource]) -> [LocalizedStringResource] {
+            feature.isAvailable(on: platform) ? names : []
+        }
+        return switch self {
         case .account: ["Import from Apple Music or Spotify", "Channels", "Sign In with Google", "Sign In with a Cookie"]
-        case .general: ["Language", "Song Notifications", "Menu Bar Controls", "Tell Me About New Versions"]
-        case .appearance: ["Glass Strength", "See-Through Window", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
+        case .general:
+            ["Language", "Tell Me About New Versions"]
+                + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
+        case .appearance:
+            ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
+                + only(.seeThroughWindow, ["See-Through Window"])
         case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Audio Labs"]
-        case .lyrics: ["Lyrics Timing", "Desktop Lyrics", "Let Clicks Through"]
+        case .lyrics: ["Lyrics Timing"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Play/Pause", "Next Song", "Volume Up"]
         case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN"]
-        case .connections: ["Show My Music on Discord", "ListenBrainz", "Last.fm"]
+        case .connections: ["ListenBrainz", "Last.fm"] + only(.discord, ["Show My Music on Discord"])
         case .network: ["Proxy"]
         }
     }
@@ -67,10 +74,20 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
-    func matches(_ query: String) -> Bool {
+    static func available(on platform: AppPlatform = .current) -> [SettingsPage] {
+        allCases.filter { page in
+            switch page {
+            case .shortcuts: AppFeature.globalShortcuts.isAvailable(on: platform)
+            case .remote: AppFeature.phoneRemote.isAvailable(on: platform)
+            default: true
+            }
+        }
+    }
+
+    func matches(_ query: String, on platform: AppPlatform = .current) -> Bool {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
-        return ([title] + contents).contains { String(localized: $0).localizedStandardContains(query) }
+        return ([title] + contents(on: platform)).contains { String(localized: $0).localizedStandardContains(query) }
             || keywords.contains { $0.localizedStandardContains(query) }
     }
 }
@@ -83,7 +100,7 @@ struct SettingsView: View {
     @FocusState private var isSidebarFocused: Bool
 
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
-    private var pages: [SettingsPage] { SettingsPage.allCases.filter { $0.matches(query) } }
+    private var pages: [SettingsPage] { SettingsPage.available().filter { $0.matches(query) } }
 
     var body: some View {
         HStack(spacing: 0) {

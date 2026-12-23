@@ -220,17 +220,19 @@ struct GeneralSettings: View {
             }
         }
 
-        SettingsGroup {
-            SettingsToggle(
-                "Song Notifications",
-                subtitle: "Show the cover and title when the song changes in the background",
-                isOn: $state.trackNotificationsEnabled
-            )
-            SettingsToggle(
-                "Menu Bar Controls",
-                subtitle: "Keep playback buttons in the menu bar",
-                isOn: $state.showMenuBarExtra
-            )
+        if AppFeature.songNotifications.isAvailable() || AppFeature.menuBarControls.isAvailable() {
+            SettingsGroup {
+                SettingsToggle(
+                    "Song Notifications",
+                    subtitle: "Show the cover and title when the song changes in the background",
+                    isOn: $state.trackNotificationsEnabled
+                )
+                SettingsToggle(
+                    "Menu Bar Controls",
+                    subtitle: "Keep playback buttons in the menu bar",
+                    isOn: $state.showMenuBarExtra
+                )
+            }
         }
 
         SettingsGroup("Updates") {
@@ -300,24 +302,26 @@ struct AppearanceSettings: View {
             }
         }
 
-        SettingsGroup("Window") {
-            SettingsToggle(
-                "See-Through Window",
-                subtitle: "Let your desktop show softly through the background",
-                isOn: $state.translucentWindowEnabled
-            )
-            if state.translucentWindowEnabled {
-                SettingsSlider(
-                    title: "Transparency",
-                    value: Text(verbatim: percent(state.backdropTransparency)),
-                    position: Binding {
-                        state.backdropTransparency
-                    } set: { new in
-                        RushHaptics.fireIfCrossedDetent(from: state.backdropTransparency, to: new, detents: [0.42, 0.50])
-                        state.backdropTransparency = new
-                    },
-                    range: 0.15...0.85
+        SettingsGroup(AppFeature.seeThroughWindow.isAvailable() ? "Window" : nil) {
+            if AppFeature.seeThroughWindow.isAvailable() {
+                SettingsToggle(
+                    "See-Through Window",
+                    subtitle: "Let your desktop show softly through the background",
+                    isOn: $state.translucentWindowEnabled
                 )
+                if state.translucentWindowEnabled {
+                    SettingsSlider(
+                        title: "Transparency",
+                        value: Text(verbatim: percent(state.backdropTransparency)),
+                        position: Binding {
+                            state.backdropTransparency
+                        } set: { new in
+                            RushHaptics.fireIfCrossedDetent(from: state.backdropTransparency, to: new, detents: [0.42, 0.50])
+                            state.backdropTransparency = new
+                        },
+                        range: 0.15...0.85
+                    )
+                }
             }
             SettingsToggle(
                 "Follow the Song's Color",
@@ -408,14 +412,16 @@ struct LyricsSettings: View {
             }
         }
 
-        SettingsGroup {
-            SettingsToggle("Desktop Lyrics", subtitle: "Float the current line over your other windows", isOn: $state.isDesktopLyricsVisible)
-            if state.isDesktopLyricsVisible {
-                SettingsToggle(
-                    "Let Clicks Through",
-                    subtitle: "Clicks reach the window underneath. Turn this off to move the lyrics.",
-                    isOn: $state.desktopLyricsIgnoreClicks
-                )
+        if AppFeature.desktopLyrics.isAvailable() {
+            SettingsGroup {
+                SettingsToggle("Desktop Lyrics", subtitle: "Float the current line over your other windows", isOn: $state.isDesktopLyricsVisible)
+                if state.isDesktopLyricsVisible {
+                    SettingsToggle(
+                        "Let Clicks Through",
+                        subtitle: "Clicks reach the window underneath. Turn this off to move the lyrics.",
+                        isOn: $state.desktopLyricsIgnoreClicks
+                    )
+                }
             }
         }
     }
@@ -609,13 +615,15 @@ struct ConnectionSettings: View {
     var body: some View {
         @Bindable var state = appState
 
-        SettingsGroup("Discord") {
-            SettingsToggle("Show My Music on Discord", subtitle: "Friends see the song you are playing", isOn: $state.discordEnabled)
-            if state.discordEnabled {
-                SettingsRow("Discord on This Mac", subtitle: state.discordConnected ? "Connected" : "Not detected") {
-                    Button("Check") { Task { await state.refreshDiscordStatus() } }
+        if AppFeature.discord.isAvailable() {
+            SettingsGroup("Discord") {
+                SettingsToggle("Show My Music on Discord", subtitle: "Friends see the song you are playing", isOn: $state.discordEnabled)
+                if state.discordEnabled {
+                    SettingsRow("Discord on This Mac", subtitle: state.discordConnected ? "Connected" : "Not detected") {
+                        Button("Check") { Task { await state.refreshDiscordStatus() } }
+                    }
+                    SettingsField("Discord Application ID", text: $state.discordAppId)
                 }
-                SettingsField("Discord Application ID", text: $state.discordAppId)
             }
         }
 

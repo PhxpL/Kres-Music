@@ -97,6 +97,7 @@ struct PrivateSessionIntent: AppIntent {
     }
 }
 
+#if os(macOS)
 struct DesktopLyricsIntent: AppIntent {
     static let title: LocalizedStringResource = "Set Desktop Lyrics"
     static let description = IntentDescription("Shows or hides the lyrics floating over other windows.")
@@ -111,6 +112,7 @@ struct DesktopLyricsIntent: AppIntent {
         return .result()
     }
 }
+#endif
 
 enum IntentFailure: Error, CustomLocalizedStringResourceConvertible {
     case nothingPlaying, notFound, notSignedIn
@@ -151,10 +153,12 @@ struct KresShortcuts: AppShortcutsProvider {
             phrases: ["Like this song on \(.applicationName)"],
             shortTitle: "Like Current Song", systemImageName: "heart.fill"
         )
+        #if os(macOS)
         AppShortcut(
             intent: DesktopLyricsIntent(),
             phrases: ["Show lyrics from \(.applicationName)"],
             shortTitle: "Set Desktop Lyrics", systemImageName: "quote.bubble"
         )
+        #endif
     }
 }

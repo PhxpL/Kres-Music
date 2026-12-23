@@ -47,6 +47,8 @@ struct ArtistPageData: Sendable, Hashable {
 @Observable
 final class AppState {
     static let shared = AppState()
+    /// Set before the app starts. Stays empty on a phone.
+    static var surfaces: (any AppSurfaces)?
 
     let engine = DualDeckAudioEngine.shared
 
@@ -149,14 +151,14 @@ final class AppState {
     var isDesktopLyricsVisible: Bool {
         didSet {
             UserDefaults.standard.set(isDesktopLyricsVisible, forKey: "rush.desktopLyrics")
-            DesktopLyricsWindow.shared.update(appState: self)
+            Self.surfaces?.lyricsChanged(appState: self)
         }
     }
     /// Lets clicks through to whatever is under the desktop lyrics.
     var desktopLyricsIgnoreClicks: Bool {
         didSet {
             UserDefaults.standard.set(desktopLyricsIgnoreClicks, forKey: "rush.desktopLyricsIgnoreClicks")
-            DesktopLyricsWindow.shared.update(appState: self)
+            Self.surfaces?.lyricsChanged(appState: self)
         }
     }
     private(set) var isKaraokeActive = false
@@ -186,7 +188,7 @@ final class AppState {
         didSet {
             syncIntegrations()
             pushRemoteState()
-            WidgetPublisher.shared.update(from: self)
+            Self.surfaces?.songChanged(appState: self)
             reloadLyricsIfPrivacyChanged(from: oldValue && hidesLyricsLookups)
         }
     }
@@ -477,7 +479,7 @@ final class AppState {
     // MARK: - Mini Player & Web Remote
 
     func toggleMiniPlayer() {
-        MiniPlayerWindowController.shared.toggle(appState: self)
+        Self.surfaces?.toggleMiniPlayer(appState: self)
     }
 
     func regenerateRemoteToken() {
@@ -510,8 +512,9 @@ final class AppState {
     }
 
     func syncRemoteServer() {
+        guard AppFeature.phoneRemote.isAvailable() else { return }
         let cfg = RemoteControlConfig(
-            isEnabled: remoteServerEnabled,
+            isEnabled: RemoteControlConfig.allowed(saved: remoteServerEnabled),
             allowLAN: remoteServerAllowLAN,
             port: Self.remotePort
         )
@@ -557,7 +560,7 @@ final class AppState {
     }
 
     private func pushRemoteState(includeQueueAndLyrics: Bool = false) {
-        guard remoteServerEnabled else { return }
+        guard RemoteControlConfig.allowed(saved: remoteServerEnabled) else { return }
         let track = engine.currentTrack
         let repeatLabel: String = switch engine.repeatMode {
         case .off: "off"
@@ -640,10 +643,7 @@ final class AppState {
     // MARK: - Lifecycle & Auth Sync
 
     func bootstrap() async {
-        ShortcutManager.shared.registerHandlers(appState: self)
-        PlayerCommands.shared.listen(appState: self)
-        DesktopLyricsWindow.shared.update(appState: self)
-        WidgetPublisher.shared.update(from: self)
+        Self.surfaces?.start(appState: self)
         scheduleUpdateChecks()
         syncRemoteServer()
         Task { await refreshDiscordStatus() }
@@ -1280,14 +1280,14 @@ final class AppState {
     func startKaraoke() {
         guard !isKaraokeActive else { return }
         isKaraokeActive = true
-        DesktopLyricsWindow.shared.update(appState: self)
+        Self.surfaces?.lyricsChanged(appState: self)
         engine.dspSettings.reducesVocals = true
     }
 
     func stopKaraoke() {
         guard isKaraokeActive else { return }
         isKaraokeActive = false
-        DesktopLyricsWindow.shared.update(appState: self)
+        Self.surfaces?.lyricsChanged(appState: self)
         engine.dspSettings.reducesVocals = false
     }
 
@@ -1339,6 +1339,7 @@ final class AppState {
     }
 
     func refreshDiscordStatus() async {
+        guard AppFeature.discord.isAvailable() else { return }
         discordConnected = await DiscordIPCClient.shared.checkLocalDiscordAvailable(applicationId: discordAppId)
     }
 
@@ -1410,7 +1411,7 @@ final class AppState {
 
         beginTrackedPlay(track)
 
-        let notifEnabled = trackNotificationsEnabled
+        let notifEnabled = trackNotificationsEnabled && AppFeature.songNotifications.isAvailable()
         Task {
             await PlaybackNotificationService.shared.notifyTrackChanged(track, enabled: notifEnabled)
         }
@@ -1424,7 +1425,7 @@ final class AppState {
     }
 
     private func handlePlaybackStateChanged(track: Track?, isPlaying: Bool, position: TimeInterval, duration: TimeInterval) {
-        WidgetPublisher.shared.update(from: self)
+        Self.surfaces?.songChanged(appState: self)
         pushRemoteState(includeQueueAndLyrics: false)
 
         if let track, playTrackingTrack?.id == track.id {
@@ -1449,7 +1450,7 @@ final class AppState {
         }
 
         let privateMode = isPrivateSession
-        let dEnabled = discordEnabled && !privateMode
+        let dEnabled = discordEnabled && !privateMode && AppFeature.discord.isAvailable()
         let dAppId = discordAppId
         let lbEnabled = listenBrainzEnabled && !privateMode
         let lbToken = listenBrainzToken

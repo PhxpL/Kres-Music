@@ -152,13 +152,22 @@ without special cases **(my call)**.
 - **Sheets:** Audio Labs, import, sharing and song info fill the width. Import is a fixed
   520-point square today, so it needs a flexible size.
 
+### iPad
+
+Decided by the user on 2026-12-23: the iPad app **is** the MacBook app, with touch gestures. It gets the
+full Mac layout: the same sidebar, glass player bar, and lyrics and queue beside the page. Nothing is
+rearranged for it. A narrow Split View window follows the size table above, as a narrow Mac window does.
+Only the extras that need a computer are missing (see Features on each device).
+
 ### Mouse and keyboard
 
 | On the Mac | On a touch screen |
 | --- | --- |
 | Hover to show a play button | Button always visible, or tap the row |
 | Right-click menu | Long press, plus the existing `...` button |
-| Trackpad swipe to skip or go back | Finger swipe |
+| Trackpad swipe on the player to skip | Finger swipe on the player |
+| Trackpad swipe to go back | Finger swipe from the left edge |
+| Trackpad swipe on a song row | Finger swipe on the row |
 | Keyboard shortcuts | Kept on iPad with a keyboard, the same keys |
 
 Buttons get a touch area of at least 44 points (48 on Android), even where the drawing stays smaller.

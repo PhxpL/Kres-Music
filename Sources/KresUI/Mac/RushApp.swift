@@ -8,6 +8,7 @@ public struct RushApp: App {
 
     public init() {
         SessionPrivacy.purgeSavedCopies()
+        AppState.surfaces = MacSurfaces()
         AppLanguage.applyWritingDirection()
         NSApplication.shared.setActivationPolicy(.regular)
     }

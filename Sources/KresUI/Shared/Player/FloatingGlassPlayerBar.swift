@@ -426,7 +426,7 @@ struct FloatingGlassPlayerBar: View {
                     .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
             }
 
-            if showExtraIcons {
+            if showExtraIcons, AppFeature.miniPlayer.isAvailable() {
                 RustGlassInnerButton(
                     kind: appState.isMiniPlayerVisible ? .filled : .subtle,
                     shape: .circle,

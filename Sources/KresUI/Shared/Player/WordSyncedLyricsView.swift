@@ -229,7 +229,7 @@ struct WordSyncedLyricsView: View {
                     } label: {
                         footerIcon("square.and.arrow.up", isOn: false)
                     }
-                    if doc.isSynced {
+                    if doc.isSynced, AppFeature.desktopLyrics.isAvailable() {
                         RustGlassInnerButton(
                             kind: appState.isDesktopLyricsVisible ? .filled : .subtle,
                             shape: .circle,

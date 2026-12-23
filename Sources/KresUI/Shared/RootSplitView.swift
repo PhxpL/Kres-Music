@@ -223,11 +223,9 @@ struct RootSplitView: View {
                     }
 
                     sidebarSection(title: "Library", isExpanded: isExpanded) {
-                        sidebarNavButton(title: "Library", systemImage: "square.stack", destination: .library, isExpanded: isExpanded)
-                        sidebarNavButton(title: "Liked Music", systemImage: "heart.fill", destination: .likedMusic, isExpanded: isExpanded)
-                        sidebarNavButton(title: "Downloads", systemImage: "arrow.down.circle", destination: .downloads, isExpanded: isExpanded)
-                        sidebarNavButton(title: "Local Library", systemImage: "folder", destination: .localLibrary, isExpanded: isExpanded)
-                        sidebarNavButton(title: "Replay", systemImage: "chart.bar", destination: .replay, isExpanded: isExpanded)
+                        ForEach(SidebarDestination.libraryPages(), id: \.self) { page in
+                            libraryNavButton(page, isExpanded: isExpanded)
+                        }
                     }
 
                     if isExpanded {
@@ -352,6 +350,18 @@ struct RootSplitView: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: isExpanded ? .leading : .center)
+    }
+
+    @ViewBuilder
+    private func libraryNavButton(_ page: SidebarDestination, isExpanded: Bool) -> some View {
+        switch page {
+        case .library: sidebarNavButton(title: "Library", systemImage: "square.stack", destination: page, isExpanded: isExpanded)
+        case .likedMusic: sidebarNavButton(title: "Liked Music", systemImage: "heart.fill", destination: page, isExpanded: isExpanded)
+        case .downloads: sidebarNavButton(title: "Downloads", systemImage: "arrow.down.circle", destination: page, isExpanded: isExpanded)
+        case .localLibrary: sidebarNavButton(title: "Local Library", systemImage: "folder", destination: page, isExpanded: isExpanded)
+        case .replay: sidebarNavButton(title: "Replay", systemImage: "chart.bar", destination: page, isExpanded: isExpanded)
+        default: EmptyView()
+        }
     }
 
     @ViewBuilder

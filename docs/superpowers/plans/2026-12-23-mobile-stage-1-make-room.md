@@ -255,6 +255,8 @@ enum Clipboard {
 
 ## Not in this stage
 
+Touch gestures come first in stage 2: the user wants the iPad to be the MacBook app plus touch gestures (2026-12-23).
+
 The iPhone app from this stage is for development only and is not released. Stage 2 has to add the protection for saved sign-ins (locked until first unlock, kept out of backups), background play checks, calls and headphones, the phone arrangement, flexible sheet sizes, touch gestures, the widget and Siri on iPhone.
 It also has to reword the text that says "this Mac" (Listening History, Replay) or "Quit and reopen" (Language), in all
 23 languages.
