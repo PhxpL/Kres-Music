@@ -169,4 +169,13 @@ extension EngineRegressionTests {
         engine.play(track: songs("x")[0], inQueue: songs("x y"))
         #expect(ids(engine.queue) == "x m y")
     }
+
+    @Test("Taking out a guest's songs leaves the one playing and everyone else's")
+    func removingGuestSongs() async throws {
+        let engine = try await party("a b", guests: "m l n")
+        engine.playQueueItem(at: 1)
+        engine.removeHeld(["m", "n"])
+        #expect(ids(engine.queue) == "a m l b")
+        #expect(engine.queue[engine.currentIndex].id == "m")
+    }
 }

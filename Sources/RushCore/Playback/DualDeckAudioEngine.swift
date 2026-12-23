@@ -352,6 +352,15 @@ public final class DualDeckAudioEngine {
         notifyObservers(force: true)
     }
 
+    /// Takes songs out again if they have not started yet.
+    public func removeHeld(_ ids: Set<String>) {
+        while let index = queue.indices.dropFirst(leadIndex + 1).first(where: {
+            ids.contains(queue[$0].id) && $0 != currentIndex
+        }) {
+            removeFromQueue(at: index)
+        }
+    }
+
     /// Guest songs that must survive a change of queue. One that was only fading in counts too,
     /// since the change cuts it off.
     private func waitingHeld(except track: Track) -> [Track] {

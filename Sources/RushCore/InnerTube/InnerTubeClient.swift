@@ -293,7 +293,7 @@ public actor InnerTubeClient {
     }
 
     /// The code YouTube Music knows a language by. It tells the two kinds of Chinese apart by region.
-    static func interfaceLanguage(for language: Locale.Language) -> String {
+    public static func interfaceLanguage(for language: Locale.Language) -> String {
         let code = language.languageCode?.identifier ?? "en"
         guard code == "zh" else { return code }
         return language.maximalIdentifier.contains("Hant") ? "zh-TW" : "zh-CN"

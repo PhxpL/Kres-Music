@@ -243,6 +243,14 @@ final class AppState {
     /// The one-time code in the QR picture, while Settings shows it.
     private(set) var pairingCode: String?
 
+    // Party Mode; see AppState+Party. Nothing of it is saved.
+    /// Nil when no party is running.
+    var party: PartyQueue?
+    var partyGuests: [PartyGuest] = []
+    var partyCode: String?
+    var removedPartyGuests: Set<UUID> = []
+    var partyNetworkTask: Task<Void, Never>?
+
     // Integrations Settings
     var discordEnabled: Bool {
         didSet {
@@ -320,6 +328,7 @@ final class AppState {
     private var libraryOwner: String?
     private var likeChangesSinceLoad: [String: Bool] = [:]
     private var lastRemoteQueueKey: [String] = []
+    private var remoteSyncTask: Task<Void, Never>?
     private var hadActiveIntegrations: Bool = false
     private var playTracker = PlayTracker()
     private var isHydratingSecrets: Bool = false
@@ -374,7 +383,7 @@ final class AppState {
     }
 
     /// 26369 unless `defaults write` set another one, for a Mac where that port is taken.
-    private static let remotePort = UInt16(exactly: UserDefaults.standard.integer(forKey: "rush.remotePort"))
+    static let remotePort = UInt16(exactly: UserDefaults.standard.integer(forKey: "rush.remotePort"))
         .flatMap { $0 == 0 ? nil : $0 } ?? 26369
 
     /// The remote's address, without any secret in it.
@@ -509,25 +518,29 @@ final class AppState {
 
     func syncRemoteServer() {
         guard AppFeature.phoneRemote.isAvailable() else { return }
-        let cfg = RemoteControlConfig(
-            isEnabled: RemoteControlConfig.allowed(saved: remoteServerEnabled),
-            allowLAN: remoteServerAllowLAN,
-            port: Self.remotePort
-        )
-        let pin = remotePairingToken
-        Task { [weak self] in
+        let previous = remoteSyncTask
+        remoteSyncTask = Task { [weak self] in
+            // One at a time, so the newest settings are always the ones that stay.
+            await previous?.value
+            guard let self else { return }
             let htmlData = await Task.detached(priority: .utility) {
                 RemotePage.load()
             }.value
             let lanIP = await RemoteControlServer.shared.localLANIPAddress()
-            self?.remoteLANIP = lanIP
-            await RemoteControlServer.shared.setPairing(pin: pin, phones: self?.pairedPhones ?? []) { [weak self] phones in
+            if remoteLANIP != lanIP { remoteLANIP = lanIP }
+            let cfg = RemoteControlConfig(
+                isEnabled: RemoteControlConfig.allowed(saved: remoteServerEnabled),
+                allowLAN: remoteServerAllowLAN,
+                port: Self.remotePort,
+                isParty: isPartyActive
+            )
+            await RemoteControlServer.shared.setPairing(pin: remotePairingToken, phones: pairedPhones) { [weak self] phones in
                 await self?.phonesChanged(phones)
             }
             await RemoteControlServer.shared.configure(config: cfg, webRemoteHTML: htmlData) { [weak self] cmd in
                 await MainActor.run { self?.handleRemoteCommand(cmd) }
             }
-            self?.pushRemoteState(includeQueueAndLyrics: true)
+            pushRemoteState(includeQueueAndLyrics: true)
         }
     }
 
@@ -555,8 +568,9 @@ final class AppState {
         }
     }
 
-    private func pushRemoteState(includeQueueAndLyrics: Bool = false) {
-        guard RemoteControlConfig.allowed(saved: remoteServerEnabled) else { return }
+    func pushRemoteState(includeQueueAndLyrics: Bool = false) {
+        syncPartyQueue()
+        guard RemoteControlConfig.allowed(saved: remoteServerEnabled) || isPartyActive else { return }
         let track = engine.currentTrack
         let repeatLabel: String = switch engine.repeatMode {
         case .off: "off"
@@ -581,13 +595,14 @@ final class AppState {
         )
         let qIdx = engine.currentIndex
         // Queue edits arrive as plain state changes, so detect them here.
-        let queueKey = engine.queue.map(\.id) + [String(qIdx)]
+        let owners = party?.owners ?? [:]
+        let queueKey = engine.queue.map(\.id) + [String(qIdx)] + owners.map { "\($0.key) \($0.value.id)" }.sorted()
         let q = includeQueueAndLyrics || queueKey != lastRemoteQueueKey ? engine.queue : nil
         if q != nil { lastRemoteQueueKey = queueKey }
         let lyr = includeQueueAndLyrics ? currentLyrics : nil
         Task {
             if let q {
-                await RemoteControlServer.shared.updateQueue(q, currentIndex: qIdx)
+                await RemoteControlServer.shared.updateQueue(q, currentIndex: qIdx, owners: owners)
             }
             if includeQueueAndLyrics {
                 await RemoteControlServer.shared.updateLyrics(lyr)
@@ -1339,7 +1354,7 @@ final class AppState {
     }
 
     private func flushTrackedPlay() {
-        guard let play = playTracker.finish(isPrivate: isPrivateSession, isParty: false) else { return }
+        guard let play = playTracker.finish(isPrivate: isPrivateSession, isParty: isPartyActive) else { return }
         Task {
             await RustCoreBridge.shared.recordPlayAsync(
                 trackId: play.track.id,
@@ -1355,7 +1370,7 @@ final class AppState {
     }
 
     private func beginTrackedPlay(_ track: Track) {
-        playTracker.begin(track, isPlaying: engine.isPlaying, isPrivate: isPrivateSession, isParty: false)
+        playTracker.begin(track, isPlaying: engine.isPlaying, isPrivate: isPrivateSession, isParty: isPartyActive)
     }
 
     /// Repeat-one replays count as separate plays without reloading lyrics or notifying again.
@@ -1405,15 +1420,16 @@ final class AppState {
         pushRemoteState(includeQueueAndLyrics: false)
 
         if let track, playTracker.track?.id == track.id {
-            playTracker.update(duration: duration, isPlaying: isPlaying, isPrivate: isPrivateSession, isParty: false)
+            playTracker.update(duration: duration, isPlaying: isPlaying, isPrivate: isPrivateSession, isParty: isPartyActive)
         }
 
         let privateMode = isPrivateSession
         let dEnabled = discordEnabled && !privateMode && AppFeature.discord.isAvailable()
         let dAppId = discordAppId
-        let lbEnabled = listenBrainzEnabled && !privateMode
+        let isPartySong = isPartyActive || playTracker.isPartySong
+        let lbEnabled = listenBrainzEnabled && !privateMode && !isPartySong
         let lbToken = listenBrainzToken
-        let lfEnabled = lastFmEnabled && !privateMode
+        let lfEnabled = lastFmEnabled && !privateMode && !isPartySong
         let lfKey = lastFmApiKey
         let lfSecret = lastFmApiSecret
         let lfSession = lastFmSessionKey
@@ -1445,7 +1461,7 @@ final class AppState {
         }
     }
 
-    private func syncIntegrations() {
+    func syncIntegrations() {
         handlePlaybackStateChanged(
             track: engine.currentTrack,
             isPlaying: engine.isPlaying,
