@@ -114,7 +114,7 @@ struct ReplayShareSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 480)
+        .sheetSize(width: 480)
         .buttonStyle(.rush)
         .background(RushTheme.elevatedSurface)
         .preferredColorScheme(.dark)

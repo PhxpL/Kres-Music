@@ -20,3 +20,8 @@ skills-lock.json
 
 # Launch drafts
 /launch/
+
+# Written by Scripts/build-ios.sh
+Apps/iOS/*.xcodeproj/
+Apps/iOS/App/Info.plist
+Apps/iOS/App/Assets.xcassets/*/AppIcon.png

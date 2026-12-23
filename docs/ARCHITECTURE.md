@@ -10,6 +10,8 @@ KresMusic is a Swift app with a Rust workspace for local data and a few services
 | `Sources/KresUI/State` | App state and the link to the Rust core |
 | `Sources/KresUI/Shared` | SwiftUI screens, player, settings and theme, for every Apple device |
 | `Sources/KresUI/Mac` | What only a Mac has: menus, mini player, desktop lyrics, global shortcuts, widget updates |
+| `Sources/KresUI/Mobile` | The iPhone and iPad app, and its versions of the Mac's window and gesture code |
+| `Apps/iOS` | The Xcode project around it: icon, launch screen and settings |
 | `Sources/RushCore` | YouTube Music client, sign-in, playback engine, DSP, lyrics, Web Remote, Discord, scrobbling |
 | `Sources/KresWidget` | The desktop widget, a program of its own inside the app |
 | `Sources/KresShared` | What the app and the widget both need |

@@ -99,7 +99,7 @@ struct TrackInfoSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 440)
+        .sheetSize(width: 440)
         .rustGlassMaterial(
             .thick,
             in: RoundedRectangle(cornerRadius: 20, style: .continuous),

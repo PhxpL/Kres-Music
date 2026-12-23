@@ -290,7 +290,7 @@ struct AudioLabsSheet: View {
             }
         }
         .background(RushTheme.baseBackground)
-        .frame(width: 600, height: 610)
+        .sheetSize(width: 600, height: 610)
         .onAppear {
             headroomDb = engine.dspSettings.computedHeadroomAttenuationDb()
         }
