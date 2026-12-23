@@ -25,3 +25,7 @@ jobs:
         run: swift test
       - name: Build Release
         run: swift build -c release --arch arm64
+      - name: Assemble the App
+        run: ./Scripts/assemble-app.sh "$(swift build -c release --arch arm64 --show-bin-path)" Release build/KresMusic.app
+      - name: Check the Siri Actions
+        run: ./Scripts/check-intents.sh build/KresMusic.app

@@ -26,4 +26,4 @@ The first build creates the Rust framework that `swift build` and `swift test` l
 
 - Never commit cookies, API keys, tokens or personal credentials.
 - All network traffic in Swift goes through `AppNetwork`, so the user's proxy is never bypassed.
-- Surfaces are solid and dark; Liquid Glass is for the controls that float above them. See `Sources/Rush/UI/Theme/RushTheme.swift`.
+- Surfaces are solid and dark; Liquid Glass is for the controls that float above them. See `Sources/KresUI/Shared/Theme/RushTheme.swift`.

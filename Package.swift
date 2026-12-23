@@ -16,6 +16,10 @@ let package = Package(
             name: "KresCoreBindings",
             targets: ["KresCoreBindings"]
         ),
+        .library(
+            name: "KresUI",
+            targets: ["KresUI"]
+        ),
         .executable(
             name: "Rush",
             targets: ["Rush"]
@@ -49,14 +53,20 @@ let package = Package(
             name: "KresShared",
             path: "Sources/KresShared"
         ),
+        // The Mac program: only what starts the app. The rest is in KresUI.
         .executableTarget(
             name: "Rush",
+            dependencies: ["KresUI"],
+            path: "Sources/Rush"
+        ),
+        .target(
+            name: "KresUI",
             dependencies: ["RushCore", "KresCoreBindings", "KresShared"],
-            path: "Sources/Rush",
+            path: "Sources/KresUI",
             linkerSettings: [
-                .linkedFramework("AppKit"),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
                 .linkedFramework("AVKit"),
-                .linkedFramework("Carbon"),
+                .linkedFramework("Carbon", .when(platforms: [.macOS])),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("WebKit"),
@@ -79,6 +89,11 @@ let package = Package(
             name: "RushTests",
             dependencies: ["RushCore", "KresShared"],
             path: "Tests/RushTests"
+        ),
+        .testTarget(
+            name: "KresUITests",
+            dependencies: ["KresUI"],
+            path: "Tests/KresUITests"
         )
     ]
 )

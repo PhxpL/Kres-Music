@@ -2,18 +2,17 @@ import AppKit
 import RushCore
 import SwiftUI
 
-@main
-struct RushApp: App {
+public struct RushApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var appState = AppState.shared
 
-    init() {
+    public init() {
         SessionPrivacy.purgeSavedCopies()
         AppLanguage.applyWritingDirection()
         NSApplication.shared.setActivationPolicy(.regular)
     }
 
-    var body: some Scene {
+    public var body: some Scene {
         WindowGroup("KresMusic", id: MainWindow.id) {
             RootSplitView()
                 .environment(appState)
