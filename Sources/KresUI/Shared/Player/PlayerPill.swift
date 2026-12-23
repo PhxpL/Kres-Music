@@ -64,6 +64,7 @@ struct PlayerPill: View {
             } label: {
                 icon(engine.repeatMode == .one ? "repeat.1" : "repeat", isOn: engine.repeatMode != .off)
             }
+            .accessibilityValue(engine.repeatMode.spokenValue)
 
             SidePanelButton(mode: .queue, iconSize: 16, size: 38, opacity: 0.88)
             SidePanelButton(mode: .lyrics, iconSize: 16, size: 38, opacity: 0.88)
@@ -74,7 +75,7 @@ struct PlayerPill: View {
                 icon(engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", isOn: false)
             }
             .scrollWheelVolume(volume: Binding(get: { engine.volume }, set: { engine.volume = $0 }))
-            .popover(isPresented: $showVolume, arrowEdge: .leading) { volumePopover }
+            .popover(isPresented: $showVolume, arrowEdge: .leading) { PlayerVolumePopover() }
         }
         .padding(.top, metrics.coverInset - 4)
         .padding(.bottom, 10)
@@ -91,14 +92,24 @@ struct PlayerPill: View {
             .contentShape(Circle())
     }
 
-    private var volumePopover: some View {
+}
+
+/// Mute and volume, for a player too narrow to show the slider.
+struct PlayerVolumePopover: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
         let engine = appState.engine
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             RustGlassInnerButton(kind: .subtle, shape: .circle, help: engine.volume == 0 ? "Unmute" : "Mute") {
                 engine.toggleMute()
                 RushHaptics.alignment()
             } label: {
-                icon(engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", size: 13, isOn: false)
+                Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
             }
             RustGlassDropletSlider(
                 value: Binding(get: { Double(engine.volume) }, set: { engine.volume = Float($0) }),
@@ -108,10 +119,13 @@ struct PlayerPill: View {
                 reduceTransparencyOverride: appState.reduceTransparencyOverride,
                 reduceMotionOverride: appState.reduceMotionOverride
             )
+            .accessibilityLabel("Volume")
             .frame(width: 150)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        // A small popover on a phone too, not an empty sheet over the whole screen.
+        .presentationCompactAdaptation(.popover)
     }
 }
 

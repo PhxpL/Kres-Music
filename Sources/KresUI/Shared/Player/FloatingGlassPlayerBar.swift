@@ -26,6 +26,38 @@ enum PlayerBarLayoutTier: Equatable, Sendable {
     }
 }
 
+/// A queue row with an identity that stays with its song. Rows keyed by index read past the end
+/// of the queue after Clear or Remove.
+struct QueueEntry: Identifiable, Equatable {
+    let id: String
+    let index: Int
+    let track: Track
+
+    static func list(_ queue: [Track]) -> [QueueEntry] {
+        var seen: [String: Int] = [:]
+        return queue.enumerated().map { index, track in
+            let copy = seen[track.id, default: 0]
+            seen[track.id] = copy + 1
+            return QueueEntry(id: "\(track.id)#\(copy)", index: index, track: track)
+        }
+    }
+}
+
+/// "1.25x", which `%.2g` would round to "1.2x".
+func playbackRateText(_ rate: Float) -> String {
+    String(format: "%gx", (Double(rate) * 100).rounded() / 100)
+}
+
+extension RepeatMode {
+    var spokenValue: Text {
+        switch self {
+        case .off: Text("Off")
+        case .all: Text("All")
+        case .one: Text("One")
+        }
+    }
+}
+
 /// The player bar. While the page scrolls down it becomes a slim pill in the top corner, or on a phone in
 /// the sidebar: one piece of glass that changes shape, with the cover travelling along and the controls
 /// fading over.
@@ -41,6 +73,14 @@ struct FloatingGlassPlayerBar: View {
 
     /// How much lower that is than the player above the home indicator would be.
     static func sink(safeAreaBottom: CGFloat) -> CGFloat { topMargin - bottomGap(safeAreaBottom: safeAreaBottom) }
+
+    /// On a Mac the medium bar has room for shuffle, repeat, AirPlay, Mini Player and volume from this
+    /// page width on. The default window's page is about 984 wide.
+    nonisolated static func mediumShowsAll(pageWidth: CGFloat, isTouch: Bool) -> Bool {
+        !isTouch && pageWidth >= 940
+    }
+
+    nonisolated static func titleRoom(pageWidth: CGFloat) -> CGFloat { pageWidth >= 1400 ? 320 : 210 }
 
     static func room(barHeight: CGFloat) -> CGFloat { barHeight + topMargin + 10 }
 
@@ -69,6 +109,9 @@ struct FloatingGlassPlayerBar: View {
 
     @State private var showAudioControlsPopover = false
     @State private var layoutTier: PlayerBarLayoutTier = .wide
+    @State private var mediumShowsAll = false
+    @State private var titleRoom: CGFloat = 210
+    @State private var showVolumePopover = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -114,6 +157,12 @@ struct FloatingGlassPlayerBar: View {
         } action: { newTier in
             layoutTier = newTier
         }
+        .onGeometryChange(for: Bool.self) { proxy in
+            Self.mediumShowsAll(pageWidth: proxy.size.width, isTouch: SystemDevice.isTouch)
+        } action: { mediumShowsAll = $0 }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            Self.titleRoom(pageWidth: proxy.size.width)
+        } action: { titleRoom = $0 }
     }
 
     private func surface(isSmall: Bool, fullWidth: CGFloat, size: CGSize) -> some View {
@@ -208,9 +257,9 @@ struct FloatingGlassPlayerBar: View {
             } else {
                 HStack(spacing: isMedium ? 12 : 18) {
                     trackInfoCluster(engine: engine, hasTrack: hasTrack, isCompact: false)
-                    transportCluster(engine: engine, hasTrack: hasTrack, showSecondary: !isMedium)
+                    transportCluster(engine: engine, hasTrack: hasTrack, showSecondary: !isMedium || mediumShowsAll)
                     scrubber(engine: engine, hasTrack: hasTrack)
-                    wideUtilityCluster(engine: engine, hasTrack: hasTrack, showVolumeSlider: !isMedium, showExtraIcons: !isMedium)
+                    wideUtilityCluster(engine: engine, hasTrack: hasTrack, showVolumeSlider: !isMedium, showExtraIcons: !isMedium || mediumShowsAll, showVolumeButton: isMedium && mediumShowsAll)
                 }
             }
         }
@@ -259,11 +308,12 @@ struct FloatingGlassPlayerBar: View {
                             .font(.kres(isCompact ? 11.5 : 13, weight: .medium))
                             .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     .id(engine.currentTrack?.id ?? "idle")
                     .transition(.opacity)
                     .animation(reduceMotion ? .easeOut(duration: 0.14) : .easeInOut(duration: 0.26), value: engine.currentTrack?.id)
-                    .frame(minWidth: isCompact ? 52 : 100, maxWidth: isCompact ? 190 : 210, alignment: .leading)
+                    .frame(minWidth: isCompact ? 52 : 100, maxWidth: isCompact ? 190 : titleRoom, alignment: .leading)
                 }
                 .contentShape(Rectangle())
             }
@@ -282,7 +332,8 @@ struct FloatingGlassPlayerBar: View {
                         .contentShape(Circle())
                         .fingerSized()
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .frame(width: 32, height: 32)
                 .iconHelp("More Options")
@@ -394,6 +445,7 @@ struct FloatingGlassPlayerBar: View {
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
+                .accessibilityValue(engine.repeatMode.spokenValue)
             }
         }
     }
@@ -427,14 +479,14 @@ struct FloatingGlassPlayerBar: View {
     }
 
     @ViewBuilder
-    private func wideUtilityCluster(engine: DualDeckAudioEngine, hasTrack: Bool, showVolumeSlider: Bool, showExtraIcons: Bool) -> some View {
+    private func wideUtilityCluster(engine: DualDeckAudioEngine, hasTrack: Bool, showVolumeSlider: Bool, showExtraIcons: Bool, showVolumeButton: Bool) -> some View {
         HStack(spacing: 6) {
             if showExtraIcons {
                 AirPlayRoutePickerView(
                     activeTint: appState.accent,
                     buttonTint: .white.opacity(0.80)
                 )
-                .frame(width: 28, height: 28)
+                .frame(width: SystemDevice.isTouch ? 44 : 28, height: SystemDevice.isTouch ? 44 : 28)
                 .iconHelp("AirPlay Audio Output")
             }
 
@@ -478,6 +530,23 @@ struct FloatingGlassPlayerBar: View {
 
             SidePanelButton(mode: .queue, iconSize: 14, size: 34)
 
+            if showVolumeButton {
+                RustGlassInnerButton(kind: showVolumePopover ? .filled : .subtle, shape: .circle, help: "Volume") {
+                    showVolumePopover.toggle()
+                } label: {
+                    Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.78))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Circle())
+                }
+                .scrollWheelVolume(volume: Binding(get: { engine.volume }, set: { engine.volume = $0 }))
+                .popover(isPresented: $showVolumePopover) {
+                    PlayerVolumePopover()
+                        .environment(appState)
+                }
+            }
+
             if showVolumeSlider {
                 HStack(spacing: 6) {
                     Button {
@@ -509,6 +578,7 @@ struct FloatingGlassPlayerBar: View {
                         reduceTransparencyOverride: appState.reduceTransparencyOverride,
                         reduceMotionOverride: appState.reduceMotionOverride
                     )
+                    .accessibilityLabel("Volume")
                     .frame(width: 78)
                 }
                 .padding(.leading, 2)
@@ -571,8 +641,10 @@ private struct PlayerBarScrubberCluster: View {
                         engine.seek(to: dragPosition)
                         isDraggingSeek = false
                     }
-                }
+                },
+                valueText: { formatTimeDuration($0) }
             )
+            .accessibilityLabel("Playback Position")
 
             HStack {
                 Text(formatTimeDuration(displayedPos))
@@ -631,8 +703,10 @@ struct AudioQuickControlsPopover: View {
                     scale: 0.88,
                     accent: appState.accent,
                     reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                    reduceMotionOverride: appState.reduceMotionOverride
+                    reduceMotionOverride: appState.reduceMotionOverride,
+                    valueText: { "\(Int($0))s" }
                 )
+                .accessibilityLabel("Crossfade")
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -640,7 +714,7 @@ struct AudioQuickControlsPopover: View {
                     Text("Playback Speed")
                         .font(.kres(12, weight: .medium))
                     Spacer()
-                    Text(String(format: "%.2gx", engine.playbackRate))
+                    Text(playbackRateText(engine.playbackRate))
                         .font(.kres(12, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.72))
@@ -652,8 +726,10 @@ struct AudioQuickControlsPopover: View {
                     scale: 0.88,
                     accent: appState.accent,
                     reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                    reduceMotionOverride: appState.reduceMotionOverride
+                    reduceMotionOverride: appState.reduceMotionOverride,
+                    valueText: { playbackRateText(Float($0)) }
                 )
+                .accessibilityLabel("Playback Speed")
             }
 
             Toggle(isOn: $engine.loudnessNormalization) {
@@ -683,7 +759,7 @@ struct AudioQuickControlsPopover: View {
                         .font(.kres(11))
                         .foregroundStyle(.white.opacity(0.72))
                     Spacer()
-                    Text("\(asset.clientName) • \(asset.bitrateKbps) kbps")
+                    Text(verbatim: "YouTube Music • \(asset.bitrateKbps) kbps")
                         .font(.kres(11, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.white)
@@ -718,6 +794,8 @@ struct QueuePanelView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @State private var draggedIndex: Int?
+    /// Set once the drag moves over a row. A long press alone also starts `onDrag` and never ends it.
+    @State private var isLifted = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
 
@@ -768,10 +846,13 @@ struct QueuePanelView: View {
                         .padding(.top, 10)
                         .padding(.trailing, 6)
 
+                        let entries = QueueEntry.list(engine.queue)
+
                         if upcomingStart < engine.queue.count {
 
-                            ForEach(upcomingStart..<engine.queue.count, id: \.self) { idx in
-                                let track = engine.queue[idx]
+                            ForEach(entries.dropFirst(upcomingStart)) { entry in
+                                let idx = entry.index
+                                let track = entry.track
                                 RushSwipeActionRow(
                                     leading: RushSwipeActionConfig(
                                         title: "Play Next",
@@ -803,12 +884,22 @@ struct QueuePanelView: View {
                                         isDraggable: true,
                                         accent: appState.accent,
                                         isPlaying: false,
-                                        addedBy: appState.partyOwner(of: track)
+                                        addedBy: appState.partyOwner(of: track),
+                                        onRemove: {
+                                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                                engine.removeFromQueue(at: idx)
+                                            }
+                                        }
                                     ) {
                                         engine.playQueueItem(at: idx)
                                     }
-                                    .opacity(draggedIndex == idx ? 0.45 : 1.0)
+                                    .opacity(isLifted && draggedIndex == idx ? 0.45 : 1.0)
+                                    // A cancelled drag gets no callback. The pointer moving over a row again means it is over.
+                                    .onHover { hovering in
+                                        if hovering { isLifted = false }
+                                    }
                                     .onDrag {
+                                        isLifted = false
                                         draggedIndex = idx
                                         RushHaptics.alignment()
                                         return NSItemProvider(object: "\(idx)" as NSString)
@@ -818,6 +909,7 @@ struct QueuePanelView: View {
                                         delegate: QueueReorderDropDelegate(
                                             targetIndex: idx,
                                             draggedIndex: $draggedIndex,
+                                            isLifted: $isLifted,
                                             reduceMotion: reduceMotion,
                                             engine: engine
                                         )
@@ -829,8 +921,9 @@ struct QueuePanelView: View {
                         if engine.currentIndex > 0 {
                             sectionHeader("Previously Played")
                                 .padding(.top, 10)
-                            ForEach(0..<engine.currentIndex, id: \.self) { idx in
-                                let track = engine.queue[idx]
+                            ForEach(entries.prefix(engine.currentIndex)) { entry in
+                                let idx = entry.index
+                                let track = entry.track
                                 RushSwipeActionRow(
                                     leading: RushSwipeActionConfig(
                                         title: "Play Next",
@@ -856,7 +949,12 @@ struct QueuePanelView: View {
                                         isCurrent: false,
                                         isDraggable: false,
                                         accent: appState.accent,
-                                        isPlaying: false
+                                        isPlaying: false,
+                                        onRemove: {
+                                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                                engine.removeFromQueue(at: idx)
+                                            }
+                                        }
                                     ) {
                                         engine.playQueueItem(at: idx)
                                     }
@@ -971,10 +1069,12 @@ private struct PartyButton: View {
 private struct QueueReorderDropDelegate: DropDelegate {
     let targetIndex: Int
     @Binding var draggedIndex: Int?
+    @Binding var isLifted: Bool
     let reduceMotion: Bool
     let engine: DualDeckAudioEngine
 
     func dropEntered(info: DropInfo) {
+        if draggedIndex != nil { isLifted = true }
         guard let from = draggedIndex, from != targetIndex else { return }
         withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
             engine.moveQueueItem(from: from, to: targetIndex)
@@ -989,6 +1089,7 @@ private struct QueueReorderDropDelegate: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         draggedIndex = nil
+        isLifted = false
         return true
     }
 }
@@ -1001,6 +1102,7 @@ private struct QueueTrackRow: View {
     let isPlaying: Bool
     /// The party guest whose song this is.
     var addedBy: String?
+    var onRemove: (() -> Void)?
     let onSelect: () -> Void
 
     @Environment(AppState.self) private var appState
@@ -1088,6 +1190,10 @@ private struct QueueTrackRow: View {
         }
         .contextMenu {
             TrackContextMenu(track: track, queue: appState.engine.queue)
+            if let onRemove {
+                Divider()
+                Button("Remove from Queue", systemImage: "trash", role: .destructive, action: onRemove)
+            }
         }
     }
 }

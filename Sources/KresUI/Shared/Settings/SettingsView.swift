@@ -94,6 +94,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @SceneStorage("settings.page") private var page = SettingsPage.account
     @State private var query = ""
@@ -108,21 +109,33 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             sidebar
                 .padding(10)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text(page.title)
-                        .font(RushTheme.pageTitle(24))
-                        .foregroundStyle(.white)
-                        .padding(.leading, 14)
-                        .accessibilityAddTraits(.isHeader)
-                    content
+            VStack(spacing: 0) {
+                // A sheet on a touch screen has no window button to close it with.
+                if SystemDevice.isTouch {
+                    Button("Done") { dismiss() }
+                        .fingerSized()
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, 24)
+                        .padding(.top, 20)
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 24)
-                .padding(.top, 20)
-                .padding(.bottom, 24)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Text(page.title)
+                            .font(RushTheme.pageTitle(24))
+                            .foregroundStyle(.white)
+                            .padding(.leading, 14)
+                            .accessibilityAddTraits(.isHeader)
+                        content
+                    }
+                    .padding(.leading, 14)
+                    .padding(.trailing, 24)
+                    .padding(.top, SystemDevice.isTouch ? 8 : 20)
+                    .padding(.bottom, 24)
+                }
+                // A number pad has no key that closes it.
+                .scrollDismissesKeyboard(.immediately)
+                .id(page)
             }
-            .id(page)
         }
         .buttonStyle(.rush)
         .tint(appState.accent)
@@ -212,7 +225,7 @@ struct SettingsView: View {
             }
             .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.86))
             .padding(.horizontal, 10)
-            .frame(height: isNarrow ? 40 : 32)
+            .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 40) : 32)
             .background(isSelected ? appState.accent.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
         }

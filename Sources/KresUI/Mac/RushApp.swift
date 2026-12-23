@@ -25,6 +25,8 @@ public struct RushApp: App {
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1200, height: 800)
+        // Every launch opens it, also after it was closed before quitting.
+        .defaultLaunchBehavior(.presented)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified)
         .commands {
@@ -48,12 +50,12 @@ public struct RushApp: App {
                 .disabled(appState.engine.currentTrack == nil)
 
                 Button("Next Song") {
-                    appState.engine.next()
+                    if !typingTook(#selector(NSResponder.moveToRightEndOfLine(_:))) { appState.engine.next() }
                 }
                 .keyboardShortcut(.rightArrow, modifiers: .command)
 
                 Button("Previous Song") {
-                    appState.engine.previous()
+                    if !typingTook(#selector(NSResponder.moveToLeftEndOfLine(_:))) { appState.engine.previous() }
                 }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
 
@@ -72,12 +74,12 @@ public struct RushApp: App {
                 Divider()
 
                 Button("Volume Up") {
-                    appState.engine.volumeUp()
+                    if !typingTook(#selector(NSResponder.moveToBeginningOfDocument(_:))) { appState.engine.volumeUp() }
                 }
                 .keyboardShortcut(.upArrow, modifiers: .command)
 
                 Button("Volume Down") {
-                    appState.engine.volumeDown()
+                    if !typingTook(#selector(NSResponder.moveToEndOfDocument(_:))) { appState.engine.volumeDown() }
                 }
                 .keyboardShortcut(.downArrow, modifiers: .command)
 
@@ -123,14 +125,6 @@ public struct RushApp: App {
                 Button(appState.isPartyActive ? "Show Party" : "Start Party…") {
                     PartyWindow.show()
                 }
-
-                Button("Now Playing") {
-                    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
-                    withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
-                        appState.isNowPlayingExpanded.toggle()
-                    }
-                }
-                .keyboardShortcut("l", modifiers: .command)
 
                 Button("Full-Screen Player") {
                     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
@@ -208,6 +202,15 @@ public struct RushApp: App {
     }
 }
 
+/// A menu's shortcut wins over a text field. These arrows move the cursor, so while someone is
+/// typing the key goes to the text. A click on the menu item still does what it says.
+@MainActor
+private func typingTook(_ move: Selector) -> Bool {
+    guard NSApp.currentEvent?.type == .keyDown, let text = NSApp.keyWindow?.firstResponder as? NSText else { return false }
+    text.doCommand(by: move)
+    return true
+}
+
 private struct MenuBarControllerView: View {
     @Environment(AppState.self) private var appState
 
@@ -235,17 +238,20 @@ private struct MenuBarControllerView: View {
                     Image(systemName: "backward.fill")
                 }
                 .buttonStyle(.rush)
+                .accessibilityLabel("Previous Song")
 
                 Button { engine.togglePlayPause() } label: {
                     Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.rushProminent)
+                .accessibilityLabel(engine.isPlaying ? "Pause" : "Play")
 
                 Button { engine.next() } label: {
                     Image(systemName: "forward.fill")
                 }
                 .buttonStyle(.rush)
+                .accessibilityLabel("Next Song")
             }
 
             Divider()

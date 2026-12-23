@@ -15,11 +15,12 @@ struct PlayerCover: View {
     var body: some View {
         ArtworkImage(url: url, cornerRadius: 0, targetSize: size)
             .frame(width: size, height: size)
-            .scaleEffect(isDrifting ? 1.09 : 1)
+            // Only the drift repeats. A wider animation would also repeat a change of the cover's size.
             .animation(
-                isDrifting ? .easeInOut(duration: 14).repeatForever(autoreverses: true) : .easeOut(duration: 0.8),
-                value: isDrifting
-            )
+                isDrifting ? .easeInOut(duration: 14).repeatForever(autoreverses: true) : .easeOut(duration: 0.8)
+            ) { cover in
+                cover.scaleEffect(isDrifting ? 1.09 : 1)
+            }
             .overlay {
                 if let loop {
                     LoopingVideo(file: loop, isPlaying: isMoving)

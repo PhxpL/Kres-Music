@@ -155,7 +155,11 @@ enum InnerTubeParser {
         }
 
         let title = extractText(header?["title"]) ?? (isArtist ? "" : "Playlist")
-        let subtitle = extractText(header?["subtitle"])
+        var subtitle = extractText(header?["subtitle"])
+        // An album names its artist apart from the subtitle.
+        if id.hasPrefix("MPREb_") || id.hasPrefix("OLAK"), let artist = extractText(header?["straplineTextOne"]) {
+            subtitle = [artist, subtitle].compactMap { $0 }.joined(separator: " • ")
+        }
         let desc = extractText(header?["description"])
         let artURL = extractThumbnail(header?["thumbnail"])
 

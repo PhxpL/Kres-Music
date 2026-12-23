@@ -137,6 +137,8 @@ final class AppState {
     var searchResults: SearchResults = SearchResults()
     var isSearching: Bool = false
     var recentSearches: [String] = []
+    /// Goes up each time Search is asked for, also when it is already the page.
+    private(set) var searchFocusRequest = 0
 
     // Lyrics
     var currentLyrics: LyricDocument?
@@ -874,6 +876,7 @@ final class AppState {
             }
         }
         selectedDestination = destination
+        if recordHistory && destination == .search { searchFocusRequest &+= 1 }
 
         switch destination {
         case .playlist(let summary), .album(let summary):
@@ -1185,6 +1188,8 @@ final class AppState {
     // MARK: - Search
 
     func updateSearchQuery(_ query: String) {
+        // A field writes its text back on submit, which would bring the suggestions up again.
+        guard query != searchQuery else { return }
         searchQuery = query
         searchTask?.cancel()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1194,10 +1199,11 @@ final class AppState {
             isSearching = false
             return
         }
+        // Set before the wait, so "No Results" never flashes while typing.
+        isSearching = true
         searchTask = Task {
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
-            isSearching = true
             defer {
                 if !Task.isCancelled {
                     isSearching = false
@@ -1224,8 +1230,9 @@ final class AppState {
         guard !trimmed.isEmpty else { return }
         addRecentSearch(trimmed)
         searchTask?.cancel()
+        searchSuggestions = []
+        isSearching = true
         searchTask = Task {
-            isSearching = true
             defer {
                 // A cancelled search was replaced; the replacement owns the flag.
                 if !Task.isCancelled {

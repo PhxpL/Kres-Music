@@ -157,11 +157,14 @@ struct SettingsField: View {
     let title: LocalizedStringKey
     @Binding var text: String
     var isSecret = false
+    var kind = TypedText.plain
+    @FocusState private var isFocused: Bool
 
-    init(_ title: LocalizedStringKey, text: Binding<String>, isSecret: Bool = false) {
+    init(_ title: LocalizedStringKey, text: Binding<String>, isSecret: Bool = false, kind: TypedText = .plain) {
         self.title = title
         _text = text
         self.isSecret = isSecret
+        self.kind = kind
     }
 
     var body: some View {
@@ -172,6 +175,9 @@ struct SettingsField: View {
                 TextField(title, text: $text)
             }
         }
+        .focused($isFocused)
+        .typed(kind)
+        .accessibilityLabel(title)
         .textFieldStyle(.plain)
         .font(.kres(13))
         .foregroundStyle(.white)
@@ -179,5 +185,8 @@ struct SettingsField: View {
         .frame(minHeight: SystemDevice.isTouch ? 44 : 30)
         .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .rushHairlineBorder(RoundedRectangle(cornerRadius: 9, style: .continuous), color: RushTheme.strongHairline)
+        // The whole box takes the touch, not only the line of text in it.
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused = true }
     }
 }

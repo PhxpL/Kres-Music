@@ -273,13 +273,16 @@ struct PlaylistDetailView: View {
     @State private var isCompactHeader = false
     @State private var cachedFilteredTracks: [Track] = []
     @State private var cachedTotalSeconds: TimeInterval = 0
+    @State private var didAddToQueue = false
+    @FocusState private var filterFocused: Bool
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
         RushPullToRefreshScrollView(
-            isRefreshing: isLoading || appState.isLoadingLibrary,
+            // The first load has the spinner in the page, so no pill besides it.
+            isRefreshing: detail != nil && (isLoading || appState.isLoadingLibrary),
             onRefresh: { appState.refreshCurrentPage() }
         ) {
             if isLoading && detail == nil {
@@ -295,7 +298,7 @@ struct PlaylistDetailView: View {
                         if isCompactHeader {
                             VStack(alignment: .leading, spacing: 14) {
                                 HStack(alignment: .center, spacing: 16) {
-                                    ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL, size: 600), cornerRadius: 12, targetSize: 120)
+                                    ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL ?? openedSummary?.artworkURL, size: 600), cornerRadius: 12, targetSize: 120)
                                         .frame(width: 112, height: 112)
                                         .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                         .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
@@ -307,7 +310,7 @@ struct PlaylistDetailView: View {
                             }
                         } else {
                             HStack(alignment: .bottom, spacing: 26) {
-                                ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL, size: 600), cornerRadius: 12, targetSize: 230)
+                                ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL ?? openedSummary?.artworkURL, size: 600), cornerRadius: 12, targetSize: 230)
                                     .frame(width: 230, height: 230)
                                     .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
@@ -334,20 +337,32 @@ struct PlaylistDetailView: View {
                             TextField("Filter tracks…", text: $filterText)
                                 .textFieldStyle(.plain)
                                 .font(.kres(13))
+                                .focused($filterFocused)
+                                .onAppear { filterFocused = true }
                             if !filterText.isEmpty {
                                 Button {
                                     filterText = ""
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .foregroundStyle(RushTheme.secondaryText)
+                                        .contentShape(Rectangle())
+                                        .fingerSized()
                                 }
                                 .buttonStyle(.plain)
+                                .iconHelp("Clear Search")
                             }
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                        .onTapGesture { filterFocused = true }
                         .rushElevatedCard(cornerRadius: 10)
                         .padding(.horizontal, RushTheme.pageGutter)
+                    }
+
+                    if filteredTracks.isEmpty && isFiltering && !filterText.isEmpty {
+                        ContentUnavailableView.search(text: filterText)
+                            .frame(maxWidth: .infinity, minHeight: 200)
                     }
 
                     LazyVStack(spacing: 0) {
@@ -367,14 +382,34 @@ struct PlaylistDetailView: View {
                 }
                 .padding(.bottom, 36)
             } else {
-                ContentUnavailableView(
-                    appState.isSignedIn ? "Couldn't Load Playlist" : "Sign In for Your Library",
-                    systemImage: appState.isSignedIn ? "exclamationmark.triangle" : "person.crop.circle",
-                    description: Text(appState.isSignedIn
-                        ? (SystemDevice.isTouch ? "Check your connection, then pull down to try again." : "Check your connection, then press ⌘R to try again.")
-                        : "Sign in to sync your library and brand channels.")
-                )
-                .frame(maxWidth: .infinity, minHeight: 360)
+                VStack(alignment: .leading, spacing: 0) {
+                    // Liked Music is a page of its own, so it keeps its name with nothing to list.
+                    if appState.selectedDestination == .likedMusic {
+                        Text("Liked Music")
+                            .font(RushTheme.pageTitle(28))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, RushTheme.pageGutter)
+                            .padding(.top, 16)
+                    }
+                    ContentUnavailableView {
+                        Label(
+                            appState.isSignedIn ? "Couldn't Load Playlist" : "Sign In for Your Library",
+                            systemImage: appState.isSignedIn ? "exclamationmark.triangle" : "person.crop.circle"
+                        )
+                    } description: {
+                        Text(appState.isSignedIn
+                            ? (SystemDevice.isTouch ? "Check your connection, then pull down to try again." : "Check your connection, then press ⌘R to try again.")
+                            : "Sign in to sync your library and brand channels.")
+                    } actions: {
+                        if !appState.isSignedIn {
+                            Button("Sign In with Google") {
+                                appState.showLoginSheet = true
+                            }
+                            .buttonStyle(.rushProminent)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 360)
+                }
             }
         }
         .background(Color.clear)
@@ -403,6 +438,23 @@ struct PlaylistDetailView: View {
         }
     }
 
+    /// The card that opened this page. Its cover stands in where the page comes without one.
+    private var openedSummary: PlaylistSummary? {
+        switch appState.selectedDestination {
+        case .playlist(let summary), .album(let summary): summary
+        default: nil
+        }
+    }
+
+    /// The line under the title, less the word that already stands above it.
+    private func headerSubtitle(_ subtitle: String?) -> String? {
+        let label = isAlbum ? String(localized: "Album") : String(localized: "Playlist")
+        let parts = (subtitle ?? "").components(separatedBy: " • ")
+            .filter { $0.caseInsensitiveCompare(label) != .orderedSame }
+        let line = parts.joined(separator: " • ")
+        return line.isEmpty ? nil : line
+    }
+
     private func recomputeTrackCaches() {
         guard let detail else {
             cachedFilteredTracks = []
@@ -425,7 +477,7 @@ struct PlaylistDetailView: View {
                 .foregroundStyle(.white)
                 .lineLimit(2)
 
-            if let sub = detail.subtitle, !sub.isEmpty {
+            if let sub = headerSubtitle(detail.subtitle) {
                 Text(sub)
                     .font(.kres(compact ? 13 : 14, weight: .medium))
                     .foregroundStyle(RushTheme.secondaryText)
@@ -506,7 +558,7 @@ struct PlaylistDetailView: View {
                     Image(systemName: isFiltering ? "xmark" : "magnifyingglass")
                 }
                 .buttonStyle(.rushIcon)
-                .iconHelp("Filter tracks in this list")
+                .iconHelp(isFiltering ? "Close" : "Filter tracks in this list")
 
                 Menu {
                     ForEach(PlaylistTrackSort.allCases) { mode in
@@ -528,6 +580,7 @@ struct PlaylistDetailView: View {
                         .foregroundStyle(sortMode == .defaultOrder ? .white : appState.accent)
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
+                        .fingerSized()
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -539,8 +592,13 @@ struct PlaylistDetailView: View {
                     for track in detail.tracks {
                         appState.engine.addToQueue(track)
                     }
+                    didAddToQueue = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        didAddToQueue = false
+                    }
                 } label: {
-                    Image(systemName: "text.append")
+                    Image(systemName: didAddToQueue ? "checkmark" : "text.append")
                 }
                 .buttonStyle(.rushIcon)
                 .disabled(detail.tracks.isEmpty)
@@ -585,6 +643,7 @@ struct ArtistDetailView: View {
 
     @Environment(AppState.self) private var appState
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var showsFullAbout = false
 
     private var coverSide: CGFloat {
         SystemDevice.isTouch ? TouchDesign.coverSide(isWide: sizeClass == .regular) : 156
@@ -623,7 +682,9 @@ struct ArtistDetailView: View {
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
 
-                            if let sub = detail.subtitle ?? data.summary.subtitle, !sub.isEmpty {
+                            if let sub = detail.subtitle ?? data.summary.subtitle, !sub.isEmpty,
+                               // An artist opened by name carries only the word already shown above.
+                               sub != "Artist", sub != String(localized: "Artist") {
                                 Text(sub)
                                     .font(.kres(13, weight: .medium))
                                     .foregroundStyle(RushTheme.secondaryText)
@@ -673,9 +734,12 @@ struct ArtistDetailView: View {
                             Text(desc)
                                 .font(.kres(13))
                                 .foregroundStyle(RushTheme.secondaryText)
-                                .lineLimit(4)
+                                .lineLimit(showsFullAbout ? nil : 4)
                         }
                         .padding(.horizontal, RushTheme.pageGutter)
+                        .contentShape(Rectangle())
+                        .onTapGesture { showsFullAbout.toggle() }
+                        .accessibilityAction { showsFullAbout.toggle() }
                     }
 
                     if !detail.tracks.isEmpty {
@@ -763,5 +827,6 @@ struct ArtistDetailView: View {
             }
         }
         .background(Color.clear)
+        .onChange(of: data?.summary.browseId) { showsFullAbout = false }
     }
 }

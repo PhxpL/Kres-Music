@@ -21,6 +21,13 @@ struct ArtworkImage: View {
         self.targetSize = targetSize
     }
 
+    /// YouTube's 4:3 previews have black bars above and below a 16:9 picture. This much larger, a square has none.
+    nonisolated static func letterboxScale(url: URL?, imageSize: CGSize) -> CGFloat {
+        guard url?.host() == "i.ytimg.com", imageSize.height > 0,
+              abs(imageSize.width / imageSize.height - 4.0 / 3.0) < 0.02 else { return 1 }
+        return 4.0 / 3.0
+    }
+
     private var effectivePointSize: CGFloat? {
         targetSize ?? measuredPointSide
     }
@@ -49,6 +56,7 @@ struct ArtworkImage: View {
                     .overlay {
                         Image(platformImage: activeImage)
                             .resizable().scaledToFill()
+                            .scaleEffect(Self.letterboxScale(url: url, imageSize: activeImage.size))
                     }
                     .id(loadedKey?.url ?? url)
                     .transition(.opacity)

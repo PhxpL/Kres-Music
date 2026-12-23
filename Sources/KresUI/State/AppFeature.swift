@@ -72,9 +72,16 @@ enum PanelBox {
     static let margin: CGFloat = 16
 
     static func frame(in page: CGRect) -> CGRect {
+        var limit = CGSize(width: 300, height: 540)
+        #if os(iOS)
+        // An iPad has room for whole titles and a longer queue.
+        if page.width >= 700, page.height >= 700 {
+            limit = CGSize(width: 380, height: 760)
+        }
+        #endif
         let size = CGSize(
-            width: max(0, min(300, page.width - margin * 2)),
-            height: max(0, min(540, page.height - margin * 2))
+            width: max(0, min(limit.width, page.width - margin * 2)),
+            height: max(0, min(limit.height, page.height - margin * 2))
         )
         return CGRect(
             origin: CGPoint(x: page.maxX - margin - size.width, y: page.maxY - margin - size.height), size: size

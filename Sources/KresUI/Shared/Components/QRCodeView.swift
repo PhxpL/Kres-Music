@@ -22,7 +22,9 @@ struct QRCodeView: View {
             }
         }
         .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        .accessibilityElement()
+        .accessibilityAddTraits(.isImage)
+        .accessibilityLabel("QR code")
         .task(id: text) { image = Self.code(for: text) }
     }
 

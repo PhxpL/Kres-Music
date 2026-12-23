@@ -15,6 +15,8 @@ targets:
       - App
       - path: ../../Resources/Localizable.xcstrings
         buildPhase: resources
+      - path: ../../Resources/InfoPlist.xcstrings
+        buildPhase: resources
       - path: ../../WebRemote
         type: folder
         buildPhase: resources
@@ -30,6 +32,7 @@ targets:
         LSApplicationCategoryType: public.app-category.music
         UIBackgroundModes: [audio]
         NSLocalNetworkUsageDescription: KresMusic uses your local network so party guests can add songs from their phones.
+        NSPhotoLibraryAddUsageDescription: KresMusic saves the cards you share to your photos.
         UIUserInterfaceStyle: Dark
         UILaunchScreen:
           UIColorName: LaunchBackground

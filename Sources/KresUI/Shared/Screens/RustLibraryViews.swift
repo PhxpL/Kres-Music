@@ -1,4 +1,5 @@
 import KresCoreBindings
+import RushCore
 import SwiftUI
 
 /// Shared opaque grouped card surface for the **content layer** (per Apple Liquid Glass HIG:
@@ -362,7 +363,13 @@ struct ReplayView: View {
                             .foregroundStyle(.white.opacity(0.88))
                         OpaqueContentCard {
                             ForEach(Array(summary.topTracks.enumerated()), id: \.element.key) { idx, entry in
-                                replayRow(rank: idx + 1, entry: entry)
+                                if let track = replayTrack(entry) {
+                                    replayButton(rank: idx + 1, entry: entry) {
+                                        appState.engine.play(track: track, inQueue: summary.topTracks.compactMap(replayTrack))
+                                    }
+                                } else {
+                                    replayRow(rank: idx + 1, entry: entry)
+                                }
                                 if idx + 1 < summary.topTracks.count {
                                     Divider().opacity(0.14).padding(.leading, 44)
                                 }
@@ -376,7 +383,10 @@ struct ReplayView: View {
                             .foregroundStyle(.white.opacity(0.88))
                         OpaqueContentCard {
                             ForEach(Array(summary.topArtists.enumerated()), id: \.element.key) { idx, entry in
-                                replayRow(rank: idx + 1, entry: entry)
+                                // The history keeps an artist's name only, so it is looked up by name.
+                                replayButton(rank: idx + 1, entry: entry) {
+                                    appState.openArtist(id: nil, name: entry.label)
+                                }
                                 if idx + 1 < summary.topArtists.count {
                                     Divider().opacity(0.14).padding(.leading, 44)
                                 }
@@ -419,6 +429,26 @@ struct ReplayView: View {
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+
+    /// Nil for a song that is not from YouTube, which has no video id to play.
+    private func replayTrack(_ entry: FfiReplayEntry) -> Track? {
+        guard entry.key.count == 11 else { return nil }
+        return Track(
+            id: entry.key,
+            title: entry.label,
+            artists: entry.subtitle.map { [ArtistRef(name: $0)] } ?? [],
+            // The history keeps names only, so the cover comes from the song's id.
+            artworkURL: URL(string: "https://i.ytimg.com/vi/\(entry.key)/mqdefault.jpg")
+        )
+    }
+
+    private func replayButton(rank: Int, entry: FfiReplayEntry, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            replayRow(rank: rank, entry: entry)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RushPressStyle(pressedScale: 0.99))
     }
 
     private func replayRow(rank: Int, entry: FfiReplayEntry) -> some View {

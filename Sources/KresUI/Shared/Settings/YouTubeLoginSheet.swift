@@ -25,6 +25,7 @@ struct YouTubeLoginSheet: View {
     // Manual cookie import state
     @State private var pastedCookie = ""
     @State private var manualAuthUser = ""
+    @FocusState private var isTypingCookie: Bool
 
     // Optional channel picker when the account has multiple channels (Personal + Brand)
     @State private var pendingAccount: YouTubeAccountInfo?
@@ -173,7 +174,13 @@ struct YouTubeLoginSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         case .manualCookie:
-            manualCookieImportView
+            // The keyboard takes half of a phone, so there the form scrolls under the header.
+            if SystemDevice.isTouch {
+                ScrollView { manualCookieImportView }
+                    .scrollDismissesKeyboard(.interactively)
+            } else {
+                manualCookieImportView
+            }
         }
     }
 
@@ -186,7 +193,10 @@ struct YouTubeLoginSheet: View {
                 Text("Sign In with a Cookie")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                Text("Open music.youtube.com in your browser while signed in, copy the Cookie header from the developer tools and paste it below.")
+                // A phone or tablet browser has no developer tools.
+                Text(SystemDevice.isTouch
+                    ? "On a computer, open music.youtube.com while signed in, copy the Cookie header from the developer tools, then paste it below."
+                    : "Open music.youtube.com in your browser while signed in, copy the Cookie header from the developer tools and paste it below.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -205,6 +215,12 @@ struct YouTubeLoginSheet: View {
                         .font(.caption2)
                         .foregroundStyle(hasSigningCookie ? .green : .orange)
                     }
+                    // Return starts a new line here, so the keyboard needs its own way out.
+                    if SystemDevice.isTouch && isTypingCookie {
+                        Button("Done") { isTypingCookie = false }
+                            .buttonStyle(.rush)
+                            .controlSize(.small)
+                    }
                     Button("Paste") {
                         if let clip = Clipboard.text {
                             pastedCookie = clip
@@ -216,6 +232,9 @@ struct YouTubeLoginSheet: View {
                 }
 
                 TextEditor(text: $pastedCookie)
+                    .focused($isTypingCookie)
+                    .typed(.plain)
+                    .accessibilityLabel("Cookie Header")
                     .font(.system(.caption, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .padding(10)
@@ -232,6 +251,8 @@ struct YouTubeLoginSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextField("0", text: $manualAuthUser)
+                    .typed(.number)
+                    .accessibilityLabel("AuthUser index (optional):")
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 72)
                 Spacer()

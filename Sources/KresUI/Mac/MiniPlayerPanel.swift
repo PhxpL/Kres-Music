@@ -315,6 +315,7 @@ private struct MiniPlayerScrubberRow: View {
                     }
                 }
             )
+            .accessibilityLabel("Playback Position")
 
             Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
                 .font(.system(size: 10, weight: .medium))

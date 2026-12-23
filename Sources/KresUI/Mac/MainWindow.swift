@@ -32,6 +32,15 @@ struct MainWindowCommands: Commands {
         let _ = MainWindow.openNew = { openWindow(id: MainWindow.id) }
         let _ = PartyWindow.open = { openWindow(id: PartyWindow.id) }
         CommandGroup(replacing: .newItem) {}
+        // The way back to a main window that was closed.
+        CommandGroup(before: .windowList) {
+            Button {
+                MainWindow.show()
+            } label: {
+                Text(verbatim: "KresMusic")
+            }
+            .keyboardShortcut("0", modifiers: .command)
+        }
     }
 }
 

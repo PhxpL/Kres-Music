@@ -194,6 +194,8 @@ struct ImmersiveNowPlayingView: View {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(RushPressStyle(pressedScale: 0.97))
+                    .accessibilityLabel("Stats for nerds")
+                    .accessibilityValue("AAC · \(asset.bitrateKbps) kbps")
                     .rustGlassMaterial(
                         .clear,
                         in: Capsule(),
@@ -202,7 +204,7 @@ struct ImmersiveNowPlayingView: View {
                         reduceTransparency: reduceTransparency,
                         castsShadow: false
                     )
-                    .popover(isPresented: $showStatsPopover, arrowEdge: .bottom) {
+                    .popover(isPresented: $showStatsPopover, arrowEdge: SystemDevice.isTouch ? .top : .bottom) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Stats for nerds")
                                 .font(.kres(13, weight: .semibold))
@@ -234,6 +236,7 @@ struct ImmersiveNowPlayingView: View {
                                 .foregroundStyle(.white.opacity(0.88))
                                 .frame(width: side(34), height: side(34))
                                 .contentShape(Circle())
+                                .accessibilityLabel("Karaoke")
                         }
                         .buttonStyle(RushPressStyle())
                         .rustGlassMaterial(
@@ -685,6 +688,7 @@ struct ImmersiveNowPlayingView: View {
                         reduceTransparencyOverride: appState.reduceTransparencyOverride,
                         reduceMotionOverride: appState.reduceMotionOverride
                     )
+                    .accessibilityLabel("Volume")
 
                     Image(systemName: "speaker.wave.3.fill")
                         .font(.system(size: 11, weight: .semibold))
@@ -752,7 +756,8 @@ struct ImmersiveNowPlayingView: View {
                 .frame(width: side(36), height: side(36))
                 .contentShape(Circle())
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .frame(width: side(36), height: side(36))
         .rustGlassMaterial(
@@ -845,6 +850,7 @@ struct ImmersiveNowPlayingView: View {
                         .frame(width: side(38), height: side(38))
                         .contentShape(Circle())
                 }
+                .accessibilityValue(engine.repeatMode.spokenValue)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
@@ -874,7 +880,8 @@ struct ImmersiveNowPlayingView: View {
             case .queue:
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text("Up Next")
+                        // The list below has its own "Up Next".
+                        Text("Queue")
                             .font(.kres(18, weight: .bold))
                             .foregroundStyle(.white)
                         Spacer()
@@ -966,8 +973,10 @@ private struct ImmersiveScrubberCluster: View {
                         engine.seek(to: dragPosition)
                         isDraggingSeek = false
                     }
-                }
+                },
+                valueText: { formatTimeDuration($0) }
             )
+            .accessibilityLabel("Playback Position")
 
             HStack {
                 Text(formatTimeDuration(displayedPos))

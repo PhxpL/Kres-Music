@@ -116,6 +116,7 @@ struct HomeAndExploreView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(appState.accent)
             }
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Sign in to YouTube Music")
@@ -290,6 +291,8 @@ private struct HomeSectionView: View {
                             .matchedGeometryEffect(id: "recentsMode", in: recentsToggleNamespace)
                     }
                 }
+                .contentShape(Rectangle())
+                .fingerSized()
         }
         .buttonStyle(RushPressStyle())
         .accessibilityAddTraits(selected ? .isSelected : [])

@@ -26,7 +26,8 @@ struct SearchView: View {
         @Bindable var state = appState
 
         RushPullToRefreshScrollView(
-            isRefreshing: appState.isSearching,
+            // With nothing to show yet, the page has its own spinner.
+            isRefreshing: appState.isSearching && !appState.searchResults.isEmpty,
             onRefresh: {
                 if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     appState.performImmediateSearch()
@@ -58,6 +59,7 @@ struct SearchView: View {
                                 .font(.kres(15, weight: .regular))
                                 .foregroundStyle(.white)
                                 .focused($searchFieldFocused)
+                                .submitLabel(.search)
                                 .onSubmit {
                                     appState.performImmediateSearch()
                                 }
@@ -69,12 +71,18 @@ struct SearchView: View {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.system(size: 14))
                                         .foregroundStyle(.white.opacity(0.76))
+                                        .contentShape(Rectangle())
+                                        .fingerSized()
                                 }
                                 .buttonStyle(RushPressStyle())
+                                .iconHelp("Clear Search")
                             }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
+                        // The whole box takes the tap, not only the line of text.
+                        .contentShape(searchShape)
+                        .onTapGesture { searchFieldFocused = true }
                         .rustGlassMaterial(
                             hasSongColor ? .regular : .clear,
                             in: searchShape,
@@ -133,6 +141,8 @@ struct SearchView: View {
                                 .padding(.vertical, SystemDevice.isTouch ? 5 : 2)
                             }
                         }
+                        // A chip that runs past the gutter shows up to the edge of the page.
+                        .scrollClipDisabled()
                     }
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
@@ -165,6 +175,11 @@ struct SearchView: View {
             .padding(.bottom, 36)
         }
         .background(Color.clear)
+        // A phone's keyboard would cover the recent searches, so only a Mac starts in the field.
+        .task { if !SystemDevice.isTouch { searchFieldFocused = true } }
+        .onChange(of: appState.searchFocusRequest) {
+            if !SystemDevice.isTouch { searchFieldFocused = true }
+        }
     }
 
     @ViewBuilder
@@ -297,8 +312,12 @@ struct SearchView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.65))
                         .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                        .fingerSized()
                 }
                 .buttonStyle(RushPressStyle())
+                .iconHelp("Remove")
+                .accessibilityValue(query)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -349,6 +368,8 @@ struct SearchView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.65))
                         .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                        .fingerSized()
                 }
                 .buttonStyle(RushPressStyle())
                 .iconHelp("Fill search field")
@@ -518,7 +539,8 @@ private struct SearchArtistCarousel: View {
                                 Text(artist.subtitle ?? String(localized: "Artist"))
                                     .font(RushTheme.cardSubtitle)
                                     .foregroundStyle(RushTheme.secondaryText)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.center)
                                     .frame(width: 136)
                             }
                         }

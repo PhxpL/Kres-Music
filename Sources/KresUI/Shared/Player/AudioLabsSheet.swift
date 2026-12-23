@@ -42,7 +42,7 @@ struct AudioLabsSheet: View {
                                 .font(.kres(13, weight: .semibold))
                                 .foregroundStyle(.white)
                             Spacer()
-                            Text(String(format: "%.2gx", engine.playbackRate))
+                            Text(playbackRateText(engine.playbackRate))
                                 .font(.kres(12, weight: .bold))
                                 .monospacedDigit()
                                 .foregroundStyle(appState.accent)
@@ -63,10 +63,12 @@ struct AudioLabsSheet: View {
                             in: 0.5...2.0,
                             step: 0.05
                         )
+                        .accessibilityLabel("Playback Speed")
+                        .accessibilityValue(playbackRateText(engine.playbackRate))
 
                         HStack(spacing: 8) {
                             ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                                Button(String(format: "%.2gx", rate)) {
+                                Button(playbackRateText(Float(rate))) {
                                     engine.playbackRate = Float(rate)
                                 }
                                 .buttonStyle(.rush(isSelected: abs(Double(engine.playbackRate) - rate) < 0.01))
@@ -127,6 +129,7 @@ struct AudioLabsSheet: View {
                             }
                         }
                         .toggleStyle(.switch)
+                        .accessibilityLabel("Skip Silence")
                         .disabled(true)
                     }
                     .padding(14)
@@ -141,6 +144,7 @@ struct AudioLabsSheet: View {
                                     .foregroundStyle(.white)
                             }
                             .toggleStyle(.switch)
+                            .accessibilityLabel("10-Band Equalizer")
                         } control: {
                             Picker("Preset", selection: Binding(
                                 get: { engine.dspSettings.preset },
@@ -168,7 +172,7 @@ struct AudioLabsSheet: View {
                         HStack(alignment: .bottom, spacing: SystemDevice.isTouch ? 3 : 10) {
                             ForEach(0..<min(10, engine.dspSettings.bandGains.count), id: \.self) { idx in
                                 VStack(spacing: 6) {
-                                    Text(String(format: "%+.0f", engine.dspSettings.bandGains[idx]))
+                                    Text(verbatim: equalizerGainText(engine.dspSettings.bandGains[idx]))
                                         .font(.kres(10, weight: .semibold))
                                         .monospacedDigit()
                                         .foregroundStyle(abs(engine.dspSettings.bandGains[idx]) > 0.1 ? appState.accent : RushTheme.secondaryText)
@@ -184,7 +188,8 @@ struct AudioLabsSheet: View {
                                                 }
                                             }
                                         ),
-                                        accent: appState.accent
+                                        accent: appState.accent,
+                                        band: AudioDSPSettings.bandLabels[idx]
                                     )
                                     .frame(height: 130)
                                     .frame(maxWidth: 28)
@@ -215,6 +220,8 @@ struct AudioLabsSheet: View {
                             }
                             Slider(value: $engine.dspSettings.vibrantBass, in: 0...10, step: 0.5)
                                 .disabled(!engine.dspSettings.isEQEnabled)
+                                .accessibilityLabel("Vibrant Bass")
+                                .accessibilityValue(String(format: "%.1f / 10", engine.dspSettings.vibrantBass))
                         }
 
                         RushHairline()
@@ -267,6 +274,8 @@ struct AudioLabsSheet: View {
                             }
                         }
                         .pickerStyle(.segmented)
+                        // The switch above already carries the name.
+                        .labelsHidden()
                         .disabled(!engine.dspSettings.isSpatialEnabled)
 
                         if engine.dspSettings.spatialPreset == .customIR {
@@ -291,7 +300,8 @@ struct AudioLabsSheet: View {
             }
         }
         .background(RushTheme.baseBackground)
-        .sheetSize(width: 600, height: 610)
+        // An iPad has the height to show the equalizer's frequencies without scrolling.
+        .sheetSize(width: 600, height: SystemDevice.isTouch ? 760 : 610)
         .onAppear {
             headroomDb = engine.dspSettings.computedHeadroomAttenuationDb()
         }
@@ -326,9 +336,16 @@ struct AudioLabsSheet: View {
     }
 }
 
+/// A band's level, without the "-0" that a small cut would round to.
+func equalizerGainText(_ db: Double) -> String {
+    let whole = db.rounded()
+    return whole == 0 ? "0" : String(format: "%+.0f", whole)
+}
+
 private struct VerticalEQSlider: View {
     @Binding var value: Double // -12 ... +12
     let accent: Color
+    let band: String
 
     var body: some View {
         GeometryReader { geo in
@@ -381,5 +398,25 @@ private struct VerticalEQSlider: View {
                     }
             )
         }
+        .focusable(interactions: .activate)
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            step(press.key == .upArrow ? 1 : -1)
+            return .handled
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(band) Hz"))
+        .accessibilityValue(Text(verbatim: "\(equalizerGainText(value)) dB"))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: step(1)
+            case .decrement: step(-1)
+            @unknown default: break
+            }
+        }
+        .accessibilityAction(named: "Reset") { value = 0 }
+    }
+
+    private func step(_ db: Double) {
+        value = max(-12, min(12, value.rounded() + db))
     }
 }

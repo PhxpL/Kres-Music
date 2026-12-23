@@ -47,6 +47,7 @@ struct PartyView: View {
 private struct RunningParty: View {
     @Environment(AppState.self) private var appState
     @Environment(\.verticalSizeClass) private var height
+    @State private var didCopy = false
 
     var body: some View {
         // A phone on its side has no room for the guests below the code.
@@ -70,8 +71,14 @@ private struct RunningParty: View {
         }
         guestList
         HStack(spacing: 10) {
-            Button("Copy Link") {
-                if let link = appState.partyLink { Clipboard.copy(link) }
+            Button(didCopy ? "Copied" : "Copy Link") {
+                guard let link = appState.partyLink else { return }
+                Clipboard.copy(link)
+                didCopy = true
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    didCopy = false
+                }
             }
             .disabled(appState.partyLink == nil)
             Button("End Party", role: .destructive) {

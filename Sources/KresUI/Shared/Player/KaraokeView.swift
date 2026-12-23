@@ -22,16 +22,23 @@ struct KaraokeView: View {
                     .frame(width: proxy.size.width, height: proxy.size.height)
             }
 
+            let isShown = showsControls || !engine.isPlaying
             VStack {
-                heading
+                heading(isShown: isShown)
                 Spacer()
                 controls(engine: engine)
+                    .opacity(isShown ? 1 : 0)
             }
             .padding(.horizontal, 32)
             .padding(.top, 44)
             .padding(.bottom, 32)
-            .opacity(showsControls || !engine.isPlaying ? 1 : 0)
             .animation(.easeInOut(duration: 0.3), value: showsControls)
+        }
+        // A touch screen has no pointer to move, so a tap brings the controls back.
+        .contentShape(Rectangle())
+        .onTapGesture {
+            lastMove = Date()
+            showsControls = true
         }
         .onContinuousHover { _ in
             lastMove = Date()
@@ -95,7 +102,7 @@ struct KaraokeView: View {
         }
     }
 
-    private var heading: some View {
+    private func heading(isShown: Bool) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: appState.engine.currentTrack?.title ?? "")
@@ -105,31 +112,46 @@ struct KaraokeView: View {
                     .opacity(0.72)
             }
             .foregroundStyle(.white)
-            .lineLimit(1)
+            .lineLimit(SystemDevice.isTouch ? 2 : 1)
+            .opacity(isShown ? 1 : 0)
             Spacer()
             Button("Leave Karaoke", systemImage: "xmark") {
                 withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
             }
             .buttonStyle(.rush)
             .help("Leave Karaoke")
+            // The way out is always there on a touch screen.
+            .opacity(isShown || SystemDevice.isTouch ? 1 : 0)
         }
     }
 
     private func controls(engine: DualDeckAudioEngine) -> some View {
         @Bindable var engine = engine
-        return HStack(spacing: 14) {
+        let buttons = Group {
             Button("Previous", systemImage: "backward.fill") { engine.previous() }
             Button(engine.isPlaying ? "Pause" : "Play", systemImage: engine.isPlaying ? "pause.fill" : "play.fill") {
                 engine.togglePlayPause()
             }
             Button("Next", systemImage: "forward.fill") { engine.next() }
             Button("Start Over", systemImage: "arrow.counterclockwise") { engine.seek(to: 0) }
-            Toggle("Quieter Vocals", isOn: $engine.dspSettings.reducesVocals)
-                .toggleStyle(.switch)
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(.white)
-                .help("Turns down what is in the middle of the mix. How well it works depends on the song.")
-                .padding(.leading, 10)
+        }
+        let vocals = Toggle("Quieter Vocals", isOn: $engine.dspSettings.reducesVocals)
+            .toggleStyle(.switch)
+            .labelStyle(.titleAndIcon)
+            .fixedSize()
+            .foregroundStyle(.white)
+            .accessibilityLabel("Quieter Vocals")
+            .help("Turns down what is in the middle of the mix. How well it works depends on the song.")
+        // One row where it fits, and the switch on its own row on a phone.
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                buttons
+                vocals.padding(.leading, 10)
+            }
+            VStack(spacing: 14) {
+                HStack(spacing: 14) { buttons }
+                vocals
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.rushIcon)

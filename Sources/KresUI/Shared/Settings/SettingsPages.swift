@@ -158,7 +158,7 @@ private struct CookieSignIn: View {
                 VStack(spacing: 10) {
                     SettingsField("Cookie Header", text: $cookie, isSecret: true)
                     FieldRow {
-                        SettingsField("AuthUser (default 0)", text: $authUser)
+                        SettingsField("AuthUser (default 0)", text: $authUser, kind: .number)
                             .frame(maxWidth: SystemDevice.isTouch ? nil : 160)
                         SettingsField("Brand Page ID (optional)", text: $pageId)
                         Button("Sign In", action: signIn)
@@ -374,6 +374,8 @@ struct AppearanceSettings: View {
 
 struct PlaybackSettings: View {
     @Environment(AppState.self) private var appState
+    /// Shown from Settings itself, so Done comes back here.
+    @State private var isAudioLabsShown = false
 
     var body: some View {
         @Bindable var engine = appState.engine
@@ -400,11 +402,14 @@ struct PlaybackSettings: View {
 
         SettingsGroup {
             SettingsRow("Audio Labs", subtitle: "Equalizer, bass, spatial sound, speed and sleep timer") {
-                Button("Open…") {
-                    appState.showAudioLabsSheet = true
-                    AppWindow.show()
-                }
+                Button("Open…") { isAudioLabsShown = true }
             }
+        }
+        .sheet(isPresented: $isAudioLabsShown) {
+            AudioLabsSheet()
+                .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
         }
     }
 }
@@ -487,15 +492,16 @@ struct PrivacySettings: View {
             SettingsRow("Listening History", subtitle: historyMessage ?? keptHere) {
                 Button("Clear…", role: .destructive) { isConfirming = true }
             }
-            .confirmationDialog("Clear your listening history?", isPresented: $isConfirming) {
+        }
+        // On the group, not on a row, which the group builds again from its parts.
+        .alert("Clear your listening history?", isPresented: $isConfirming) {
                 Button("Clear History", role: .destructive) {
                     Task {
                         historyMessage = await appState.clearListeningHistory() ? "History cleared" : "The history could not be cleared"
                     }
                 }
-            } message: {
-                Text("Replay starts again from zero. This cannot be undone.")
-            }
+        } message: {
+            Text("Replay starts again from zero. This cannot be undone.")
         }
     }
 }
@@ -602,7 +608,7 @@ struct ConnectionSettings: View {
                     SettingsRow("Discord on This Mac", subtitle: state.discordConnected ? "Connected" : "Not detected") {
                         Button("Check") { Task { await state.refreshDiscordStatus() } }
                     }
-                    SettingsField("Discord Application ID", text: $state.discordAppId)
+                    SettingsField("Discord Application ID", text: $state.discordAppId, kind: .number)
                 }
             }
         }
@@ -708,8 +714,8 @@ struct NetworkSettings: View {
             if core.proxyProtocol != .off {
                 VStack(alignment: .leading, spacing: 10) {
                     FieldRow {
-                        SettingsField("Host", text: $core.proxyHost)
-                        SettingsField("Port", text: $core.proxyPort)
+                        SettingsField("Host", text: $core.proxyHost, kind: .address)
+                        SettingsField("Port", text: $core.proxyPort, kind: .number)
                             .frame(width: 96)
                     }
                     FieldRow {
@@ -754,6 +760,9 @@ struct NetworkSettings: View {
                 }
             }
         }
+
+        // A test of the old choice says nothing about the new one.
+        .onChange(of: core.proxyProtocol) { core.proxyTestStatus = "" }
 
         Text(verbatim: core.coreStatus)
             .font(.kres(11))

@@ -582,6 +582,8 @@ struct RustGlassDropletSlider: View {
     var reduceTransparencyOverride: Bool = false
     var reduceMotionOverride: Bool = false
     var onEditingChanged: ((Bool) -> Void)?
+    /// What VoiceOver reads as the value. A percentage without it.
+    var valueText: ((Double) -> String)?
 
     @State private var isHeld = false
     @State private var grabOffset: CGFloat?
@@ -650,6 +652,7 @@ struct RustGlassDropletSlider: View {
                     .position(x: thumbCenterX, y: cy)
             }
             .contentShape(Rectangle())
+            .fingerSized()
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
@@ -702,22 +705,32 @@ struct RustGlassDropletSlider: View {
             isHeld ? RustGlassTuning.lensLift(reduceMotion: reduceMotion) : RustGlassTuning.lensSettle(reduceMotion: reduceMotion),
             value: isHeld
         )
+        // Reached with Tab and moved with the arrow keys, like the system's own slider.
+        .focusable(interactions: .activate)
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            adjust(by: press.key == .rightArrow ? 1 : -1)
+            return .handled
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityValue("\(Int(((value - range.lowerBound) / max(range.upperBound - range.lowerBound, 1e-6) * 100).rounded()))%")
+        .accessibilityValue(valueText?(value) ?? "\(Int(((value - range.lowerBound) / max(range.upperBound - range.lowerBound, 1e-6) * 100).rounded()))%")
         .accessibilityAdjustableAction { direction in
-            let span = max(range.upperBound - range.lowerBound, 1e-6)
-            let increment = step ?? (span * 0.05)
-            onEditingChanged?(true)
             switch direction {
             case .increment:
-                value = min(range.upperBound, value + increment)
+                adjust(by: 1)
             case .decrement:
-                value = max(range.lowerBound, value - increment)
+                adjust(by: -1)
             @unknown default:
                 break
             }
-            onEditingChanged?(false)
         }
+    }
+
+    private func adjust(by steps: Double) {
+        let span = max(range.upperBound - range.lowerBound, 1e-6)
+        let increment = step ?? (span * 0.05)
+        onEditingChanged?(true)
+        value = min(max(value + increment * steps, range.lowerBound), range.upperBound)
+        onEditingChanged?(false)
     }
 
     @ViewBuilder

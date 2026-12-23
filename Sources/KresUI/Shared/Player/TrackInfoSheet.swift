@@ -56,11 +56,13 @@ struct TrackInfoSheet: View {
             RushHairline()
 
             VStack(spacing: 10) {
-                infoRow(label: "Duration", value: formatTimeDuration(track.durationSeconds))
+                if let length = songLength(isCurrent && appState.engine.duration > 0 ? appState.engine.duration : track.durationSeconds) {
+                    infoRow(label: "Duration", value: length)
+                }
                 infoRow(label: "Track ID", value: track.id, monospaced: true)
                 if let asset {
                     infoRow(label: "Audio Format", value: "AAC · \(asset.bitrateKbps) kbps", monospaced: true)
-                    infoRow(label: "Stream Source", value: asset.clientName)
+                    infoRow(label: "Stream Source", value: "YouTube Music")
                     if let lufs = asset.loudnessDb {
                         infoRow(label: "Loudness", value: String(format: "%+.1f dB (rel. -14 LUFS)", lufs), monospaced: true)
                     }
@@ -108,6 +110,9 @@ struct TrackInfoSheet: View {
             reduceTransparency: reduceTransparency,
             castsShadow: false
         )
+        // As tall as its content needs, with a handle to pull it away. A Mac ignores both.
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     private func infoRow(label: LocalizedStringKey, value: String, monospaced: Bool = false) -> some View {

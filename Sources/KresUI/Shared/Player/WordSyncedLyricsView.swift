@@ -45,7 +45,8 @@ struct WordSyncedLyricsView: View {
                     Text(status)
                         .font(.kres(11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.68))
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
                 }
 
                 fittedFooter(for: doc)
@@ -54,7 +55,7 @@ struct WordSyncedLyricsView: View {
                 ContentUnavailableView(
                     "No lyrics available",
                     systemImage: "quote.bubble",
-                    description: Text("No lyrics were found for this song.")
+                    description: Text(appState.engine.currentTrack == nil ? "Play a song to see lyrics" : "No lyrics were found for this song.")
                 )
                 Spacer()
             }
@@ -113,6 +114,8 @@ struct WordSyncedLyricsView: View {
                         )
                         .id(line.id)
                         .contentShape(Rectangle())
+                        // One stop for VoiceOver per line.
+                        .accessibilityElement(children: .combine)
                         .onTapGesture {
                             seek(to: line, in: doc, offsetSeconds: offsetSeconds)
                         }
@@ -161,11 +164,13 @@ struct WordSyncedLyricsView: View {
                 lyricsFooter(for: doc, short: false)
             }
             lyricsFooter(for: doc, short: true)
+            // Rather no source name than one letter of it.
+            lyricsFooter(for: doc, short: true, showsSource: false)
         }
     }
 
     @ViewBuilder
-    private func lyricsFooter(for doc: LyricDocument, short: Bool) -> some View {
+    private func lyricsFooter(for doc: LyricDocument, short: Bool, showsSource: Bool = true) -> some View {
         let tint = appState.palette.subtleGlassTint
         let hasOffset = abs(appState.lyricsOffsetSeconds) >= 0.05
 
@@ -177,11 +182,16 @@ struct WordSyncedLyricsView: View {
                     Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(appState.accent)
-                    Text(doc.source.rawValue)
-                        .font(.kres(11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.90))
-                        .lineLimit(1)
                         .help(Text(verbatim: doc.source.rawValue))
+                        .accessibilityLabel(Text(verbatim: doc.source.rawValue))
+                        .accessibilityHidden(showsSource)
+                    if showsSource {
+                        Text(doc.source.rawValue)
+                            .font(.kres(11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.90))
+                            .lineLimit(1)
+                            .help(Text(verbatim: doc.source.rawValue))
+                    }
                     if !short {
                         Text(doc.isWordSynced ? "· Word-Synced" : (doc.isSynced ? "· Synced" : "· Plain"))
                             .font(.kres(11, weight: .medium))
@@ -406,7 +416,8 @@ struct WordSyncedLyricsView: View {
                 }
             } catch {
                 if !Task.isCancelled {
-                    translationStatus = error.localizedDescription
+                    print("Lyrics translation failed: \(error)")
+                    translationStatus = String(localized: "Couldn't translate these lyrics. Try again.")
                 }
             }
             if !Task.isCancelled {
@@ -668,6 +679,9 @@ struct WordSweepText: View {
                 .layoutValue(key: EndsWithSpace.self, value: wordSyllables.last?.trailingSpace ?? true)
             }
         }
+        // VoiceOver reads the line, not one word after another.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: line.text))
     }
 }
 

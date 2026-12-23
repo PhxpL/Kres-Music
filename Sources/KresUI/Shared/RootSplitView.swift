@@ -17,12 +17,17 @@ struct RootSplitView: View {
     @State private var windowButtonsHeight: CGFloat = 0
     @State private var playerBarHeight: CGFloat = 78
     @State private var playerBarSink: CGFloat = 0
+    /// The page and the side panel together, on a Mac.
+    @State private var detailWidth: CGFloat = 0
     /// How far up from the safe area the player reaches, which is what the page makes room for.
     private var playerBarReach: CGFloat { playerBarHeight - playerBarSink }
     @Namespace private var playerNamespace
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+
+    /// An icon of the sidebar: big enough for a finger, and as it was for a pointer.
+    private static var iconSide: CGFloat { SystemDevice.isTouch ? TouchDesign.fingerSize : 38 }
 
     /// The full-screen player and karaoke use every part of the window.
     private var coversWholeWindow: Bool { appState.isNowPlayingExpanded || appState.isKaraokeActive }
@@ -90,6 +95,8 @@ struct RootSplitView: View {
                 }
 
                 detailContent
+                    // The open sidebar covers the page on a touch screen: VoiceOver stays in the menu.
+                    .accessibilityHidden(isPageCovered)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // The room for the bar stays when the bar is small, so the page never jumps.
                     .safeAreaInset(edge: playerBarPlace == .top ? .top : .bottom, spacing: 0) {
@@ -110,6 +117,7 @@ struct RootSplitView: View {
                 if !appState.isNowPlayingExpanded, playerBarPlace == .bottom {
                     FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight, sink: $playerBarSink, place: .bottom)
                         .chromeTextSize()
+                        .accessibilityHidden(isPageCovered)
                         .transition(.opacity)
                 }
             }
@@ -155,6 +163,8 @@ struct RootSplitView: View {
 
             if appState.isNowPlayingExpanded {
                 ImmersiveNowPlayingView(namespace: playerNamespace)
+                    // It keeps clear of the Mac's window buttons by itself.
+                    .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
                     .accessibilityHidden(appState.isKaraokeActive)
                     .zIndex(20)
                     .transition(.opacity)
@@ -208,6 +218,7 @@ struct RootSplitView: View {
                     .environment(appState)
                     .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                     .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+                    .presentationDragIndicator(.visible)
             }
         }
         // After the sheets, so their sliders follow the song's colour too.
@@ -254,6 +265,7 @@ struct RootSplitView: View {
                 // From zero, so a page that is too wide cannot push the sidebar off the screen.
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .modifier(FadesUnderPlayerBar(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion))
+                .modifier(FadesUnderTopRow(height: SystemDevice.isTouch ? FoldingMenu<EmptyView>.room + windowButtonsHeight : 0))
                 .trackpadSwipeNavigate(
                     canGoBack: appState.canGoBack && !appState.isNowPlayingExpanded,
                     canGoForward: appState.canGoForward && !appState.isNowPlayingExpanded,
@@ -261,6 +273,8 @@ struct RootSplitView: View {
                     onBack: { appState.goBack() },
                     onForward: { appState.goForward() }
                 )
+                // Beside the side panel where the page still has room, under it in a small window.
+                .padding(.trailing, roomForSidePanel)
 
             if SystemDevice.isTouch {
                 panelBox
@@ -270,12 +284,21 @@ struct RootSplitView: View {
                 sidePanel(panel)
                     .padding([.trailing, .bottom], 16)
                     .padding(.top, 4)
-                    .frame(maxWidth: RushTheme.sidePanelWidth + 20)
+                    .frame(maxWidth: Self.sidePanelRoom)
                     .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion))
                     .zIndex(10)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+    }
+
+    private static var sidePanelRoom: CGFloat { RushTheme.sidePanelWidth + 20 }
+
+    private var roomForSidePanel: CGFloat {
+        guard !SystemDevice.isTouch, !appState.isNowPlayingExpanded, appState.sidePanel != nil,
+              detailWidth - Self.sidePanelRoom >= 420 else { return 0 }
+        return Self.sidePanelRoom
     }
 
     private func sidePanel(_ panel: SidePanelMode) -> some View {
@@ -340,7 +363,7 @@ struct RootSplitView: View {
                             Image(systemName: "arrow.down.circle.fill")
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(appState.accent)
-                                .frame(width: 38, height: 38)
+                                .frame(width: Self.iconSide, height: Self.iconSide)
                         }
                         .accessibilityLabel("See what's new")
                     }
@@ -602,7 +625,7 @@ struct RootSplitView: View {
                 Image(systemName: systemImage)
                     .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? appState.accent : .white.opacity(0.78))
-                    .frame(width: 38, height: 38)
+                    .frame(width: Self.iconSide, height: Self.iconSide)
                     .background(
                         isSelected ? appState.accent.opacity(0.20) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -619,11 +642,13 @@ struct RootSplitView: View {
         VStack(spacing: 8) {
             Button(action: openAccount) {
                 accountAvatarBadge(size: 28)
-                    .frame(width: 38, height: 38)
+                    .frame(width: Self.iconSide, height: Self.iconSide)
                     .contentShape(Circle())
             }
             .buttonStyle(RushPressStyle())
             .help(activeDisplayName)
+            // Or VoiceOver reads the symbol's own name, "Add People".
+            .accessibilityLabel(activeDisplayName)
             .accountList(isPresented: accountListBinding)
 
             Button {
@@ -633,7 +658,7 @@ struct RootSplitView: View {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 38, height: 38)
+                    .frame(width: Self.iconSide, height: Self.iconSide)
                     .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(RushPressStyle())
@@ -785,7 +810,7 @@ struct RootSplitView: View {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.86))
-                    .frame(width: 38, height: 38)
+                    .frame(width: Self.iconSide, height: Self.iconSide)
                     .contentShape(Rectangle())
             }
             .buttonStyle(RushPressStyle())
@@ -833,6 +858,7 @@ struct RootSplitView: View {
                 Image(systemName: appState.isSignedIn ? "person.fill" : "person.crop.circle.badge.plus")
                     .font(.system(size: size * 0.48, weight: .semibold))
                     .foregroundStyle(appState.isSignedIn ? .white : appState.accent)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -858,6 +884,38 @@ struct RootSplitView: View {
             return acc.handle ?? acc.email ?? "YouTube Music"
         }
         return "YouTube Music"
+    }
+}
+
+/// Pages fade out as they scroll up behind the round buttons of the top row, so their words never
+/// mix with the icons.
+private struct FadesUnderTopRow: ViewModifier {
+    /// The room of the row, below the safe area. Zero where there is no row.
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if height > 0 {
+            content.mask {
+                GeometryReader { area in
+                    VStack(spacing: 0) {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black.opacity(0.12), location: 0.75),
+                                .init(color: .black, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: area.safeAreaInsets.top + height)
+                        Color.black
+                    }
+                    .ignoresSafeArea()
+                }
+            }
+        } else {
+            content
+        }
     }
 }
 
@@ -913,6 +971,7 @@ private struct SidePanelColumn: View {
                                 }
                             }
                             .contentShape(Capsule())
+                            .fingerSized()
                         }
                         .buttonStyle(RushPressStyle())
                     }
@@ -933,6 +992,7 @@ private struct SidePanelColumn: View {
                         .foregroundStyle(.white.opacity(0.85))
                         .frame(width: 28, height: 28)
                         .contentShape(Circle())
+                        .fingerSized()
                 }
             }
             .padding(.horizontal, 14)

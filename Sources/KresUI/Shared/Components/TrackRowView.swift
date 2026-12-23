@@ -107,6 +107,7 @@ struct TrackRowView: View {
                                     .foregroundStyle(RushTheme.secondaryText)
                                     .frame(width: 16, height: 16)
                                     .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                    .accessibilityLabel("Explicit")
                             }
                         }
 
@@ -212,6 +213,8 @@ struct TrackRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(RushPressStyle(pressedScale: 0.985, pressedOpacity: 0.94))
+            // An artist with a button of their own is left out of the row's label.
+            .accessibilityValue(Self.opensArtist(track.artists.first, isNarrow: isNarrow) ? track.artistDisplay : "")
             .onHover { hovering in
                 withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                     isHovering = hovering

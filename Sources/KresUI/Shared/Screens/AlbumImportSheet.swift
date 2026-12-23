@@ -5,6 +5,7 @@ import SwiftUI
 struct AlbumImportSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private enum Phase: Equatable {
         case link
@@ -177,21 +178,28 @@ struct AlbumImportSheet: View {
     }
 
     private var footer: some View {
-        HStack {
+        // A phone has no room for the sign-in line beside the buttons.
+        let isNarrow = SystemDevice.isTouch && sizeClass == .compact
+        let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 10)) : AnyLayout(HStackLayout())
+        return layout {
             if !appState.isSignedIn {
-                Text("Sign in to YouTube Music to save playlists.")
-                    .font(.kres(11))
-                    .foregroundStyle(RushTheme.secondaryText)
-                Button("Sign In") { isSigningIn = true }
-                    .controlSize(.small)
+                HStack {
+                    Text("Sign in to YouTube Music to save playlists.")
+                        .font(.kres(11))
+                        .foregroundStyle(RushTheme.secondaryText)
+                    Button("Sign In") { isSigningIn = true }
+                        .controlSize(.small)
+                }
             }
-            Spacer()
-            Button("Cancel") { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .disabled(phase == .creating)
-            Button(phase == .creating ? "Creating…" : "Create Playlist", action: create)
-                .buttonStyle(.rushProminent)
-                .disabled(phase != .review || !appState.isSignedIn || draft?.videoIds.isEmpty != false)
+            if !isNarrow { Spacer() }
+            HStack {
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(phase == .creating)
+                Button(phase == .creating ? "Creating…" : "Create Playlist", action: create)
+                    .buttonStyle(.rushProminent)
+                    .disabled(phase != .review || !appState.isSignedIn || draft?.videoIds.isEmpty != false)
+            }
         }
     }
 

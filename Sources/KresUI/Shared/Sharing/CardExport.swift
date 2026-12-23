@@ -107,7 +107,8 @@ struct CardButtons: View {
                     }
                 }
             }
-            ShareLink(item: SharedCard(name: name, render: render), preview: SharePreview(name)) {
+            let shared = SharedCard(name: name, render: render)
+            ShareLink(item: shared, preview: SharePreview(name, image: shared)) {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
         }

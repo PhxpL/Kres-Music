@@ -66,13 +66,16 @@ extension View {
     /// The buttons at the top left of the window.
     func mainWindowChrome(isHidden: Bool, @ViewBuilder buttons: () -> some View) -> some View {
         let buttons = buttons()
-        return toolbar(isHidden ? .hidden : .visible, for: .windowToolbar)
+        // Only its buttons go: a hidden toolbar takes the window's close, minimise and zoom with it.
+        return self
             // In full screen a hidden toolbar still leaves a grey strip, unless it has no background
             // and waits for the pointer.
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .windowToolbarFullScreenVisibility(isHidden ? .onHover : .visible)
             .toolbar {
-                ToolbarItemGroup(placement: .navigation) { buttons }
+                if !isHidden {
+                    ToolbarItemGroup(placement: .navigation) { buttons }
+                }
             }
     }
 

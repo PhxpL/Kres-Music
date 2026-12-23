@@ -71,6 +71,25 @@ extension View {
     }
 }
 
+/// What is typed into a field, which chooses the keyboard on a touch screen.
+enum TypedText {
+    case plain, number, address
+}
+
+extension View {
+    /// No capital letters and no corrections, for cookies, keys, names and addresses.
+    @ViewBuilder
+    func typed(_ kind: TypedText) -> some View {
+        #if os(iOS)
+        keyboardType(kind == .number ? .numberPad : kind == .address ? .URL : .default)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+        #else
+        self
+        #endif
+    }
+}
+
 /// A name with its control beside it, or below it where the name would be squeezed.
 struct SideOrBelow: Layout {
     var minimumText: CGFloat = 130
@@ -88,7 +107,12 @@ struct SideOrBelow: Layout {
     }
 
     private func frames(width: CGFloat, subviews: Subviews) -> Frames {
-        guard subviews.count == 2 else { return Frames(text: .zero, control: .zero, size: .zero) }
+        guard subviews.count == 2 else {
+            // A row whose control is not there, as before any lyrics have loaded, is its name alone.
+            let text = subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: nil)) ?? .zero
+            let size = CGSize(width: width, height: text.height)
+            return Frames(text: CGRect(origin: .zero, size: size), control: .zero, size: size)
+        }
         let ideal = subviews[1].sizeThatFits(.unspecified)
         if Self.fitsBeside(control: ideal.width, width: width, spacing: spacing, minimumText: minimumText) {
             let room = width - ideal.width - spacing
@@ -120,7 +144,6 @@ struct SideOrBelow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
         let frames = frames(width: bounds.width, subviews: subviews)
         for (view, frame) in zip(subviews, [frames.text, frames.control]) {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))

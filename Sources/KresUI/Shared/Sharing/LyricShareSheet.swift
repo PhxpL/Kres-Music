@@ -14,6 +14,7 @@ struct LyricShareSheet: View {
     let request: LyricShareRequest
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var snippet: LyricSnippet
     @State private var format = CardFormat.story
     @State private var background = CardBackground.cover
@@ -42,22 +43,19 @@ struct LyricShareSheet: View {
                     .foregroundStyle(RushTheme.secondaryText)
             }
 
-            HStack(alignment: .top, spacing: 18) {
-                lineList
-                VStack(spacing: 12) {
-                    CardPreview(size: format.size, fitting: CGSize(width: 250, height: 400)) {
-                        card
+            Group {
+                // A phone is too narrow for two columns: the card goes over the lines.
+                if SystemDevice.isTouch && sizeClass == .compact {
+                    VStack(spacing: 14) {
+                        preview(height: 260)
+                        lineList
                     }
-                    Picker("Shape", selection: $format) {
-                        ForEach(CardFormat.allCases) { Text($0.name).tag($0) }
-                    }
-                    Picker("Background", selection: $background) {
-                        ForEach(CardBackground.allCases) { Text($0.name).tag($0) }
+                } else {
+                    HStack(alignment: .top, spacing: 18) {
+                        lineList
+                        preview(height: 400)
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 250)
             }
             .disabled(clipProgress != nil)
 
@@ -75,6 +73,23 @@ struct LyricShareSheet: View {
         .onChange(of: format) { drawBackdrop() }
         .onChange(of: background) { drawBackdrop() }
         .onDisappear { clipTask?.cancel() }
+    }
+
+    private func preview(height: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            CardPreview(size: format.size, fitting: CGSize(width: 250, height: height)) {
+                card
+            }
+            Picker("Shape", selection: $format) {
+                ForEach(CardFormat.allCases) { Text($0.name).tag($0) }
+            }
+            Picker("Background", selection: $background) {
+                ForEach(CardBackground.allCases) { Text($0.name).tag($0) }
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 250)
     }
 
     private var card: LyricCard {

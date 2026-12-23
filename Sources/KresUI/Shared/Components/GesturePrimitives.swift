@@ -31,6 +31,10 @@ struct RushSwipeActionRow<Content: View>: View {
 
     @State private var offsetX: CGFloat = 0
     @State private var crossedThreshold = false
+    /// The row's own tap must not fire when a swipe is let go.
+    @State private var isSwiping = false
+    /// Also falls back when the scroll view takes the touch over, which `onEnded` does not hear of.
+    @GestureState private var isDragging = false
 
     private let triggerThreshold: CGFloat = 66
     private let maxOffset: CGFloat = 92
@@ -51,16 +55,19 @@ struct RushSwipeActionRow<Content: View>: View {
             }
 
             content()
+                .disabled(isSwiping)
                 .offset(x: offsetX)
         }
         .clipped()
         .trackpadRowSwipe(offset: $offsetX, onDrag: applyRawOffset, onEnd: commitIfCrossed, onCancel: snapBack)
         .simultaneousGesture(
             DragGesture(minimumDistance: 22, coordinateSpace: .local)
+                .updating($isDragging) { _, state, _ in state = true }
                 .onChanged { value in
                     let dx = value.translation.width
                     let dy = value.translation.height
                     guard abs(dx) > abs(dy) * 1.5 else { return }
+                    isSwiping = true
                     applyRawOffset(dx)
                 }
                 .onEnded { value in
@@ -71,6 +78,14 @@ struct RushSwipeActionRow<Content: View>: View {
                     }
                 }
         )
+        .onChange(of: isDragging) { _, dragging in
+            guard !dragging, isSwiping else { return }
+            // A turn later, so that the button under the finger has already let go.
+            Task { @MainActor in
+                isSwiping = false
+                if offsetX != 0 { snapBack() }
+            }
+        }
     }
 
     @ViewBuilder
