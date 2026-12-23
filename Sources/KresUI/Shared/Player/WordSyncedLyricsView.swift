@@ -48,7 +48,7 @@ struct WordSyncedLyricsView: View {
                         .lineLimit(1)
                 }
 
-                lyricsFooter(for: doc)
+                fittedFooter(for: doc)
             } else {
                 Spacer()
                 ContentUnavailableView(
@@ -154,13 +154,24 @@ struct WordSyncedLyricsView: View {
         }
     }
 
+    /// The long footer where it fits, and the short one where it would make the player wider than the screen.
+    private func fittedFooter(for doc: LyricDocument) -> some View {
+        ViewThatFits(in: .horizontal) {
+            if !compact {
+                lyricsFooter(for: doc, short: false)
+            }
+            lyricsFooter(for: doc, short: true)
+        }
+    }
+
     @ViewBuilder
-    private func lyricsFooter(for doc: LyricDocument) -> some View {
+    private func lyricsFooter(for doc: LyricDocument, short: Bool) -> some View {
         let tint = appState.palette.subtleGlassTint
         let hasOffset = abs(appState.lyricsOffsetSeconds) >= 0.05
 
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: compact ? (SystemDevice.isTouch ? 3 : 6) : 10) {
+        // Capsules closer together than this would flow into one another.
+        GlassEffectContainer(spacing: short ? 0 : 10) {
+            HStack(spacing: short ? (SystemDevice.isTouch ? 3 : 6) : 10) {
                 // Consolidated Source + Reload capsule (zero nested glass)
                 HStack(spacing: 6) {
                     Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
@@ -171,7 +182,7 @@ struct WordSyncedLyricsView: View {
                         .foregroundStyle(.white.opacity(0.90))
                         .lineLimit(1)
                         .help(Text(verbatim: doc.source.rawValue))
-                    if !compact {
+                    if !short {
                         Text(doc.isWordSynced ? "· Word-Synced" : (doc.isSynced ? "· Synced" : "· Plain"))
                             .font(.kres(11, weight: .medium))
                             .foregroundStyle(.white.opacity(0.62))
@@ -181,7 +192,7 @@ struct WordSyncedLyricsView: View {
                     Rectangle()
                         .fill(Color.white.opacity(0.16))
                         .frame(width: 0.75, height: 14)
-                        .padding(.horizontal, compact ? 0 : 4)
+                        .padding(.horizontal, short ? 0 : 4)
 
                     RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Reload Lyrics") {
                         isShowingTranslation = false
@@ -217,7 +228,7 @@ struct WordSyncedLyricsView: View {
                     }
                 }
                 // In the side panel a long source name gives way, so the panel keeps its width.
-                .fixedSize(horizontal: !compact, vertical: false)
+                .fixedSize(horizontal: !short, vertical: false)
                 .padding(.leading, 11)
                 .padding(.trailing, 4)
                 .padding(.vertical, 3)
@@ -252,7 +263,7 @@ struct WordSyncedLyricsView: View {
                         RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Earlier by 0.2s") {
                             appState.lyricsOffsetSeconds -= 0.2
                         } label: {
-                            timingStep("-0.2s", symbol: "minus")
+                            timingStep("-0.2s", symbol: "minus", short: short)
                         }
 
                         Rectangle()
@@ -272,7 +283,7 @@ struct WordSyncedLyricsView: View {
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(hasOffset ? .white : .white.opacity(0.68))
-                                .padding(.horizontal, compact ? 3 : 8)
+                                .padding(.horizontal, short ? 3 : 8)
                                 .padding(.vertical, 4.5)
                                 .contentShape(Capsule())
                         }
@@ -284,7 +295,7 @@ struct WordSyncedLyricsView: View {
                         RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Later by 0.2s") {
                             appState.lyricsOffsetSeconds += 0.2
                         } label: {
-                            timingStep("+0.2s", symbol: "plus")
+                            timingStep("+0.2s", symbol: "plus", short: short)
                         }
                     }
                     .padding(.horizontal, 4)
@@ -292,7 +303,7 @@ struct WordSyncedLyricsView: View {
                     .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
                 }
             }
-            .padding(.horizontal, compact ? 4 : 10)
+            .padding(.horizontal, short ? 4 : 10)
             .padding(.bottom, 2)
             .opacity(compact || isHoveringFooter || hasOffset ? 1.0 : 0.74)
             .animation(RustGlassTuning.snap(reduceMotion: reduceMotion), value: isHoveringFooter)
@@ -303,9 +314,9 @@ struct WordSyncedLyricsView: View {
     }
 
     @ViewBuilder
-    private func timingStep(_ text: String, symbol: String) -> some View {
+    private func timingStep(_ text: String, symbol: String, short: Bool) -> some View {
         Group {
-            if compact {
+            if short {
                 Image(systemName: symbol)
                     .frame(width: 26, height: 22)
             } else {
