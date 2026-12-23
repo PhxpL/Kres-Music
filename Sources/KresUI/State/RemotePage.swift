@@ -30,7 +30,37 @@ enum RemotePage {
             "Repeat": String(localized: "Repeat"),
             "Volume": String(localized: "Volume"),
             "Queue is empty": String(localized: "Queue is empty"),
-            "No lyrics available": String(localized: "No lyrics available")
+            "No lyrics available": String(localized: "No lyrics available"),
+
+            // Party guests
+            "Join as Guest": String(localized: "Join as Guest"),
+            "Open My Remote": String(localized: "Open My Remote"),
+            "What's your name?": String(localized: "What's your name?"),
+            "Everyone at the party sees it next to your songs.":
+                String(localized: "Everyone at the party sees it next to your songs."),
+            "Your name": String(localized: "Your name"),
+            "Join the Party": String(localized: "Join the Party"),
+            "Add Songs": String(localized: "Add Songs"),
+            "Search for a song": String(localized: "Search for a song"),
+            "This code no longer works. Scan the one on the Mac again.":
+                String(localized: "This code no longer works. Scan the one on the Mac again."),
+            "The party is full": String(localized: "The party is full"),
+            "Enter your name first": String(localized: "Enter your name first"),
+            "You have 10 songs waiting. Add more once one has played.":
+                String(localized: "You have 10 songs waiting. Add more once one has played."),
+            "Already in the queue": String(localized: "Already in the queue"),
+            "The search did not work. Try again.": String(localized: "The search did not work. Try again."),
+            "That song is no longer there": String(localized: "That song is no longer there"),
+            "The Mac does not answer. Check that you are on its Wi-Fi.":
+                String(localized: "The Mac does not answer. Check that you are on its Wi-Fi."),
+            "The party is over. Thanks for coming!": String(localized: "The party is over. Thanks for coming!"),
+            "The host removed you from the party.": String(localized: "The host removed you from the party."),
+            "This phone already controls KresMusic.": String(localized: "This phone already controls KresMusic."),
+            "Added": String(localized: "Added"),
+            "Added by %@": String(localized: "Added by %@"),
+            "Add to Queue": String(localized: "Add to Queue"),
+            "Remove": String(localized: "Remove"),
+            "No results": String(localized: "No results")
         ]
     }
 
