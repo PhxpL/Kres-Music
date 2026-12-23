@@ -30,6 +30,7 @@ struct MainWindowCommands: Commands {
 
     var body: some Commands {
         let _ = MainWindow.openNew = { openWindow(id: MainWindow.id) }
+        let _ = PartyWindow.open = { openWindow(id: PartyWindow.id) }
         CommandGroup(replacing: .newItem) {}
     }
 }

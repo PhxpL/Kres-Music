@@ -120,6 +120,10 @@ public struct RushApp: App {
                 }
                 .keyboardShortcut("u", modifiers: [.command, .option])
 
+                Button(appState.isPartyActive ? "Show Party" : "Start Party…") {
+                    PartyWindow.show()
+                }
+
                 Button("Now Playing") {
                     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
                     withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
@@ -173,6 +177,18 @@ public struct RushApp: App {
                 .disabled(!appState.canGoForward)
             }
         }
+
+        Window("Party", id: PartyWindow.id) {
+            PartyView()
+                .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+                .preferredColorScheme(.dark)
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
 
         MenuBarExtra(isInserted: $appState.showMenuBarExtra) {
             MenuBarControllerView()

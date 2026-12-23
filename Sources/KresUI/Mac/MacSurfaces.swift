@@ -20,5 +20,9 @@ final class MacSurfaces: AppSurfaces {
     func toggleMiniPlayer(appState: AppState) {
         MiniPlayerWindowController.shared.toggle(appState: appState)
     }
+
+    func showParty() {
+        PartyWindow.show()
+    }
 }
 #endif

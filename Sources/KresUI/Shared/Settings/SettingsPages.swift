@@ -1,4 +1,3 @@
-import CoreImage.CIFilterBuiltins
 import KresCoreBindings
 import RushCore
 import SwiftUI
@@ -518,7 +517,7 @@ struct RemoteSettings: View {
             HStack(spacing: 18) {
                 Group {
                     if let link = appState.pairingLink {
-                        RemoteQRCodeView(text: link)
+                        QRCodeView(text: link)
                     } else {
                         Text("Connect this Mac to Wi-Fi first")
                             .font(.system(size: 12))
@@ -551,40 +550,6 @@ struct RemoteSettings: View {
                 }
             }
         }
-    }
-}
-
-/// Keeps the picture and shares one CIContext, so typing in Settings never redraws the code.
-private struct RemoteQRCodeView: View {
-    let text: String
-    @State private var image: PlatformImage?
-
-    private static let context = CIContext()
-
-    var body: some View {
-        // The card is there before the picture is: without a view, the task below would never start.
-        ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white)
-            if let image {
-                Image(platformImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .padding(8)
-            }
-        }
-        .frame(width: 128, height: 128)
-        .accessibilityHidden(true)
-        .task(id: text) { image = Self.code(for: text) }
-    }
-
-    private static func code(for text: String) -> PlatformImage? {
-        guard !text.isEmpty else { return nil }
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 6, y: 6)),
-              let pixels = context.createCGImage(output, from: output.extent) else { return nil }
-        return PlatformImage.from(pixels)
     }
 }
 

@@ -726,6 +726,8 @@ struct QueuePanelView: View {
                     systemImage: "music.note.list",
                     description: Text("Play a song or album to fill Up Next.")
                 )
+                PartyButton()
+                    .frame(maxWidth: .infinity)
                 Spacer()
             } else {
                 ScrollView(showsIndicators: false) {
@@ -737,7 +739,8 @@ struct QueuePanelView: View {
                                 isCurrent: true,
                                 isDraggable: false,
                                 accent: appState.accent,
-                                isPlaying: engine.isPlaying
+                                isPlaying: engine.isPlaying,
+                                addedBy: appState.partyOwner(of: current)
                             ) {
                                 engine.playQueueItem(at: engine.currentIndex)
                             }
@@ -747,6 +750,7 @@ struct QueuePanelView: View {
                         HStack(spacing: 8) {
                             sectionHeader("Up Next")
                             Spacer()
+                            PartyButton()
                             RustGlassInnerButton(
                                 kind: engine.isAutoPlayEnabled ? .filled : .subtle,
                                 shape: .capsule,
@@ -824,7 +828,8 @@ struct QueuePanelView: View {
                                         isCurrent: false,
                                         isDraggable: true,
                                         accent: appState.accent,
-                                        isPlaying: false
+                                        isPlaying: false,
+                                        addedBy: appState.partyOwner(of: track)
                                     ) {
                                         engine.playQueueItem(at: idx)
                                     }
@@ -901,6 +906,34 @@ struct QueuePanelView: View {
     }
 }
 
+/// Opens the party window, where the host starts, watches and ends a party.
+private struct PartyButton: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        if AppFeature.phoneRemote.isAvailable() {
+            RustGlassInnerButton(
+                kind: appState.isPartyActive ? .filled : .subtle,
+                shape: .capsule,
+                help: appState.isPartyActive ? "Show Party" : "Start Party"
+            ) {
+                AppState.surfaces?.showParty()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "party.popper.fill")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("Party")
+                        .font(.system(size: 10.5, weight: .semibold))
+                }
+                .foregroundStyle(appState.isPartyActive ? appState.accent : .white.opacity(0.66))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .contentShape(Capsule())
+            }
+        }
+    }
+}
+
 private struct QueueReorderDropDelegate: DropDelegate {
     let targetIndex: Int
     @Binding var draggedIndex: Int?
@@ -932,6 +965,8 @@ private struct QueueTrackRow: View {
     let isDraggable: Bool
     let accent: Color
     let isPlaying: Bool
+    /// The party guest whose song this is.
+    var addedBy: String?
     let onSelect: () -> Void
 
     @Environment(AppState.self) private var appState
@@ -954,10 +989,17 @@ private struct QueueTrackRow: View {
                         .font(.system(size: 13, weight: isCurrent ? .bold : .medium))
                         .foregroundStyle(isCurrent ? .white : .white.opacity(0.92))
                         .lineLimit(1)
-                    Text(track.artistDisplay)
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.64))
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(track.artistDisplay)
+                            .foregroundStyle(.white.opacity(0.64))
+                        if let addedBy {
+                            Text("Added by \(addedBy)")
+                                .foregroundStyle(accent)
+                                .layoutPriority(1)
+                        }
+                    }
+                    .font(.system(size: 11, weight: .regular))
+                    .lineLimit(1)
                 }
 
                 Spacer(minLength: 8)

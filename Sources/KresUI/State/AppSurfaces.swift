@@ -5,4 +5,5 @@ protocol AppSurfaces: AnyObject {
     func lyricsChanged(appState: AppState)
     func songChanged(appState: AppState)
     func toggleMiniPlayer(appState: AppState)
+    func showParty()
 }
