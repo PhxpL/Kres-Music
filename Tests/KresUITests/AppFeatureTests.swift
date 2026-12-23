@@ -85,4 +85,31 @@ struct AppFeatureTests {
         // An iPad window as narrow as a phone. The pill is 66 wide.
         #expect(FloatingGlassPlayerBar.pillTrailing(pageWidth: 315, margin: 12, panelWidth: panel) == 237)
     }
+
+    @Test("On a phone, a swipe from the left edge goes back on inner pages and opens the menu on the others")
+    func edgeSwipe() {
+        func swipe(from x: CGFloat = 10, _ dx: CGFloat, _ dy: CGFloat = 0, menu: Bool = false, inner: Bool = false) -> EdgeSwipe? {
+            EdgeSwipe.action(
+                startX: x, translation: CGSize(width: dx, height: dy), isMenuOpen: menu, isInnerPage: inner, canGoBack: inner
+            )
+        }
+        #expect(swipe(80, inner: true) == .back)
+        #expect(swipe(80) == .openMenu)
+        #expect(swipe(from: 200, -80, menu: true) == .closeMenu)
+        // Too short, mostly up and down, or in the middle of the page, where rows of covers move sideways.
+        #expect(swipe(30) == nil)
+        #expect(swipe(80, 90) == nil)
+        #expect(swipe(from: 200, 80) == nil)
+        #expect(swipe(-80) == nil)
+        #expect(swipe(80, menu: true) == nil)
+    }
+
+    @Test("Playlists, albums and artists are inner pages")
+    func innerPages() {
+        let summary = PlaylistSummary(id: "1", title: "Low Tide")
+        #expect(SidebarDestination.playlist(summary).isInnerPage)
+        #expect(SidebarDestination.album(summary).isInnerPage)
+        #expect(!SidebarDestination.home.isInnerPage)
+        #expect(!SidebarDestination.search.isInnerPage)
+    }
 }
