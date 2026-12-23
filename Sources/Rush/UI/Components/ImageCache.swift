@@ -68,10 +68,14 @@ actor ImageCache {
         if rawPixels <= 128 { return 128 }
         if rawPixels <= 256 { return 256 }
         if rawPixels <= 512 { return 512 }
-        return 768
+        if rawPixels <= 768 { return 768 }
+        // The full player's cover on a Retina screen.
+        return largestBucket
     }
 
-    private nonisolated static let allBuckets = [128, 256, 512, 768]
+    private nonisolated static let largestBucket = 1200
+
+    private nonisolated static let allBuckets = [1200, 768, 512, 256, 128]
 
     /// Synchronous thread-safe memory-cache lookup for zero-flicker SwiftUI rendering.
     nonisolated func cachedImage(for url: URL?, maxPixelSize: Int, allowAnyBucketFallback: Bool = false) -> NSImage? {
@@ -101,7 +105,13 @@ actor ImageCache {
         }
 
         let task = Task<NSImage?, Never> {
-            guard let data = await fetchData(for: url) else {
+            // Only a large cover is worth asking for a bigger file than the list gave.
+            let candidates = maxPixelSize > 512 ? ArtworkURLHelper.largeCandidates(for: url) : [url]
+            var found: Data?
+            for candidate in candidates where found == nil && !Task.isCancelled {
+                found = await fetchData(for: candidate)
+            }
+            guard let data = found else {
                 return nil
             }
             if Task.isCancelled { return nil }
@@ -172,8 +182,11 @@ actor ImageCache {
             do {
                 let (data, response) = try await session.data(for: request)
                 guard !data.isEmpty else { return nil }
-                if let http = response as? HTTPURLResponse,
-                   (200..<300).contains(http.statusCode),
+                // A missing video preview still sends a small grey picture with its 404.
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    return nil
+                }
+                if response is HTTPURLResponse,
                    urlCache.cachedResponse(for: request) == nil {
                     let cachedResponse = CachedURLResponse(response: response, data: data, storagePolicy: .allowed)
                     urlCache.storeCachedResponse(cachedResponse, for: request)

@@ -62,6 +62,12 @@ enum RushTheme {
 // MARK: - Apple Fluid Motion & Accessibility Springs
 
 enum RushMotion {
+    /// The time between frames of a continuous animation. Nil follows the display, up to
+    /// 120 per second on a ProMotion screen.
+    static func frameInterval(reduceMotion: Bool) -> Double? {
+        reduceMotion ? 1.0 / 15.0 : nil
+    }
+
     /// `RustGlassTuning.smooth` (0.38, 0.86) — default UI motion
     static func ui(reduceMotion: Bool) -> Animation {
         RustGlassTuning.smooth(reduceMotion: reduceMotion)

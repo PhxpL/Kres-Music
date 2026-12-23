@@ -506,7 +506,8 @@ struct ImmersiveNowPlayingView: View {
                         Text(engine.currentTrack?.title ?? "Not Playing")
                             .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(.white)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
 
                         if engine.currentTrack?.isExplicit == true {
                             Text("E")

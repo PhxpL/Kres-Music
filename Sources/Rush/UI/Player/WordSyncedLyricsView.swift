@@ -16,6 +16,7 @@ struct WordSyncedLyricsView: View {
     @State private var translatedLines: [FfiLyricLine]?
     @State private var translationStatus: String?
     @State private var translationTask: Task<Void, Never>?
+    @State private var activeLineIndex: Int?
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -31,10 +32,17 @@ struct WordSyncedLyricsView: View {
                 if doc.isSynced {
                     let isPlaying = appState.engine.isPlaying
                     let offsetSeconds = appState.lyricsOffsetSeconds
-                    // Outer list only tracks line transitions at 10Hz; 60Hz word-sweep is isolated inside the active row.
-                    TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !isPlaying)) { context in
-                        lyricsTimelineContent(doc: doc, date: context.date, offsetSeconds: offsetSeconds, isPlaying: isPlaying)
-                    }
+                    // The word sweep redraws every frame inside the active row. The list around it
+                    // is only rebuilt when the line changes, which a 10Hz clock watches for.
+                    lyricsScrollContent(doc: doc, activeIndex: activeLineIndex, offsetSeconds: offsetSeconds, isPlaying: isPlaying)
+                        .background {
+                            TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !isPlaying)) { context in
+                                let position = appState.engine.interpolatedPosition(at: context.date) + offsetSeconds
+                                let index = Self.activeLineIndex(in: doc.lines, atMs: Int((position * 1000.0).rounded()))
+                                Color.clear
+                                    .onChange(of: index, initial: true) { _, new in activeLineIndex = new }
+                            }
+                        }
                 } else {
                     lyricsScrollContent(doc: doc, activeIndex: nil, offsetSeconds: 0, isPlaying: false)
                 }
@@ -82,15 +90,6 @@ struct WordSyncedLyricsView: View {
         isShowingTranslation = false
         translatedLines = nil
         translationStatus = nil
-    }
-
-    @MainActor
-    @ViewBuilder
-    private func lyricsTimelineContent(doc: LyricDocument, date: Date, offsetSeconds: Double, isPlaying: Bool) -> some View {
-        let posSec = appState.engine.interpolatedPosition(at: date) + offsetSeconds
-        let currentMs = Int((posSec * 1000.0).rounded())
-        let activeIndex = Self.activeLineIndex(in: doc.lines, atMs: currentMs)
-        lyricsScrollContent(doc: doc, activeIndex: activeIndex, offsetSeconds: offsetSeconds, isPlaying: isPlaying)
     }
 
     @MainActor
@@ -456,7 +455,7 @@ private struct LyricLineRow: View {
         VStack(alignment: horizontalAlignment, spacing: 6) {
             if line.alignment == .instrumental {
                 if isActive {
-                    TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 / 15.0 : 1.0 / 30.0, paused: !isPlaying)) { context in
+                    TimelineView(.animation(minimumInterval: RushMotion.frameInterval(reduceMotion: reduceMotion), paused: !isPlaying)) { context in
                         let currentMs = Int(((engine.interpolatedPosition(at: context.date) + offsetSeconds) * 1000.0).rounded())
                         InstrumentalDotsView(
                             startMs: line.startMs,
@@ -474,10 +473,13 @@ private struct LyricLineRow: View {
                     )
                 }
             } else if isActive && line.isWordSynced {
-                TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 / 15.0 : 1.0 / 60.0, paused: !isPlaying)) { context in
+                // Split into words once, not on every frame.
+                let wordGroups = line.wordGroups
+                TimelineView(.animation(minimumInterval: RushMotion.frameInterval(reduceMotion: reduceMotion), paused: !isPlaying)) { context in
                     let currentMs = Int(((engine.interpolatedPosition(at: context.date) + offsetSeconds) * 1000.0).rounded())
                     WordSweepText(
-                        wordGroups: line.wordGroups,
+                        wordGroups: wordGroups,
+                        text: line.text,
                         currentMs: currentMs,
                         fontSize: fontSize,
                         alignment: line.alignment,
@@ -539,6 +541,7 @@ private struct InstrumentalDotsView: View {
 
 private struct WordSweepText: View {
     let wordGroups: [[LyricSyllable]]
+    let text: String
     let currentMs: Int
     let fontSize: CGFloat
     let alignment: LyricAlignment
@@ -549,7 +552,8 @@ private struct WordSweepText: View {
         WrappingHStack(
             horizontalSpacing: 7,
             verticalSpacing: 4,
-            alignment: alignment == .trailing ? .trailing : .leading
+            alignment: alignment == .trailing ? .trailing : .leading,
+            contentKey: "\(fontSize) \(text)"
         ) {
             ForEach(Array(wordGroups.enumerated()), id: \.offset) { _, wordSyllables in
                 HStack(spacing: 0) {
@@ -590,9 +594,12 @@ private struct WrappingHStack: Layout {
     var horizontalSpacing: CGFloat
     var verticalSpacing: CGFloat
     var alignment: HorizontalAlignment = .leading
+    /// What the word widths depend on. The sweep only recolours, so they stay measured.
+    var contentKey: String
 
     struct CacheData {
         var maxWidth: CGFloat = -1
+        var contentKey = ""
         var sizes: [CGSize] = []
     }
 
@@ -600,8 +607,11 @@ private struct WrappingHStack: Layout {
         CacheData()
     }
 
+    // The default rebuilds the cache on every frame of the sweep.
+    func updateCache(_ cache: inout CacheData, subviews: Subviews) {}
+
     private func measuredSizes(for subviews: Subviews, maxWidth: CGFloat, cache: inout CacheData) -> [CGSize] {
-        if cache.maxWidth == maxWidth && cache.sizes.count == subviews.count {
+        if cache.maxWidth == maxWidth && cache.contentKey == contentKey && cache.sizes.count == subviews.count {
             return cache.sizes
         }
         let proposal = ProposedViewSize(width: maxWidth, height: nil)
@@ -611,6 +621,7 @@ private struct WrappingHStack: Layout {
             sizes.append(subview.sizeThatFits(proposal))
         }
         cache.maxWidth = maxWidth
+        cache.contentKey = contentKey
         cache.sizes = sizes
         return sizes
     }

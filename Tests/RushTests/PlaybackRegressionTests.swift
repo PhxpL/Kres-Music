@@ -202,6 +202,28 @@ final class EngineRegressionTests {
         try await wait("\(id) loads") { engine.currentTrack?.id == id && !engine.isLoading }
     }
 
+    @Test("The lyrics clock stops while the player is stalled")
+    func testClockDuringStall() async throws {
+        let engine = DualDeckAudioEngine(streams: StubStreams(files: ["a": silence]))
+        try await playing(engine, "a")
+        try await wait("playback advances") { engine.position > 0.2 }
+        engine.activeDeck.pause() // The player stops while the app still means to play, as when buffering.
+        #expect(engine.isPlaying)
+        #expect(engine.interpolatedPosition(at: Date() + 5) == engine.position)
+        engine.stop()
+    }
+
+    @Test("The lyrics clock never runs far past the last reported position")
+    func testClockIsBounded() async throws {
+        let engine = DualDeckAudioEngine(streams: StubStreams(files: ["a": silence]))
+        try await playing(engine, "a")
+        try await wait("playback advances") {
+            engine.position > 0.2 && engine.activeDeck.timeControlStatus == .playing
+        }
+        #expect(engine.interpolatedPosition(at: Date() + 5) <= engine.position + 0.5)
+        engine.stop()
+    }
+
     @Test("Changing volume while the next song loads keeps the old song silent")
     func testVolumeChangeDuringLoad() async throws {
         let engine = DualDeckAudioEngine(streams: StubStreams(files: ["old": silence]))

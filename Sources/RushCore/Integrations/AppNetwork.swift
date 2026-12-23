@@ -124,6 +124,10 @@ public final class AppNetwork: Sendable {
             if let proxy = state.proxy {
                 configuration.proxyConfigurations = [proxy.networkConfiguration]
             }
+            // The sign-in is sent as an explicit header. A cookie store would keep a second
+            // copy on disk and go on sending it after signing out.
+            configuration.httpCookieStorage = nil
+            configuration.httpShouldSetCookies = false
             let session = URLSession(configuration: configuration)
             state.sessions.append(session)
             return (state.generation, session)
@@ -142,18 +146,25 @@ public actor ProxiedSession {
 
     public init(
         network: AppNetwork = .shared,
-        configuration: @escaping @Sendable () -> URLSessionConfiguration = { .default }
+        configuration: @escaping @Sendable () -> URLSessionConfiguration = ProxiedSession.uncached
     ) {
         self.network = network
         self.fixedSession = nil
         self.makeConfiguration = configuration
     }
 
+    /// Account requests carry the sign-in, so a cache of them would be a copy of it.
+    @Sendable public static func uncached() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.default
+        config.urlCache = nil
+        return config
+    }
+
     /// Wraps a caller-supplied session unchanged (dependency injection).
     public init(fixed session: URLSession) {
         self.network = .shared
         self.fixedSession = session
-        self.makeConfiguration = { .default }
+        self.makeConfiguration = ProxiedSession.uncached
     }
 
     public func current() async -> URLSession {

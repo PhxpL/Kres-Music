@@ -335,10 +335,21 @@ public struct StreamAsset: Sendable, Hashable {
 }
 
 public enum ArtworkURLHelper {
+    /// Addresses to try, best first, for a cover shown large. A video's preview comes in
+    /// several sizes, and the biggest does not exist for every video.
+    public static func largeCandidates(for url: URL) -> [URL] {
+        let path = url.pathComponents
+        guard url.host() == "i.ytimg.com", path.count == 4, path[1] == "vi" else { return [url] }
+        let sizes = ["maxresdefault", "hq720"].compactMap {
+            URL(string: "https://i.ytimg.com/vi/\(path[2])/\($0).jpg")
+        }
+        return sizes + (sizes.contains(url) ? [] : [url])
+    }
+
     public static func upgrade(_ url: URL?, size: Int = 600) -> URL? {
         guard let url else { return nil }
         let s = url.absoluteString
-        if s.contains("lh3.googleusercontent.com") || s.contains("yt3.ggpht.com") {
+        if s.contains(".googleusercontent.com") || s.contains("yt3.ggpht.com") {
             if let match = s.firstMatch(of: /=w\d+-h\d+[^\/\s]*/) {
                 var replaced = s
                 replaced.replaceSubrange(match.range, with: "=w\(size)-h\(size)-l90-rj")

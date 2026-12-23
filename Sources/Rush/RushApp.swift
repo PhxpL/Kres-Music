@@ -7,6 +7,7 @@ struct RushApp: App {
     @State private var appState = AppState.shared
 
     init() {
+        SessionPrivacy.purgeSavedCopies()
         NSApplication.shared.setActivationPolicy(.regular)
     }
 

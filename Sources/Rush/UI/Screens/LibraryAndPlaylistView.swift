@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @Namespace private var sortNamespace
+    @State private var isImporting = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -22,6 +23,11 @@ struct LibraryView: View {
                         .foregroundStyle(.white)
 
                     Spacer()
+
+                    Button("Import from Apple Music", systemImage: "square.and.arrow.down") {
+                        isImporting = true
+                    }
+                    .buttonStyle(.glass)
 
                     if appState.isSignedIn {
                         GlassEffectContainer(spacing: 4) {
@@ -60,6 +66,10 @@ struct LibraryView: View {
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
                 .padding(.top, 16)
+                .sheet(isPresented: $isImporting) {
+                    AlbumImportSheet()
+                        .environment(appState)
+                }
 
                 // Quick Links
                 HStack(spacing: 14) {

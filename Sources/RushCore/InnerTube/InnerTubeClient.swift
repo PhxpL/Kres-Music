@@ -384,6 +384,16 @@ public actor InnerTubeClient {
         return InnerTubeParser.parseSearchResults(json)
     }
 
+    /// A signed-out song search in a fixed language. `search` answers in the device's language,
+    /// which renames artists and so can't be compared with another service's names.
+    public func searchSongs(query: String, language: String = "en") async throws -> [Track] {
+        var body: [String: Any] = ["query": query]
+        body["params"] = SearchFilter.songs.innertubeParams
+        // Signed out and without visitor data, so nothing is read from the Keychain.
+        let json = try await post(endpoint: "search", body: body, useVisitor: false, authenticated: false, language: language)
+        return InnerTubeParser.parseSearchResults(json).tracks
+    }
+
     // MARK: - Queue / Next / Lyrics / Like
 
     public func nextQueue(videoId: String, playlistId: String? = nil) async throws -> (tracks: [Track], lyricsBrowseId: String?) {
@@ -415,12 +425,13 @@ public actor InnerTubeClient {
 
     // MARK: - Core HTTP
 
-    private func post(
+    func post(
         endpoint: String,
         body: [String: Any],
         useVisitor: Bool = true,
         sessionOverride: YouTubeSession? = nil,
-        authenticated: Bool = true
+        authenticated: Bool = true,
+        language: String? = nil
     ) async throws -> [String: Any] {
         guard let url = URL(string: "\(musicBase)/\(endpoint)?prettyPrint=false") else {
             throw InnerTubeError.invalidURL
@@ -444,7 +455,7 @@ public actor InnerTubeClient {
         }
 
         var context = PlayerClient.webRemix.contextDictionary(
-            hl: Locale.current.language.languageCode?.identifier ?? "en",
+            hl: language ?? Locale.current.language.languageCode?.identifier ?? "en",
             gl: Locale.current.region?.identifier ?? "US",
             visitorData: vd
         )
@@ -492,7 +503,7 @@ public actor InnerTubeClient {
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw InnerTubeError.decodingError("Top-level JSON is not a dictionary")
         }
-        if !visitorDataSessionBound && self.visitorData == nil,
+        if useVisitor, !visitorDataSessionBound && self.visitorData == nil,
            let extracted = (json["responseContext"] as? [String: Any])?["visitorData"] as? String {
             self.visitorData = extracted
         }

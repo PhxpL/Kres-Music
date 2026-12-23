@@ -229,9 +229,12 @@ public final class DualDeckAudioEngine {
     }
 
     public func interpolatedPosition(at date: Date = Date()) -> TimeInterval {
-        guard isPlaying, activeDeck.timeControlStatus == .playing || position > 0 else { return position }
-        let delta = date.timeIntervalSince(lastAnchorTimestamp) * Double(playbackRate)
-        let est = lastAnchorPosition + max(0, delta)
+        // A buffering player is not advancing, so neither is the clock.
+        guard isPlaying, activeDeck.timeControlStatus == .playing else { return position }
+        // Reports arrive every quarter second. Guessing much further ahead than that means
+        // the anchor is stale, as just after a stall.
+        let elapsed = min(max(0, date.timeIntervalSince(lastAnchorTimestamp)), 0.5)
+        let est = lastAnchorPosition + elapsed * Double(playbackRate)
         return duration > 0 ? min(est, duration) : est
     }
 
