@@ -1,0 +1,55 @@
+{
+ "round": 1,
+ "repo": "/Users/mac/Documents/Projects/ytplayer",
+ "app": "/private/tmp/claude-501/s/668684789140/scratchpad/builds/r1.app",
+ "platform": "iPhone",
+ "prefix": "IPHONE",
+ "extra": "",
+ "screens": [
+  "Home",
+  "Explore",
+  "Search (empty, typing, results, each filter, no results)",
+  "Library (signed out)",
+  "Liked Music (signed out)",
+  "Replay",
+  "Playlist",
+  "Album",
+  "Artist",
+  "Icon capsule menu",
+  "Player bar",
+  "Player pill",
+  "Volume popover",
+  "Lyrics box",
+  "Queue box (empty, filled, Party)",
+  "Full-screen player: Cover",
+  "Full-screen player: Lyrics",
+  "Full-screen player: Queue",
+  "Audio popover and quality popover",
+  "Karaoke",
+  "Audio Labs",
+  "Song Info",
+  "Share Lyrics",
+  "Share Replay",
+  "Import",
+  "Sign-in: Google and Paste Cookie",
+  "Song row menu and swipe actions",
+  "Settings: Account",
+  "Settings: General",
+  "Settings: Appearance",
+  "Settings: Playback",
+  "Settings: Lyrics",
+  "Settings: Privacy",
+  "Settings: Connections",
+  "Settings: Network",
+  "Launch, loading, offline and error states",
+  "App icon and lock screen"
+ ],
+ "lanes": [
+  {
+   "device": "1ABAA0ED-EB30-4DB9-94FA-4A50571D74D0"
+  },
+  {
+   "device": "216BDFA8-020A-417F-9678-2951915166AF"
+  }
+ ]
+}

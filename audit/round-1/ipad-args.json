@@ -1,20 +1,10 @@
 {
  "round": 1,
- "platform": "iPad",
- "prefix": "IPAD",
  "repo": "/Users/mac/Documents/Projects/ytplayer",
  "app": "/private/tmp/claude-501/s/668684789140/scratchpad/builds/r1.app",
- "lanes": [
-  {
-   "small": "6C4FD620-FBE0-4EDC-9F27-7A6CEBFF9286",
-   "large": "C52835DD-D973-49FE-B08C-051B93940DCC"
-  },
-  {
-   "small": "89FD0B20-9005-4F0C-BCFA-06CE3DF0892E",
-   "large": "C1C8720C-5F0F-45CA-A5D5-E00F7A556E20"
-  }
- ],
- "extra": "iPad: check portrait and landscape on both sizes, and Split View, Slide Over or a resized window down to the narrowest width where the simulator allows it; say plainly if it does not. Check pointer hover and hardware keyboard shortcuts, by code where the simulator cannot show them, labelled code-only.",
+ "platform": "iPad",
+ "prefix": "IPAD",
+ "extra": "iPad: check portrait and landscape, and a resized window down to the narrowest width where the simulator allows it; say plainly if it does not. Check pointer hover and keyboard shortcuts by code where the simulator cannot show them, labelled code-only.",
  "screens": [
   "Home",
   "Explore",
@@ -53,5 +43,13 @@
   "Settings: Network",
   "Launch, loading, offline and error states",
   "App icon and lock screen"
+ ],
+ "lanes": [
+  {
+   "device": "729224B4-2BEE-4E66-AA5A-C135B0CF962A"
+  },
+  {
+   "device": "E4287CE4-A262-465B-822F-E23D8D6D90DC"
+  }
  ]
 }

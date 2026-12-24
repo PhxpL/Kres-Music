@@ -14,3 +14,5 @@ audit skills is sent back.
 **Constraints:** no bug fixes, no pushing, no new gradients, no light theme, no layout redesign, never the real app
 or its data, no credentials, nothing destructive beyond the confirm step.
 **Frame rate:** the simulator and this 60 Hz MacBook Air prove nothing about 120 Hz: mark `needs device check`.
+
+**User's order, 2026-12-24:** only iPhone 18 Pro and iPad Pro M5 (13-inch used). Smallest and largest sizes are not tested.
