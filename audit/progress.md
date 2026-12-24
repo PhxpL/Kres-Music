@@ -12,3 +12,4 @@
 - First job of Phase 4, before design fixes: repair the two regressions of a1e0edd (BUG-001, BUG-002)
 - User's order, 2026-12-24: do not sign in. All three rounds run signed out; signed-in states are reported as not tested
 - User's order, 2026-12-24: keep going until all three rounds are done, no pauses between parts
+- When the audit ends: move round-1/findings to audit/findings/, the report is audit/REPORT.md (paths from the new brief)

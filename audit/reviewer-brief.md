@@ -4,10 +4,10 @@ You audit ONE screen of KresMusic on ONE platform. You change no code, run no bu
 
 1. Call these skills with the Skill tool before judging: `design:design-critique`, `design:accessibility-review`,
    `design:ux-copy`, and the platform's: `ios-design-guidelines`, `ipados-design-guidelines` or
-   `macos-design-guidelines`; `apple-liquid-glass` where there is glass. If one fails, say so and go on by hand.
+   `macos-design-guidelines`; `design:design-system`, `apple-design`, and `apple-liquid-glass` and `liquid-glass` where there is glass. If one fails, say so and go on by hand.
 2. Read `audit/theme.md` (the standard), your screen's part of `audit/controls.md`, and the Apple page of each
    component you meet in `.claude/skills/apple-design/references/hig/`.
-3. Do not read `audit/round-*` other than your own output file, and do not read `docs/qa`.
+3. Do not read `audit/round-*` other than your own output file, and do not read `docs/qa`. You may read `audit/BUGS.md`: a bug listed there is known, so do not log or diagnose it again.
 4. Reach the screen, use EVERY control on it, open every menu, sheet and popover, and record what happened.
    Forms: valid, empty, invalid, very long, special characters, Thai.
    States: normal, pressed, disabled, selected, loading, empty, error, no results, as far as they can be reached.
