@@ -141,6 +141,14 @@ pub struct FfiLocalTrack {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPlay {
+    pub track_id: String,
+    pub title: String,
+    pub artist: Option<String>,
+    pub started_at: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiReplayEntry {
     pub key: String,
     pub label: String,
@@ -582,6 +590,22 @@ impl KresCoreHandle {
             private_session,
         };
         Ok(StatsService::record_play(&self.store, &input)?)
+    }
+
+    /// Listening events of the last `days`, newest first.
+    pub fn recent_plays(&self, days: u32) -> Result<Vec<FfiPlay>, KresFfiError> {
+        let since = kres_store::now_unix_secs() - i64::from(days) * 86_400;
+        Ok(self
+            .store
+            .list_play_events_since(since)?
+            .into_iter()
+            .map(|p| FfiPlay {
+                track_id: p.track_id,
+                title: p.title,
+                artist: p.artist,
+                started_at: p.started_at,
+            })
+            .collect())
     }
 
     /// Deletes every recorded listening event.

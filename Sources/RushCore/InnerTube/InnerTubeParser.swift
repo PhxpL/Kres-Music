@@ -134,7 +134,7 @@ enum InnerTubeParser {
 
     static func parsePlaylistDetail(id: String, json: [String: Any]) -> PlaylistDetail {
         let (targetedHeader, targetedEditable) = resolvePlaylistHeader(json)
-        let header: [String: Any]?
+        var header: [String: Any]?
         let isEditable: Bool
         if let targetedHeader {
             header = targetedHeader
@@ -147,8 +147,19 @@ enum InnerTubeParser {
                 ?? editable?.dict("header")?.dict("musicResponsiveHeaderRenderer")
         }
 
-        let title = extractText(header?["title"]) ?? "Playlist"
-        let subtitle = extractText(header?["subtitle"])
+        // An artist page has a header of its own kind. Without it the page keeps the name it was opened with.
+        let isArtist = id.hasPrefix("UC")
+        if isArtist, header == nil {
+            header = json.dict("header")?.dict("musicImmersiveHeaderRenderer")
+                ?? json.dict("header")?.dict("musicVisualHeaderRenderer")
+        }
+
+        let title = extractText(header?["title"]) ?? (isArtist ? "" : "Playlist")
+        var subtitle = extractText(header?["subtitle"])
+        // An album names its artist apart from the subtitle.
+        if id.hasPrefix("MPREb_") || id.hasPrefix("OLAK"), let artist = extractText(header?["straplineTextOne"]) {
+            subtitle = [artist, subtitle].compactMap { $0 }.joined(separator: " • ")
+        }
         let desc = extractText(header?["description"])
         let artURL = extractThumbnail(header?["thumbnail"])
 

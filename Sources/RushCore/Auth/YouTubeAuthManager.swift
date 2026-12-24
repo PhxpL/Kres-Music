@@ -453,22 +453,16 @@ public actor YouTubeAuthManager {
         }
 
         let previousChannel = currentAccount.activeChannel
-        let isBrandSelection = previousChannel?.isBrandAccount == true && previousChannel?.pageId != nil
-
-        // BitChord healedIdentity rule:
-        // - Personal channel: adopt live shell's fresh dataSyncId & authUser so rotated tokens never 400.
-        // - Brand channel: retain user's selected pageId & brand dataSyncId override.
-        let effectiveAuthUser = isBrandSelection ? (previousChannel?.authUser ?? scope.authUser) : scope.authUser
-        let effectivePageId = isBrandSelection ? previousChannel?.pageId : nil
-        let effectiveDataSyncId = isBrandSelection
-            ? (previousChannel?.dataSyncId ?? previousChannel?.pageId)
-            : (scope.dataSyncId ?? previousChannel?.dataSyncId)
-
+        // A brand channel is one the person picked, so it stays picked. The personal channel takes
+        // whatever the web page reports now, because YouTube changes its ids and refuses old ones.
+        let pickedBrand = previousChannel.flatMap { $0.isBrandAccount && $0.pageId != nil ? $0 : nil }
         let candidateSession = YouTubeSession(
             cookie: cookie,
-            authUser: effectiveAuthUser,
-            pageId: effectivePageId,
-            dataSyncId: effectiveDataSyncId
+            authUser: pickedBrand?.authUser ?? scope.authUser,
+            pageId: pickedBrand?.pageId,
+            dataSyncId: pickedBrand.flatMap { $0.dataSyncId ?? $0.pageId }
+                ?? scope.dataSyncId
+                ?? previousChannel?.dataSyncId
         )
 
         let menu = try await fetchAccountMenuCheckingAuth(session: candidateSession)
@@ -500,25 +494,25 @@ public actor YouTubeAuthManager {
                 channels = Self.finalizeChannels(
                     [],
                     header: menu.account,
-                    authUser: effectiveAuthUser,
-                    fallbackPageId: effectivePageId,
-                    fallbackDataSyncId: effectiveDataSyncId
+                    authUser: candidateSession.authUser,
+                    fallbackPageId: candidateSession.pageId,
+                    fallbackDataSyncId: candidateSession.dataSyncId
                 )
             }
         } else {
             channels = Self.finalizeChannels(
                 discoveredChannels,
                 header: menu.account,
-                authUser: effectiveAuthUser,
-                fallbackPageId: effectivePageId,
-                fallbackDataSyncId: effectiveDataSyncId
+                authUser: candidateSession.authUser,
+                fallbackPageId: candidateSession.pageId,
+                fallbackDataSyncId: candidateSession.dataSyncId
             )
         }
 
         let selectedChannel = Self.pickActiveChannel(
             from: channels,
-            preferredPageId: isBrandSelection ? previousChannel?.pageId : nil,
-            preferredDataSyncId: effectiveDataSyncId,
+            preferredPageId: candidateSession.pageId,
+            preferredDataSyncId: candidateSession.dataSyncId,
             preferredChannelId: previousChannel?.id
         )
 
@@ -528,7 +522,7 @@ public actor YouTubeAuthManager {
             handle: Self.nonBlank(menu.account?.handle) ?? currentAccount.handle,
             email: Self.nonBlank(menu.account?.email) ?? currentAccount.email,
             avatarURL: menu.account?.avatarURL ?? currentAccount.avatarURL,
-            authUser: selectedChannel?.authUser ?? effectiveAuthUser,
+            authUser: selectedChannel?.authUser ?? candidateSession.authUser,
             channels: channels,
             activeChannelId: selectedChannel?.id ?? currentAccount.activeChannelId,
             lastValidatedAt: Date()
@@ -685,25 +679,6 @@ public actor YouTubeAuthManager {
         return Self.authHeaders(for: session, origin: origin)
     }
 
-    public nonisolated static func authHeaders(
-        for session: YouTubeSession,
-        origin: String = musicOrigin
-    ) -> [String: String] {
-        guard let secret = signingSecret(from: session.cookie) else {
-            return [:]
-        }
-        var headers: [String: String] = [
-            "Cookie": session.cookie,
-            "Authorization": sapisidHash(secret: secret, origin: origin),
-            "X-Goog-AuthUser": session.authUser.isEmpty ? "0" : session.authUser,
-            "X-Origin": origin
-        ]
-        if let pageId = nonBlank(session.pageId) {
-            headers["X-Goog-PageId"] = pageId
-        }
-        return headers
-    }
-
     // MARK: - Cookie & Token Helpers
 
     public nonisolated static func parseCookies(from cookieHeader: String) -> [String: String] {
@@ -791,116 +766,6 @@ public actor YouTubeAuthManager {
             }
         }
         return nil
-    }
-
-    public nonisolated static func signingSecret(from cookie: String) -> String? {
-        let jar = parseCookies(from: cookie)
-        for key in signingCookieNames {
-            if let value = jar[key], !value.isEmpty {
-                return value
-            }
-        }
-        return nil
-    }
-
-    public nonisolated static func sapisidHash(
-        secret: String,
-        origin: String = musicOrigin,
-        timestamp: Int = Int(Date().timeIntervalSince1970)
-    ) -> String {
-        let payload = "\(timestamp) \(secret) \(origin)"
-        let digest = Insecure.SHA1.hash(data: Data(payload.utf8))
-            .map { String(format: "%02x", $0) }
-            .joined()
-        return "SAPISIDHASH \(timestamp)_\(digest)"
-    }
-
-    /// Normalizes YouTube's `DATASYNC_ID` / `datasyncIdToken` (`account||delegated`) for
-    /// `context.user.onBehalfOfUser`, matching BitChord's `DataSyncId.kt`:
-    /// uses the delegated/session half after `||` when non-blank, falling back to the account half.
-    public nonisolated static func normalizeDataSyncId(_ raw: String?) -> String? {
-        guard let trimmed = nonBlank(raw) else {
-            return nil
-        }
-        guard let separatorRange = trimmed.range(of: "||") else {
-            return trimmed
-        }
-        let delegated = trimmed[separatorRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-        if !delegated.isEmpty {
-            return delegated
-        }
-        let accountPart = trimmed[..<separatorRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-        return accountPart.isEmpty ? nil : accountPart
-    }
-
-    // MARK: - Account Menu & Channel Parsing
-
-    public nonisolated static func parseAccountMenu(
-        _ json: [String: Any],
-        defaultAuthUser: String = "0"
-    ) -> YouTubeAccountMenu {
-        var header: YouTubeAccountHeader?
-        if let headerDict = findFirstDictionary(forKey: "activeAccountHeaderRenderer", in: json),
-           let name = nonBlank(extractText(headerDict["accountName"])) {
-            let handle = nonBlank(extractText(headerDict["channelHandle"]))
-            let email = nonBlank(extractText(headerDict["email"]))
-            let avatarURL = extractLargestThumbnailURL(from: headerDict["accountPhoto"])
-            header = YouTubeAccountHeader(
-                name: name,
-                handle: handle ?? email,
-                email: email,
-                avatarURL: avatarURL
-            )
-        }
-        let channels = parseAccountChannels(json, defaultAuthUser: defaultAuthUser)
-        return YouTubeAccountMenu(account: header, channels: channels)
-    }
-
-    public nonisolated static func parseAccountChannels(
-        _ json: [String: Any],
-        defaultAuthUser: String = "0"
-    ) -> [YouTubeChannel] {
-        let items = findAllDictionaries(forKey: "accountItem", in: json)
-        var channels: [YouTubeChannel] = []
-        var seenIds = Set<String>()
-
-        for item in items {
-            guard let name = nonBlank(extractText(item["accountName"])) else {
-                continue
-            }
-            let pageId = findFirstString(forKey: "pageId", in: item)
-            let rawDataSyncId = findFirstString(forKey: "datasyncIdToken", in: item)
-            let dataSyncId = normalizeDataSyncId(rawDataSyncId)
-
-            // Drop entries with neither token (matches BitChord AccountChannelTest contract).
-            guard pageId != nil || dataSyncId != nil else {
-                continue
-            }
-
-            let handle = nonBlank(extractText(item["channelHandle"]))
-                ?? nonBlank(extractText(item["accountByline"]))
-            let avatarURL = extractLargestThumbnailURL(from: item["accountPhoto"])
-            let isSelected = (item["isSelected"] as? Bool)
-                ?? ((item["isSelected"] as? String)?.lowercased() == "true")
-
-            let channel = YouTubeChannel(
-                name: name,
-                handle: handle,
-                avatarURL: avatarURL,
-                pageId: pageId,
-                dataSyncId: dataSyncId,
-                authUser: defaultAuthUser,
-                isBrandAccount: pageId != nil,
-                isSelected: isSelected
-            )
-
-            let dedupeKey = "\(channel.pageId ?? "")|\(channel.dataSyncId ?? "")|\(channel.name)"
-            if seenIds.insert(dedupeKey).inserted {
-                channels.append(channel)
-            }
-        }
-
-        return channels
     }
 
     // MARK: - Private Helpers
@@ -1069,100 +934,5 @@ public actor YouTubeAuthManager {
             return nil
         }
         return trimmed
-    }
-
-    // MARK: - JSON Traversal Helpers
-
-    private nonisolated static func extractText(_ node: Any?) -> String? {
-        guard let dict = node as? [String: Any] else { return nil }
-        if let runs = dict["runs"] as? [[String: Any]] {
-            let joined = runs.compactMap { $0["text"] as? String }.joined()
-            if let cleaned = nonBlank(joined) {
-                return cleaned
-            }
-        }
-        return nonBlank(dict["simpleText"] as? String)
-    }
-
-    private nonisolated static func extractLargestThumbnailURL(from node: Any?) -> URL? {
-        guard let dict = node as? [String: Any],
-              let thumbnails = dict["thumbnails"] as? [[String: Any]] else {
-            return nil
-        }
-        let best = thumbnails.max { lhs, rhs in
-            (lhs["width"] as? Int ?? 0) < (rhs["width"] as? Int ?? 0)
-        } ?? thumbnails.last
-        guard var urlString = nonBlank(best?["url"] as? String) else {
-            return nil
-        }
-        if urlString.hasPrefix("//") {
-            urlString = "https:" + urlString
-        }
-        return URL(string: urlString)
-    }
-
-    private nonisolated static func findFirstDictionary(forKey key: String, in node: Any) -> [String: Any]? {
-        if let dict = node as? [String: Any] {
-            if let match = dict[key] as? [String: Any] {
-                return match
-            }
-            for value in dict.values {
-                if let found = findFirstDictionary(forKey: key, in: value) {
-                    return found
-                }
-            }
-        } else if let array = node as? [Any] {
-            for item in array {
-                if let found = findFirstDictionary(forKey: key, in: item) {
-                    return found
-                }
-            }
-        }
-        return nil
-    }
-
-    private nonisolated static func findAllDictionaries(forKey key: String, in node: Any) -> [[String: Any]] {
-        var results: [[String: Any]] = []
-        collectDictionaries(forKey: key, in: node, into: &results)
-        return results
-    }
-
-    private nonisolated static func collectDictionaries(
-        forKey key: String,
-        in node: Any,
-        into results: inout [[String: Any]]
-    ) {
-        if let dict = node as? [String: Any] {
-            if let match = dict[key] as? [String: Any] {
-                results.append(match)
-            }
-            for value in dict.values {
-                collectDictionaries(forKey: key, in: value, into: &results)
-            }
-        } else if let array = node as? [Any] {
-            for item in array {
-                collectDictionaries(forKey: key, in: item, into: &results)
-            }
-        }
-    }
-
-    private nonisolated static func findFirstString(forKey key: String, in node: Any) -> String? {
-        if let dict = node as? [String: Any] {
-            if let direct = nonBlank(dict[key] as? String) {
-                return direct
-            }
-            for value in dict.values {
-                if let found = findFirstString(forKey: key, in: value) {
-                    return found
-                }
-            }
-        } else if let array = node as? [Any] {
-            for item in array {
-                if let found = findFirstString(forKey: key, in: item) {
-                    return found
-                }
-            }
-        }
-        return nil
     }
 }

@@ -25,6 +25,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
     overflow-x: hidden;
   }
+  body { min-height: 100dvh; } /* a short page would show where its background ends */
   /* Dynamic ambient artwork backdrop */
   .backdrop {
     position: fixed; inset: -18%; z-index: 0;
@@ -88,7 +89,7 @@
     backdrop-filter: blur(20px);
   }
   .glass-lens {
-    position: absolute; top: 4px; bottom: 4px; left: 4px;
+    position: absolute; top: 4px; bottom: 4px; inset-inline-start: 4px;
     width: calc((100% - 8px) / 3);
     border-radius: 999px;
     background: linear-gradient(180deg, rgba(255,255,255,0.26), rgba(255,255,255,0.12));
@@ -182,6 +183,28 @@
   }
   .lyric-line.active { color: #fff; transform: scale(1.02); }
 
+  /* Party guests */
+  .hint { font-size: 12px; color: var(--muted); }
+  [dir="rtl"] .one-line { text-align: right; } /* titles start at the cover in any script */
+  .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .song-title { font-size: 13px; font-weight: 600; }
+  .song-artist { font-size: 11px; color: var(--muted); }
+  .added-by { font-size: 11px; font-weight: 600; color: #ff8b9a; }
+  .now { display: flex; align-items: center; gap: 13px; padding: 12px; }
+  .now img { width: 58px; height: 58px; border-radius: 12px; object-fit: cover; }
+  .guest-field {
+    width: 100%; padding: 12px 15px; border-radius: 14px; margin-bottom: 12px;
+    border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08);
+    color: #fff; font: inherit; font-size: 16px; outline: none;
+  }
+  .guest-field:focus-visible { border-color: var(--glass-rim); }
+  .guest .q-item { cursor: default; }
+  .guest .q-item:hover { background: rgba(255,255,255,0.05); }
+  .guest .q-item.current:hover { background: rgba(250,45,72,0.18); }
+  .guest .list { max-height: none; }
+  .row-btn { flex: none; min-width: 44px; height: 44px; padding: 0 13px; font-size: 13px; font-weight: 600; }
+  .row-btn:disabled { opacity: 0.6; transform: none; cursor: default; }
+
   /* Pairing Modal */
   .pair-box { display: flex; gap: 8px; margin-top: 10px; }
   .pair-box input {
@@ -260,19 +283,101 @@
     </section>
   </main>
 
+  <!-- What a party guest gets instead of the remote. It has no player controls at all. -->
+  <template id="guestPage">
+    <div class="topbar">
+      <div class="brand">KresMusic Party</div>
+      <div class="glass-badge" id="guestBadge" style="display:none;"><span class="dot" id="guestDot"></span><span class="one-line" id="guestName" dir="auto" style="max-width:150px;"></span></div>
+    </div>
+
+    <div class="glass-card" id="messageCard" style="display:none;">
+      <div id="messageText" role="status" style="font-size:16px;font-weight:600;line-height:1.4;"></div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
+        <button class="glass-btn prominent row-btn" id="asGuest" style="display:none;">Join as Guest</button>
+        <button class="glass-btn row-btn" id="asRemote" style="display:none;">Open My Remote</button>
+      </div>
+    </div>
+
+    <form class="glass-card" id="joinCard" style="display:none;">
+      <label for="nameInput" style="display:block;font-size:16px;font-weight:700;margin-bottom:4px;">What's your name?</label>
+      <div class="hint" style="margin-bottom:12px;">Everyone at the party sees it next to your songs.</div>
+      <input class="guest-field" id="nameInput" type="text" maxlength="20" autocomplete="given-name" placeholder="Your name" dir="auto">
+      <button class="glass-btn prominent row-btn" id="joinButton" style="width:100%;">Join the Party</button>
+      <div class="hint" id="joinHint" role="status" style="margin-top:10px;"></div>
+    </form>
+
+    <div id="party" style="display:none;flex-direction:column;gap:16px;">
+      <div class="glass-card now">
+        <img id="nowArt" src="" alt="" style="display:none;">
+        <div style="min-width:0;flex:1;">
+          <div class="one-line" id="nowTitle" dir="auto" style="font-size:16px;font-weight:700;">Not Playing</div>
+          <div class="one-line" id="nowArtist" dir="auto" style="font-size:13px;color:var(--muted);margin-top:2px;">KresMusic</div>
+        </div>
+      </div>
+
+      <div class="glass-tabs" role="tablist">
+        <div class="glass-lens" id="tabLens"></div>
+        <button class="glass-tab active" role="tab" aria-selected="true" data-tab="0">Add Songs</button>
+        <button class="glass-tab" role="tab" aria-selected="false" data-tab="1">Queue</button>
+        <button class="glass-tab" role="tab" aria-selected="false" data-tab="2">Lyrics</button>
+      </div>
+
+      <div class="hint" id="guestStatus" role="status" style="min-height:16px;margin:-6px 0;text-align:center;"></div>
+
+      <section class="glass-card pane active" id="pane-0">
+        <input class="guest-field" id="searchInput" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search for a song" aria-label="Search for a song" dir="auto">
+        <div class="list" id="resultList"></div>
+      </section>
+      <section class="glass-card pane" id="pane-1">
+        <div class="list" id="queueList"></div>
+      </section>
+      <section class="glass-card pane" id="pane-2">
+        <div class="list" id="lyricsList"></div>
+      </section>
+    </div>
+  </template>
+
 <script>
 (() => {
   // The app fills in its own language here.
   const texts = /*texts*/{};
   const tr = text => texts[text] || text;
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
-    if (texts[node.data.trim()]) node.data = tr(node.data.trim());
+  const translate = root => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (texts[node.data.trim()]) node.data = tr(node.data.trim());
+    }
+    for (const name of ['title', 'placeholder', 'aria-label']) {
+      root.querySelectorAll(`[${name}]`).forEach(el => el.setAttribute(name, tr(el.getAttribute(name))));
+    }
+  };
+
+  const $ = id => document.getElementById(id);
+  let lyrics = [];
+
+  // A party link opened in a tab that already shows this page changes only the part after the #.
+  addEventListener('hashchange', () => {
+    if (/^#(party|pair)=/.test(location.hash)) location.reload();
+  });
+
+  const scannedParty = new URLSearchParams(location.hash.slice(1)).get('party');
+  if (scannedParty) {
+    // Out of the address, but kept until the guest has joined, in case the page is reloaded.
+    sessionStorage.setItem('kresmusic_party_code', scannedParty);
+    history.replaceState(null, '', location.pathname);
   }
-  for (const name of ['title', 'placeholder', 'aria-label']) {
-    document.querySelectorAll(`[${name}]`).forEach(el => el.setAttribute(name, tr(el.getAttribute(name))));
+  if (new URLSearchParams(location.hash.slice(1)).get('pair')) {
+    // The host is pairing this phone, so a party it was at no longer matters.
+    sessionStorage.removeItem('kresmusic_party_code');
+    localStorage.removeItem('kresmusic_party_key');
   }
+  const partyCode = sessionStorage.getItem('kresmusic_party_code');
+  if (partyCode || localStorage.getItem('kresmusic_party_key')) {
+    startGuest(partyCode);
+    return;
+  }
+  translate(document.body);
 
   // The key this phone got when it was paired.
   let token = localStorage.getItem('kresmusic_token') || '';
@@ -282,28 +387,34 @@
 
   let ws = null;
   let state = { position: 0, duration: 0, isPlaying: false };
-  let lyrics = [];
   let isSeeking = false;
 
-  const $ = id => document.getElementById(id);
   const fmt = s => {
     if (!isFinite(s) || s < 0) return '0:00';
     const m = Math.floor(s / 60), sec = Math.floor(s % 60);
     return `${m}:${sec < 10 ? '0' : ''}${sec}`;
   };
 
+  wireTabs(send);
+
   // GlassTabs lens travel
-  const tabs = document.querySelectorAll('.glass-tab');
-  tabs.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.tab);
-      tabs.forEach(t => t.classList.toggle('active', Number(t.dataset.tab) === idx));
-      $('tabLens').style.transform = `translateX(${idx * 100}%)`;
-      [0,1,2].forEach(i => $(`pane-${i}`).classList.toggle('active', i === idx));
-      if (idx === 1) send({ action: 'get-queue' });
-      if (idx === 2) send({ action: 'get-lyrics' });
+  function wireTabs(send) {
+    const tabs = document.querySelectorAll('.glass-tab');
+    const forward = document.documentElement.dir === 'rtl' ? -1 : 1;
+    tabs.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.tab);
+        tabs.forEach(t => {
+          t.classList.toggle('active', t === btn);
+          t.setAttribute('aria-selected', String(t === btn));
+        });
+        $('tabLens').style.transform = `translateX(${forward * idx * 100}%)`;
+        [0,1,2].forEach(i => $(`pane-${i}`).classList.toggle('active', i === idx));
+        if (idx === 1) send({ action: 'get-queue' });
+        if (idx === 2) send({ action: 'get-lyrics' });
+      });
     });
-  });
+  }
 
   function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
@@ -361,7 +472,7 @@
     });
   }
 
-  function renderLyrics(data) {
+  function renderLyrics(data, position) {
     lyrics = (data && data.lines) ? data.lines : [];
     const el = $('lyricsList');
     if (!lyrics.length) {
@@ -369,7 +480,7 @@
       return;
     }
     el.innerHTML = lyrics.map((l, i) => `<div class="lyric-line" id="ly-${i}">${escapeHtml(l.text)}</div>`).join('');
-    highlightLyric(state.position || 0);
+    highlightLyric(position || 0);
   }
 
   function highlightLyric(pos) {
@@ -407,7 +518,7 @@
         const msg = JSON.parse(e.data);
         if (msg.type === 'playbackStateUpdate') renderState(msg.data);
         else if (msg.type === 'queue') renderQueue(msg.data);
-        else if (msg.type === 'lyrics') renderLyrics(msg.data);
+        else if (msg.type === 'lyrics') renderLyrics(msg.data, state.position);
       } catch {}
     };
     ws.onclose = () => {
@@ -418,6 +529,304 @@
       }
       reconnectTimer = setTimeout(connect, 2500);
     };
+  }
+
+  // MARK: Party guests
+
+  function startGuest(code) {
+    const keyName = 'kresmusic_party_key';
+    const refusals = {
+      wrongCode: "This code no longer works. Scan the host's code again.",
+      partyFull: 'The party is full',
+      nameNeeded: 'Enter your name first',
+      tooManyWaiting: 'You have 10 songs waiting. Add more once one has played.',
+      alreadyQueued: 'Already in the queue',
+      searchFailed: 'The search did not work. Try again.',
+      unknownSong: 'That song is no longer there'
+    };
+
+    document.title = 'KresMusic Party';
+    const shell = document.querySelector('.shell');
+    shell.classList.add('guest');
+    shell.replaceChildren($('guestPage').content.cloneNode(true));
+    translate(shell);
+
+    let key = localStorage.getItem(keyName);
+    let ws = null, isOver = false, retryTimer = null, lastMessage = 0;
+    let position = 0, results = null, queue = [], wasSearched = '';
+    const pending = new Set();
+
+    const send = obj => {
+      if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(obj)); return true; }
+      return false;
+    };
+    wireTabs(send);
+    const show = id => ['messageCard', 'joinCard', 'party'].forEach(card => {
+      $(card).style.display = card !== id ? 'none' : id === 'party' ? 'flex' : 'block';
+    });
+
+    let statusTimer = null;
+    const say = text => {
+      $('guestStatus').textContent = text;
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => { $('guestStatus').textContent = ''; }, 5000);
+    };
+
+    function openRemote() {
+      localStorage.removeItem(keyName);
+      sessionStorage.removeItem('kresmusic_party_code');
+      location.reload();
+    }
+    $('asRemote').onclick = openRemote;
+
+    function finish(text) {
+      isOver = true;
+      clearTimeout(retryTimer);
+      localStorage.removeItem(keyName);
+      sessionStorage.removeItem('kresmusic_party_code');
+      $('guestBadge').style.display = 'none';
+      $('messageText').textContent = tr(text);
+      $('asGuest').style.display = 'none';
+      $('asRemote').style.display = localStorage.getItem('kresmusic_token') ? 'inline-flex' : 'none';
+      show('messageCard');
+    }
+
+    // Joining
+
+    function askName() {
+      show('joinCard');
+      $('nameInput').focus();
+    }
+
+    $('joinCard').onsubmit = async e => {
+      e.preventDefault();
+      const name = $('nameInput').value.trim();
+      if (!name) { $('joinHint').textContent = tr(refusals.nameNeeded); return; }
+      $('joinButton').disabled = true;
+      try {
+        const reply = await fetch('/api/party/join', {
+          method: 'POST',
+          headers: { 'X-KresMusic-Party': code || '', 'X-KresMusic-Name': encodeURIComponent(name) }
+        });
+        const answer = await reply.json();
+        if (reply.ok) {
+          key = answer.key;
+          localStorage.setItem(keyName, key);
+          sessionStorage.removeItem('kresmusic_party_code');
+          enter(answer.name);
+        } else {
+          $('joinHint').textContent = tr(refusals[answer.error] || refusals.wrongCode);
+        }
+      } catch {
+        $('joinHint').textContent = tr('The host does not answer. Check that you are on the same Wi-Fi.');
+      }
+      $('joinButton').disabled = false;
+    };
+
+    // 'in', 'out', or 'silent' when the Mac cannot be reached
+    async function membership() {
+      try {
+        const reply = await fetch('/api/party/me', {
+          headers: { 'X-KresMusic-Token': key }, signal: AbortSignal.timeout(5000)
+        });
+        if (!reply.ok) return { state: 'out' };
+        return { state: 'in', name: (await reply.json()).name };
+      } catch { return { state: 'silent' }; }
+    }
+
+    // Connection
+
+    function enter(name) {
+      if (name) $('guestName').textContent = name;
+      $('guestBadge').style.display = 'inline-flex';
+      show('party');
+      renderResults();
+      renderQueue();
+      renderLyrics(null);
+      connect();
+    }
+
+    function connect() {
+      clearTimeout(retryTimer);
+      const socket = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(key)}`);
+      ws = socket;
+      socket.onopen = () => {
+        $('guestDot').classList.add('ok');
+        lastMessage = Date.now();
+        pending.clear();
+        if (isSearching) wasSearched = ''; // the answer was lost with the old connection
+        isSearching = false;
+        searchSoon();
+      };
+      socket.onmessage = e => {
+        lastMessage = Date.now();
+        try { receive(JSON.parse(e.data)); } catch {}
+      };
+      socket.onclose = () => { if (socket === ws) lost(); };
+    }
+
+    async function lost() {
+      if (isOver) return;
+      ws = null;
+      $('guestDot').classList.remove('ok');
+      const { state, name } = await membership();
+      if (isOver || ws) return;
+      if (state === 'out') return finish('The party is over. Thanks for coming!');
+      if (state === 'silent') say(tr('Disconnected'));
+      if (name) $('guestName').textContent = name;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(state === 'in' ? connect : lost, 2500);
+    }
+
+    // A phone that slept may hold a connection that is long gone without knowing it.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || isOver || !ws) return;
+      const asked = Date.now();
+      send({ action: 'get-status' });
+      setTimeout(() => {
+        if (isOver || !ws || lastMessage >= asked) return;
+        const dead = ws;
+        ws = null;
+        dead.close();
+        lost();
+      }, 3000);
+    });
+
+    function receive(msg) {
+      switch (msg.type) {
+        case 'playbackStateUpdate': return renderNow(msg.data);
+        case 'queue':
+          queue = msg.data || [];
+          renderQueue();
+          return renderResults();
+        case 'lyrics': return renderLyrics(msg.data, position);
+        case 'party-results':
+          results = msg.data;
+          renderResults();
+          return searched();
+        case 'party-added':
+          pending.delete(msg.data);
+          say(tr('Added'));
+          return renderResults();
+        case 'party-refused':
+          if (msg.data === 'searchingTooFast') { wasSearched = ''; return searched(); }
+          if (msg.data === 'searchFailed') { isSearching = false; wasSearched = ''; }
+          pending.clear();
+          say(tr(refusals[msg.data] || refusals.unknownSong));
+          return renderResults();
+        case 'party-over': return finish('The party is over. Thanks for coming!');
+        case 'party-kicked': return finish('The host removed you from the party.');
+      }
+    }
+
+    // Search: one at a time, and no faster than the Mac allows
+
+    let searchTimer = null, lastSearch = 0, isSearching = false;
+    $('searchInput').oninput = searchSoon;
+    $('searchInput').onkeydown = e => { if (e.key === 'Enter') { e.target.blur(); searchSoon(); } };
+
+    function searchSoon() {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(search, Math.max(400, lastSearch + 1200 - Date.now()));
+    }
+
+    function search() {
+      const query = $('searchInput').value.trim();
+      if (!query) { results = null; wasSearched = ''; return renderResults(); }
+      if (query === wasSearched || isSearching) return;
+      if (!send({ action: 'party-search', query })) return;
+      wasSearched = query;
+      lastSearch = Date.now();
+      isSearching = true;
+    }
+
+    // The guest may have typed on while the Mac was searching.
+    function searched() {
+      isSearching = false;
+      if ($('searchInput').value.trim() !== wasSearched) searchSoon();
+    }
+
+    // Lists
+
+    const row = (song, className, extra, button) => `
+      <div class="q-item ${className}">
+        ${song.artworkURL ? `<img src="${escapeHtml(song.artworkURL)}" alt="">` : ''}
+        <div style="min-width:0;flex:1;">
+          <div class="song-title one-line" dir="auto">${escapeHtml(song.title)}</div>
+          <div class="song-artist one-line" dir="auto">${escapeHtml(song.artist)}</div>
+          ${extra}
+        </div>
+        ${button}
+      </div>`;
+    const empty = text => `<div style="color:var(--muted);font-size:13px;">${escapeHtml(tr(text))}</div>`;
+    const button = (action, song, label, face, isDisabled) => `
+      <button class="glass-btn row-btn" data-${action}="${escapeHtml(song.id)}" ${isDisabled ? 'disabled' : ''}
+        aria-label="${escapeHtml(`${tr(label)}: ${song.title}`)}">${escapeHtml(face)}</button>`;
+
+    function renderResults() {
+      if (!results) { $('resultList').innerHTML = ''; return; }
+      const taken = new Set(queue.filter(song => song.isCurrent || song.addedBy).map(song => song.id));
+      $('resultList').innerHTML = results.length ? results.map(song => {
+        const isTaken = taken.has(song.id);
+        const label = isTaken ? 'Added' : 'Add to Queue';
+        return row(song, '', '', button('add', song, label, isTaken ? tr('Added') : '+', isTaken || pending.has(song.id)));
+      }).join('') : empty('No results');
+    }
+
+    function renderQueue() {
+      $('queueList').innerHTML = queue.length ? queue.map(song => {
+        // The name goes in last, so a guest called "%@" changes nothing.
+        const addedBy = song.addedBy
+          ? `<div class="added-by one-line" dir="auto">${escapeHtml(tr('Added by %@').replace('%@', () => song.addedBy))}</div>` : '';
+        const remove = song.isMine && !song.isCurrent ? button('remove', song, 'Remove', '✕', false) : '';
+        return row(song, song.isCurrent ? 'current' : '', addedBy, remove);
+      }).join('') : empty('Queue is empty');
+    }
+
+    $('resultList').onclick = e => {
+      const id = e.target.closest('[data-add]')?.dataset.add;
+      if (!id || !send({ action: 'party-add', id })) return;
+      pending.add(id);
+      renderResults();
+    };
+    $('queueList').onclick = e => {
+      const tapped = e.target.closest('[data-remove]');
+      if (!tapped || !send({ action: 'party-remove', id: tapped.dataset.remove })) return;
+      tapped.disabled = true;
+      say('');
+    };
+
+    function renderNow(song) {
+      $('nowTitle').textContent = song.title || tr('Not Playing');
+      $('nowArtist').textContent = song.artist || 'KresMusic';
+      $('nowArt').style.display = song.artworkURL ? 'block' : 'none';
+      if (song.artworkURL && $('nowArt').src !== song.artworkURL) {
+        $('nowArt').src = song.artworkURL;
+        $('backdrop').style.backgroundImage = `url("${song.artworkURL}")`;
+      }
+      position = song.position || 0;
+      highlightLyric(position);
+    }
+
+    // Start
+
+    (async () => {
+      if (key) {
+        const { state, name } = await membership();
+        if (state !== 'out') return enter(name);
+        localStorage.removeItem(keyName);
+        key = null;
+        if (!code) return finish('The party is over. Thanks for coming!');
+      }
+      // The host may scan their own code. They keep control unless they want to be a guest.
+      if (localStorage.getItem('kresmusic_token')) {
+        $('messageText').textContent = tr('This phone already controls KresMusic.');
+        $('asGuest').style.display = $('asRemote').style.display = 'inline-flex';
+        $('asGuest').onclick = askName;
+        return show('messageCard');
+      }
+      askName();
+    })();
   }
 
   $('playBtn').onclick = () => send({ action: 'playpause' });

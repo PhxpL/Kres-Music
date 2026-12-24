@@ -17,6 +17,10 @@ public struct RemotePairing: Sendable {
     public enum Access: Equatable, Sendable {
         case phone(UUID)
         case pin
+        /// Someone at a party. They never control the player.
+        case guest(UUID)
+        /// A browser on the Mac itself, which needs no key.
+        case thisMac
     }
 
     public static let codeLifetime: TimeInterval = 120
@@ -69,12 +73,12 @@ public struct RemotePairing: Sendable {
         ["iPhone", "iPad", "Android"].first(where: userAgent.contains) ?? "Browser"
     }
 
-    private static func hash(_ key: String) -> String {
+    static func hash(_ key: String) -> String {
         SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Random letters and digits that need no escaping in a link.
-    private static func randomText(bytes count: Int) -> String {
+    static func randomText(bytes count: Int) -> String {
         let bytes = SymmetricKey(size: .init(bitCount: count * 8)).withUnsafeBytes { Data($0) }
         return bytes.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")

@@ -11,7 +11,7 @@ protocol StreamResolving: Sendable {
 public actor StreamResolver: StreamResolving {
     public static let shared = StreamResolver()
 
-    private static let allClients: [PlayerClient] = [.ios, .visionOS, .tvHtml5, .androidVR]
+    private static let allClients: [PlayerClient] = [.ios, .visionOS, .tvHtml5]
     private static let maxCacheEntries = 64
     private static let cpnChars: [Character] = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 
@@ -33,7 +33,7 @@ public actor StreamResolver: StreamResolving {
         self.init(session: ProxiedSession(fixed: session))
     }
 
-    init(session: ProxiedSession, visitorData: @escaping VisitorData = { await InnerTubeClient.shared.visitorData(replacing: $0) }) {
+    init(session: ProxiedSession, visitorData: @escaping VisitorData = { await InnerTubeClient.shared.anonymousVisitorData(replacing: $0) }) {
         self.session = session
         self.visitorData = visitorData
     }
@@ -74,6 +74,15 @@ public actor StreamResolver: StreamResolving {
     }
 
     public func resolve(videoId: String, quality: AudioQuality = .high, preferProgressiveMP4: Bool = false) async throws -> StreamAsset {
+        if videoId.hasPrefix(LocalFiles.idPrefix) {
+            guard let file = LocalFiles.url(for: videoId) else {
+                throw InnerTubeError.unplayable(String(localized: "Couldn't play this song"))
+            }
+            return StreamAsset(
+                videoId: videoId, url: file, mimeType: "", bitrateKbps: 0, loudnessDb: nil,
+                clientName: "local", mediaHeaders: [:], expiresAt: .distantFuture, isHLS: false
+            )
+        }
         if let cached = cachedAsset(videoId: videoId, quality: quality, preferProgressiveMP4: preferProgressiveMP4) {
             return cached
         }

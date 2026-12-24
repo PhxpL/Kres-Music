@@ -5,7 +5,8 @@ import os
 public actor DiscordIPCClient {
     public static let shared = DiscordIPCClient()
 
-    public static let defaultApplicationId = "1411019391843172514"
+    /// Empty until KresMusic has its own Discord application. Nothing is sent without an ID.
+    public static let defaultApplicationId = ""
     private static let opHandshake: UInt32 = 0
     private static let opFrame: UInt32 = 1
 
@@ -85,6 +86,7 @@ public actor DiscordIPCClient {
                 return true
             }
             disconnectSync()
+            guard !applicationId.isEmpty else { return false }
 
             guard let handshakeData = try? JSONSerialization.data(withJSONObject: [
                 "v": 1,
@@ -247,26 +249,29 @@ public actor DiscordIPCClient {
 
         var assets: [String: Any] = [
             "large_image": track.highResArtworkURL?.absoluteString
-                ?? "https://raw.githubusercontent.com/kushagrasinghx/BitChord/main/app/src/main/ic_launcher-playstore.png"
+                ?? "https://raw.githubusercontent.com/PhxpL/KresMusic/main/Resources/AppIcon.png"
         ]
         if let albumName = track.album?.name, !albumName.isEmpty {
             assets["large_text"] = albumName
         }
 
-        return [
+        var activity: [String: Any] = [
             "type": 2, // Listening
             "status_display_type": 1,
             "details": track.title,
             "state": track.artistDisplay,
             "timestamps": timestamps,
-            "assets": assets,
-            "buttons": [
+            "assets": assets
+        ]
+        if !track.isLocalFile {
+            activity["buttons"] = [
                 [
                     "label": "Listen on YouTube Music",
                     "url": "https://music.youtube.com/watch?v=\(track.id)"
                 ]
             ]
-        ]
+        }
+        return activity
     }
 
     private nonisolated static func candidateSocketPaths() -> [String] {

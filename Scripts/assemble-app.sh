@@ -9,8 +9,8 @@ BIN_DIR="$1"
 CONFIGURATION="$2"
 APP_DIR="$3"
 
-VERSION="1.0.0"
-BUILD="7"
+VERSION="1.0.1"
+BUILD="8"
 BUNDLE_ID="${KRES_BUNDLE_ID:-com.kresmusic.player}"
 APP_NAME="${KRES_APP_NAME:-KresMusic}"
 
@@ -27,6 +27,7 @@ cp "$BIN_DIR/Rush" "$CONTENTS_DIR/MacOS/Rush"
 cp "$BIN_DIR/KresWidget" "$WIDGET_DIR/Contents/MacOS/KresWidget"
 cp -R "$ROOT_DIR/WebRemote" "$RESOURCES_DIR/WebRemote"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/"
 
 # Languages. The widget is a program of its own and needs them too.
 for catalog in "$ROOT_DIR"/Resources/*.xcstrings; do
@@ -115,7 +116,10 @@ plutil -lint -s "$CONTENTS_DIR/Info.plist" "$WIDGET_DIR/Contents/Info.plist"
 # which Xcode would write and `swift build` does not.
 describe_intents() {
     local module="$1" output="$2"
-    local objects="$BIN_DIR/../../Intermediates.noindex/Rush.build/$CONFIGURATION/$module-p.build/Objects-normal/arm64"
+    # Swift's build folder for a module ends in -p for a program and in -t for a library.
+    local builds="$BIN_DIR/../../Intermediates.noindex/Rush.build/$CONFIGURATION"
+    local objects="$builds/$module-p.build/Objects-normal/arm64"
+    [ -d "$objects" ] || objects="$builds/$module-t.build/Objects-normal/arm64"
     find "$ROOT_DIR/Sources/$module" -name '*.swift' > "$WORK_DIR/$module.sources"
     # A release build has one file for the whole module, a debug build one for each source file.
     if [ -e "$objects/$module-primary.swiftconstvalues" ]; then
@@ -137,7 +141,7 @@ describe_intents() {
         --force > "$WORK_DIR/$module.log" 2>&1 || { cat "$WORK_DIR/$module.log"; return 1; }
     [ -d "$output/Metadata.appintents" ] || { cat "$WORK_DIR/$module.log"; echo "No actions found in $module"; return 1; }
 }
-describe_intents Rush "$RESOURCES_DIR"
+describe_intents KresUI "$RESOURCES_DIR"
 describe_intents KresWidget "$WIDGET_RESOURCES_DIR"
 
 # From the inside out: signing the app with --deep would drop the widget's entitlements.

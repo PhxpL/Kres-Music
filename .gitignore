@@ -5,8 +5,6 @@ build/
 *.swp
 .swiftpm/
 .claude/
-BitChord-1.8/
-BitChord-1.11/
 Cider-main/
 Cider-main.zip
 trailerkit/
@@ -20,3 +18,8 @@ skills-lock.json
 
 # Launch drafts
 /launch/
+
+# Written by Scripts/build-ios.sh
+Apps/iOS/*.xcodeproj/
+Apps/iOS/App/Info.plist
+Apps/iOS/App/Assets.xcassets/*/AppIcon.png

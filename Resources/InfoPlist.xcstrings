@@ -142,6 +142,148 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحفظ KresMusic البطاقات التي تشاركها في صورك."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic ukládá sdílené karty do vašich fotek."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic sichert die Karten, die du teilst, in deinen Fotos."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic guarda en tus fotos las tarjetas que compartes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic enregistre dans vos photos les cartes que vous partagez."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic आपके साझा किए कार्ड आपकी फ़ोटो में सहेजता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic menyimpan kartu yang Anda bagikan ke foto Anda."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic salva nelle tue foto le schede che condividi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusicは共有するカードを写真に保存します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic은 공유하는 카드를 사진에 저장합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic menyimpan kad yang anda kongsi ke foto anda."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic bewaart de kaarten die je deelt in je foto’s."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic zapisuje udostępniane karty w Twoich zdjęciach."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O KresMusic salva nas suas fotos os cartões que você compartilha."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic сохраняет карточки, которыми вы делитесь, в ваши фото."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic sparar korten du delar bland dina bilder."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic จะบันทึกการ์ดที่คุณแชร์ลงในรูปภาพของคุณ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic paylaştığınız kartları fotoğraflarınıza kaydeder."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic зберігає картки, якими ви ділитеся, у ваші фото."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic lưu các thẻ bạn chia sẻ vào ảnh của bạn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic 会将你分享的卡片存储到照片中。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic 會將你分享的卡片儲存到照片中。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic saves the cards you share to your photos."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

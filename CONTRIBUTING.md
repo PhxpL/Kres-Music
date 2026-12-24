@@ -20,10 +20,12 @@ The first build creates the Rust framework that `swift build` and `swift test` l
    (cd rust && cargo test --workspace && cargo clippy --workspace)
    ./Scripts/bundle-app.sh
    ```
+   For the iPhone and iPad app, which needs `brew install xcodegen`, also run `./Scripts/build-ios.sh`.
+   `./Scripts/build-ios.sh simulator` builds one for the simulator, and `Apps/iOS/KresMusic.xcodeproj` opens in Xcode after that.
 4. Open a pull request saying what changed, why, and what you checked.
 
 ## Rules
 
 - Never commit cookies, API keys, tokens or personal credentials.
 - All network traffic in Swift goes through `AppNetwork`, so the user's proxy is never bypassed.
-- Surfaces are solid and dark; Liquid Glass is for the controls that float above them. See `Sources/Rush/UI/Theme/RushTheme.swift`.
+- Surfaces are solid and dark; Liquid Glass is for the controls that float above them. See `Sources/KresUI/Shared/Theme/RushTheme.swift`.

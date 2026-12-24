@@ -56,13 +56,15 @@ Lyrics light up word by word when a timed version exists, and line by line when 
 
 **Sound.** A 10-band equalizer, bass boost, spatial presets, and playback from 0.5× to 2×.
 
+**Party Mode.** Guests scan a code and add songs to your queue from their phones, taking turns. They can't skip, pause or change the volume. Start one from the Playback menu or the queue.
+
 **Around the system.** A mini player, menu bar controls, global shortcuts, Siri and Shortcuts actions, and a widget for the desktop.
 
 **Your library.** Home that keeps going as you scroll, playlists, liked music, multiple accounts and brand channels, and Replay, a picture of your listening you can share.
 
 **Look.** Liquid Glass controls, colours taken from the cover, and switches for less motion and less transparency.
 
-**Connections.** Discord, Last.fm and ListenBrainz, each off until you turn it on. HTTP and SOCKS5 proxies work for the whole app.
+**Connections.** Last.fm and ListenBrainz, each off until you turn it on. Discord also works, with your own Discord Application ID. HTTP and SOCKS5 proxies work for the whole app.
 
 **22 languages besides English.** Arabic, Chinese (Simplified and Traditional), Czech, Dutch, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Malay, Polish, Portuguese (Brazil), Russian, Spanish, Swedish, Thai, Turkish, Ukrainian and Vietnamese. Corrections from native speakers are very welcome.
 
@@ -116,18 +118,18 @@ KresMusic has no servers, no analytics and no ads.
 - **Listening history** for Replay stays on your Mac. You can clear it at any time.
 - **Lyrics sites** get the title, artist, album and length of a song, or its YouTube ID, to find its lyrics. To stop that, turn on both **Private Session** and **Strict Private Session** in **Settings › Privacy**.
 - **Translating lyrics** sends the text of the lyrics to Google Translate.
-- **Apple's iTunes search** gets the title and artist of a song when you open its audio details in the full-screen player.
 - **Importing a playlist** opens the link you paste on Apple's or Spotify's site.
+- **Apple** gets the title and artist of a song to find its moving cover, while the full-screen player is open. A switch in Settings turns that off.
+- **A volunteer-run list** of moving covers (`vivimusicanvas.mkmdevilmi.workers.dev`) is downloaded when Apple has none. No song is named to it, but its server sees your network address. The same switch turns it off.
 - **The phone remote** is off by default. When it is on, only phones you pair can connect.
+- **Party guests** can search and add songs only while a party is running. The app forgets them, and the code, when it ends.
 - **Update checks** ask GitHub once a day and send nothing about you. Nothing installs by itself.
 
 Found a security problem? Please follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
-## Not there yet
+## Known limitations
 
-- **Clear** in the queue can quit the app in 1.0.0. The fix is written and will be in the next version.
 - Songs can't be downloaded for offline listening.
-- Local Library lists the music files on your Mac, but doesn't play them.
 - Skip Silence is visible in Audio Labs but not finished.
 - Quieter Vocals turns down whatever sits in the middle of a mix. On some songs that is more than the voice.
 
@@ -144,10 +146,10 @@ open build/KresMusic.app
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the tests and send a change. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows how the Swift and Rust halves fit together.
 
-## Thanks
+## License and credits
 
-Built with inspiration and support from [BitChord](https://github.com/kushagrasinghx/BitChord), [Cider](https://github.com/ciderapp/Cider), [rust-glass](https://github.com/MasterKPG/rust-glass) and [liquid-glass](https://github.com/bilalgursen/liquid-glass). Lyrics come from [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [lrc.red](https://lrc.red), [SimpMusic](https://www.simpmusic.org) and [LRCLIB](https://lrclib.net).
+KresMusic is released under the [MIT License](LICENSE). Some interface code is adapted from other open-source projects; their licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-If KresMusic earns a place in your Dock, a star helps other people find it, and a [bug report](https://github.com/PhxpL/KresMusic/issues/new/choose) helps even more.
+Lyrics are provided by [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [lrc.red](https://lrc.red), [SimpMusic](https://www.simpmusic.org) and [LRCLIB](https://lrclib.net).
 
-KresMusic is released under the [MIT License](LICENSE). YouTube and YouTube Music are trademarks of Google LLC; Apple Music is a trademark of Apple Inc.; Spotify is a trademark of Spotify AB. The songs, covers and lyrics in these pictures were made up for this page.
+YouTube and YouTube Music are trademarks of Google LLC. Apple Music is a trademark of Apple Inc. Spotify is a trademark of Spotify AB. The songs, covers and lyrics in the pictures on this page were made up.

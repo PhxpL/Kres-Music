@@ -25,3 +25,24 @@ jobs:
         run: swift test
       - name: Build Release
         run: swift build -c release --arch arm64
+      - name: Assemble the App
+        run: ./Scripts/assemble-app.sh "$(swift build -c release --arch arm64 --show-bin-path)" Release build/KresMusic.app
+      - name: Check the Siri Actions
+        run: ./Scripts/check-intents.sh build/KresMusic.app
+
+  ios:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, aarch64-apple-ios, aarch64-apple-ios-sim
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build the iPhone and iPad App
+        run: ./Scripts/build-ios.sh

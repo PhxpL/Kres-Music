@@ -93,6 +93,30 @@ struct ParsingRegressionTests {
         #expect(detail.tracks.first?.album == AlbumRef(id: "MPREb_abc", name: "In Rainbows"))
     }
 
+    @Test("An artist page takes its name, picture and about text from its own header",
+          arguments: ["musicImmersiveHeaderRenderer", "musicVisualHeaderRenderer"])
+    func testArtistHeader(renderer: String) {
+        var json = playlistPage(entries: [row(id: "v1", columns: [["A"], ["B"]])])
+        json["header"] = [renderer: [
+            "title": ["runs": [["text": "Radiohead"]]],
+            "description": ["runs": [["text": "A band."]]],
+            "thumbnail": ["musicThumbnailRenderer": ["thumbnail": ["thumbnails": [
+                ["url": "https://lh3.googleusercontent.com/band=w540-h225", "width": 540]
+            ]]]]
+        ]]
+        let detail = InnerTubeParser.parsePlaylistDetail(id: "UCradiohead", json: json)
+        #expect(detail.title == "Radiohead")
+        #expect(detail.descriptionText == "A band.")
+        #expect(detail.artworkURL?.absoluteString == "https://lh3.googleusercontent.com/band=w540-h225")
+        #expect(detail.tracks.count == 1)
+    }
+
+    @Test("An artist page without a header is not called Playlist")
+    func testArtistWithoutHeader() {
+        let detail = InnerTubeParser.parsePlaylistDetail(id: "UCradiohead", json: playlistPage(entries: []))
+        #expect(detail.title.isEmpty)
+    }
+
     @Test("A long playlist reports the token for its next page")
     func testPlaylistContinuationToken() {
         let detail = InnerTubeParser.parsePlaylistDetail(id: "VLx", json: playlistPage(entries: [

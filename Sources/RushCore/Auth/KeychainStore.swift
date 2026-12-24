@@ -6,16 +6,7 @@ import Foundation
 /// triggers the "wants to use your confidential information in your keychain"
 /// password prompt on first launch after installing a new DMG.
 public enum KeychainStore {
-    private static let directoryURL: URL = {
-        let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-            .appendingPathComponent("Library/Application Support", isDirectory: true)
-        return appSupport
-            .appendingPathComponent("KresMusic", isDirectory: true)
-            .appendingPathComponent("credentials", isDirectory: true)
-    }()
+    static let directoryURL = AppFolder.url.appendingPathComponent("credentials", isDirectory: true)
 
     private static func fileURL(forAccount account: String) -> URL {
         let safeName = account.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? account
