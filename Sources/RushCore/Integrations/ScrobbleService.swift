@@ -19,7 +19,9 @@ public actor ScrobbleService {
         self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
     }
 
-    // MARK: - Threshold Calculation (BitChord Parity)
+    // MARK: - Threshold Calculation
+
+    // Last.fm's rule: longer than 30 seconds, and heard for half of it or for 4 minutes.
 
     public static func scrobbleThresholdSeconds(forDuration duration: TimeInterval) -> TimeInterval? {
         guard duration >= 30.0 else { return nil }

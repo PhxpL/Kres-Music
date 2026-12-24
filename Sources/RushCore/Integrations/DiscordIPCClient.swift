@@ -5,7 +5,8 @@ import os
 public actor DiscordIPCClient {
     public static let shared = DiscordIPCClient()
 
-    public static let defaultApplicationId = "1411019391843172514"
+    /// Empty until KresMusic has its own Discord application. Nothing is sent without an ID.
+    public static let defaultApplicationId = ""
     private static let opHandshake: UInt32 = 0
     private static let opFrame: UInt32 = 1
 
@@ -85,6 +86,7 @@ public actor DiscordIPCClient {
                 return true
             }
             disconnectSync()
+            guard !applicationId.isEmpty else { return false }
 
             guard let handshakeData = try? JSONSerialization.data(withJSONObject: [
                 "v": 1,

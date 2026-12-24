@@ -453,22 +453,16 @@ public actor YouTubeAuthManager {
         }
 
         let previousChannel = currentAccount.activeChannel
-        let isBrandSelection = previousChannel?.isBrandAccount == true && previousChannel?.pageId != nil
-
-        // BitChord healedIdentity rule:
-        // - Personal channel: adopt live shell's fresh dataSyncId & authUser so rotated tokens never 400.
-        // - Brand channel: retain user's selected pageId & brand dataSyncId override.
-        let effectiveAuthUser = isBrandSelection ? (previousChannel?.authUser ?? scope.authUser) : scope.authUser
-        let effectivePageId = isBrandSelection ? previousChannel?.pageId : nil
-        let effectiveDataSyncId = isBrandSelection
-            ? (previousChannel?.dataSyncId ?? previousChannel?.pageId)
-            : (scope.dataSyncId ?? previousChannel?.dataSyncId)
-
+        // A brand channel is one the person picked, so it stays picked. The personal channel takes
+        // whatever the web page reports now, because YouTube changes its ids and refuses old ones.
+        let pickedBrand = previousChannel.flatMap { $0.isBrandAccount && $0.pageId != nil ? $0 : nil }
         let candidateSession = YouTubeSession(
             cookie: cookie,
-            authUser: effectiveAuthUser,
-            pageId: effectivePageId,
-            dataSyncId: effectiveDataSyncId
+            authUser: pickedBrand?.authUser ?? scope.authUser,
+            pageId: pickedBrand?.pageId,
+            dataSyncId: pickedBrand.flatMap { $0.dataSyncId ?? $0.pageId }
+                ?? scope.dataSyncId
+                ?? previousChannel?.dataSyncId
         )
 
         let menu = try await fetchAccountMenuCheckingAuth(session: candidateSession)
@@ -500,25 +494,25 @@ public actor YouTubeAuthManager {
                 channels = Self.finalizeChannels(
                     [],
                     header: menu.account,
-                    authUser: effectiveAuthUser,
-                    fallbackPageId: effectivePageId,
-                    fallbackDataSyncId: effectiveDataSyncId
+                    authUser: candidateSession.authUser,
+                    fallbackPageId: candidateSession.pageId,
+                    fallbackDataSyncId: candidateSession.dataSyncId
                 )
             }
         } else {
             channels = Self.finalizeChannels(
                 discoveredChannels,
                 header: menu.account,
-                authUser: effectiveAuthUser,
-                fallbackPageId: effectivePageId,
-                fallbackDataSyncId: effectiveDataSyncId
+                authUser: candidateSession.authUser,
+                fallbackPageId: candidateSession.pageId,
+                fallbackDataSyncId: candidateSession.dataSyncId
             )
         }
 
         let selectedChannel = Self.pickActiveChannel(
             from: channels,
-            preferredPageId: isBrandSelection ? previousChannel?.pageId : nil,
-            preferredDataSyncId: effectiveDataSyncId,
+            preferredPageId: candidateSession.pageId,
+            preferredDataSyncId: candidateSession.dataSyncId,
             preferredChannelId: previousChannel?.id
         )
 
@@ -528,7 +522,7 @@ public actor YouTubeAuthManager {
             handle: Self.nonBlank(menu.account?.handle) ?? currentAccount.handle,
             email: Self.nonBlank(menu.account?.email) ?? currentAccount.email,
             avatarURL: menu.account?.avatarURL ?? currentAccount.avatarURL,
-            authUser: selectedChannel?.authUser ?? effectiveAuthUser,
+            authUser: selectedChannel?.authUser ?? candidateSession.authUser,
             channels: channels,
             activeChannelId: selectedChannel?.id ?? currentAccount.activeChannelId,
             lastValidatedAt: Date()
@@ -815,22 +809,13 @@ public actor YouTubeAuthManager {
         return "SAPISIDHASH \(timestamp)_\(digest)"
     }
 
-    /// Normalizes YouTube's `DATASYNC_ID` / `datasyncIdToken` (`account||delegated`) for
-    /// `context.user.onBehalfOfUser`, matching BitChord's `DataSyncId.kt`:
-    /// uses the delegated/session half after `||` when non-blank, falling back to the account half.
+    /// YouTube can give its data sync id as `first||second`. Requests act for the second part,
+    /// or for the first when the second is empty.
     public nonisolated static func normalizeDataSyncId(_ raw: String?) -> String? {
-        guard let trimmed = nonBlank(raw) else {
-            return nil
-        }
-        guard let separatorRange = trimmed.range(of: "||") else {
-            return trimmed
-        }
-        let delegated = trimmed[separatorRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-        if !delegated.isEmpty {
-            return delegated
-        }
-        let accountPart = trimmed[..<separatorRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-        return accountPart.isEmpty ? nil : accountPart
+        raw?.components(separatedBy: "||")
+            .prefix(2)
+            .compactMap { nonBlank($0) }
+            .last
     }
 
     // MARK: - Account Menu & Channel Parsing
@@ -856,51 +841,35 @@ public actor YouTubeAuthManager {
         return YouTubeAccountMenu(account: header, channels: channels)
     }
 
+    /// The channels listed in an account menu, each once. An entry that carries no id cannot be
+    /// switched to, so it is left out.
     public nonisolated static func parseAccountChannels(
         _ json: [String: Any],
         defaultAuthUser: String = "0"
     ) -> [YouTubeChannel] {
-        let items = findAllDictionaries(forKey: "accountItem", in: json)
-        var channels: [YouTubeChannel] = []
-        var seenIds = Set<String>()
-
-        for item in items {
-            guard let name = nonBlank(extractText(item["accountName"])) else {
-                continue
+        var listed = Set<[String]>()
+        return findAllDictionaries(forKey: "accountItem", in: json).compactMap { entry -> YouTubeChannel? in
+            let pageId = findFirstString(forKey: "pageId", in: entry)
+            let dataSyncId = normalizeDataSyncId(findFirstString(forKey: "datasyncIdToken", in: entry))
+            guard let name = nonBlank(extractText(entry["accountName"])),
+                  pageId != nil || dataSyncId != nil,
+                  listed.insert([pageId ?? "", dataSyncId ?? "", name]).inserted else {
+                return nil
             }
-            let pageId = findFirstString(forKey: "pageId", in: item)
-            let rawDataSyncId = findFirstString(forKey: "datasyncIdToken", in: item)
-            let dataSyncId = normalizeDataSyncId(rawDataSyncId)
-
-            // Drop entries with neither token (matches BitChord AccountChannelTest contract).
-            guard pageId != nil || dataSyncId != nil else {
-                continue
-            }
-
-            let handle = nonBlank(extractText(item["channelHandle"]))
-                ?? nonBlank(extractText(item["accountByline"]))
-            let avatarURL = extractLargestThumbnailURL(from: item["accountPhoto"])
-            let isSelected = (item["isSelected"] as? Bool)
-                ?? ((item["isSelected"] as? String)?.lowercased() == "true")
-
-            let channel = YouTubeChannel(
+            // The flag arrives as a boolean or as the word "true".
+            let selected = entry["isSelected"] as? Bool
+                ?? ((entry["isSelected"] as? String)?.lowercased() == "true")
+            return YouTubeChannel(
                 name: name,
-                handle: handle,
-                avatarURL: avatarURL,
+                handle: nonBlank(extractText(entry["channelHandle"])) ?? nonBlank(extractText(entry["accountByline"])),
+                avatarURL: extractLargestThumbnailURL(from: entry["accountPhoto"]),
                 pageId: pageId,
                 dataSyncId: dataSyncId,
                 authUser: defaultAuthUser,
                 isBrandAccount: pageId != nil,
-                isSelected: isSelected
+                isSelected: selected
             )
-
-            let dedupeKey = "\(channel.pageId ?? "")|\(channel.dataSyncId ?? "")|\(channel.name)"
-            if seenIds.insert(dedupeKey).inserted {
-                channels.append(channel)
-            }
         }
-
-        return channels
     }
 
     // MARK: - Private Helpers
