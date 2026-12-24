@@ -27,6 +27,7 @@ cp "$BIN_DIR/Rush" "$CONTENTS_DIR/MacOS/Rush"
 cp "$BIN_DIR/KresWidget" "$WIDGET_DIR/Contents/MacOS/KresWidget"
 cp -R "$ROOT_DIR/WebRemote" "$RESOURCES_DIR/WebRemote"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/"
 
 # Languages. The widget is a program of its own and needs them too.
 for catalog in "$ROOT_DIR"/Resources/*.xcstrings; do
