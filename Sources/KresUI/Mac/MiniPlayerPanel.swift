@@ -107,7 +107,7 @@ private struct MiniPlayerContentView: View {
     var body: some View {
         let engine = appState.engine
         let hasTrack = engine.currentTrack != nil
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
         VStack(spacing: 10) {
             HStack(spacing: 12) {

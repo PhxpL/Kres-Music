@@ -6,6 +6,7 @@ import SwiftUI
 
 struct AccountSettings: View {
     @Environment(AppState.self) private var appState
+    let onImport: () -> Void
 
     var body: some View {
         SettingsGroup {
@@ -22,10 +23,7 @@ struct AccountSettings: View {
 
         SettingsGroup("Playlists") {
             SettingsRow("Import from Apple Music or Spotify", subtitle: "Paste a link and get the same songs as a YouTube Music playlist") {
-                Button("Import…") {
-                    appState.showImportSheet = true
-                    AppWindow.show()
-                }
+                Button("Import…", action: onImport)
             }
         }
 
@@ -229,7 +227,11 @@ struct GeneralSettings: View {
         SettingsGroup {
             SettingsRow(
                 "Language",
-                subtitle: language == Self.languageAtLaunch ? nil : "Quit and reopen KresMusic to use the new language."
+                subtitle: language == Self.languageAtLaunch
+                    ? nil
+                    : (SystemDevice.isTouch
+                        ? "The new language takes effect the next time KresMusic opens."
+                        : "Quit and reopen KresMusic to use the new language.")
             ) {
                 Picker("Language", selection: $language) {
                     Text(SystemDevice.isTouch ? "Same as This Device" : "Same as This Mac").tag(String?.none)
@@ -354,7 +356,7 @@ struct AppearanceSettings: View {
             )
             SettingsToggle(
                 "Moving Covers",
-                subtitle: "Play the album's animated cover in the full-screen player. Apple gets the title and artist to find it.",
+                subtitle: "Play the album's animated cover in the full-screen player. Apple gets the title and artist to find it; a volunteer list fills the gaps.",
                 isOn: $state.movingCoversEnabled
             )
         }
@@ -375,7 +377,7 @@ struct AppearanceSettings: View {
 struct PlaybackSettings: View {
     @Environment(AppState.self) private var appState
     /// Shown from Settings itself, so Done comes back here.
-    @State private var isAudioLabsShown = false
+    let onOpenAudioLabs: () -> Void
 
     var body: some View {
         @Bindable var engine = appState.engine
@@ -402,14 +404,8 @@ struct PlaybackSettings: View {
 
         SettingsGroup {
             SettingsRow("Audio Labs", subtitle: "Equalizer, bass, spatial sound, speed and sleep timer") {
-                Button("Open…") { isAudioLabsShown = true }
+                Button("Open…", action: onOpenAudioLabs)
             }
-        }
-        .sheet(isPresented: $isAudioLabsShown) {
-            AudioLabsSheet()
-                .environment(appState)
-                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
-                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
         }
     }
 }
@@ -465,8 +461,8 @@ struct LyricsSettings: View {
 
 struct PrivacySettings: View {
     @Environment(AppState.self) private var appState
-    @State private var isConfirming = false
-    @State private var historyMessage: LocalizedStringKey?
+    let historyMessage: LocalizedStringKey?
+    let onClearHistory: () -> Void
 
     private var keptHere: LocalizedStringKey {
         SystemDevice.isTouch ? "Kept only on this device, for Replay" : "Kept only on this Mac, for Replay"
@@ -490,18 +486,8 @@ struct PrivacySettings: View {
 
         SettingsGroup {
             SettingsRow("Listening History", subtitle: historyMessage ?? keptHere) {
-                Button("Clear…", role: .destructive) { isConfirming = true }
+                Button("Clear…", role: .destructive, action: onClearHistory)
             }
-        }
-        // On the group, not on a row, which the group builds again from its parts.
-        .alert("Clear your listening history?", isPresented: $isConfirming) {
-                Button("Clear History", role: .destructive) {
-                    Task {
-                        historyMessage = await appState.clearListeningHistory() ? "History cleared" : "The history could not be cleared"
-                    }
-                }
-        } message: {
-            Text("Replay starts again from zero. This cannot be undone.")
         }
     }
 }
@@ -764,10 +750,12 @@ struct NetworkSettings: View {
         // A test of the old choice says nothing about the new one.
         .onChange(of: core.proxyProtocol) { core.proxyTestStatus = "" }
 
-        Text(verbatim: core.coreStatus)
-            .font(.kres(11))
-            .foregroundStyle(.white.opacity(0.5))
-            .textSelection(.enabled)
-            .padding(.horizontal, 14)
+        if core.coreStatus.hasPrefix("Rust core init failed") {
+            Text(verbatim: core.coreStatus)
+                .font(.kres(11))
+                .foregroundStyle(.white.opacity(0.5))
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+        }
     }
 }

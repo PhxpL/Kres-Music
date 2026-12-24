@@ -108,6 +108,7 @@ KresMusic has no servers, no analytics and no ads.
 - **Listening history** for Replay stays on your Mac. You can clear it at any time.
 - **Lyrics sites** get the title, artist, album and length of a song to find its lyrics. A switch in Settings turns that off.
 - **Apple** gets the title and artist of a song to find its moving cover, while the full-screen player is open. A switch in Settings turns that off.
+- **A volunteer-run list** of moving covers (`vivimusicanvas.mkmdevilmi.workers.dev`) is downloaded when Apple has none. No song is named to it, but its server sees your network address. The same switch turns it off.
 - **The phone remote** is off by default. When it is on, only phones you pair can connect.
 - **Party guests** can search and add songs only while a party is running. The app forgets them, and the code, when it ends.
 - **Update checks** ask GitHub once a day and send nothing about you. Nothing installs by itself.

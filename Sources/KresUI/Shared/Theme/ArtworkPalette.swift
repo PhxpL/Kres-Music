@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import SwiftUI
 
@@ -64,6 +65,27 @@ public actor ArtworkColorExtractor {
         }
         cache[url] = extracted
         return extracted
+    }
+
+    /// Background colors for moments spread evenly over a moving cover. They are found once, from
+    /// small frames, so that nothing has to read the video again while it plays.
+    public func meshColors(ofLoop file: URL, perSecond: Double = 4) async -> [[Color]] {
+        let asset = AVURLAsset(url: file)
+        guard let length = try? await asset.load(.duration).seconds, length > 0 else { return [] }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.maximumSize = CGSize(width: 64, height: 64)
+        // Left loose, the generator hands back the nearest key frame, which can be seconds away.
+        let slack = CMTime(seconds: 0.5 / perSecond, preferredTimescale: 600)
+        generator.requestedTimeToleranceBefore = slack
+        generator.requestedTimeToleranceAfter = slack
+        let moments = max(1, min(160, Int((length * perSecond).rounded())))
+        let times = (0..<moments).map { CMTime(seconds: length * Double($0) / Double(moments), preferredTimescale: 600) }
+        var found: [[Color]] = []
+        for await result in generator.images(for: times) {
+            guard let frame = try? result.image else { return [] }
+            found.append(Self.extractPalette(from: frame).meshColors)
+        }
+        return found
     }
 
     private static func extractPalette(from cgImage: CGImage) -> ArtworkPalette {

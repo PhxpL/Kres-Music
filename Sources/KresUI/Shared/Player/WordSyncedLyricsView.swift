@@ -493,6 +493,8 @@ private struct LyricLineRow: View {
     private var fontSize: CGFloat { ((compact ? 21 : 30) * textScale).rounded() }
     private var backingFontSize: CGFloat { ((compact ? 14 : 18) * textScale).rounded() }
 
+    @Environment(\.colorSchemeContrast) private var contrast
+
     private var focusOpacity: Double {
         guard isSynced else { return 0.90 }
         if isActive { return 1.0 }
@@ -502,7 +504,9 @@ private struct LyricLineRow: View {
         case 2: base = isPast ? 0.28 : 0.46
         default: base = isPast ? 0.22 : 0.34
         }
-        return isHovered ? min(0.92, base + 0.24) : base
+        // Bold large text needs 3:1 against the cover colors, and more with Increase Contrast.
+        let floor = contrast == .increased ? 0.7 : 0.45
+        return isHovered ? min(0.92, max(floor, base) + 0.24) : max(floor, base)
     }
 
     var body: some View {

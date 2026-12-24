@@ -141,10 +141,9 @@ struct FloatingGlassPlayerBar: View {
                 .environment(\.layoutDirection, .leftToRight)
                 .modifier(PlayerBarPosition(
                     place: place,
-                    trailing: isSmall
+                    trailing: isSmall && place == .top
                         ? Self.pillTrailing(pageWidth: area.size.width, margin: sideMargin, panelWidth: panelWidth)
                         : sideMargin,
-                    leading: sideMargin,
                     bottom: Self.bottomGap(safeAreaBottom: area.safeAreaInsets.bottom)
                 ))
                 .animation(Self.shapeChange(reduceMotion: reduceMotion), value: isSmall)
@@ -171,7 +170,7 @@ struct FloatingGlassPlayerBar: View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         let pill = PlayerPill.metrics(place)
         // The corner that stays put, or nearly so.
-        let corner: Alignment = place == .top ? .topTrailing : .bottomLeading
+        let corner: Alignment = place == .top ? .topTrailing : .bottomTrailing
 
         return GlassEffectContainer(spacing: isCompact ? 10 : 14) {
             Color.black.opacity(0.001)
@@ -198,7 +197,7 @@ struct FloatingGlassPlayerBar: View {
                 }
                 .clipShape(shape)
                 .rustGlassMaterial(
-                    hasTrack ? .regular : .clear,
+                    .regular,
                     in: shape,
                     tint: hasTrack ? appState.palette.subtleGlassTint : nil,
                     interactive: false,
@@ -252,7 +251,8 @@ struct FloatingGlassPlayerBar: View {
                         transportCluster(engine: engine, hasTrack: hasTrack, showSecondary: false)
                         compactUtilityCluster(track: engine.currentTrack, showSidePanelButtons: !isUltraCompact)
                     }
-                    scrubber(engine: engine, hasTrack: hasTrack)
+                    // With no song there is nothing to seek, and the page gets the room.
+                    if hasTrack { scrubber(engine: engine, hasTrack: hasTrack) }
                 }
             } else {
                 HStack(spacing: isMedium ? 12 : 18) {
@@ -418,6 +418,7 @@ struct FloatingGlassPlayerBar: View {
                 .frame(width: 40, height: 36)
                 .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            .disabled(!hasTrack)
 
             RushHoldSeekButton(
                 helpText: "Next (Hold to Fast-Forward)",
@@ -645,6 +646,7 @@ private struct PlayerBarScrubberCluster: View {
                 valueText: { formatTimeDuration($0) }
             )
             .accessibilityLabel("Playback Position")
+            .disabled(!hasTrack)
 
             HStack {
                 Text(formatTimeDuration(displayedPos))
@@ -770,7 +772,7 @@ struct AudioQuickControlsPopover: View {
         .frame(width: 296)
         .rustGlassMaterial(
             .thick,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous),
             tint: appState.palette.subtleGlassTint,
             reduceTransparency: reduceTransparency,
             castsShadow: false
@@ -958,7 +960,7 @@ struct QueuePanelView: View {
                                     ) {
                                         engine.playQueueItem(at: idx)
                                     }
-                                    .opacity(0.68)
+                                    .opacity(0.85)
                                 }
                             }
                         }
@@ -1111,6 +1113,8 @@ private struct QueueTrackRow: View {
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
         let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
@@ -1124,7 +1128,7 @@ private struct QueueTrackRow: View {
                     Text(track.title)
                         .font(.kres(13, weight: isCurrent ? .bold : .medium))
                         .foregroundStyle(isCurrent ? .white : .white.opacity(0.92))
-                        .lineLimit(1)
+                        .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                     HStack(spacing: 5) {
                         Text(track.artistDisplay)
                             .foregroundStyle(.white.opacity(0.64))
@@ -1260,7 +1264,6 @@ struct FadesUnderPlayerBar: ViewModifier {
 private struct PlayerBarPosition: ViewModifier {
     let place: PlayerBarPlace
     let trailing: CGFloat
-    let leading: CGFloat
     let bottom: CGFloat
 
     func body(content: Content) -> some View {
@@ -1272,9 +1275,9 @@ private struct PlayerBarPosition: ViewModifier {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         case .bottom:
             content
-                .padding(.leading, leading)
+                .padding(.trailing, trailing)
                 .padding(.bottom, bottom)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
     }
 }

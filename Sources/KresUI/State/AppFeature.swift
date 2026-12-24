@@ -57,7 +57,7 @@ extension SidebarDestination {
 enum PlayerBarPlace {
     /// Above the page. While the page scrolls it becomes a pill in the top corner.
     case top
-    /// Below the page, within reach of a thumb. The pill stays in the bottom left corner.
+    /// Below the page, within reach of a thumb. The pill stays in the bottom right corner.
     case bottom
 }
 
@@ -67,7 +67,7 @@ extension SpatialPreset {
     }
 }
 
-/// Lyrics or the queue on a touch screen: a small box at the bottom right, above the player.
+/// Lyrics or the queue on a touch screen: a small box at the bottom left, above the player bar.
 enum PanelBox {
     static let margin: CGFloat = 16
 
@@ -84,29 +84,41 @@ enum PanelBox {
             height: max(0, min(limit.height, page.height - margin * 2))
         )
         return CGRect(
-            origin: CGPoint(x: page.maxX - margin - size.width, y: page.maxY - margin - size.height), size: size
+            origin: CGPoint(x: page.minX + margin, y: page.maxY - margin - size.height), size: size
         )
     }
 
     /// The point the box grows out of, which may be outside of it.
     static func anchor(from button: CGPoint?, in box: CGRect) -> UnitPoint {
-        guard let button, box.width > 0, box.height > 0 else { return .bottomTrailing }
+        guard let button, box.width > 0, box.height > 0 else { return .bottomLeading }
         return UnitPoint(x: (button.x - box.minX) / box.width, y: (button.y - box.minY) / box.height)
     }
 }
 
-/// What a finger moving sideways from the left edge of a touch screen does.
+/// What a finger moving sideways from the edge of a touch screen does. Back is on the left, the menu on the right.
 enum EdgeSwipe: Equatable {
     case back, openMenu, closeMenu
 
     static func action(
-        startX: CGFloat, translation: CGSize, isMenuOpen: Bool, isInnerPage: Bool, canGoBack: Bool
+        startX: CGFloat,
+        startY: CGFloat = 0,
+        containerHeight: CGFloat = .infinity,
+        containerWidth: CGFloat,
+        bottomExclusion: CGFloat = 0,
+        translation: CGSize,
+        isMenuOpen: Bool,
+        isInnerPage: Bool,
+        canGoBack: Bool
     ) -> EdgeSwipe? {
         guard abs(translation.width) > 50, abs(translation.width) > abs(translation.height) * 2 else { return nil }
-        if isMenuOpen { return translation.width < 0 ? .closeMenu : nil }
-        // From the sidebar only. Further in, rows of covers move sideways.
-        guard translation.width > 0, startX < RushTheme.collapsedSidebarWidth else { return nil }
-        return isInnerPage && canGoBack ? .back : .openMenu
+        if isMenuOpen { return translation.width > 0 ? .closeMenu : nil }
+        // Ignore drags that begin over the bottom player bar (e.g. scrubbing from the left edge).
+        if bottomExclusion > 0, containerHeight.isFinite, startY >= containerHeight - bottomExclusion { return nil }
+        // From the edges only. Further in, rows of covers move sideways.
+        if translation.width < 0 {
+            return startX > containerWidth - RushTheme.collapsedSidebarWidth ? .openMenu : nil
+        }
+        return startX < RushTheme.collapsedSidebarWidth && isInnerPage && canGoBack ? .back : nil
     }
 }
 

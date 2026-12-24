@@ -84,6 +84,7 @@ struct LibraryView: View {
                         Text("Sign in to sync your library and brand channels.")
                             .font(.kres(13))
                             .foregroundStyle(RushTheme.secondaryText)
+                            .multilineTextAlignment(.center)
                         Button("Sign In with Google") {
                             appState.showLoginSheet = true
                         }
@@ -92,7 +93,7 @@ struct LibraryView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(32)
-                    .rushElevatedCard(cornerRadius: 16)
+                    .rushElevatedCard(cornerRadius: 20)
                     .padding(.horizontal, RushTheme.pageGutter)
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
@@ -202,9 +203,6 @@ struct LibraryView: View {
         tint: Color,
         action: @escaping () -> Void
     ) -> some View {
-        let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let hasSongColor = appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
-
         return Button(action: action) {
             HStack(spacing: 12) {
                 ZStack {
@@ -237,20 +235,14 @@ struct LibraryView: View {
                     .foregroundStyle(.white.opacity(0.55))
             }
             .padding(12)
-            .rustGlassMaterial(
-                .regular,
-                in: cardShape,
-                tint: hasSongColor ? appState.palette.subtleGlassTint : nil,
-                interactive: true,
-                reduceTransparency: reduceTransparency,
-                castsShadow: false
-            )
+            .rushElevatedCard(cornerRadius: 20)
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))
     }
 }
 
 struct PlaylistDetailView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let detail: PlaylistDetail?
     let isLoading: Bool
     var isAlbum: Bool = false
@@ -338,13 +330,18 @@ struct PlaylistDetailView: View {
                                 .textFieldStyle(.plain)
                                 .font(.kres(13))
                                 .focused($filterFocused)
-                                .onAppear { filterFocused = true }
+                                .task {
+                                    // Defer until the newly inserted field is installed so focus sticks on macOS.
+                                    await Task.yield()
+                                    filterFocused = true
+                                }
                             if !filterText.isEmpty {
                                 Button {
                                     filterText = ""
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .foregroundStyle(RushTheme.secondaryText)
+                                        .frame(minWidth: 24, minHeight: 24)
                                         .contentShape(Rectangle())
                                         .fingerSized()
                                 }
@@ -366,11 +363,16 @@ struct PlaylistDetailView: View {
                     }
 
                     LazyVStack(spacing: 0) {
+                        let originalNumbers = Dictionary(
+                            detail.tracks.enumerated().map { ($0.element.id, $0.offset + 1) },
+                            uniquingKeysWith: { first, _ in first }
+                        )
                         ForEach(Array(filteredTracks.enumerated()), id: \.offset) { idx, track in
                             TrackRowView(
                                 track: track,
                                 queue: filteredTracks,
                                 index: idx,
+                                displayNumber: originalNumbers[track.id],
                                 showArtwork: !isAlbum,
                                 showAlbum: !isAlbum,
                                 showZebra: true,
@@ -481,7 +483,7 @@ struct PlaylistDetailView: View {
                 Text(sub)
                     .font(.kres(compact ? 13 : 14, weight: .medium))
                     .foregroundStyle(RushTheme.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
             }
 
             HStack(spacing: 6) {
@@ -507,19 +509,21 @@ struct PlaylistDetailView: View {
 
     @ViewBuilder
     private func collectionActionBar(detail: PlaylistDetail, filteredTracks: [Track]) -> some View {
-        let activeTracks = filteredTracks.isEmpty ? detail.tracks : filteredTracks
+        let isFilterActive = isFiltering && !filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let activeTracks = isFilterActive ? filteredTracks : detail.tracks
         if SystemDevice.isTouch {
             // A name cut to one letter says less than its icon.
             ViewThatFits(in: .horizontal) {
                 actionButtons(detail: detail, activeTracks: activeTracks, showsShuffleName: true)
                 actionButtons(detail: detail, activeTracks: activeTracks, showsShuffleName: false)
+                actionButtons(detail: detail, activeTracks: activeTracks, showsShuffleName: false, showsPlayName: false)
             }
         } else {
             actionButtons(detail: detail, activeTracks: activeTracks, showsShuffleName: true)
         }
     }
 
-    private func actionButtons(detail: PlaylistDetail, activeTracks: [Track], showsShuffleName: Bool) -> some View {
+    private func actionButtons(detail: PlaylistDetail, activeTracks: [Track], showsShuffleName: Bool, showsPlayName: Bool = true) -> some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
                 Button {
@@ -528,9 +532,14 @@ struct PlaylistDetailView: View {
                         appState.engine.play(track: first, inQueue: activeTracks)
                     }
                 } label: {
-                    Label("Play", systemImage: "play.fill")
+                    if showsPlayName {
+                        Label("Play", systemImage: "play.fill")
+                    } else {
+                        Image(systemName: "play.fill")
+                    }
                 }
                 .buttonStyle(.rushProminent)
+                .accessibilityLabel("Play")
                 .disabled(activeTracks.isEmpty)
 
                 Button {
@@ -578,18 +587,20 @@ struct PlaylistDetailView: View {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(sortMode == .defaultOrder ? .white : appState.accent)
-                        .frame(width: 32, height: 32)
+                        .frame(width: SystemDevice.isTouch ? TouchDesign.fingerSize : 32, height: SystemDevice.isTouch ? TouchDesign.fingerSize : 32)
                         .contentShape(Circle())
-                        .fingerSized()
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .frame(width: 32, height: 32)
-                .background { RustGlassInnerSurface(kind: .filled, shapeStyle: .circle, isHovered: false, isPressed: false) }
+                .frame(width: SystemDevice.isTouch ? TouchDesign.fingerSize : 32, height: SystemDevice.isTouch ? TouchDesign.fingerSize : 32)
+                .background {
+                    RustGlassInnerSurface(kind: .filled, shapeStyle: .circle, isHovered: false, isPressed: false)
+                        .padding(SystemDevice.isTouch ? 4 : 0)
+                }
                 .iconHelp("Sort Tracks")
 
                 Button {
-                    for track in detail.tracks {
+                    for track in activeTracks {
                         appState.engine.addToQueue(track)
                     }
                     didAddToQueue = true
@@ -601,7 +612,7 @@ struct PlaylistDetailView: View {
                     Image(systemName: didAddToQueue ? "checkmark" : "text.append")
                 }
                 .buttonStyle(.rushIcon)
-                .disabled(detail.tracks.isEmpty)
+                .disabled(activeTracks.isEmpty)
                 .iconHelp("Add all to Queue")
             }
         }
@@ -638,6 +649,7 @@ struct PlaylistDetailView: View {
 }
 
 struct ArtistDetailView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let data: ArtistPageData?
     let isLoading: Bool
 
@@ -651,7 +663,7 @@ struct ArtistDetailView: View {
 
     var body: some View {
         RushPullToRefreshScrollView(
-            isRefreshing: isLoading,
+            isRefreshing: data != nil && isLoading,
             onRefresh: { appState.refreshCurrentPage() }
         ) {
             if isLoading && data == nil {
@@ -722,7 +734,7 @@ struct ArtistDetailView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(22)
-                    .rushElevatedCard(cornerRadius: 16)
+                    .rushElevatedCard(cornerRadius: 20)
                     .padding(.horizontal, RushTheme.pageGutter)
                     .padding(.top, 18)
 
@@ -794,14 +806,14 @@ struct ArtistDetailView: View {
                                                 Text(album.title)
                                                     .font(RushTheme.cardTitle)
                                                     .foregroundStyle(.white)
-                                                    .lineLimit(1)
+                                                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                                                     .frame(width: coverSide, alignment: .leading)
 
                                                 if let sub = album.subtitle, !sub.isEmpty {
                                                     Text(sub)
                                                         .font(RushTheme.cardSubtitle)
                                                         .foregroundStyle(RushTheme.secondaryText)
-                                                        .lineLimit(1)
+                                                        .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                                                         .frame(width: coverSide, alignment: .leading)
                                                 }
                                             }

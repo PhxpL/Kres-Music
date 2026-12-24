@@ -26,6 +26,7 @@ struct YouTubeLoginSheet: View {
     @State private var pastedCookie = ""
     @State private var manualAuthUser = ""
     @FocusState private var isTypingCookie: Bool
+    @FocusState private var isTypingAuthUser: Bool
 
     // Optional channel picker when the account has multiple channels (Personal + Brand)
     @State private var pendingAccount: YouTubeAccountInfo?
@@ -140,7 +141,7 @@ struct YouTubeLoginSheet: View {
                 .padding(.vertical, 8)
                 .background(Color.red.opacity(0.18), in: .rect(cornerRadius: 8))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .stroke(Color.red.opacity(0.35), lineWidth: 0.5)
                 )
             }
@@ -151,8 +152,8 @@ struct YouTubeLoginSheet: View {
 
     @ViewBuilder
     private var contentBody: some View {
-        switch mode {
-        case .web:
+        // Keep the web view mounted so switching to "Paste Cookie" and back doesn't reload Google Sign-In.
+        ZStack {
             YouTubeLoginWebView(
                 reloadToken: reloadTrigger,
                 captureTrigger: captureTrigger,
@@ -172,14 +173,20 @@ struct YouTubeLoginSheet: View {
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .opacity(mode == .web ? 1 : 0)
+            .allowsHitTesting(mode == .web)
+            .accessibilityHidden(mode != .web)
 
-        case .manualCookie:
-            // The keyboard takes half of a phone, so there the form scrolls under the header.
-            if SystemDevice.isTouch {
-                ScrollView { manualCookieImportView }
-                    .scrollDismissesKeyboard(.interactively)
-            } else {
-                manualCookieImportView
+            if mode == .manualCookie {
+                // The keyboard takes half of a phone, so there the form scrolls under the header.
+                if SystemDevice.isTouch {
+                    ScrollView { manualCookieImportView }
+                        .scrollDismissesKeyboard(.interactively)
+                        .background(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
+                } else {
+                    manualCookieImportView
+                        .background(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
+                }
             }
         }
     }
@@ -241,7 +248,7 @@ struct YouTubeLoginSheet: View {
                     .frame(minHeight: 170, maxHeight: 240)
                     .background(Color(red: 22 / 255, green: 22 / 255, blue: 25 / 255), in: .rect(cornerRadius: 10))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .stroke(Color.white.opacity(0.12), lineWidth: 0.5)
                     )
             }
@@ -251,10 +258,16 @@ struct YouTubeLoginSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextField("0", text: $manualAuthUser)
+                    .focused($isTypingAuthUser)
                     .typed(.number)
                     .accessibilityLabel("AuthUser index (optional):")
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 72)
+                if SystemDevice.isTouch && isTypingAuthUser {
+                    Button("Done") { isTypingAuthUser = false }
+                        .buttonStyle(.rush)
+                        .controlSize(.small)
+                }
                 Spacer()
             }
 
@@ -333,7 +346,7 @@ struct YouTubeLoginSheet: View {
                                 in: .rect(cornerRadius: 10)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(Color.white.opacity(isSelected ? 0.35 : 0.12), lineWidth: 0.5)
                             )
                         }

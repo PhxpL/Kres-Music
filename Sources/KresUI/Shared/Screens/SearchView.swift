@@ -42,7 +42,7 @@ struct SearchView: View {
                         .foregroundStyle(.white)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        let searchShape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        let searchShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
                                 .font(.system(size: 14, weight: .medium))
@@ -71,6 +71,7 @@ struct SearchView: View {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.system(size: 14))
                                         .foregroundStyle(.white.opacity(0.76))
+                                        .frame(minWidth: 24, minHeight: 24)
                                         .contentShape(Rectangle())
                                         .fingerSized()
                                 }
@@ -157,10 +158,26 @@ struct SearchView: View {
                         suggestionsSection
                     }
 
+                    if !appState.myMatches.isEmpty, appState.searchFilter == .all || appState.searchFilter == .songs {
+                        mySongsSection
+                    }
+
                     if appState.isSearching && appState.searchResults.isEmpty {
                         ProgressView("Searching YouTube Music…")
                             .frame(maxWidth: .infinity, minHeight: 220)
-                    } else if appState.searchResults.isEmpty && !appState.isSearching {
+                    } else if let searchError = appState.searchError, appState.searchResults.isEmpty {
+                        ContentUnavailableView {
+                            Label("Couldn't Search", systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text(searchError)
+                        } actions: {
+                            Button("Try Again") {
+                                appState.performImmediateSearch()
+                            }
+                            .buttonStyle(.rush)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 220)
+                    } else if appState.searchResults.isEmpty && !appState.isSearching && appState.myMatches.isEmpty {
                         ContentUnavailableView(
                             "No Results",
                             systemImage: "magnifyingglass",
@@ -169,6 +186,7 @@ struct SearchView: View {
                         .frame(maxWidth: .infinity, minHeight: 220)
                     } else {
                         resultsSections
+                            .opacity(appState.areSearchResultsStale ? 0.5 : 1)
                     }
                 }
             }
@@ -177,75 +195,18 @@ struct SearchView: View {
         .background(Color.clear)
         // A phone's keyboard would cover the recent searches, so only a Mac starts in the field.
         .task { if !SystemDevice.isTouch { searchFieldFocused = true } }
+        .task(id: appState.rustLibraryRefreshToken) { await appState.refreshSongIndex() }
         .onChange(of: appState.searchFocusRequest) {
             if !SystemDevice.isTouch { searchFieldFocused = true }
         }
     }
 
-    @ViewBuilder
-    private func searchGlassSurface(cornerRadius: CGFloat, emphasized: Bool = false) -> some View {
+    /// Rows of results are content, so they are solid: glass is for the controls above them.
+    private func searchSurface(cornerRadius: CGFloat, emphasized: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let primaryAlpha = (emphasized ? 0.20 : 0.13) * glassIntensity
-        let secondaryAlpha = (emphasized ? 0.13 : 0.08) * glassIntensity
-        let glassTint: Color = hasSongColor
-            ? appState.accent.opacity(min(0.32, primaryAlpha))
-            : Color.white.opacity(emphasized ? 0.11 : 0.07)
-
-        if reduceTransparency {
-            shape
-                .fill(
-                    hasSongColor
-                        ? appState.accent.opacity(emphasized ? 0.22 : 0.15)
-                        : Color.white.opacity(emphasized ? 0.13 : 0.08)
-                )
-                .overlay {
-                    shape.strokeBorder(
-                        hasSongColor
-                            ? appState.accent.opacity(emphasized ? 0.40 : 0.26)
-                            : Color.white.opacity(0.20),
-                        lineWidth: 0.75
-                    )
-                }
-        } else {
-            ZStack {
-                if hasSongColor {
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                appState.accent.opacity(min(0.24, primaryAlpha * 0.85)),
-                                appState.palette.secondaryAccent.opacity(min(0.16, secondaryAlpha * 0.85))
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                } else {
-                    shape.fill(Color.white.opacity(emphasized ? 0.08 : 0.05))
-                }
-            }
-            .rustGlassMaterial(
-                .blob,
-                in: shape,
-                tint: glassTint,
-                interactive: false,
-                reduceTransparency: false,
-                castsShadow: emphasized
-            )
-            .overlay {
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            (hasSongColor ? appState.accent : Color.white).opacity(emphasized ? 0.34 : 0.20),
-                            Color.white.opacity(emphasized ? 0.16 : 0.10),
-                            (hasSongColor ? appState.palette.secondaryAccent : Color.white).opacity(emphasized ? 0.22 : 0.12)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.7
-                )
-            }
-        }
+        return shape
+            .fill(emphasized ? RushTheme.insetFill : RushTheme.elevatedSurface)
+            .overlay { shape.strokeBorder(RushTheme.hairline, lineWidth: RushTheme.hairlineWidth) }
     }
 
     @ViewBuilder
@@ -279,7 +240,7 @@ struct SearchView: View {
                     }
                 }
                 .background {
-                    searchGlassSurface(cornerRadius: 14)
+                    searchSurface(cornerRadius: 12)
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
             }
@@ -329,6 +290,34 @@ struct SearchView: View {
         }
     }
 
+    private var mySongsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("In Your Music")
+                .font(RushTheme.sectionTitle(20))
+                .foregroundStyle(.white)
+                .padding(.horizontal, RushTheme.pageGutter)
+
+            LazyVStack(spacing: 0) {
+                ForEach(Array(appState.myMatches.enumerated()), id: \.element.id) { idx, track in
+                    TrackRowView(
+                        track: track,
+                        queue: appState.myMatches,
+                        index: nil,
+                        showZebra: true,
+                        showHairline: idx < appState.myMatches.count - 1
+                    )
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+    }
+
+    /// YouTube's songs, without the ones already listed as yours.
+    private var onlineTracks: [Track] {
+        let mine = Set(appState.searchFilter == .all || appState.searchFilter == .songs ? appState.myMatches.map(\.id) : [])
+        return appState.searchResults.tracks.filter { !mine.contains($0.id) }
+    }
+
     private var suggestionsSection: some View {
         let visibleSuggestions = Array(appState.searchSuggestions.prefix(4))
         return VStack(alignment: .leading, spacing: 2) {
@@ -337,7 +326,7 @@ struct SearchView: View {
             }
         }
         .background {
-            searchGlassSurface(cornerRadius: 14)
+            searchSurface(cornerRadius: 12)
         }
         .padding(.horizontal, RushTheme.pageGutter)
     }
@@ -386,12 +375,15 @@ struct SearchView: View {
 
     @ViewBuilder
     private var resultsSections: some View {
-        if appState.searchFilter == .all, let topTrack = appState.searchResults.tracks.first {
+        if appState.searchFilter == .all,
+           let topTrack = SearchRanking.topResult(
+               for: appState.searchQuery, mine: appState.myMatches, online: appState.searchResults.tracks
+           ) {
             topResultCard(track: topTrack)
                 .padding(.horizontal, RushTheme.pageGutter)
         }
 
-        if !appState.searchResults.tracks.isEmpty {
+        if !onlineTracks.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Songs")
                     .font(RushTheme.sectionTitle(20))
@@ -399,13 +391,13 @@ struct SearchView: View {
                     .padding(.horizontal, RushTheme.pageGutter)
 
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(appState.searchResults.tracks.enumerated()), id: \.element.id) { idx, track in
+                    ForEach(Array(onlineTracks.enumerated()), id: \.element.id) { idx, track in
                         TrackRowView(
                             track: track,
-                            queue: appState.searchResults.tracks,
+                            queue: onlineTracks,
                             index: nil,
                             showZebra: true,
-                            showHairline: idx < appState.searchResults.tracks.count - 1
+                            showHairline: idx < onlineTracks.count - 1
                         )
                     }
                 }
@@ -445,7 +437,7 @@ struct SearchView: View {
             }
             .padding(14)
             .background {
-                searchGlassSurface(cornerRadius: 16, emphasized: true)
+                searchSurface(cornerRadius: 20, emphasized: true)
             }
         }
     }

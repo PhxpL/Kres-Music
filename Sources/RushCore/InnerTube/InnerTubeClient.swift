@@ -29,7 +29,13 @@ public enum InnerTubeError: Error, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidURL: return "Invalid InnerTube URL"
-        case .httpError(let code, let msg): return "InnerTube HTTP \(code): \(msg)"
+        case .httpError(let code, let msg):
+            let trimmed = msg.trimmingCharacters(in: .whitespacesAndNewlines)
+            let looksLikeHTML = trimmed.lowercased().hasPrefix("<!doctype") || trimmed.lowercased().hasPrefix("<html")
+            if trimmed.isEmpty || looksLikeHTML || trimmed.count > 160 {
+                return "YouTube Music returned an error (HTTP \(code)). Try again later."
+            }
+            return "YouTube Music error (HTTP \(code)): \(trimmed)"
         case .decodingError(let msg): return "InnerTube parse error: \(msg)"
         case .unplayable(let reason): return reason
         }
@@ -68,8 +74,10 @@ public actor InnerTubeClient {
     private let session: ProxiedSession
     private var visitorData: String?
     private var visitorDataSessionBound = false
+    private var anonymousVisitorData: String?
     private var liveWebRemixVersion: String?
     private var visitorDataTask: Task<String?, Never>?
+    private var anonymousVisitorDataTask: Task<String?, Never>?
     private var sessionCacheEpoch: UInt64 = 0
 
     private static let visitorDataRegex = try? NSRegularExpression(pattern: #""VISITOR_DATA"\s*:\s*"([^"]+)""#)
@@ -138,12 +146,49 @@ public actor InnerTubeClient {
         return await ensureVisitorData()
     }
 
+    /// An anonymous visitor token for unauthenticated player clients (`IOS`, `VISIONOS`, `ANDROID_VR`).
+    /// Passing a signed-in, cookie-bound `VISITOR_DATA` without cookies causes YouTube to drop or reject streams.
+    func anonymousVisitorData(replacing refused: String?) async -> String? {
+        if let refused, anonymousVisitorData == refused {
+            anonymousVisitorDataTask?.cancel()
+            anonymousVisitorDataTask = nil
+            anonymousVisitorData = nil
+        }
+        if let cached = anonymousVisitorData, !cached.isEmpty {
+            return cached
+        }
+        if let inFlight = anonymousVisitorDataTask {
+            return await inFlight.value
+        }
+
+        let epoch = sessionCacheEpoch
+        let task = Task<String?, Never> {
+            if let json = try? await post(endpoint: "visitor_id", body: [:], useVisitor: false, authenticated: false),
+               self.sessionCacheEpoch == epoch,
+               !Task.isCancelled,
+               let vd = (json["responseContext"] as? [String: Any])?["visitorData"] as? String,
+               !vd.isEmpty {
+                self.anonymousVisitorData = vd
+            }
+            return self.anonymousVisitorData
+        }
+        anonymousVisitorDataTask = task
+        let resolved = await task.value
+        if sessionCacheEpoch == epoch {
+            anonymousVisitorDataTask = nil
+        }
+        return resolved
+    }
+
     public func resetSessionCache() {
         sessionCacheEpoch &+= 1
         visitorDataTask?.cancel()
         visitorDataTask = nil
         visitorData = nil
         visitorDataSessionBound = false
+        anonymousVisitorDataTask?.cancel()
+        anonymousVisitorDataTask = nil
+        anonymousVisitorData = nil
     }
 
     public func adoptSessionScope(_ scope: SessionScope) {

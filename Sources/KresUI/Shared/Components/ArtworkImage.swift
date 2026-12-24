@@ -58,8 +58,6 @@ struct ArtworkImage: View {
                             .resizable().scaledToFill()
                             .scaleEffect(Self.letterboxScale(url: url, imageSize: activeImage.size))
                     }
-                    .id(loadedKey?.url ?? url)
-                    .transition(.opacity)
             } else {
                 ZStack {
                     Color.white.opacity(0.08)
@@ -69,7 +67,6 @@ struct ArtworkImage: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.26), value: loadedKey)
         .modifier(OptionalSideMeasurementModifier(enabled: targetSize == nil, measuredSide: $measuredPointSide))
         .task(id: key) {
             guard let url else {
@@ -83,13 +80,15 @@ struct ArtworkImage: View {
                 await Task.yield()
                 if Task.isCancelled { return }
             }
-            if let syncHit = ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize) {
-                if loadedKey != key || loadedImage !== syncHit {
-                    loadedImage = syncHit
-                    loadedKey = key
-                }
+            // Skip state writes when the memory cache already satisfied the frame synchronously,
+            // avoiding redundant view invalidations during scrolling.
+            if ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize) != nil {
                 return
             }
+            // Brief fling debounce: cards scrolled past in a fast flick cancel before hitting
+            // disk, network, or the image decoder.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
             let fetched = await ImageCache.shared.image(for: url, maxPixelSize: key.pixelSize)
             guard !Task.isCancelled else { return }
             loadedImage = fetched

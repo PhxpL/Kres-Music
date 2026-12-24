@@ -20,15 +20,15 @@ struct FoldingMenuTests {
 
     @Test("Explore and Search are beside the menu button, not in the menu")
     func cornerPages() {
-        #expect(TouchMenuPages.corner == [.explore, .search])
-        #expect(TouchMenuPages.folded.first == .home)
+        #expect(TouchMenuPages.corner == [.search, .home])
+        #expect(TouchMenuPages.folded.first == .explore)
         #expect(Set(TouchMenuPages.folded).isDisjoint(with: TouchMenuPages.corner))
     }
 
     @Test("While the page is scrolled down, Explore is tucked into Search, and Search stays")
     func tucksAway() {
-        #expect(TouchMenuPages.isTuckedAway(.explore, isScrolledDown: true))
-        #expect(!TouchMenuPages.isTuckedAway(.explore, isScrolledDown: false))
+        #expect(TouchMenuPages.isTuckedAway(.home, isScrolledDown: true))
+        #expect(!TouchMenuPages.isTuckedAway(.home, isScrolledDown: false))
         #expect(!TouchMenuPages.isTuckedAway(.search, isScrolledDown: true))
     }
 

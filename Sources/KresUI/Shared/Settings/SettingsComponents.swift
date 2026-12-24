@@ -33,7 +33,7 @@ struct SettingsGroup<Content: View>: View {
                     }
                 }
             }
-            .rushElevatedCard(cornerRadius: 14, fill: RushTheme.insetFill)
+            .rushElevatedCard(cornerRadius: 12, fill: RushTheme.insetFill)
         }
     }
 }
@@ -105,6 +105,7 @@ struct SettingsToggle: View {
             Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .controlSize(.regular)
+                .accessibilityLabel(title)
         }
     }
 }
@@ -183,8 +184,8 @@ struct SettingsField: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 11)
         .frame(minHeight: SystemDevice.isTouch ? 44 : 30)
-        .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .rushHairlineBorder(RoundedRectangle(cornerRadius: 9, style: .continuous), color: RushTheme.strongHairline)
+        .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .rushHairlineBorder(RoundedRectangle(cornerRadius: 8, style: .continuous), color: RushTheme.strongHairline)
         // The whole box takes the touch, not only the line of text in it.
         .contentShape(Rectangle())
         .onTapGesture { isFocused = true }

@@ -1,5 +1,49 @@
 import SwiftUI
 
+// MARK: - Delayed Hover (avoids hover animation storms while scrolling past cards on macOS)
+
+private struct DelayedHoverModifier: ViewModifier {
+    let delayMs: Int
+    let action: (Bool) -> Void
+    @State private var hoverTask: Task<Void, Never>?
+    @State private var isActive = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                hoverTask?.cancel()
+                hoverTask = nil
+                if hovering {
+                    hoverTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(delayMs))
+                        guard !Task.isCancelled else { return }
+                        isActive = true
+                        action(true)
+                    }
+                } else if isActive {
+                    isActive = false
+                    action(false)
+                }
+            }
+            .onDisappear {
+                hoverTask?.cancel()
+                hoverTask = nil
+                if isActive {
+                    isActive = false
+                    action(false)
+                }
+            }
+    }
+}
+
+extension View {
+    /// Only reports hover after the pointer lingers briefly, so cards scrolling beneath
+    /// a stationary cursor do not trigger hover animations or overlay creation.
+    func onDelayedHover(delayMs: Int = 75, perform action: @escaping (Bool) -> Void) -> some View {
+        modifier(DelayedHoverModifier(delayMs: delayMs, action: action))
+    }
+}
+
 // MARK: - Rubber-Band Physics (Apple Fluid Interface formula)
 
 enum RushGesturePhysics {
@@ -193,7 +237,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
     @State private var isInteracting: Bool = false
     @State private var showRefreshingPill: Bool = false
 
-    private let threshold: CGFloat = 24
+    private let threshold: CGFloat = 20
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }

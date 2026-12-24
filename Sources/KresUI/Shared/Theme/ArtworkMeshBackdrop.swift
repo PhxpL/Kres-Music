@@ -5,6 +5,8 @@ import SwiftUI
 struct ArtworkMeshBackdrop: View {
     let palette: ArtworkPalette
     let isPlaying: Bool
+    /// The colors are following a moving cover, so they must not trail behind it.
+    var followsVideo = false
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
 
@@ -28,7 +30,7 @@ struct ArtworkMeshBackdrop: View {
             Color.black.opacity(0.24)
         }
         .drawingGroup(opaque: true)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.65), value: palette)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: followsVideo ? 0.25 : 0.65), value: palette)
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: isPlaying)
         .ignoresSafeArea()
     }

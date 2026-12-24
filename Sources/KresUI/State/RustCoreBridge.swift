@@ -303,6 +303,13 @@ final class RustCoreBridge {
         }.value
     }
 
+    func recentPlaysAsync(days: UInt32 = 365) async -> [FfiPlay] {
+        guard let handle = await resolveHandle() else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            (try? handle.recentPlays(days: days)) ?? []
+        }.value
+    }
+
     func clearHistoryAsync() async -> Bool {
         guard let handle = await resolveHandle() else { return false }
         return await Task.detached(priority: .userInitiated) {

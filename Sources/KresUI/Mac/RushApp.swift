@@ -31,6 +31,14 @@ public struct RushApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             MainWindowCommands()
+            SidebarCommands()
+            CommandGroup(after: .textEditing) {
+                Button("Find…") {
+                    appState.navigate(to: .search)
+                    appState.isNowPlayingExpanded = false
+                }
+                .keyboardShortcut("f", modifiers: .command)
+            }
             CommandGroup(after: .toolbar) {
                 Button("Refresh") {
                     appState.refreshCurrentPage()
@@ -149,12 +157,6 @@ public struct RushApp: App {
                     appState.shareLyrics(line: nil)
                 }
                 .disabled(appState.currentLyrics == nil)
-
-                Button("Search") {
-                    appState.navigate(to: .search)
-                    appState.isNowPlayingExpanded = false
-                }
-                .keyboardShortcut("f", modifiers: .command)
 
                 Divider()
 

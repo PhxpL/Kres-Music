@@ -77,7 +77,7 @@ struct AudioLabsSheet: View {
                         }
                     }
                     .padding(14)
-                    .rushElevatedCard(cornerRadius: 14)
+                    .rushElevatedCard(cornerRadius: 12)
 
                     // Sleep Timer & Skip Silence (Rust kres-audio)
                     VStack(alignment: .leading, spacing: 12) {
@@ -115,25 +115,9 @@ struct AudioLabsSheet: View {
                             .labelsHidden()
                             .frame(width: 280)
                         }
-
-                        RushHairline()
-
-                        Toggle(isOn: .constant(false)) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Skip Silence")
-                                    .font(.kres(13, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.65))
-                                Text("Coming soon")
-                                    .font(.kres(12))
-                                    .foregroundStyle(RushTheme.secondaryText)
-                            }
-                        }
-                        .toggleStyle(.switch)
-                        .accessibilityLabel("Skip Silence")
-                        .disabled(true)
                     }
                     .padding(14)
-                    .rushElevatedCard(cornerRadius: 14)
+                    .rushElevatedCard(cornerRadius: 12)
 
                     // 10-Band ISO Equalizer
                     VStack(alignment: .leading, spacing: 14) {
@@ -252,7 +236,7 @@ struct AudioLabsSheet: View {
                         }
                     }
                     .padding(14)
-                    .rushElevatedCard(cornerRadius: 14)
+                    .rushElevatedCard(cornerRadius: 12)
 
                     // Spatial Audio & Custom IR
                     VStack(alignment: .leading, spacing: 12) {
@@ -294,7 +278,7 @@ struct AudioLabsSheet: View {
                         }
                     }
                     .padding(14)
-                    .rushElevatedCard(cornerRadius: 14)
+                    .rushElevatedCard(cornerRadius: 12)
                 }
                 .padding(20)
             }

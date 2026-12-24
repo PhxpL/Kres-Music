@@ -15,9 +15,9 @@ struct TrackInfoSheet: View {
 
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 16) {
-                ArtworkImage(url: track.mediumArtworkURL ?? track.highResArtworkURL, cornerRadius: 14, targetSize: 96)
+                ArtworkImage(url: track.mediumArtworkURL ?? track.highResArtworkURL, cornerRadius: 12, targetSize: 96)
                     .frame(width: 96, height: 96)
-                    .rushHairlineBorder(RoundedRectangle(cornerRadius: 14, style: .continuous), color: RushTheme.strongHairline)
+                    .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
                     .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
 
                 VStack(alignment: .leading, spacing: 5) {
@@ -71,33 +71,18 @@ struct TrackInfoSheet: View {
 
             RushHairline()
 
-            HStack(spacing: 10) {
-                Button {
-                    Clipboard.copy("\(track.title) — \(track.artistDisplay)")
-                    RushHaptics.alignment()
-                } label: {
-                    Label("Copy Title", systemImage: "doc.on.doc")
+            // One row while the names fit, else one button under another.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    actionButtons(track)
+                    Spacer()
+                    doneButton
                 }
-                .buttonStyle(.rush)
-
-                if let artist = track.artists.first, let artistId = artist.id, !artistId.isEmpty {
-                    Button {
-                        dismiss()
-                        appState.isNowPlayingExpanded = false
-                        appState.openArtist(id: artistId, name: artist.name)
-                    } label: {
-                        Label("Go to Artist", systemImage: "music.mic")
-                    }
-                    .buttonStyle(.rush)
+                VStack(spacing: 10) {
+                    actionButtons(track)
+                    doneButton
                 }
-
-                Spacer()
-
-                Button("Done") {
-                    dismiss()
-                }
-                .buttonStyle(.rushProminent)
-                .keyboardShortcut(.defaultAction)
+                .frame(maxWidth: .infinity)
             }
         }
         .padding(22)
@@ -110,9 +95,38 @@ struct TrackInfoSheet: View {
             reduceTransparency: reduceTransparency,
             castsShadow: false
         )
-        // As tall as its content needs, with a handle to pull it away. A Mac ignores both.
-        .presentationDetents([.medium, .large])
+        // As tall as its content needs on iPad/Mac, with a handle to pull it away on touch.
         .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder
+    private func actionButtons(_ track: Track) -> some View {
+        Button {
+            Clipboard.copy("\(track.title) — \(track.artistDisplay)")
+            RushHaptics.alignment()
+        } label: {
+            Label("Copy Title", systemImage: "doc.on.doc").fixedSize()
+        }
+        .buttonStyle(.rush)
+
+        if let artist = track.artists.first, let artistId = artist.id, !artistId.isEmpty {
+            Button {
+                dismiss()
+                appState.isNowPlayingExpanded = false
+                appState.openArtist(id: artistId, name: artist.name)
+            } label: {
+                Label("Go to Artist", systemImage: "music.mic").fixedSize()
+            }
+            .buttonStyle(.rush)
+        }
+    }
+
+    private var doneButton: some View {
+        Button("Done") {
+            dismiss()
+        }
+        .buttonStyle(.rushProminent)
+        .keyboardShortcut(.defaultAction)
     }
 
     private func infoRow(label: LocalizedStringKey, value: String, monospaced: Bool = false) -> some View {

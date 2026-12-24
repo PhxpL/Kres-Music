@@ -98,6 +98,10 @@ struct SettingsView: View {
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @SceneStorage("settings.page") private var page = SettingsPage.account
     @State private var query = ""
+    @State private var isImportShown = false
+    @State private var isAudioLabsShown = false
+    @State private var isConfirmingClearHistory = false
+    @State private var historyMessage: LocalizedStringKey?
     @FocusState private var isSidebarFocused: Bool
     /// On a phone the page list shows only its icons, as the main sidebar does.
     @State private var isNarrow = false
@@ -150,6 +154,28 @@ struct SettingsView: View {
         .onChange(of: query) {
             if !pages.contains(page), let first = pages.first { page = first }
         }
+        // Presented from the Settings root, outside the ScrollView and SettingsGroup,
+        // so both the sheet and the alert work reliably across iPhone, iPad, and Mac.
+        .sheet(isPresented: $isImportShown) {
+            AlbumImportSheet()
+                .environment(appState)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        }
+        .sheet(isPresented: $isAudioLabsShown) {
+            AudioLabsSheet()
+                .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        }
+        .alert("Clear your listening history?", isPresented: $isConfirmingClearHistory) {
+            Button("Clear History", role: .destructive) {
+                Task {
+                    historyMessage = await appState.clearListeningHistory() ? "History cleared" : "The history could not be cleared"
+                }
+            }
+        } message: {
+            Text("Replay starts again from zero. This cannot be undone.")
+        }
     }
 
     private var sidebar: some View {
@@ -178,7 +204,7 @@ struct SettingsView: View {
         .frame(width: isNarrow ? 52 : 204)
         .rustGlassMaterial(
             .regular,
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous),
             tint: appState.followsSongColor ? appState.palette.subtleGlassTint : nil,
             reduceTransparency: reduceTransparency,
             castsShadow: false
@@ -226,7 +252,7 @@ struct SettingsView: View {
             .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.86))
             .padding(.horizontal, 10)
             .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 40) : 32)
-            .background(isSelected ? appState.accent.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(isSelected ? appState.accent.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))
@@ -242,12 +268,12 @@ struct SettingsView: View {
     @ViewBuilder
     private var content: some View {
         switch page {
-        case .account: AccountSettings()
+        case .account: AccountSettings(onImport: { isImportShown = true })
         case .general: GeneralSettings()
         case .appearance: AppearanceSettings()
-        case .playback: PlaybackSettings()
+        case .playback: PlaybackSettings(onOpenAudioLabs: { isAudioLabsShown = true })
         case .lyrics: LyricsSettings()
-        case .privacy: PrivacySettings()
+        case .privacy: PrivacySettings(historyMessage: historyMessage, onClearHistory: { isConfirmingClearHistory = true })
         case .shortcuts: ShortcutSettings()
         case .remote: RemoteSettings()
         case .connections: ConnectionSettings()

@@ -10,10 +10,15 @@ public struct MovingCoverFinder: Sendable {
     /// Sharp enough for a large cover without a download many times the size.
     private static let wantedSide = 960
 
-    private let load: Load
+    /// A list of loops by song and artist, kept by volunteers. Asked only when Apple's album has none.
+    public static let communityList = URL(string: "https://vivimusicanvas.mkmdevilmi.workers.dev/canvas.json")!
 
-    public init(load: @escaping Load = { try await ProxiedSession.shared.data(from: $0) }) {
+    private let load: Load
+    private let list: CommunityList?
+
+    public init(load: @escaping Load = { try await ProxiedSession.shared.data(from: $0) }, community: URL? = nil) {
         self.load = load
+        self.list = community.map(CommunityList.init)
     }
 
     /// The loop's file, or nil when the album has only a still cover. Throws when Apple cannot be reached.
@@ -24,6 +29,58 @@ public struct MovingCoverFinder: Sendable {
             return Self.file(in: try await text(at: playlist), at: playlist)
         }
         return nil
+    }
+
+    // MARK: - Community list
+
+    /// The list's loop for this very song, or nil. The whole list is downloaded, so no song is named to it.
+    public func listedLoop(for track: Track) async throws -> URL? {
+        guard let list else { return nil }
+        let title = MatchText.titleKey(track.title)
+        let artists = track.artists.reduce(into: Set<String>()) { $0.formUnion(MatchText.artistKeys($1.name)) }
+        let album = track.album.map { MatchText.baseTitleKey($0.name) }
+        let entry = try await list.entries(load).first { entry in
+            guard MatchText.titleKey(entry.song) == title,
+                  !artists.isDisjoint(with: MatchText.artistKeys(entry.artist)) else { return false }
+            guard let album, let listed = entry.album, !listed.isEmpty else { return true }
+            return MatchText.baseTitleKey(listed) == album
+        }
+        // Anyone may have written the address, so only the list's own host and Apple are followed.
+        guard let url = entry.flatMap({ URL(string: $0.url) }), url.scheme == "https",
+              url.host() == list.url.host() || Self.fromApple(url) != nil else { return nil }
+        switch url.pathExtension.lowercased() {
+        case "mp4":
+            return url
+        case "m3u8":
+            guard let playlist = Self.bestPlaylist(in: try await text(at: url), at: url) else { return nil }
+            return Self.file(in: try await text(at: playlist), at: playlist)
+        default:
+            return nil
+        }
+    }
+
+    private actor CommunityList {
+        struct Entry: Decodable {
+            let song: String
+            let artist: String
+            let album: String?
+            let url: String
+        }
+        private struct Body: Decodable { let items: [Entry] }
+
+        let url: URL
+        private var held: (entries: [Entry], at: Date)?
+
+        init(url: URL) { self.url = url }
+
+        func entries(_ load: Load) async throws -> [Entry] {
+            if let held, held.at.timeIntervalSinceNow > -6 * 3600 { return held.entries }
+            let (data, response) = try await load(url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            let entries = try JSONDecoder().decode(Body.self, from: data).items
+            held = (entries, Date())
+            return entries
+        }
     }
 
     private func text(at url: URL) async throws -> String {
@@ -124,6 +181,8 @@ public actor MovingCoverStore {
             .appendingPathComponent("com.rush.moving-covers", isDirectory: true)
     )
 
+    private static let largestLoop = 60 * 1024 * 1024
+
     private let folder: URL
     private let limit: Int
     private let finder: MovingCoverFinder
@@ -133,7 +192,7 @@ public actor MovingCoverStore {
     public init(
         folder: URL,
         limit: Int = 200 * 1024 * 1024,
-        finder: MovingCoverFinder = MovingCoverFinder(load: MovingCoverStore.polite),
+        finder: MovingCoverFinder = MovingCoverFinder(load: MovingCoverStore.polite, community: MovingCoverFinder.communityList),
         download: @escaping Download = { url in
             let (data, response) = try await MovingCoverStore.polite(url)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
@@ -161,15 +220,16 @@ public actor MovingCoverStore {
     /// The loop for this song's cover, or nil when it has none or could not be fetched.
     public func file(for track: Track) async -> URL? {
         let key = Self.key(for: track)
-        let lookup = lookups[key] ?? Task { try await fetch(track) }
+        let lookup = lookups[key] ?? Task { try await save(finder.loop(for: track)) }
         lookups[key] = lookup
         do {
-            let file = try await lookup.value
-            if let file, !FileManager.default.fileExists(atPath: file.path) {
+            if let file = try await lookup.value {
+                if FileManager.default.fileExists(atPath: file.path) { return file }
                 lookups[key] = nil
                 return nil
             }
-            return file
+            // Apple's answer holds for the whole album, the list's only for this song.
+            return try? await save(finder.listedLoop(for: track))
         } catch {
             // Not the same as "has none": the next time this song plays, ask again.
             lookups[key] = nil
@@ -177,13 +237,14 @@ public actor MovingCoverStore {
         }
     }
 
-    private func fetch(_ track: Track) async throws -> URL? {
-        guard let remote = try await finder.loop(for: track) else { return nil }
+    private func save(_ remote: URL?) async throws -> URL? {
+        guard let remote else { return nil }
         let digest = SHA256.hash(data: Data(remote.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
         let file = folder.appendingPathComponent("\(digest).mp4")
         if FileManager.default.fileExists(atPath: file.path) { return file }
 
         let data = try await download(remote)
+        guard data.count <= Self.largestLoop else { return nil }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try data.write(to: file, options: .atomic)
         trim(keeping: file)

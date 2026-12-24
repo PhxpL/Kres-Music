@@ -46,11 +46,12 @@ struct HomeAndExploreView: View {
                     )
                     .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
+                    let triggerIDs = isHome ? Set(sections.suffix(3).map(\.id)) : []
                     ForEach(sections) { section in
                         HomeSectionView(section: section, isHome: isHome, isFirst: section.id == sections.first?.id)
                             .onAppear {
                                 // Early enough that the next rows are there before the last one is reached.
-                                if isHome && sections.suffix(3).contains(where: { $0.id == section.id }) {
+                                if isHome && triggerIDs.contains(section.id) {
                                     appState.loadMoreHome()
                                 }
                             }
@@ -90,7 +91,7 @@ struct HomeAndExploreView: View {
     private var signInBanner: some View {
         Group {
             if SystemDevice.isTouch {
-                SideOrBelow(minimumText: 220) {
+                SideOrBelow(minimumText: 260) {
                     signInText
                     signInButton
                 }
@@ -103,7 +104,7 @@ struct HomeAndExploreView: View {
             }
         }
         .padding(14)
-        .rushElevatedCard(cornerRadius: 14)
+        .rushElevatedCard(cornerRadius: 12)
     }
 
     private var signInText: some View {
@@ -324,14 +325,8 @@ struct PagedHorizontalShelf<Content: View>: View {
         ZStack {
             ScrollView(.horizontal, showsIndicators: false) {
                 content()
-                    .scrollTargetLayout()
             }
             .scrollPosition($scrollPos)
-            .onChange(of: scrollPos.viewID(type: Int.self)) { _, newID in
-                if let newID {
-                    currentLeadingIndex = newID
-                }
-            }
 
             if isHovering && itemCount > 3 {
                 HStack {
@@ -361,7 +356,7 @@ struct PagedHorizontalShelf<Content: View>: View {
                 .transition(.opacity)
             }
         }
-        .onHover { hovering in
+        .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
             }
@@ -374,10 +369,11 @@ struct PagedHorizontalShelf<Content: View>: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
+                .background(Color.black.opacity(0.68), in: Circle())
+                .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
         }
         .buttonStyle(RushPressStyle())
-        .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
-        .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
     }
 }
 
@@ -430,16 +426,21 @@ private struct HomeCardView: View {
                 ZStack(alignment: .bottomTrailing) {
                     ArtworkImage(url: item.artworkURL, cornerRadius: 10, targetSize: size.side)
                         .frame(width: size.side, height: size.side)
-                        .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background {
+                            // Cast the shadow from the opaque rounded shape instead of alpha-blurring the artwork pixels.
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(RushTheme.elevatedSurface)
+                                .shadow(color: .black.opacity(isHovering ? 0.45 : 0.25), radius: isHovering ? 16 : 8, y: isHovering ? 8 : 4)
+                        }
                         .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .shadow(color: .black.opacity(isHovering ? 0.45 : 0.25), radius: isHovering ? 16 : 8, y: isHovering ? 8 : 4)
 
                     if isHovering {
                         Image(systemName: "play.fill")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
-                            .rushChromeGlass(in: Circle(), interactive: true, reduceTransparency: reduceTransparency)
+                            .background(Color.black.opacity(0.66), in: Circle())
+                            .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
                             .padding(9)
                             .transition(.scale(scale: 0.85).combined(with: .opacity))
                     }
@@ -463,7 +464,7 @@ private struct HomeCardView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RushInteractiveCardStyle())
-        .onHover { hovering in
+        .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
             }

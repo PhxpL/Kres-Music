@@ -5,6 +5,7 @@ struct TrackRowView: View {
     let track: Track
     let queue: [Track]
     let index: Int?
+    var displayNumber: Int? = nil
     var showArtwork: Bool = true
     var showAlbum: Bool = true
     var showZebra: Bool = false
@@ -39,6 +40,17 @@ struct TrackRowView: View {
     /// Beside a cover the number only counts the rows. Without one it is the song's place on the album.
     private var showsNumber: Bool { !(isNarrow && showArtwork) }
 
+    /// The small player lies over the right end of the rows while the page is read, so their "more" button steps aside.
+    private var pillRoom: CGFloat {
+        SystemDevice.isTouch && appState.isPlayerBarSmall ? PlayerPill.metrics(.bottom).size.width : 0
+    }
+
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var nameLines: Int { textSize.isAccessibilitySize ? 3 : 1 }
+
+    /// Gray is hard to read on the song color behind the playing row.
+    private var subtitleColor: Color { isCurrent ? .white.opacity(0.75) : RushTheme.secondaryText }
+
     var body: some View {
         VStack(spacing: 0) {
             RushSwipeActionRow(
@@ -63,7 +75,7 @@ struct TrackRowView: View {
             } label: {
                 HStack(spacing: 12) {
                     if let index, showsNumber {
-                        Text("\(index + 1)")
+                        Text("\(displayNumber ?? (index + 1))")
                             .font(.kres(12, weight: isCurrent ? .bold : .medium))
                             .monospacedDigit()
                             .foregroundStyle(isCurrent ? .white : RushTheme.secondaryText)
@@ -72,14 +84,14 @@ struct TrackRowView: View {
 
                     if showArtwork {
                         ZStack {
-                            ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 7, targetSize: 44)
+                            ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 8, targetSize: 44)
                                 .frame(width: 44, height: 44)
-                                .rushHairlineBorder(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .rushHairlineBorder(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .scaleEffect(isHovering && !reduceMotion ? 1.04 : 1.0)
                                 .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
 
                             if isCurrent || isHovering {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(Color.black.opacity(0.55))
                                     .frame(width: 44, height: 44)
                                 Image(systemName: (isCurrent && appState.engine.isPlaying) ? "speaker.wave.2.fill" : "play.fill")
@@ -99,7 +111,7 @@ struct TrackRowView: View {
                             Text(track.title)
                                 .font(isCurrent ? RushTheme.rowTitleActive : RushTheme.rowTitle)
                                 .foregroundStyle(RushTheme.primaryText)
-                                .lineLimit(1)
+                                .lineLimit(nameLines)
 
                             if track.isExplicit {
                                 Text("E")
@@ -118,15 +130,15 @@ struct TrackRowView: View {
                                 } label: {
                                     Text(track.artistDisplay)
                                         .font(RushTheme.rowSubtitle)
-                                        .foregroundStyle(RushTheme.secondaryText)
-                                        .lineLimit(1)
+                                        .foregroundStyle(subtitleColor)
+                                        .lineLimit(nameLines)
                                 }
                                 .buttonStyle(.plain)
                             } else {
                                 Text(track.artistDisplay)
                                     .font(RushTheme.rowSubtitle)
-                                    .foregroundStyle(RushTheme.secondaryText)
-                                    .lineLimit(1)
+                                    .foregroundStyle(subtitleColor)
+                                    .lineLimit(nameLines)
                             }
                             if isNarrow, let length = songLength(track.durationSeconds) {
                                 Text(verbatim: "· \(length)")
@@ -200,6 +212,7 @@ struct TrackRowView: View {
                     if SystemDevice.isTouch { Color.clear.frame(width: isNarrow ? 24 : 32, height: 1) }
                 }
                 .padding(.horizontal, 12)
+                .padding(.trailing, pillRoom)
                 .padding(.vertical, 7)
                 .background {
                     TrackRowLiquidGlassSelection(
@@ -224,7 +237,7 @@ struct TrackRowView: View {
                 TrackContextMenu(track: track, queue: queue)
             }
             .overlay(alignment: .trailing) {
-                if SystemDevice.isTouch { TrackMenuButton(track: track, queue: queue) }
+                if SystemDevice.isTouch { TrackMenuButton(track: track, queue: queue).padding(.trailing, pillRoom) }
             }
             }
 
@@ -264,14 +277,14 @@ struct CompactTrackRowView: View {
         } label: {
             HStack(spacing: 11) {
                 ZStack {
-                    ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 7, targetSize: 48)
+                    ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 8, targetSize: 48)
                         .frame(width: 48, height: 48)
-                        .rushHairlineBorder(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .rushHairlineBorder(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .scaleEffect(isHovering && !reduceMotion ? 1.04 : 1.0)
                         .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
 
                     if isCurrent || isHovering {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(Color.black.opacity(0.55))
                             .frame(width: 48, height: 48)
                         Image(systemName: (isCurrent && appState.engine.isPlaying) ? "speaker.wave.2.fill" : "play.fill")
@@ -325,7 +338,7 @@ struct CompactTrackRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.97))
-        .onHover { hovering in
+        .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
             }
@@ -470,11 +483,13 @@ struct TrackContextMenu: View {
         if let artist = track.artists.first, let artistId = artist.id, !artistId.isEmpty {
             Divider()
             Button("Go to Artist", systemImage: "music.mic") {
+                appState.isNowPlayingExpanded = false
                 appState.openArtist(id: artistId, name: artist.name)
             }
         }
         if let album = track.album, let albumId = album.id, !albumId.isEmpty {
             Button("Go to Album", systemImage: "square.stack") {
+                appState.isNowPlayingExpanded = false
                 appState.openPlaylist(
                     PlaylistSummary(
                         id: albumId,

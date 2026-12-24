@@ -27,7 +27,8 @@ enum RushTheme {
     // MARK: - Text & Semantic Colors
 
     static let primaryText = Color.white
-    static let secondaryText = Color(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0)
+    // White over whatever is behind it, so it stays readable on a song-colored backdrop.
+    static let secondaryText = Color.white.opacity(0.7)
 
     /// Apple Music / BitChord playing rose accent (#FB4A62)
     static let playingAccent = Color(red: 251.0 / 255.0, green: 74.0 / 255.0, blue: 98.0 / 255.0)

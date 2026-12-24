@@ -587,6 +587,11 @@ public protocol KresCoreHandleProtocol: AnyObject, Sendable {
     func ping() throws  -> String
     
     /**
+     * Listening events of the last `days`, newest first.
+     */
+    func recentPlays(days: UInt32) throws  -> [FfiPlay]
+    
+    /**
      * Records a listening event for Replay stats (respects Private Session and >=30s qualification).
      */
     func recordPlay(trackId: String, source: String, title: String, artist: String?, album: String?, listenedMs: UInt64, completed: Bool, privateSession: Bool) throws  -> Bool
@@ -787,6 +792,17 @@ open func listLocalTracks()throws  -> [FfiLocalTrack]  {
 open func ping()throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKresFfiError_lift) {
     uniffi_kres_ffi_fn_method_krescorehandle_ping(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * Listening events of the last `days`, newest first.
+     */
+open func recentPlays(days: UInt32)throws  -> [FfiPlay]  {
+    return try  FfiConverterSequenceTypeFfiPlay.lift(try rustCallWithError(FfiConverterTypeKresFfiError_lift) {
+    uniffi_kres_ffi_fn_method_krescorehandle_recent_plays(self.uniffiClonePointer(),
+        FfiConverterUInt32.lower(days),$0
     )
 })
 }
@@ -1662,6 +1678,92 @@ public func FfiConverterTypeFfiLyricsDocument_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeFfiLyricsDocument_lower(_ value: FfiLyricsDocument) -> RustBuffer {
     return FfiConverterTypeFfiLyricsDocument.lower(value)
+}
+
+
+public struct FfiPlay {
+    public var trackId: String
+    public var title: String
+    public var artist: String?
+    public var startedAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(trackId: String, title: String, artist: String?, startedAt: Int64) {
+        self.trackId = trackId
+        self.title = title
+        self.artist = artist
+        self.startedAt = startedAt
+    }
+}
+
+#if compiler(>=6)
+extension FfiPlay: Sendable {}
+#endif
+
+
+extension FfiPlay: Equatable, Hashable {
+    public static func ==(lhs: FfiPlay, rhs: FfiPlay) -> Bool {
+        if lhs.trackId != rhs.trackId {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.artist != rhs.artist {
+            return false
+        }
+        if lhs.startedAt != rhs.startedAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(trackId)
+        hasher.combine(title)
+        hasher.combine(artist)
+        hasher.combine(startedAt)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFfiPlay: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FfiPlay {
+        return
+            try FfiPlay(
+                trackId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                artist: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FfiPlay, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.trackId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.artist, into: &buf)
+        FfiConverterInt64.write(value.startedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPlay_lift(_ buf: RustBuffer) throws -> FfiPlay {
+    return try FfiConverterTypeFfiPlay.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFfiPlay_lower(_ value: FfiPlay) -> RustBuffer {
+    return FfiConverterTypeFfiPlay.lower(value)
 }
 
 
@@ -2874,6 +2976,31 @@ fileprivate struct FfiConverterSequenceTypeFfiLyricWord: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFfiPlay: FfiConverterRustBuffer {
+    typealias SwiftType = [FfiPlay]
+
+    public static func write(_ value: [FfiPlay], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFfiPlay.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FfiPlay] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FfiPlay]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFfiPlay.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeFfiReplayEntry: FfiConverterRustBuffer {
     typealias SwiftType = [FfiReplayEntry]
 
@@ -2936,6 +3063,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kres_ffi_checksum_method_krescorehandle_ping() != 29864) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_recent_plays() != 16259) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kres_ffi_checksum_method_krescorehandle_record_play() != 63526) {

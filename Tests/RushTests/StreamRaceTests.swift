@@ -41,6 +41,38 @@ struct StreamRaceTests {
         let resolver = StreamResolver(session: StreamStub.session(), visitorData: { _ in "stale" })
         await #expect(throws: InnerTubeError.self) { try await resolver.resolve(videoId: "both") }
     }
+
+    @Test("Unauthenticated player resolution ignores a signed-in session-bound visitor token")
+    func anonymousVisitorIgnoresSessionBoundToken() async {
+        let client = InnerTubeClient(session: VisitorStub.session())
+        await client.adoptSessionScope(.init(loggedIn: true, visitorData: "signed-in-bound-token"))
+        let token = await client.anonymousVisitorData(replacing: nil)
+        #expect(token == "anon-visitor-token")
+        #expect(token != "signed-in-bound-token")
+        let replaced = await client.anonymousVisitorData(replacing: "anon-visitor-token")
+        #expect(replaced == "anon-visitor-token")
+    }
+}
+
+private final class VisitorStub: URLProtocol, @unchecked Sendable {
+    static func session() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [VisitorStub.self]
+        return URLSession(configuration: config)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let body = #"{"responseContext":{"visitorData":"anon-visitor-token"}}"#
+        guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
 }
 
 private final class StreamStub: URLProtocol, @unchecked Sendable {

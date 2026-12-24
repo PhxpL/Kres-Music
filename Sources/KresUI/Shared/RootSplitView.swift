@@ -17,8 +17,9 @@ struct RootSplitView: View {
     @State private var windowButtonsHeight: CGFloat = 0
     @State private var playerBarHeight: CGFloat = 78
     @State private var playerBarSink: CGFloat = 0
+    @State private var rootHeight: CGFloat = 0
+    @State private var rootWidth: CGFloat = 0
     /// The page and the side panel together, on a Mac.
-    @State private var detailWidth: CGFloat = 0
     /// How far up from the safe area the player reaches, which is what the page makes room for.
     private var playerBarReach: CGFloat { playerBarHeight - playerBarSink }
     @Namespace private var playerNamespace
@@ -48,11 +49,15 @@ struct RootSplitView: View {
         RushHaptics.alignment()
     }
 
-    /// A swipe from the edge goes back too, as the Back button does.
-    private func edgeSwipe(isMenuOpen: Bool) -> some Gesture {
+    /// A swipe from the left edge goes back, as the Back button does. One from the right opens the menu.
+    private func edgeSwipe(isMenuOpen: Bool, containerHeight: CGFloat, bottomExclusion: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 20).onEnded { drag in
             let action = EdgeSwipe.action(
                 startX: drag.startLocation.x,
+                startY: drag.startLocation.y,
+                containerHeight: containerHeight,
+                containerWidth: rootWidth,
+                bottomExclusion: bottomExclusion,
                 translation: drag.translation,
                 isMenuOpen: isMenuOpen,
                 isInnerPage: appState.selectedDestination.isInnerPage,
@@ -135,7 +140,14 @@ struct RootSplitView: View {
             .scrollDismissesKeyboard(.immediately)
             // Covered, but still there: VoiceOver would read the page behind the player.
             .accessibilityHidden(coversWholeWindow)
-            .simultaneousGesture(edgeSwipe(isMenuOpen: isPageCovered), isEnabled: SystemDevice.isTouch && !coversWholeWindow)
+            .simultaneousGesture(
+                edgeSwipe(
+                    isMenuOpen: isPageCovered,
+                    containerHeight: rootHeight,
+                    bottomExclusion: playerBarPlace == .bottom ? FloatingGlassPlayerBar.room(barHeight: playerBarHeight) : 0
+                ),
+                isEnabled: SystemDevice.isTouch && !coversWholeWindow
+            )
             .mainWindowChrome(isHidden: coversWholeWindow) {
                 Button {
                     setSidebar(expanded: !showExpanded)
@@ -176,6 +188,10 @@ struct RootSplitView: View {
                     .transition(.opacity)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { rootHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rootWidth = $0 }
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.size.width < 780
         } action: { oldCollapsed, newCollapsed in
@@ -273,15 +289,15 @@ struct RootSplitView: View {
                     onBack: { appState.goBack() },
                     onForward: { appState.goForward() }
                 )
-                // Beside the side panel where the page still has room, under it in a small window.
-                .padding(.trailing, roomForSidePanel)
 
             if SystemDevice.isTouch {
                 panelBox
                     .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion))
                     .zIndex(10)
             } else if !appState.isNowPlayingExpanded, let panel = appState.sidePanel {
+                // It floats over the page, which keeps its width and its buttons their places.
                 sidePanel(panel)
+                    .shadow(color: .black.opacity(0.4), radius: 24, y: 8)
                     .padding([.trailing, .bottom], 16)
                     .padding(.top, 4)
                     .frame(maxWidth: Self.sidePanelRoom)
@@ -290,16 +306,9 @@ struct RootSplitView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
     }
 
     private static var sidePanelRoom: CGFloat { RushTheme.sidePanelWidth + 20 }
-
-    private var roomForSidePanel: CGFloat {
-        guard !SystemDevice.isTouch, !appState.isNowPlayingExpanded, appState.sidePanel != nil,
-              detailWidth - Self.sidePanelRoom >= 420 else { return 0 }
-        return Self.sidePanelRoom
-    }
 
     private func sidePanel(_ panel: SidePanelMode) -> some View {
         SidePanelColumn(mode: panel) {
@@ -313,8 +322,19 @@ struct RootSplitView: View {
     private var panelBox: some View {
         GeometryReader { page in
             let box = PanelBox.frame(in: page.frame(in: .global))
-            ZStack(alignment: .bottomTrailing) {
-                Color.clear.allowsHitTesting(false)
+            ZStack(alignment: .bottomLeading) {
+                if !appState.isNowPlayingExpanded, appState.sidePanel != nil {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                appState.sidePanel = nil
+                            }
+                        }
+                        .accessibilityHidden(true)
+                } else {
+                    Color.clear.allowsHitTesting(false)
+                }
                 if !appState.isNowPlayingExpanded, let panel = appState.sidePanel {
                     sidePanel(panel)
                         .environment(\.layoutDirection, layoutDirection)
@@ -329,7 +349,7 @@ struct RootSplitView: View {
             }
             .padding(PanelBox.margin)
         }
-        // The player's buttons are on the right in every language, and the box belongs above them.
+        // The box's place is worked out from the left, across the page from the small player.
         .environment(\.layoutDirection, .leftToRight)
     }
 
@@ -350,8 +370,8 @@ struct RootSplitView: View {
             ) {
                 VStack(spacing: 4) {
                     ForEach(TouchMenuPages.folded, id: \.self) { page in
-                        if page == .home {
-                            sidebarNavButton(title: "Home", systemImage: "house", destination: page, isExpanded: false)
+                        if page == .explore {
+                            sidebarNavButton(title: "Explore", systemImage: "safari", destination: page, isExpanded: false)
                             menuDivider
                         } else {
                             libraryNavButton(page, isExpanded: false)
@@ -369,31 +389,29 @@ struct RootSplitView: View {
                     }
                     compactSidebarFooter
                 }
-                .padding(.top, 8)
+                // The first icon sits in the middle of the capsule's round end.
+                .padding(.top, (FoldingMenu<EmptyView>.width - Self.iconSide) / 2)
             }
 
-            // Beside the menu button, on a page that was opened from another.
-            if appState.selectedDestination.isInnerPage, appState.canGoBack {
-                TopRowButton(
-                    title: "Back",
-                    systemImage: "chevron.backward",
-                    tint: .white.opacity(0.92),
-                    reduceTransparency: reduceTransparency
-                ) {
-                    appState.goBack()
-                    closeSidebarOverPage()
-                }
-                .padding(.leading, 10 + FoldingMenu<EmptyView>.width + TouchMenuPages.buttonSpacing)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .transition(.opacity)
-            }
-
+            // At the top left, across from the menu: Back on a page opened from another, then Search and Home.
             HStack(spacing: TouchMenuPages.buttonSpacing) {
+                if appState.selectedDestination.isInnerPage, appState.canGoBack {
+                    TopRowButton(
+                        title: "Back",
+                        systemImage: "chevron.backward",
+                        tint: .white.opacity(0.92),
+                        reduceTransparency: reduceTransparency
+                    ) {
+                        appState.goBack()
+                        closeSidebarOverPage()
+                    }
+                    .transition(.opacity)
+                }
                 ForEach(TouchMenuPages.corner, id: \.self) { page in
                     let isTuckedAway = TouchMenuPages.isTuckedAway(page, isScrolledDown: appState.isPlayerBarSmall)
                     TopRowButton(
-                        title: page == .explore ? "Explore" : "Search",
-                        systemImage: page == .explore ? "safari" : "magnifyingglass",
+                        title: page == .home ? "Home" : "Search",
+                        systemImage: page == .home ? "house" : "magnifyingglass",
                         tint: appState.selectedDestination == page ? appState.accent : .white.opacity(0.92),
                         reduceTransparency: reduceTransparency
                     ) {
@@ -401,17 +419,17 @@ struct RootSplitView: View {
                         closeSidebarOverPage()
                     }
                     .accessibilityAddTraits(appState.selectedDestination == page ? .isSelected : [])
-                    // Into the button on its right, and out of it again.
+                    // Into the button on its left, and out of it again.
                     .scaleEffect(isTuckedAway && !reduceMotion ? 0.4 : 1)
-                    .offset(x: isTuckedAway && !reduceMotion ? FoldingMenu<EmptyView>.width + TouchMenuPages.buttonSpacing : 0)
+                    .offset(x: isTuckedAway && !reduceMotion ? -(FoldingMenu<EmptyView>.width + TouchMenuPages.buttonSpacing) : 0)
                     .opacity(isTuckedAway ? 0 : 1)
                     .allowsHitTesting(!isTuckedAway)
                     .accessibilityHidden(isTuckedAway)
                 }
             }
             .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
-            .padding(.trailing, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(.leading, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
@@ -626,16 +644,18 @@ struct RootSplitView: View {
                     .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? appState.accent : .white.opacity(0.78))
                     .frame(width: Self.iconSide, height: Self.iconSide)
-                    .background(
-                        isSelected ? appState.accent.opacity(0.20) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(isSelected ? appState.accent.opacity(0.20) : Color.clear, in: collapsedIconShape)
+                    .contentShape(collapsedIconShape)
             }
         }
         .buttonStyle(.plain)
         .help(title)
         .accessibilityLabel(title)
+    }
+
+    /// Round on a touch screen, like the capsule the icons stand in.
+    private var collapsedIconShape: AnyShape {
+        SystemDevice.isTouch ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var compactSidebarFooter: some View {
@@ -674,7 +694,7 @@ struct RootSplitView: View {
             HomeAndExploreView(
                 title: "Home",
                 sections: appState.homeSections,
-                isLoading: appState.isLoadingHome,
+                isLoading: appState.isLoadingHome || (!appState.hasLoadedHome && appState.homeSections.isEmpty),
                 isHome: true,
                 onRefresh: { Task { await appState.loadHome(force: true) } }
             )
@@ -682,7 +702,7 @@ struct RootSplitView: View {
             HomeAndExploreView(
                 title: "Explore",
                 sections: appState.exploreSections,
-                isLoading: appState.isLoadingExplore,
+                isLoading: appState.isLoadingExplore || (!appState.hasLoadedExplore && appState.exploreSections.isEmpty),
                 isHome: false,
                 onRefresh: { Task { await appState.loadExplore(force: true) } }
             )
@@ -818,7 +838,7 @@ struct RootSplitView: View {
         }
         .padding(.trailing, 3)
         .rushChromeGlass(
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
             interactive: false,
             reduceTransparency: reduceTransparency
         )
@@ -933,7 +953,7 @@ private struct SidePanelColumn: View {
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
-        let panelShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let panelShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let chromeTint = appState.palette.subtleGlassTint
         let selectedTint = appState.accent.opacity(0.30)
 
@@ -1099,7 +1119,7 @@ struct AccountSwitcherPopover: View {
                                         appState.switchChannel(channel, in: account)
                                     } label: {
                                         HStack(spacing: 10) {
-                                            ArtworkImage(url: channel.avatarURL ?? account.avatarURL, cornerRadius: 17, targetSize: 34)
+                                            ArtworkImage(url: channel.avatarURL ?? account.avatarURL, cornerRadius: 20, targetSize: 34)
                                                 .frame(width: 34, height: 34)
                                                 .clipShape(Circle())
                                                 .rushHairlineBorder(Circle())

@@ -45,8 +45,8 @@ struct FoldingMenu<Icons: View>: View {
                 .allowsHitTesting(isOpen)
                 .accessibilityHidden(!isOpen)
             }
-            .padding(.leading, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.trailing, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
     }
 
@@ -67,13 +67,13 @@ struct FoldingMenu<Icons: View>: View {
 
 /// Which pages a touch screen keeps in the folding menu, and which have a button of their own beside it.
 enum TouchMenuPages {
-    static let corner: [SidebarDestination] = [.explore, .search]
-    static var folded: [SidebarDestination] { [.home] + SidebarDestination.libraryPages() }
+    static let corner: [SidebarDestination] = [.search, .home]
+    static var folded: [SidebarDestination] { [.explore] + SidebarDestination.libraryPages() }
     static let buttonSpacing: CGFloat = 16
 
-    /// Reading down the page, only Search stays in the top right corner.
+    /// Reading down the page, only Search stays in the top left corner.
     static func isTuckedAway(_ page: SidebarDestination, isScrolledDown: Bool) -> Bool {
-        isScrolledDown && page == .explore
+        isScrolledDown && page == .home
     }
 }
 

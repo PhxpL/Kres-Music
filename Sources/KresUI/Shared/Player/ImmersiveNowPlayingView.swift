@@ -7,11 +7,18 @@ struct ImmersiveNowPlayingView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// Lyrics and the queue are read like a page: they grow further than the controls around them.
+    private var pageSize: DynamicTypeSize { min(textSize, .accessibility2) }
+
     @Namespace private var paneNamespace
     @State private var isDraggingSeek = false
     @State private var showAudioPopover = false
     @State private var showStatsPopover = false
     @State private var movingCover: URL?
+    /// The moving cover's background colors, and the moment it is showing now.
+    @State private var coverColors: [[Color]] = []
+    @State private var coverMoment = 0
     @State private var rustCore = RustCoreBridge.shared
     @State private var dismissDragOffset: CGFloat = 0
     @State private var dismissThresholdCrossed = false
@@ -44,13 +51,21 @@ struct ImmersiveNowPlayingView: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
+    /// The song's colors, with the background taken from the moving cover's present moment.
+    /// Only the background follows it: recoloring the buttons too would redraw the whole player.
+    private var backdropPalette: ArtworkPalette {
+        let song = appState.palette
+        guard appState.songReactiveBackdropEnabled, coverColors.indices.contains(coverMoment) else { return song }
+        return ArtworkPalette(accent: song.accent, secondaryAccent: song.secondaryAccent, meshColors: coverColors[coverMoment])
+    }
+
     var body: some View {
         @Bindable var state = appState
         let engine = appState.engine
 
         ZStack {
             // Album-art MeshGradient backdrop so Liquid Glass refracts and blends with the song's colors
-            ArtworkMeshBackdrop(palette: appState.palette, isPlaying: engine.isPlaying)
+            ArtworkMeshBackdrop(palette: backdropPalette, isPlaying: engine.isPlaying, followsVideo: !coverColors.isEmpty)
 
             VStack(spacing: 0) {
                 topChromeBar(engine: engine)
@@ -84,10 +99,8 @@ struct ImmersiveNowPlayingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                // On a touch screen the three views are chosen at the bottom, where a thumb reaches.
-                if SystemDevice.isTouch {
-                    paneBar
-                }
+                // The three views are chosen at the bottom, on every device.
+                paneBar
             }
         }
         .chromeTextSize()
@@ -95,16 +108,22 @@ struct ImmersiveNowPlayingView: View {
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onGeometryChange(for: Layouts.self) { proxy in
             // The height budget has some to spare, so the bottom row takes only this much from the cover.
-            Layouts(size: CGSize(width: proxy.size.width, height: proxy.size.height - (SystemDevice.isTouch ? Self.paneBarRoom : 0)))
+            Layouts(size: CGSize(width: proxy.size.width, height: proxy.size.height - Self.paneBarRoom))
         } action: { newLayouts in
             layouts = newLayouts
         }
         .task(id: movingCoverKey) {
             movingCover = nil
+            coverColors = []
+            coverMoment = 0
             guard movingCoverKey != nil, let track = engine.currentTrack else { return }
             let file = await MovingCoverStore.shared.file(for: track)
             guard !Task.isCancelled else { return }
             movingCover = file
+            guard let file else { return }
+            let colors = await ArtworkColorExtractor.shared.meshColors(ofLoop: file)
+            guard !Task.isCancelled else { return }
+            coverColors = colors
         }
         .scaleEffect(reduceMotion ? 1.0 : max(0.92, 1.0 - (dismissDragOffset / 1600.0)))
         .offset(y: reduceMotion ? 0 : dismissDragOffset)
@@ -172,6 +191,7 @@ struct ImmersiveNowPlayingView: View {
                     reduceTransparency: reduceTransparency,
                     castsShadow: false
                 )
+                .frame(width: side(34), height: side(34))
                 .iconHelp(SystemDevice.isTouch ? "Close" : "Close (Esc)")
 
                 // Understated audio quality indicator (tapping opens Stats for Nerds popover)
@@ -210,7 +230,7 @@ struct ImmersiveNowPlayingView: View {
                                 .font(.kres(13, weight: .semibold))
                                 .foregroundStyle(.primary)
                             Divider()
-                            statRow("Source", asset.clientName)
+                            statRow("Source", Self.displaySource(for: asset.clientName))
                             statRow("Codec", "AAC / MP4")
                             statRow("Bitrate", "\(asset.bitrateKbps) kbps")
                             statRow("Proxy route", rustCore.proxyProtocol == .off ? String(localized: "Off") : "\(rustCore.proxyProtocol)")
@@ -221,13 +241,14 @@ struct ImmersiveNowPlayingView: View {
                         .padding(14)
                         .frame(width: 240)
                     }
-                    .help("Stats for nerds · \(asset.clientName) · \(asset.bitrateKbps) kbps AAC")
+                    .help("Stats for nerds · \(Self.displaySource(for: asset.clientName)) · \(asset.bitrateKbps) kbps AAC")
                 }
 
                 Spacer()
 
                 if !showsOnlyCover {
-                    if !layout.compactChrome {
+                    // Only an iPad has room for it here. Elsewhere it is in the song's menu.
+                    if SystemDevice.isTouch && !layout.compactChrome {
                         Button {
                             withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.startKaraoke() }
                         } label: {
@@ -248,7 +269,7 @@ struct ImmersiveNowPlayingView: View {
                             castsShadow: false
                         )
                         .disabled(engine.currentTrack == nil)
-                        .iconHelp(SystemDevice.isTouch ? "Karaoke" : "Karaoke: big lyrics and quieter vocals (⇧⌘K)")
+                        .iconHelp("Karaoke")
                     }
 
                     // Unified Output & Audio Labs pill (zero nested glass)
@@ -274,7 +295,7 @@ struct ImmersiveNowPlayingView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: "slider.horizontal.3")
                                     .font(.system(size: 12, weight: .semibold))
-                                if !layout.compactChrome {
+                                if SystemDevice.isTouch && !layout.compactChrome {
                                     Text("Audio Labs")
                                         .font(.kres(12, weight: .medium))
                                 }
@@ -308,65 +329,6 @@ struct ImmersiveNowPlayingView: View {
                     )
                 }
 
-                if !SystemDevice.isTouch {
-                    // Unified Liquid Glass Segmented Switcher (single glass capsule + smooth Surface::Glass fill thumb)
-                    HStack(spacing: 2) {
-                        ForEach(NowPlayingPane.allCases) { mode in
-                            let isSelected = appState.nowPlayingPane == mode
-                            Button {
-                                withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                                    appState.nowPlayingPane = mode
-                                }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: mode.icon)
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                    if !layout.compactChrome {
-                                        Text(LocalizedStringKey(mode.rawValue))
-                                            .font(.kres(12, weight: isSelected ? .semibold : .medium))
-                                    }
-                                }
-                                .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
-                                .padding(.horizontal, layout.compactChrome ? 0 : 12)
-                                .frame(minWidth: layout.compactChrome ? side(34) : nil)
-                                .frame(height: side(28))
-                                .background {
-                                    if isSelected {
-                                        Capsule()
-                                            .fill(appState.accent.opacity(0.30))
-                                            .overlay {
-                                                Capsule().fill(Color.white.opacity(0.14))
-                                            }
-                                            .overlay {
-                                                Capsule().strokeBorder(
-                                                    LinearGradient(
-                                                        colors: [Color.white.opacity(0.42), Color.white.opacity(0.10), Color.white.opacity(0.24)],
-                                                        startPoint: .topLeading,
-                                                        endPoint: .bottomTrailing
-                                                    ),
-                                                    lineWidth: 0.65
-                                                )
-                                            }
-                                            .matchedGeometryEffect(id: "nowPlayingPaneThumb", in: paneNamespace)
-                                    }
-                                }
-                                .contentShape(Capsule())
-                            }
-                            .buttonStyle(RushPressStyle(pressedScale: 0.97))
-                            .accessibilityLabel(LocalizedStringKey(mode.rawValue))
-                            .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        }
-                    }
-                    .padding(SystemDevice.isTouch ? 0 : 3)
-                    .rustGlassMaterial(
-                        .regular,
-                        in: Capsule(),
-                        tint: chromeTint,
-                        interactive: false,
-                        reduceTransparency: reduceTransparency,
-                        castsShadow: false
-                    )
-                }
             }
             .frame(height: side(38))
             .padding(.horizontal, chromePadding)
@@ -377,7 +339,8 @@ struct ImmersiveNowPlayingView: View {
 
     private var chromePadding: CGFloat { layout.compactChrome ? 18 : 32 }
 
-    private static var paneBarRoom: CGFloat { 24 }
+    // A Mac window has its top row lower for the window buttons, so all of the bottom row comes off the cover.
+    private nonisolated static let paneBarRoom: CGFloat = SystemDevice.isTouch ? 24 : 96
 
     /// Cover, Lyrics and Queue as icons in one row.
     private var paneBar: some View {
@@ -419,7 +382,7 @@ struct ImmersiveNowPlayingView: View {
         )
         .frame(maxWidth: 360)
         .padding(.horizontal, 24)
-        .padding(.bottom, 8)
+        .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
     }
 
     // MARK: - Compact Stacked Header (Narrow Windows < 740pt)
@@ -544,7 +507,13 @@ struct ImmersiveNowPlayingView: View {
                 loop: movingCover,
                 size: layout.artSize,
                 isMoving: engine.isPlaying && !reduceMotion,
-                driftsWhenStill: showsOnlyCover && appState.movingCoversEnabled
+                driftsWhenStill: showsOnlyCover && appState.movingCoversEnabled,
+                onLoopProgress: { progress in
+                    guard !coverColors.isEmpty else { return }
+                    // One ahead, to make up for the time the fade takes.
+                    let moment = (Int((progress * Double(coverColors.count)).rounded()) + 1) % coverColors.count
+                    if moment != coverMoment { coverMoment = moment }
+                }
             )
                 .overlay {
                     artShape.strokeBorder(
@@ -620,6 +589,7 @@ struct ImmersiveNowPlayingView: View {
                                 .lineLimit(1)
                         }
                         .buttonStyle(.plain)
+                        .fingerSized()
                         .onHover { hovering in
                             withAnimation(RustGlassTuning.snap(reduceMotion: reduceMotion)) {
                                 isHoveringArtist = hovering
@@ -737,7 +707,7 @@ struct ImmersiveNowPlayingView: View {
         Menu {
             TrackContextMenu(track: track, queue: engine.queue)
             // What the top row has no room for.
-            if showsOnlyCover || layout.compactChrome {
+            if showsOnlyCover || layout.compactChrome || !SystemDevice.isTouch {
                 Divider()
                 Button("Start Karaoke", systemImage: "music.microphone") {
                     withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.startKaraoke() }
@@ -917,7 +887,17 @@ struct ImmersiveNowPlayingView: View {
                 )
             }
         }
+        .dynamicTypeSize(pageSize)
         .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: state.nowPlayingPane)
+    }
+
+    private static func displaySource(for clientName: String) -> String {
+        switch clientName.uppercased() {
+        case "VISIONOS", "IOS", "ANDROID_VR", "WEB_REMIX", "TVHTML5":
+            return "YouTube Music"
+        default:
+            return clientName
+        }
     }
 
     private func statRow(_ label: LocalizedStringKey, _ value: String) -> some View {

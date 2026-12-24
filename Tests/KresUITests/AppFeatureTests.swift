@@ -77,29 +77,67 @@ struct AppFeatureTests {
         #expect(FloatingGlassPlayerBar.pillTrailing(pageWidth: 315, margin: 12, panelWidth: panel) == 237)
     }
 
-    @Test("On a touch screen, a swipe from the left edge goes back on inner pages and opens the menu on the others")
+    @Test("On a touch screen, a swipe from the left edge goes back, and one from the right edge opens the menu")
     func edgeSwipe() {
         func swipe(from x: CGFloat = 10, _ dx: CGFloat, _ dy: CGFloat = 0, menu: Bool = false, inner: Bool = false) -> EdgeSwipe? {
             EdgeSwipe.action(
-                startX: x, translation: CGSize(width: dx, height: dy), isMenuOpen: menu, isInnerPage: inner, canGoBack: inner
+                startX: x, containerWidth: 402, translation: CGSize(width: dx, height: dy), isMenuOpen: menu, isInnerPage: inner, canGoBack: inner
             )
         }
         #expect(swipe(80, inner: true) == .back)
-        #expect(swipe(80) == .openMenu)
-        #expect(swipe(from: 200, -80, menu: true) == .closeMenu)
+        #expect(swipe(from: 390, -80) == .openMenu)
+        #expect(swipe(80) == nil)
+        #expect(swipe(from: 200, 80, menu: true) == .closeMenu)
         // Too short, mostly up and down, or in the middle of the page, where rows of covers move sideways.
         #expect(swipe(30) == nil)
         #expect(swipe(80, 90) == nil)
         #expect(swipe(from: 200, 80) == nil)
         #expect(swipe(-80) == nil)
-        #expect(swipe(80, menu: true) == nil)
+        #expect(swipe(-80, menu: true) == nil)
+        // A drag starting inside the bottom player bar (e.g. scrubber) does not open the menu.
+        #expect(
+            EdgeSwipe.action(
+                startX: 30,
+                startY: 760,
+                containerHeight: 844,
+                containerWidth: 402,
+                bottomExclusion: 100,
+                translation: CGSize(width: 80, height: 0),
+                isMenuOpen: false,
+                isInnerPage: false,
+                canGoBack: false
+            ) == nil
+        )
+        #expect(
+            EdgeSwipe.action(
+                startX: 390,
+                startY: 400,
+                containerHeight: 844,
+                containerWidth: 402,
+                bottomExclusion: 100,
+                translation: CGSize(width: -80, height: 0),
+                isMenuOpen: false,
+                isInnerPage: false,
+                canGoBack: false
+            ) == .openMenu
+        )
+    }
+
+    @Test("Navigating to the same album or artist by browseId counts as the same page")
+    func samePageByBrowseId() {
+        let fromSearch = PlaylistSummary(id: "MPRE1", title: "OK Computer", subtitle: "Album • 1997", artworkURL: nil, isAlbum: true, browseId: "MPRE1")
+        let fromTrackMenu = PlaylistSummary(id: "MPRE1", title: "OK Computer", subtitle: "Radiohead", artworkURL: URL(string: "https://example.com/a.jpg"), isAlbum: true, browseId: "MPRE1")
+        let otherAlbum = PlaylistSummary(id: "MPRE2", title: "Kid A", subtitle: "Radiohead", artworkURL: nil, isAlbum: true, browseId: "MPRE2")
+        #expect(SidebarDestination.album(fromSearch).isSamePage(as: .album(fromTrackMenu)))
+        #expect(!SidebarDestination.album(fromSearch).isSamePage(as: .album(otherAlbum)))
+        #expect(!SidebarDestination.album(fromSearch).isSamePage(as: .playlist(fromTrackMenu)))
     }
 
     @Test("On a touch screen, lyrics and the queue open in a small box above the player")
     func panelBox() {
         // The page of an upright 13-inch iPad, above the player bar.
         let iPad = PanelBox.frame(in: CGRect(x: 56, y: 24, width: 896, height: 1128))
-        #expect(iPad == CGRect(x: 636, y: 596, width: 300, height: 540))
+        #expect(iPad == CGRect(x: 72, y: 596, width: 300, height: 540))
         // An iPhone, and an iPad on its side with little height left: never larger than the page.
         #expect(PanelBox.frame(in: CGRect(x: 56, y: 60, width: 346, height: 640)).size == CGSize(width: 300, height: 540))
         let low = PanelBox.frame(in: CGRect(x: 56, y: 24, width: 264, height: 300))
@@ -111,7 +149,7 @@ struct AppFeatureTests {
         let box = CGRect(x: 600, y: 500, width: 300, height: 500)
         #expect(PanelBox.anchor(from: CGPoint(x: 750, y: 1100), in: box) == UnitPoint(x: 0.5, y: 1.2))
         // Opened from elsewhere, like the library: out of the corner next to the player.
-        #expect(PanelBox.anchor(from: nil, in: box) == .bottomTrailing)
+        #expect(PanelBox.anchor(from: nil, in: box) == .bottomLeading)
     }
 
     @Test("Playlists, albums and artists are inner pages")

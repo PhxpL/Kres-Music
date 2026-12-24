@@ -66,6 +66,7 @@ actor ImageCache {
         let rawPixels = Int((pointSize * max(scale, 1)).rounded(.up))
         if rawPixels <= 128 { return 128 }
         if rawPixels <= 256 { return 256 }
+        if rawPixels <= 320 { return 320 }
         if rawPixels <= 512 { return 512 }
         if rawPixels <= 768 { return 768 }
         // The full player's cover on a Retina screen.
@@ -74,7 +75,7 @@ actor ImageCache {
 
     private nonisolated static let largestBucket = 1200
 
-    private nonisolated static let allBuckets = [1200, 768, 512, 256, 128]
+    private nonisolated static let allBuckets = [1200, 768, 512, 320, 256, 128]
 
     /// Synchronous thread-safe memory-cache lookup for zero-flicker SwiftUI rendering.
     nonisolated func cachedImage(for url: URL?, maxPixelSize: Int, allowAnyBucketFallback: Bool = false) -> PlatformImage? {

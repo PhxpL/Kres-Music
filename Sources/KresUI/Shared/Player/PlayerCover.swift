@@ -9,6 +9,8 @@ struct PlayerCover: View {
     let size: CGFloat
     let isMoving: Bool
     let driftsWhenStill: Bool
+    /// How far the moving cover is through its loop, from 0 to 1, told four times a second.
+    var onLoopProgress: @MainActor (Double) -> Void = { _ in }
 
     private var isDrifting: Bool { driftsWhenStill && isMoving && loop == nil }
 
@@ -23,7 +25,7 @@ struct PlayerCover: View {
             }
             .overlay {
                 if let loop {
-                    LoopingVideo(file: loop, isPlaying: isMoving)
+                    LoopingVideo(file: loop, isPlaying: isMoving, onProgress: onLoopProgress)
                         .id(loop)
                         .transition(.opacity)
                 }
@@ -37,10 +39,12 @@ struct PlayerCover: View {
 private struct LoopingVideo {
     let file: URL
     let isPlaying: Bool
+    let onProgress: @MainActor (Double) -> Void
 
     @MainActor
     fileprivate func makeView() -> LoopingVideoView {
         let view = LoopingVideoView()
+        view.onProgress = onProgress
         view.load(file)
         view.isPlaying = isPlaying
         return view
@@ -68,6 +72,8 @@ private final class LoopingVideoView: PlatformView {
     private let videoLayer = AVPlayerLayer()
     private var looper: AVPlayerLooper?
     private var readiness: NSKeyValueObservation?
+    private var clock: Any?
+    var onProgress: @MainActor (Double) -> Void = { _ in }
 
     var isPlaying = false {
         didSet { if isPlaying != oldValue { applyPlayback() } }
@@ -84,6 +90,13 @@ private final class LoopingVideoView: PlatformView {
         // The song goes to the speaker or the television, never this.
         player.allowsExternalPlayback = false
         looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+
+        clock = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self, let length = self.player.currentItem?.duration.seconds, length > 0 else { return }
+                self.onProgress(min(1, max(0, time.seconds / length)))
+            }
+        }
 
         videoLayer.player = player
         videoLayer.videoGravity = .resizeAspectFill
@@ -112,6 +125,8 @@ private final class LoopingVideoView: PlatformView {
 
     func stop() {
         player.pause()
+        if let clock { player.removeTimeObserver(clock) }
+        clock = nil
         looper?.disableLooping()
         looper = nil
         readiness = nil

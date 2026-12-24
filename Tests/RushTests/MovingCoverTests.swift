@@ -127,6 +127,48 @@ struct MovingCoverTests {
         #expect(web.asked.withLock { $0 }.count == 2)
     }
 
+    // MARK: - Community list
+
+    private static let list = URL(string: "https://list.example/canvas.json")!
+
+    private static func listed(_ url: String, song: String = "Night Bus", artist: String = "Mira Vale") -> Web {
+        Web([
+            "search": #"{"results":[]}"#,
+            list.absoluteString: #"{"items":[{"song":"\#(song)","artist":"\#(artist)","album":"City Lights","url":"\#(url)"}]}"#,
+            video: master,
+            "https://mvod.itunes.apple.com/a/right.m3u8": playlist
+        ])
+    }
+
+    @Test("The list's loop is used when Apple has none", arguments: [
+        ("https://list.example/1.mp4", "https://list.example/1.mp4"),
+        (video, "https://mvod.itunes.apple.com/a/loop-.mp4")
+    ])
+    func testListed(entry: String, loop: String) async throws {
+        let folder = folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let web = Self.listed(entry)
+        let asked = OSAllocatedUnfairLock(initialState: [String]())
+        let store = MovingCoverStore(folder: folder, finder: MovingCoverFinder(load: web.load, community: Self.list)) { url in
+            asked.withLock { $0.append(url.absoluteString) }
+            return Data("film".utf8)
+        }
+        #expect(await store.file(for: Self.track) != nil)
+        #expect(asked.withLock { $0 } == [loop])
+    }
+
+    @Test("Another song, and an address from elsewhere, are refused", arguments: [
+        ("https://list.example/1.mp4", "Day Bus", "Mira Vale"),
+        ("https://list.example/1.mp4", "Night Bus", "Karaoke Stars"),
+        ("https://elsewhere.example/1.mp4", "Night Bus", "Mira Vale"),
+        ("http://list.example/1.mp4", "Night Bus", "Mira Vale")
+    ])
+    func testListRefuses(url: String, song: String, artist: String) async throws {
+        let web = Self.listed(url, song: song, artist: artist)
+        let finder = MovingCoverFinder(load: web.load, community: Self.list)
+        #expect(try await finder.listedLoop(for: Self.track) == nil)
+    }
+
     // MARK: - Files
 
     private func folder() -> URL {

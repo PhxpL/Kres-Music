@@ -11,9 +11,9 @@ private struct OpaqueContentCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
         )
     }
@@ -28,9 +28,9 @@ private struct LazyOpaqueContentCard<Content: View>: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
         )
     }
@@ -49,7 +49,7 @@ struct DownloadsView: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Downloads")
-                            .font(RushTheme.pageTitle(26))
+                            .font(RushTheme.pageTitle(28))
                             .foregroundStyle(.white)
                         Text("Songs you can play without internet")
                             .font(.kres(13))
@@ -81,7 +81,7 @@ struct DownloadsView: View {
                     }
                 }
             }
-            .padding(28)
+            .padding(RushTheme.pageGutter)
         }
         .shrinksPlayerBar()
         .task(id: appState.rustLibraryRefreshToken) {
@@ -158,7 +158,7 @@ struct LocalLibraryView: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Local Library")
-                            .font(RushTheme.pageTitle(26))
+                            .font(RushTheme.pageTitle(28))
                             .foregroundStyle(.white)
                         Text("Songs on this Mac: FLAC, ALAC, M4A, MP3, Opus and WAV")
                             .font(.kres(13))
@@ -203,7 +203,7 @@ struct LocalLibraryView: View {
                     }
                 }
             }
-            .padding(28)
+            .padding(RushTheme.pageGutter)
         }
         .shrinksPlayerBar()
         .task(id: appState.rustLibraryRefreshToken) {
@@ -294,7 +294,7 @@ struct ReplayView: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Replay")
-                .font(RushTheme.pageTitle(26))
+                .font(RushTheme.pageTitle(28))
                 .foregroundStyle(.white)
             Text(SystemDevice.isTouch ? "Your listening history. It stays on this device." : "Your listening history. It stays on this Mac.")
                 .font(.kres(13))
@@ -348,7 +348,10 @@ struct ReplayView: View {
                     }
                 }
 
-                if let summary, summary.totalPlays > 0 {
+                if summary == nil {
+                    ProgressView("Loading…")
+                        .frame(maxWidth: .infinity, minHeight: 280)
+                } else if let summary, summary.totalPlays > 0 {
                     (textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 14))) {
                         statCard(title: "Plays", value: "\(summary.totalPlays)")
                         statCard(title: "Minutes listened", value: "\(summary.totalMinutes)")
@@ -402,7 +405,7 @@ struct ReplayView: View {
                     .frame(maxWidth: .infinity, minHeight: 280)
                 }
             }
-            .padding(28)
+            .padding(RushTheme.pageGutter)
         }
         .shrinksPlayerBar()
         .task(id: "\(windowDays)-\(appState.rustLibraryRefreshToken)") {

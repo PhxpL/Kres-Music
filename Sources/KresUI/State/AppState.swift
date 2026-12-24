@@ -15,6 +15,19 @@ enum SidebarDestination: Hashable {
     case playlist(PlaylistSummary)
     case album(PlaylistSummary)
     case artist(PlaylistSummary)
+
+    /// Treats two summaries for the same playlist, album, or artist as the same page
+    /// even when their subtitle or artwork URL differs (e.g. opened from a track menu).
+    func isSamePage(as other: SidebarDestination) -> Bool {
+        switch (self, other) {
+        case (.playlist(let a), .playlist(let b)),
+             (.album(let a), .album(let b)),
+             (.artist(let a), .artist(let b)):
+            return a.browseId == b.browseId
+        default:
+            return self == other
+        }
+    }
 }
 
 enum SidePanelMode: String, Hashable, CaseIterable, Identifiable {
@@ -93,9 +106,11 @@ final class AppState {
     // Browse Data
     var homeSections: [HomeSection] = []
     var isLoadingHome: Bool = false
+    private(set) var hasLoadedHome: Bool = false
     private(set) var homeMoreState = HomeMoreState.ready
     var exploreSections: [HomeSection] = []
     var isLoadingExplore: Bool = false
+    private(set) var hasLoadedExplore: Bool = false
     var recentsAsList: Bool {
         didSet { UserDefaults.standard.set(recentsAsList, forKey: "rush.recentsAsList") }
     }
@@ -135,8 +150,19 @@ final class AppState {
     var searchFilter: SearchFilter = .all
     var searchSuggestions: [String] = []
     var searchResults: SearchResults = SearchResults()
+    var searchError: String?
     var isSearching: Bool = false
     var recentSearches: [String] = []
+    /// Songs of your own that match what is typed.
+    var myMatches: [Track] = []
+    /// The results on screen answer an earlier text.
+    var areSearchResultsStale = false
+    @ObservationIgnored private var songIndex = SongIndex()
+    @ObservationIgnored private var searchCache: [String: SearchResults] = [:]
+    @ObservationIgnored private var searchCacheOrder: [String] = []
+    /// When each search was made, to suggest the ones you make most.
+    @ObservationIgnored private var searchUses: [String: [Date]] =
+        (UserDefaults.standard.dictionary(forKey: "rush.searchUses") as? [String: [Date]]) ?? [:]
     /// Goes up each time Search is asked for, also when it is already the page.
     private(set) var searchFocusRequest = 0
 
@@ -854,7 +880,8 @@ final class AppState {
 
     func pageScrolled(to position: Double, furthest: Double) {
         pagePosition = position
-        let small = playerBarRule.scrolled(to: position, furthest: furthest)
+        // The Mac keeps the long bar at every scroll position.
+        let small = playerBarRule.scrolled(to: position, furthest: furthest) && SystemDevice.isTouch
         if small != isPlayerBarSmall { isPlayerBarSmall = small }
     }
 
@@ -868,7 +895,7 @@ final class AppState {
     }
 
     func navigate(to destination: SidebarDestination, recordHistory: Bool = true) {
-        if recordHistory && destination != selectedDestination {
+        if recordHistory && !destination.isSamePage(as: selectedDestination) {
             navigationHistory.append(selectedDestination)
             navigationForwardHistory.removeAll()
             if navigationHistory.count > 25 {
@@ -1008,7 +1035,10 @@ final class AppState {
     func loadHome(force: Bool = false) async {
         if !force && (!homeSections.isEmpty || isLoadingHome) { return }
         isLoadingHome = true
-        defer { isLoadingHome = false }
+        defer {
+            isLoadingHome = false
+            hasLoadedHome = true
+        }
         let feed = HomeFeed(favorites: await songsToStartMixes())
         guard let sections = try? await feed.start() else { return }
         homeFeed = feed
@@ -1051,13 +1081,16 @@ final class AppState {
 
     private func prefetchCovers(of sections: [HomeSection]) async {
         let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
-        await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
+        await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 320, maxConcurrent: 2)
     }
 
     func loadExplore(force: Bool = false) async {
         if !force && (!exploreSections.isEmpty || isLoadingExplore) { return }
         isLoadingExplore = true
-        defer { isLoadingExplore = false }
+        defer {
+            isLoadingExplore = false
+            hasLoadedExplore = true
+        }
         if let sections = try? await InnerTubeClient.shared.explore() {
             exploreSections = sections
             let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
@@ -1192,58 +1225,130 @@ final class AppState {
         guard query != searchQuery else { return }
         searchQuery = query
         searchTask?.cancel()
+        searchError = nil
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            searchSuggestions = []
             searchResults = SearchResults()
+            areSearchResultsStale = false
+            searchSuggestions = []
+            myMatches = []
             isSearching = false
             return
         }
+        // Your own songs and searches need no network, so they answer at once.
+        myMatches = songIndex.matches(trimmed)
+        searchSuggestions = SearchRanking.suggestions(for: trimmed, uses: searchUses, online: [])
+        let cached = showCachedResults(for: trimmed)
         // Set before the wait, so "No Results" never flashes while typing.
-        isSearching = true
+        isSearching = !cached
         searchTask = Task {
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
-            defer {
-                if !Task.isCancelled {
-                    isSearching = false
-                }
+            async let online = InnerTubeClient.shared.searchSuggestions(query: trimmed)
+            if !cached {
+                await loadSearchResults(for: trimmed)
             }
-            async let suggestions = InnerTubeClient.shared.searchSuggestions(query: trimmed)
-            async let results = InnerTubeClient.shared.search(query: trimmed, filter: searchFilter)
-            let fetchedSuggestions = (try? await suggestions) ?? []
+            let fetched = (try? await online) ?? []
             guard !Task.isCancelled else { return }
-            searchSuggestions = fetchedSuggestions
-            let res = (try? await results) ?? SearchResults()
-            guard !Task.isCancelled else { return }
-            searchResults = res
-            let trackURLs = res.tracks.prefix(12).compactMap(\.mediumArtworkURL)
-            let albumURLs = res.albums.prefix(6).compactMap(\.highResArtworkURL)
-            await ImageCache.shared.prefetch(urls: trackURLs, maxPixelSize: 128)
-            await ImageCache.shared.prefetch(urls: albumURLs, maxPixelSize: 512)
+            searchSuggestions = SearchRanking.suggestions(for: trimmed, uses: searchUses, online: fetched)
         }
     }
 
     func performImmediateSearch(_ query: String? = nil) {
-        if let query { searchQuery = query }
+        if let query, query != searchQuery {
+            searchQuery = query
+        }
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         addRecentSearch(trimmed)
         searchTask?.cancel()
         searchSuggestions = []
+        searchError = nil
+        myMatches = songIndex.matches(trimmed)
+        // Asked on purpose, so asked again even when the answer is already here.
+        _ = showCachedResults(for: trimmed)
         isSearching = true
-        searchTask = Task {
-            defer {
-                // A cancelled search was replaced; the replacement owns the flag.
-                if !Task.isCancelled {
-                    isSearching = false
-                }
-            }
-            let res = (try? await InnerTubeClient.shared.search(query: trimmed, filter: searchFilter)) ?? SearchResults()
+        searchTask = Task { await loadSearchResults(for: trimmed) }
+    }
+
+    private func searchKey(_ query: String) -> String {
+        "\(searchFilter.rawValue)\n\(query.lowercased())"
+    }
+
+    /// Shows an answer already received. Without one, what is on screen stays, dimmed, until the new one.
+    private func showCachedResults(for query: String) -> Bool {
+        guard let cached = searchCache[searchKey(query)] else {
+            areSearchResultsStale = !searchResults.isEmpty
+            return false
+        }
+        searchResults = cached
+        areSearchResultsStale = false
+        return true
+    }
+
+    private func loadSearchResults(for query: String) async {
+        let key = searchKey(query)
+        defer {
+            // A cancelled search was replaced; the replacement owns the flag.
             if !Task.isCancelled {
-                searchResults = res
+                isSearching = false
             }
         }
+        do {
+            let found = try await InnerTubeClient.shared.search(query: query, filter: searchFilter)
+            guard !Task.isCancelled else { return }
+            let res = SearchResults(
+                tracks: SearchRanking.reordered(found.tracks, for: query, scores: songIndex.scores),
+                albums: found.albums, playlists: found.playlists, artists: found.artists
+            )
+            searchResults = res
+            areSearchResultsStale = false
+            searchError = nil
+            searchCache[key] = res
+            searchCacheOrder.removeAll { $0 == key }
+            searchCacheOrder.append(key)
+            if searchCacheOrder.count > 20 {
+                searchCache[searchCacheOrder.removeFirst()] = nil
+            }
+            await ImageCache.shared.prefetch(urls: res.tracks.prefix(12).compactMap(\.mediumArtworkURL), maxPixelSize: 128)
+            await ImageCache.shared.prefetch(urls: res.albums.prefix(6).compactMap(\.highResArtworkURL), maxPixelSize: 512)
+        } catch {
+            guard !Task.isCancelled else { return }
+            searchResults = SearchResults()
+            areSearchResultsStale = false
+            searchError = error.localizedDescription
+        }
+    }
+
+    /// Reads what you have played, liked and downloaded, for the matches shown while typing.
+    func refreshSongIndex() async {
+        let plays = await RustCoreBridge.shared.recentPlaysAsync()
+        let downloads = await RustCoreBridge.shared.listDownloadsAsync()
+        let liked = likedPlaylist?.tracks ?? []
+        // A song that is not from YouTube has no video id to play.
+        let downloaded = downloads.filter { $0.trackId.count == 11 }.map {
+            Self.knownSong(id: $0.trackId, title: $0.title, artist: nil, artists: $0.artistsJson)
+        }
+        let played = plays.filter { $0.trackId.count == 11 }
+        songIndex = SongIndex(
+            songs: liked + downloaded + played.map {
+                Self.knownSong(id: $0.trackId, title: $0.title, artist: $0.artist, artists: nil)
+            },
+            plays: played.map { ($0.trackId, Date(timeIntervalSince1970: TimeInterval($0.startedAt))) },
+            liked: likedTrackIds
+        )
+        myMatches = songIndex.matches(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func knownSong(id: String, title: String, artist: String?, artists json: String?) -> Track {
+        let names = json.flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }
+            ?? json.flatMap { try? JSONDecoder().decode([ArtistRef].self, from: Data($0.utf8)).map(\.name) }
+            ?? artist.map { [$0] } ?? []
+        return Track(
+            id: id, title: title, artists: names.map { ArtistRef(name: $0) },
+            // Only names are kept, so the cover comes from the song's id.
+            artworkURL: URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")
+        )
     }
 
     func addRecentSearch(_ query: String) {
@@ -1255,16 +1360,27 @@ final class AppState {
             recentSearches = Array(recentSearches.prefix(12))
         }
         UserDefaults.standard.set(recentSearches, forKey: "rush.recentSearches")
+
+        let kept = searchUses.keys.first { $0.caseInsensitiveCompare(trimmed) == .orderedSame } ?? trimmed
+        searchUses[kept] = Array(((searchUses[kept] ?? []) + [Date()]).suffix(20))
+        if searchUses.count > 100, let oldest = searchUses.min(by: { ($0.value.last ?? .distantPast) < ($1.value.last ?? .distantPast) }) {
+            searchUses[oldest.key] = nil
+        }
+        UserDefaults.standard.set(searchUses, forKey: "rush.searchUses")
     }
 
     func removeRecentSearch(_ query: String) {
         recentSearches.removeAll { $0 == query }
         UserDefaults.standard.set(recentSearches, forKey: "rush.recentSearches")
+        searchUses = searchUses.filter { $0.key.caseInsensitiveCompare(query) != .orderedSame }
+        UserDefaults.standard.set(searchUses, forKey: "rush.searchUses")
     }
 
     func clearRecentSearches() {
         recentSearches.removeAll()
         UserDefaults.standard.removeObject(forKey: "rush.recentSearches")
+        searchUses = [:]
+        UserDefaults.standard.removeObject(forKey: "rush.searchUses")
     }
 
     // MARK: - Lyrics & Integrations
@@ -1326,6 +1442,10 @@ final class AppState {
         // The song playing now would otherwise be written right after.
         playTracker.restartCounting(isPlaying: engine.isPlaying)
         let isCleared = await RustCoreBridge.shared.clearHistoryAsync()
+        songIndex = SongIndex()
+        myMatches = []
+        searchCache = [:]
+        searchCacheOrder = []
         rustLibraryRefreshToken &+= 1
         return isCleared
     }
