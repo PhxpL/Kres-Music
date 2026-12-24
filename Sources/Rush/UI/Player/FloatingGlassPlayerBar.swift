@@ -791,10 +791,13 @@ struct QueuePanelView: View {
                         .padding(.top, 10)
                         .padding(.trailing, 6)
 
+                        let entries = QueueEntry.list(engine.queue)
+
                         if upcomingStart < engine.queue.count {
 
-                            ForEach(upcomingStart..<engine.queue.count, id: \.self) { idx in
-                                let track = engine.queue[idx]
+                            ForEach(entries.dropFirst(upcomingStart)) { entry in
+                                let idx = entry.index
+                                let track = entry.track
                                 RushSwipeActionRow(
                                     leading: RushSwipeActionConfig(
                                         title: "Play Next",
@@ -851,8 +854,9 @@ struct QueuePanelView: View {
                         if engine.currentIndex > 0 {
                             sectionHeader("Previously Played")
                                 .padding(.top, 10)
-                            ForEach(0..<engine.currentIndex, id: \.self) { idx in
-                                let track = engine.queue[idx]
+                            ForEach(entries.prefix(engine.currentIndex)) { entry in
+                                let idx = entry.index
+                                let track = entry.track
                                 RushSwipeActionRow(
                                     leading: RushSwipeActionConfig(
                                         title: "Play Next",

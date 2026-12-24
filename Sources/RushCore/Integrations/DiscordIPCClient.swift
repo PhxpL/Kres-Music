@@ -247,7 +247,7 @@ public actor DiscordIPCClient {
 
         var assets: [String: Any] = [
             "large_image": track.highResArtworkURL?.absoluteString
-                ?? "https://raw.githubusercontent.com/kushagrasinghx/BitChord/main/app/src/main/ic_launcher-playstore.png"
+                ?? "https://raw.githubusercontent.com/PhxpL/KresMusic/main/Resources/AppIcon.png"
         ]
         if let albumName = track.album?.name, !albumName.isEmpty {
             assets["large_text"] = albumName
