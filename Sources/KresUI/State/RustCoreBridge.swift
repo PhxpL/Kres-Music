@@ -267,7 +267,9 @@ final class RustCoreBridge {
     func listLocalTracksAsync() async -> [FfiLocalTrack] {
         guard let handle = await resolveHandle() else { return [] }
         return await Task.detached(priority: .userInitiated) {
-            (try? handle.listLocalTracks()) ?? []
+            let found = (try? handle.listLocalTracks()) ?? []
+            LocalFiles.register(Dictionary(found.map { ($0.id, URL(fileURLWithPath: $0.filePath)) }) { _, new in new })
+            return found
         }.value
     }
 

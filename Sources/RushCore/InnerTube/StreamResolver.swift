@@ -74,6 +74,15 @@ public actor StreamResolver: StreamResolving {
     }
 
     public func resolve(videoId: String, quality: AudioQuality = .high, preferProgressiveMP4: Bool = false) async throws -> StreamAsset {
+        if videoId.hasPrefix(LocalFiles.idPrefix) {
+            guard let file = LocalFiles.url(for: videoId) else {
+                throw InnerTubeError.unplayable(String(localized: "Couldn't play this song"))
+            }
+            return StreamAsset(
+                videoId: videoId, url: file, mimeType: "", bitrateKbps: 0, loudnessDb: nil,
+                clientName: "local", mediaHeaders: [:], expiresAt: .distantFuture, isHLS: false
+            )
+        }
         if let cached = cachedAsset(videoId: videoId, quality: quality, preferProgressiveMP4: preferProgressiveMP4) {
             return cached
         }
