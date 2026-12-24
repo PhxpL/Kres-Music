@@ -105,7 +105,8 @@ public struct MovingCoverFinder: Sendable {
         let results: [Song]
     }
 
-    /// The pages of the album this recording is on. Any other cover would be the wrong picture.
+    /// The pages of the album this recording is on. A single, or a song with no album named, may use the
+    /// album that carries the same recording. Any other cover would be the wrong picture.
     private func albumPages(for track: Track) async throws -> [URL] {
         guard let artist = track.artists.first?.name else { return [] }
         var components = URLComponents(string: "https://itunes.apple.com/search")!
@@ -119,22 +120,25 @@ public struct MovingCoverFinder: Sendable {
         let title = MatchText.titleKey(track.title)
         let artists = track.artists.reduce(into: Set<String>()) { $0.formUnion(MatchText.artistKeys($1.name)) }
         let album = track.album.map { MatchText.baseTitleKey($0.name) }
+        let isSingle = album == MatchText.baseTitleKey(track.title)
         var seen = Set<Int>()
-        let pages = songs.compactMap { song -> URL? in
+        var own: [URL] = []
+        var borrowed: [URL] = []
+        for song in songs {
             guard MatchText.titleKey(song.trackName ?? "") == title,
-                  !artists.isDisjoint(with: MatchText.artistKeys(song.artistName ?? "")) else { return nil }
-            if let album {
-                guard MatchText.baseTitleKey(song.collectionName ?? "") == album else { return nil }
-            } else {
-                guard let wanted = track.durationSeconds, let length = song.trackTimeMillis,
-                      abs(wanted - TimeInterval(length) / 1000) <= Self.lengthTolerance else { return nil }
+                  !artists.isDisjoint(with: MatchText.artistKeys(song.artistName ?? "")) else { continue }
+            let isOwn = album != nil && MatchText.baseTitleKey(song.collectionName ?? "") == album
+            if !isOwn {
+                guard album == nil || isSingle, let wanted = track.durationSeconds, let length = song.trackTimeMillis,
+                      abs(wanted - TimeInterval(length) / 1000) <= Self.lengthTolerance else { continue }
             }
             guard let id = song.collectionId, seen.insert(id).inserted,
-                  var page = song.collectionViewUrl.flatMap(URLComponents.init(string:)) else { return nil }
+                  var page = song.collectionViewUrl.flatMap(URLComponents.init(string:)) else { continue }
             page.query = nil
-            return page.url.flatMap(Self.fromApple)
+            guard let url = page.url.flatMap(Self.fromApple) else { continue }
+            if isOwn { own.append(url) } else { borrowed.append(url) }
         }
-        return Array(pages.prefix(Self.pagesToTry))
+        return Array(own.prefix(Self.pagesToTry)) + Array(borrowed.prefix(Self.pagesToTry))
     }
 
     // MARK: - Video

@@ -127,6 +127,25 @@ struct MovingCoverTests {
         #expect(web.asked.withLock { $0 }.count == 2)
     }
 
+    @Test("A single borrows the loop of the album with the same recording", arguments: [(200, true), (260, false)])
+    func testSingleBorrows(seconds: Int, found: Bool) async throws {
+        let single = Track(
+            id: "v3", title: "Night Bus", artists: [ArtistRef(id: nil, name: "Mira Vale")],
+            album: AlbumRef(id: nil, name: "Night Bus"), durationSeconds: 200
+        )
+        let web = Self.web(
+            songs: [
+                Self.song("Night Bus", on: "City Lights", id: 2, seconds: seconds),
+                Self.song("Night Bus", on: "Night Bus - Single", id: 1)
+            ],
+            pages: [1: nil, 2: Self.video]
+        )
+        let loop = try await MovingCoverFinder(load: web.load).loop(for: single)
+        #expect((loop != nil) == found)
+        // Its own release is asked first.
+        #expect(web.asked.withLock { $0 }.dropFirst().first == "https://music.apple.com/us/album/x/1")
+    }
+
     // MARK: - Community list
 
     private static let list = URL(string: "https://list.example/canvas.json")!
