@@ -515,24 +515,7 @@ struct ImmersiveNowPlayingView: View {
                     if moment != coverMoment { coverMoment = moment }
                 }
             )
-                .overlay {
-                    artShape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.32),
-                                Color.white.opacity(0.08),
-                                Color.white.opacity(0.18)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.75
-                    )
-                    .allowsHitTesting(false)
-                }
                 .scaleEffect(poseScale)
-                .shadow(color: .black.opacity(0.28), radius: 8, y: 4)
-                .shadow(color: .black.opacity(0.48), radius: 34, y: 18)
                 .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: engine.isPlaying)
                 .animation(RushMotion.press(reduceMotion: reduceMotion), value: isDraggingSeek)
                 .animation(RushMotion.press(reduceMotion: reduceMotion), value: artworkPulse)

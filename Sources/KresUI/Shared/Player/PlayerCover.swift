@@ -31,7 +31,12 @@ struct PlayerCover: View {
                 }
             }
             .animation(.easeOut(duration: 0.4), value: loop)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            // No edge: the picture fades into the colors behind it.
+            .mask {
+                RoundedRectangle(cornerRadius: size * 0.14, style: .continuous)
+                    .padding(size * 0.08)
+                    .blur(radius: size * 0.04)
+            }
     }
 }
 
