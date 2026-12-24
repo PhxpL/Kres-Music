@@ -213,37 +213,43 @@ struct LocalLibraryView: View {
 
     private func localTrackRow(_ track: FfiLocalTrack, showDivider: Bool) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "waveform")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(appState.accent)
-                    .frame(width: 28)
+            Button {
+                appState.engine.play(track: playable(track), inQueue: tracks.map(playable))
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(appState.accent)
+                        .frame(width: 28)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title)
-                        .font(.kres(13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(track.artist ?? String(localized: "Unknown Artist"))
-                        .font(.kres(11))
-                        .foregroundStyle(RushTheme.secondaryText)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.kres(13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(track.artist ?? String(localized: "Unknown Artist"))
+                            .font(.kres(11))
+                            .foregroundStyle(RushTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    if let codec = track.codec?.uppercased() {
+                        Text(codec)
+                            .font(.kres(10, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.76))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.10), in: Capsule())
+                    }
                 }
-
-                Spacer()
-
-                if let codec = track.codec?.uppercased() {
-                    Text(codec)
-                        .font(.kres(10, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.76))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color.white.opacity(0.10), in: Capsule())
-                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .buttonStyle(.plain)
 
             if showDivider {
                 Divider()
@@ -251,6 +257,16 @@ struct LocalLibraryView: View {
                     .padding(.leading, 54)
             }
         }
+    }
+
+    private func playable(_ file: FfiLocalTrack) -> Track {
+        Track(
+            id: file.id,
+            title: file.title,
+            artists: file.artist.map { [ArtistRef(name: $0)] } ?? [],
+            album: file.album.map { AlbumRef(name: $0) },
+            durationSeconds: file.durationMs.map { TimeInterval($0) / 1000 }
+        )
     }
 
     private func pickAndScanFolder() {

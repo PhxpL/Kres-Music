@@ -168,7 +168,7 @@ public actor RangeProxyServer {
     }
 
     public func proxiedURL(for asset: StreamAsset) async -> URL {
-        if asset.isHLS {
+        if asset.isHLS || asset.url.isFileURL {
             return asset.url
         }
         do {

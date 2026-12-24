@@ -695,6 +695,10 @@ final class AppState {
         scheduleUpdateChecks()
         syncRemoteServer()
         Task { await refreshDiscordStatus() }
+        // Replay and the history can name a file before Local Library has been opened.
+        if AppFeature.localLibrary.isAvailable() {
+            Task { _ = await RustCoreBridge.shared.listLocalTracksAsync() }
+        }
         await syncAuthSnapshot()
 
         // Home starts at once with the saved session. Checking that session takes two requests, and the
@@ -1187,6 +1191,8 @@ final class AppState {
     }
 
     func toggleLike(track: Track) {
+        // A file on this device is not on YouTube, so there is nothing to like.
+        guard !track.isLocalFile else { return }
         guard isSignedIn else {
             showLoginSheet = true
             return
@@ -1495,7 +1501,7 @@ final class AppState {
         Task {
             await RustCoreBridge.shared.recordPlayAsync(
                 trackId: play.track.id,
-                source: "ytmusic",
+                source: play.track.isLocalFile ? "local" : "ytmusic",
                 title: play.track.title,
                 artist: play.track.artistDisplay,
                 album: play.track.album?.name,

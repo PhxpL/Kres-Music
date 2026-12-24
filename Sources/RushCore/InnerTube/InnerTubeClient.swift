@@ -468,6 +468,7 @@ public actor InnerTubeClient {
     // MARK: - Queue / Next / Lyrics / Like
 
     public func nextQueue(videoId: String, playlistId: String? = nil) async throws -> (tracks: [Track], lyricsBrowseId: String?) {
+        if videoId.hasPrefix(LocalFiles.idPrefix) { return ([], nil) }
         var body: [String: Any] = [
             "videoId": videoId,
             "isAudioOnly": true

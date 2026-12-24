@@ -253,20 +253,23 @@ public actor DiscordIPCClient {
             assets["large_text"] = albumName
         }
 
-        return [
+        var activity: [String: Any] = [
             "type": 2, // Listening
             "status_display_type": 1,
             "details": track.title,
             "state": track.artistDisplay,
             "timestamps": timestamps,
-            "assets": assets,
-            "buttons": [
+            "assets": assets
+        ]
+        if !track.isLocalFile {
+            activity["buttons"] = [
                 [
                     "label": "Listen on YouTube Music",
                     "url": "https://music.youtube.com/watch?v=\(track.id)"
                 ]
             ]
-        ]
+        }
+        return activity
     }
 
     private nonisolated static func candidateSocketPaths() -> [String] {
