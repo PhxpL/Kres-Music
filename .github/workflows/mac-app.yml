@@ -1,0 +1,34 @@
+# Builds the Mac app on GitHub's Mac servers, so code written online can be tried without building locally.
+name: Mac app
+
+on:
+  push:
+    branches-ignore: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build the app
+        run: ./Scripts/bundle-app.sh
+      - name: Zip the app
+        run: ditto -c -k --keepParent build/KresMusic.app build/KresMusic.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KresMusic-app
+          path: build/KresMusic.zip
+          retention-days: 14
