@@ -11,7 +11,7 @@ protocol StreamResolving: Sendable {
 public actor StreamResolver: StreamResolving {
     public static let shared = StreamResolver()
 
-    private static let allClients: [PlayerClient] = [.ios, .visionOS, .tvHtml5, .androidVR]
+    private static let allClients: [PlayerClient] = [.ios, .visionOS, .tvHtml5]
     private static let maxCacheEntries = 64
     private static let cpnChars: [Character] = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 

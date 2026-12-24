@@ -5,8 +5,6 @@ build/
 *.swp
 .swiftpm/
 .claude/
-BitChord-1.8/
-BitChord-1.11/
 Cider-main/
 Cider-main.zip
 trailerkit/

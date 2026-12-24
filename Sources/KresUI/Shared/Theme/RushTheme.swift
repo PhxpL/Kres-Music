@@ -30,7 +30,7 @@ enum RushTheme {
     // White over whatever is behind it, so it stays readable on a song-colored backdrop.
     static let secondaryText = Color.white.opacity(0.7)
 
-    /// Apple Music / BitChord playing rose accent (#FB4A62)
+    /// Rose accent for what is playing (#FB4A62)
     static let playingAccent = Color(red: 251.0 / 255.0, green: 74.0 / 255.0, blue: 98.0 / 255.0)
 
     /// Destructive action role (#FF453A)

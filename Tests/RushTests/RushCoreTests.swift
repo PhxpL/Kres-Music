@@ -88,7 +88,7 @@ struct RushCoreTests {
         #expect(brandHeaders["X-Origin"] == YouTubeAuthManager.youtubeOrigin)
     }
 
-    @Test("normalizeDataSyncId extracts delegated half matching BitChord DataSyncId.kt")
+    @Test("normalizeDataSyncId takes the second part of a paired id, or the first")
     func testNormalizeDataSyncId() {
         #expect(YouTubeAuthManager.normalizeDataSyncId(nil) == nil)
         #expect(YouTubeAuthManager.normalizeDataSyncId("   ") == nil)
@@ -254,9 +254,9 @@ struct RushCoreTests {
 
     @Test("PlayerClient matches stream URL client parameter")
     func testPlayerClientMatching() {
-        let vrURL = URL(string: "https://rr1---sn.googlevideo.com/videoplayback?c=ANDROID_VR&cver=1.65.10")!
-        let matched = PlayerClient.forStreamURL(vrURL)
-        #expect(matched.clientName == "ANDROID_VR")
+        let headsetURL = URL(string: "https://rr1---sn.googlevideo.com/videoplayback?c=VISIONOS&cver=1.02")!
+        let matched = PlayerClient.forStreamURL(headsetURL)
+        #expect(matched.clientName == "VISIONOS")
         #expect(matched.mediaHeaders()["Origin"] == nil)
 
         let webURL = URL(string: "https://rr1---sn.googlevideo.com/videoplayback?c=WEB_REMIX&cver=1.20260707.12.00")!
@@ -293,7 +293,7 @@ struct RushCoreTests {
             mimeType: "audio/mp4; codecs=\"mp4a.40.2\"",
             bitrateKbps: 256,
             loudnessDb: -2.0,
-            clientName: "ANDROID_VR",
+            clientName: "IOS",
             mediaHeaders: ["User-Agent": "RushTest/1.0"],
             isHLS: false
         )
@@ -340,7 +340,7 @@ struct RushCoreTests {
             mimeType: "audio/mp4",
             bitrateKbps: 128,
             loudnessDb: nil,
-            clientName: "ANDROID_VR",
+            clientName: "IOS",
             mediaHeaders: [:],
             isHLS: false
         )

@@ -306,7 +306,7 @@ private extension HomeSection {
     }
 }
 
-/// Horizontal scroll shelf with BitChord-1.8 desktop hover paging arrows.
+/// Horizontal scroll shelf with paging arrows that show on hover.
 struct PagedHorizontalShelf<Content: View>: View {
     let itemCount: Int
     @ViewBuilder let content: () -> Content

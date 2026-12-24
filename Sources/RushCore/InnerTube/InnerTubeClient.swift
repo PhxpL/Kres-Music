@@ -71,7 +71,7 @@ public actor InnerTubeClient {
     }
 
     private let musicBase = "https://music.youtube.com/youtubei/v1"
-    private let session: ProxiedSession
+    let session: ProxiedSession
     private var visitorData: String?
     private var visitorDataSessionBound = false
     private var anonymousVisitorData: String?
@@ -82,10 +82,6 @@ public actor InnerTubeClient {
 
     private static let visitorDataRegex = try? NSRegularExpression(pattern: #""VISITOR_DATA"\s*:\s*"([^"]+)""#)
     private static let clientVersionRegex = try? NSRegularExpression(pattern: #""INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)""#)
-    private static let loggedInRegex = try? NSRegularExpression(pattern: #""LOGGED_IN"\s*:\s*(true|false)"#)
-    private static let sessionIndexRegex = try? NSRegularExpression(pattern: #""SESSION_INDEX"\s*:\s*"?(\d+)"#)
-    private static let delegatedSessionIdRegex = try? NSRegularExpression(pattern: #""DELEGATED_SESSION_ID"\s*:\s*"([^"]+)""#)
-    private static let dataSyncIdRegex = try? NSRegularExpression(pattern: #""DATASYNC_ID"\s*:\s*"([^"]+)""#)
 
     public init(session: URLSession? = nil) {
         self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
@@ -205,137 +201,6 @@ public actor InnerTubeClient {
     }
 
     // MARK: - Auth & Account Endpoints
-
-    /// Fetches `https://music.youtube.com/` with the provided cookie to inspect `ytcfg`,
-    /// verify `LOGGED_IN`, and extract `SESSION_INDEX`, `DELEGATED_SESSION_ID`,
-    /// normalized `DATASYNC_ID`, `VISITOR_DATA`, and `INNERTUBE_CLIENT_VERSION`.
-    public func fetchSessionScope(cookie: String) async throws -> SessionScope {
-        guard let shellURL = URL(string: "https://music.youtube.com/") else {
-            throw InnerTubeError.invalidURL
-        }
-        var req = URLRequest(url: shellURL)
-        req.setValue(PlayerClient.webRemix.userAgent, forHTTPHeaderField: "User-Agent")
-        req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
-        req.setValue(cookie, forHTTPHeaderField: "Cookie")
-        if let secret = YouTubeAuthManager.signingSecret(from: cookie) {
-            req.setValue(
-                YouTubeAuthManager.sapisidHash(secret: secret, origin: YouTubeAuthManager.musicOrigin),
-                forHTTPHeaderField: "Authorization"
-            )
-        }
-
-        let (data, response) = try await session.data(for: req)
-        guard let http = response as? HTTPURLResponse else {
-            throw InnerTubeError.httpError(-1, "No HTTP response")
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            let text = String(data: data, encoding: .utf8) ?? ""
-            throw InnerTubeError.httpError(http.statusCode, String(text.prefix(200)))
-        }
-        guard let html = String(data: data, encoding: .utf8) else {
-            throw InnerTubeError.decodingError("Unable to decode music.youtube.com shell")
-        }
-
-        let loggedIn = Self.firstCapture(Self.loggedInRegex, in: html) == "true"
-        let clientVersion = Self.firstCapture(Self.clientVersionRegex, in: html)
-
-        guard loggedIn else {
-            return SessionScope(
-                loggedIn: false,
-                authUser: "0",
-                pageId: nil,
-                dataSyncId: nil,
-                visitorData: nil,
-                clientVersion: clientVersion
-            )
-        }
-
-        let authUser = Self.firstCapture(Self.sessionIndexRegex, in: html) ?? "0"
-        let pageId = Self.firstCapture(Self.delegatedSessionIdRegex, in: html)
-        let rawDataSyncId = Self.firstCapture(Self.dataSyncIdRegex, in: html)
-        let dataSyncId = YouTubeAuthManager.normalizeDataSyncId(rawDataSyncId)
-        let vd = Self.firstCapture(Self.visitorDataRegex, in: html)
-
-        let scope = SessionScope(
-            loggedIn: true,
-            authUser: authUser,
-            pageId: pageId,
-            dataSyncId: dataSyncId,
-            visitorData: vd,
-            clientVersion: clientVersion
-        )
-        adoptSessionScope(scope)
-        return scope
-    }
-
-    /// Queries `/youtubei/v1/account/account_menu` for signed-in account metadata and channels.
-    public func accountMenu(session sessionOverride: YouTubeSession? = nil) async throws -> YouTubeAccountMenu {
-        let json = try await post(endpoint: "account/account_menu", body: [:], sessionOverride: sessionOverride)
-        let effectiveSession: YouTubeSession?
-        if let sessionOverride {
-            effectiveSession = sessionOverride
-        } else {
-            effectiveSession = await YouTubeAuthManager.shared.currentSession
-        }
-        return YouTubeAuthManager.parseAccountMenu(
-            json,
-            defaultAuthUser: effectiveSession?.authUser ?? "0"
-        )
-    }
-
-    /// Queries `/youtubei/v1/account/accounts_list` (with `getAccountSwitcherEndpoint` fallback)
-    /// to enumerate personal and brand channels (`pageId` + normalized `dataSyncId`).
-    public func accountChannels(session sessionOverride: YouTubeSession? = nil) async throws -> [YouTubeChannel] {
-        let effectiveSession: YouTubeSession?
-        if let sessionOverride {
-            effectiveSession = sessionOverride
-        } else {
-            effectiveSession = await YouTubeAuthManager.shared.currentSession
-        }
-        let defaultAuthUser = effectiveSession?.authUser ?? "0"
-
-        if let listJSON = try? await post(endpoint: "account/accounts_list", body: [:], sessionOverride: effectiveSession) {
-            let channels = YouTubeAuthManager.parseAccountChannels(listJSON, defaultAuthUser: defaultAuthUser)
-            if !channels.isEmpty {
-                return channels
-            }
-        }
-
-        // Fallback: youtube.com's own switcher endpoint (prefixed with Google's XSSI guard `)]}'`).
-        guard let effectiveSession,
-              let switcherURL = URL(string: "\(YouTubeAuthManager.youtubeOrigin)/getAccountSwitcherEndpoint") else {
-            return []
-        }
-
-        var req = URLRequest(url: switcherURL)
-        req.setValue(PlayerClient.webRemix.userAgent, forHTTPHeaderField: "User-Agent")
-        req.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
-        req.setValue("\(YouTubeAuthManager.youtubeOrigin)/", forHTTPHeaderField: "Referer")
-        let headers = YouTubeAuthManager.authHeaders(for: effectiveSession, origin: YouTubeAuthManager.youtubeOrigin)
-        for (k, v) in headers {
-            req.setValue(v, forHTTPHeaderField: k)
-        }
-
-        let (data, response) = try await session.data(for: req)
-        guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode),
-              let rawText = String(data: data, encoding: .utf8) else {
-            return []
-        }
-
-        let stripped: String
-        if let range = rawText.range(of: ")]}'") {
-            stripped = String(rawText[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-        } else {
-            stripped = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-
-        guard let strippedData = stripped.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: strippedData) as? [String: Any] else {
-            return []
-        }
-        return YouTubeAuthManager.parseAccountChannels(json, defaultAuthUser: defaultAuthUser)
-    }
 
     /// The code YouTube Music knows a language by. It tells the two kinds of Chinese apart by region.
     public static func interfaceLanguage(for language: Locale.Language) -> String {
