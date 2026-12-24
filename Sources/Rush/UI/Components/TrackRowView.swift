@@ -198,7 +198,7 @@ struct TrackRowView: View {
     }
 }
 
-/// Compact 48pt-art track row used in BitChord-1.8 4-up Quick Picks & Artist Top Songs columns.
+/// Compact 48pt-art track row used in the 4-up Quick Picks and Artist Top Songs columns.
 struct CompactTrackRowView: View {
     static let height: CGFloat = 60
 

@@ -29,7 +29,7 @@ enum RushTheme {
     static let primaryText = Color.white
     static let secondaryText = Color(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0)
 
-    /// Apple Music / BitChord playing rose accent (#FB4A62)
+    /// Rose accent for what is playing (#FB4A62)
     static let playingAccent = Color(red: 251.0 / 255.0, green: 74.0 / 255.0, blue: 98.0 / 255.0)
 
     /// Destructive action role (#FF453A)

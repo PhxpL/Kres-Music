@@ -132,6 +132,6 @@ open build/KresMusic.app
 
 ## Thanks
 
-Built with inspiration and support from [BitChord](https://github.com/kushagrasinghx/BitChord), [Cider](https://github.com/ciderapp/Cider), [rust-glass](https://github.com/MasterKPG/rust-glass) and [liquid-glass](https://github.com/bilalgursen/liquid-glass). Lyrics come from [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [lrc.red](https://lrc.red) and [LRCLIB](https://lrclib.net).
+Built with inspiration and support from [Cider](https://github.com/ciderapp/Cider), [rust-glass](https://github.com/MasterKPG/rust-glass) and [liquid-glass](https://github.com/bilalgursen/liquid-glass). Lyrics come from [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [lrc.red](https://lrc.red) and [LRCLIB](https://lrclib.net).
 
 KresMusic is released under the [MIT License](LICENSE). YouTube and YouTube Music are trademarks of Google LLC; Apple Music is a trademark of Apple Inc.; Spotify is a trademark of Spotify AB. The songs, covers and lyrics in these pictures were made up for this page.

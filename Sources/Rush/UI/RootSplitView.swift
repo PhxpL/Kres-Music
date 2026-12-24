@@ -647,7 +647,7 @@ struct RootSplitView: View {
     }
 }
 
-// MARK: - Right-Hand Side Panel (BitChord-1.8 DesktopSidePanelColumn)
+// MARK: - Right-Hand Side Panel
 
 private struct SidePanelColumn: View {
     let mode: SidePanelMode
