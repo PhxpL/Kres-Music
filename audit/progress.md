@@ -1,5 +1,7 @@
 # Progress
 
+**User's order, 2026-12-24 (replaces "three rounds"):** audit ONE time only: one round of audit, report, fixes and verification, then the final report. No Round 2 or 3. The job is complete when progress.md says `ROUND 1 COMPLETE`.
+
 - Round: 1
 - Phase: 2 (audit)
 - Platform / screen: iPhone, all 36 screens running through the design-audit-screens workflow, two lanes; finished ones have a file in round-1/findings/iphone

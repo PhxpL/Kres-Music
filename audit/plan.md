@@ -1,5 +1,7 @@
 # Audit plan
 
+**User's order, 2026-12-24 (replaces "three rounds"):** audit ONE time only: one round of audit, report, fixes and verification, then the final report. No Round 2 or 3. The job is complete when progress.md says `ROUND 1 COMPLETE`.
+
 Made with superpowers:writing-plans. The brief approves running it without a review stop.
 
 **Order in each round:** iPhone, then iPad, then Mac. Then report, fixes (shared tokens first), and verification.
