@@ -473,7 +473,7 @@ struct SearchView: View {
             .iconHelp("Play Top Result")
 
             Button("Play Next", systemImage: "text.insert") {
-                appState.engine.playNext(track)
+                appState.playNext(track)
             }
             .buttonStyle(.rush)
         }
@@ -482,6 +482,7 @@ struct SearchView: View {
 }
 
 private struct SearchArtistCarousel: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let artists: [PlaylistSummary]
     @Environment(AppState.self) private var appState
 
@@ -510,7 +511,8 @@ private struct SearchArtistCarousel: View {
                                 Text(artist.title)
                                     .font(RushTheme.cardTitle)
                                     .foregroundStyle(.white)
-                                    .lineLimit(1)
+                                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+                                    .multilineTextAlignment(.center)
                                     .frame(width: 136)
 
                                 Text(artist.subtitle ?? String(localized: "Artist"))
@@ -533,6 +535,7 @@ private struct SearchArtistCarousel: View {
 }
 
 private struct SearchSummaryCarousel: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let title: LocalizedStringKey
     let items: [PlaylistSummary]
     @Environment(AppState.self) private var appState
@@ -561,7 +564,7 @@ private struct SearchSummaryCarousel: View {
                                 Text(item.title)
                                     .font(RushTheme.cardTitle)
                                     .foregroundStyle(.white)
-                                    .lineLimit(1)
+                                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                                     .frame(width: 156, alignment: .leading)
 
                                 if let sub = item.subtitle, !sub.isEmpty {

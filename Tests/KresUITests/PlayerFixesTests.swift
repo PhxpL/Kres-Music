@@ -68,4 +68,12 @@ struct PlayerFixesTests {
         paging.update(shown: [18, 19])
         #expect(paging.canGoBack && !paging.canGoForward(count: 20))
     }
+
+    @Test("A card makes room for a second line of its title")
+    func cardTitleLines() {
+        let one = HomeCardSize(side: 160, textScale: 2, isTouch: true)
+        let two = HomeCardSize(side: 160, textScale: 2, titleLines: 2, isTouch: true)
+        #expect(two.height - one.height == 44)
+        #expect(HomeCardSize(side: 160, textScale: 1, isTouch: true).textHeight == 42)
+    }
 }

@@ -932,7 +932,7 @@ struct QueuePanelView: View {
                                         systemImage: "text.insert",
                                         tint: appState.accent
                                     ) {
-                                        engine.playNext(track)
+                                        appState.playNext(track)
                                     },
                                     trailing: RushSwipeActionConfig(
                                         title: "Remove",

@@ -25,6 +25,12 @@ struct RootSplitView: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
+    /// A message stays above the player at the bottom, or the row of buttons of the full-screen player.
+    private var noticeGap: CGFloat {
+        if appState.isNowPlayingExpanded { return SystemDevice.isTouch ? 72 : 88 }
+        return playerBarPlace == .bottom ? FloatingGlassPlayerBar.room(barHeight: playerBarReach) : 24
+    }
+
     /// An icon of the sidebar: big enough for a finger, and as it was for a pointer.
     private static var iconSide: CGFloat { SystemDevice.isTouch ? TouchDesign.fingerSize : 38 }
 
@@ -185,6 +191,15 @@ struct RootSplitView: View {
                     .zIndex(30)
                     .transition(.opacity)
             }
+
+            ActionNoticeView(reduceMotion: reduceMotion)
+                .chromeTextSize()
+                // Clear of the small player in the corner.
+                .padding(.horizontal, SystemDevice.isTouch ? 76 : 24)
+                .padding(.bottom, noticeGap)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                .zIndex(40)
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height

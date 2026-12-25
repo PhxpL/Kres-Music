@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var textSize
     @Namespace private var sortNamespace
 
     /// An iPhone, or a small window on an iPad.
@@ -127,7 +128,7 @@ struct LibraryView: View {
                                             Text(playlist.title)
                                                 .font(RushTheme.cardTitle)
                                                 .foregroundStyle(.white)
-                                                .lineLimit(1)
+                                                .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
 
                                             Text(playlist.subtitle ?? (playlist.isAlbum ? "Album" : "Playlist"))
                                                 .font(RushTheme.cardSubtitle)

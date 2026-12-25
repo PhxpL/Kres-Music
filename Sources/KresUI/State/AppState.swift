@@ -90,6 +90,8 @@ final class AppState {
     var showImportSheet: Bool = false
     var showTrackInfoSheet: Bool = false
     var trackInfoTarget: Track?
+    /// Told in a small message over the page, after an action the page itself does not show.
+    var actionNotice: ActionNotice?
     var isMiniPlayerVisible: Bool = false
     var rustLibraryRefreshToken: Int = 0
     var sleepTimerSelection: Int = 0 // 0=Off, 15/30/60=minutes, -1=EndOfTrack

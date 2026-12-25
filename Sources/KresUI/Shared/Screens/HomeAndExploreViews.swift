@@ -194,8 +194,13 @@ private struct HomeSectionView: View {
     @ScaledMetric(relativeTo: .body) private var textPercent: CGFloat = 100
     private var textScale: CGFloat { textPercent / 100 }
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     private var cardSize: HomeCardSize {
-        HomeCardSize(side: TouchDesign.coverSide(isWide: sizeClass == .regular), textScale: textScale)
+        HomeCardSize(
+            side: TouchDesign.coverSide(isWide: sizeClass == .regular), textScale: textScale,
+            titleLines: textSize.isAccessibilitySize ? 2 : 1
+        )
     }
 
     var body: some View {
@@ -413,12 +418,16 @@ struct PagedHorizontalShelf<Content: View>: View {
 struct HomeCardSize {
     let side: CGFloat
     let textHeight: CGFloat
+    let titleLines: Int
     var height: CGFloat { side + 8 + textHeight }
     var isLarge: Bool { side > 160 }
 
-    init(side: CGFloat, textScale: CGFloat, isTouch: Bool = SystemDevice.isTouch) {
+    init(side: CGFloat, textScale: CGFloat, titleLines: Int = 1, isTouch: Bool = SystemDevice.isTouch) {
         self.side = side
-        textHeight = isTouch ? ((side > 160 ? 46 : 42) * max(1, textScale)).rounded(.up) : 38
+        self.titleLines = titleLines
+        let oneTitleLine: CGFloat = side > 160 ? 46 : 42
+        let moreLines = CGFloat(titleLines - 1) * (side > 160 ? 24 : 22)
+        textHeight = isTouch ? ((oneTitleLine + moreLines) * max(1, textScale)).rounded(.up) : 38
     }
 }
 
@@ -484,7 +493,7 @@ private struct HomeCardView: View {
                     Text(item.title)
                         .font(size.isLarge ? .body.weight(.semibold) : RushTheme.cardTitle)
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(size.titleLines)
 
                     Text(item.subtitle)
                         .font(size.isLarge ? .subheadline : RushTheme.cardSubtitle)
