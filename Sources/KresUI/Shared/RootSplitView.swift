@@ -25,6 +25,7 @@ struct RootSplitView: View {
     @State private var isPlayerSettled = false
     /// The full-screen player is being dragged down, which shows the page behind it.
     @State private var isPlayerPulledDown = false
+    @AppStorage(FirstLaunchTermsSheet.storageKey) private var acceptedTermsVersion = 0
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -266,6 +267,17 @@ struct RootSplitView: View {
                     .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
                     .presentationDragIndicator(.visible)
             }
+        }
+        .sheet(isPresented: Binding(
+            get: { acceptedTermsVersion < FirstLaunchTermsSheet.currentVersion },
+            set: { _ in }
+        )) {
+            FirstLaunchTermsSheet {
+                acceptedTermsVersion = FirstLaunchTermsSheet.currentVersion
+            }
+            .environment(appState)
+            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
         }
         // After the sheets, so their sliders follow the song's colour too.
         .tint(appState.accent)
