@@ -25,17 +25,16 @@ jobs:
         run: ./Scripts/build-rust.sh
       - name: Lyrics crash, old code against new (temporary)
         run: |
-          run() { swift test --scratch-path ".build-$1" --filter testRealYouTubeMusicLyrics 2>&1 | grep -E "signal|Test run|error:" | cut -c1-400 || true; }
-          old=45edce4
+          run() {
+            for name in testRealYouTubeMusicLyricsWhenPrivate 'testRealYouTubeMusicLyrics\(\)'; do
+              echo "$1: $name"
+              swift test --filter "$name" 2>&1 | grep -E "signal|Test run with|error:" | cut -c1-300 || true
+            done
+          }
           git fetch -q --unshallow
-          files="Sources/RushCore/Lyrics/LyricsRepository.swift Sources/RushCore/Covers/MovingCover.swift"
-          release="-c release -Xswiftc -enable-testing"
-          git checkout -q $old -- $files
-          echo "OLD debug"; run debug
-          echo "OLD release"; swift test $release --scratch-path .build-release --filter testRealYouTubeMusicLyrics 2>&1 | grep -E "signal|Test run|error:" | cut -c1-400 || true
-          git checkout -q HEAD -- $files
-          echo "NEW debug"; run debug
-          echo "NEW release"; swift test $release --scratch-path .build-release --filter testRealYouTubeMusicLyrics 2>&1 | grep -E "signal|Test run|error:" | cut -c1-400 || true
+          files="Sources/RushCore/Lyrics/LyricsRepository.swift Sources/RushCore/InnerTube/InnerTubeClient.swift"
+          git checkout -q 45edce4 -- $files; run "OLD"
+          git checkout -q HEAD -- $files; run "NEW"
       - name: Take the pictures
         run: swift test --filter ScreenshotTests
         env:

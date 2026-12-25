@@ -196,7 +196,7 @@ public actor MovingCoverStore {
     public init(
         folder: URL,
         limit: Int = 200 * 1024 * 1024,
-        finder: MovingCoverFinder = MovingCoverFinder(load: { try await MovingCoverStore.polite($0) }, community: MovingCoverFinder.communityList),
+        finder: MovingCoverFinder = MovingCoverFinder(load: MovingCoverStore.polite, community: MovingCoverFinder.communityList),
         download: @escaping Download = { url in
             let (data, response) = try await MovingCoverStore.polite(url)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
@@ -210,7 +210,7 @@ public actor MovingCoverStore {
     }
 
     /// Decoration only: nothing is fetched while Low Data Mode is on.
-    public static func polite(_ url: URL) async throws -> (Data, URLResponse) {
+    @Sendable public static func polite(_ url: URL) async throws -> (Data, URLResponse) {
         var request = URLRequest(url: url)
         request.allowsConstrainedNetworkAccess = false
         return try await ProxiedSession.shared.data(for: request)

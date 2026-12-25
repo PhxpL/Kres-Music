@@ -39,7 +39,12 @@ struct PrivateLyricsTests {
         // YouTube Music has no page for a song from a file, so nothing is sent to it.
         let track = Track(id: LocalFiles.idPrefix + "song", title: "Song", artists: [ArtistRef(name: "Artist")], durationSeconds: 60)
         #expect(await repository.fetchLyrics(for: track) == nil)
-        #expect(await repository.fetchLyrics(for: track, asksLyricsSites: false) == nil)
+    }
+
+    @Test("YouTube Music is asked straight away in a Private Session")
+    func testRealYouTubeMusicLyricsWhenPrivate() async {
+        let track = Track(id: LocalFiles.idPrefix + "song", title: "Song", artists: [ArtistRef(name: "Artist")], durationSeconds: 60)
+        #expect(await LyricsRepository().fetchLyrics(for: track, asksLyricsSites: false) == nil)
     }
 }
 

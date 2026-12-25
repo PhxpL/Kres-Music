@@ -345,6 +345,14 @@ public actor InnerTubeClient {
         return InnerTubeParser.parseNextQueue(json)
     }
 
+    /// The song's lyrics as YouTube Music has them, or nil when it has none.
+    public func lyrics(videoId: String) async throws -> String? {
+        let next = try await nextQueue(videoId: videoId)
+        try Task.checkCancellation()
+        guard let browseId = next.lyricsBrowseId else { return nil }
+        return try await fetchYouTubeLyrics(browseId: browseId)
+    }
+
     public func fetchYouTubeLyrics(browseId: String) async throws -> String? {
         let json = try await post(endpoint: "browse", body: ["browseId": browseId])
         return InnerTubeParser.parseLyricsText(json)

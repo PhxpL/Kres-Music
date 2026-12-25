@@ -25,7 +25,6 @@ public actor LyricsRepository {
 
     private let nativeLyrics: NativeLyrics
 
-    // A closure, not the function itself: in a build made with Xcode 26.6, calling that crashed.
     public init(
         session: URLSession? = nil,
         nativeLyrics: @escaping NativeLyrics = { await LyricsRepository.youTubeLyrics(videoId: $0) }
@@ -36,13 +35,7 @@ public actor LyricsRepository {
 
     /// Lyrics as YouTube Music has them, which are not timed.
     public static func youTubeLyrics(videoId: String) async -> String? {
-        do {
-            let next = try await InnerTubeClient.shared.nextQueue(videoId: videoId)
-            guard !Task.isCancelled, let browseId = next.lyricsBrowseId else { return nil }
-            return try await InnerTubeClient.shared.fetchYouTubeLyrics(browseId: browseId)
-        } catch {
-            return nil
-        }
+        try? await InnerTubeClient.shared.lyrics(videoId: videoId)
     }
 
     /// The lyrics sites are run by other people and get the title and artist. Without them,
@@ -73,40 +66,36 @@ public actor LyricsRepository {
         let task = Task<LyricDocument?, Never> {
             guard !Task.isCancelled else { return nil }
 
-            // Fetch top 3 providers concurrently, returning in strict priority order so
-            // structured concurrency cancels remaining lower-priority requests on hit.
-            async let betterDoc = Self.fetchBetterLyrics(
-                title: title,
-                artist: artist,
-                durationSec: durationSec,
-                album: album,
-                session: session
-            )
-            async let lrcRedDoc = Self.fetchLrcRed(
-                title: title,
-                artists: artistNames,
-                durationSec: durationSec,
-                session: session
-            )
-            async let lrclibDoc = Self.fetchLRCLib(
-                title: title,
-                artist: artist,
-                durationSec: durationSec,
-                album: album,
-                session: session
-            )
-
-            if let doc = await betterDoc {
-                return doc
+            // Ask the top 3 providers at once and take the first answer in order of priority.
+            // Tasks and not `async let`: in a debug build made with Xcode 26.6, that damaged the
+            // task's memory, and the call to YouTube Music below crashed.
+            let requests = [
+                Task {
+                    await Self.fetchBetterLyrics(
+                        title: title, artist: artist, durationSec: durationSec, album: album, session: session
+                    )
+                },
+                Task {
+                    await Self.fetchLrcRed(title: title, artists: artistNames, durationSec: durationSec, session: session)
+                },
+                Task {
+                    await Self.fetchLRCLib(
+                        title: title, artist: artist, durationSec: durationSec, album: album, session: session
+                    )
+                }
+            ]
+            // The rest are no longer needed once there is an answer.
+            defer { requests.forEach { $0.cancel() } }
+            let found: LyricDocument? = await withTaskCancellationHandler {
+                for request in requests {
+                    if let doc = await request.value { return doc }
+                    if Task.isCancelled { return nil }
+                }
+                return nil
+            } onCancel: {
+                requests.forEach { $0.cancel() }
             }
-            guard !Task.isCancelled else { return nil }
-            if let doc = await lrcRedDoc {
-                return doc
-            }
-            guard !Task.isCancelled else { return nil }
-            if let doc = await lrclibDoc {
-                return doc
-            }
+            if let found { return found }
             guard !Task.isCancelled else { return nil }
 
             // 4. YouTube Music native lyrics fallback
