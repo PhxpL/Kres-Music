@@ -195,7 +195,7 @@ struct ImmersiveNowPlayingView: View {
                 .iconHelp(SystemDevice.isTouch ? "Close" : "Close (Esc)")
 
                 // Understated audio quality indicator (tapping opens Stats for Nerds popover)
-                if !showsOnlyCover, !layout.compactChrome, let asset = engine.currentAsset {
+                if !showsOnlyCover, !layout.compactChrome, let asset = engine.currentAsset, !asset.isLocalFile {
                     Button {
                         showStatsPopover.toggle()
                     } label: {
@@ -698,7 +698,7 @@ struct ImmersiveNowPlayingView: View {
                 Button("Audio Labs", systemImage: "slider.horizontal.3") {
                     appState.showAudioLabsSheet = true
                 }
-                if let asset = engine.currentAsset {
+                if let asset = engine.currentAsset, !asset.isLocalFile {
                     Text("AAC · \(asset.bitrateKbps) kbps")
                 }
             }

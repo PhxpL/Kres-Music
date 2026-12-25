@@ -21,3 +21,8 @@ public extension Track {
     /// From a file on this device, so YouTube knows nothing about it.
     var isLocalFile: Bool { id.hasPrefix(LocalFiles.idPrefix) }
 }
+
+public extension StreamAsset {
+    /// Its bitrate and codec are not known, and it does not come from YouTube Music.
+    var isLocalFile: Bool { videoId.hasPrefix(LocalFiles.idPrefix) }
+}

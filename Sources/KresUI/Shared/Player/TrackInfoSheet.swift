@@ -60,7 +60,7 @@ struct TrackInfoSheet: View {
                     infoRow(label: "Duration", value: length)
                 }
                 infoRow(label: "Track ID", value: track.id, monospaced: true)
-                if let asset {
+                if let asset, !asset.isLocalFile {
                     infoRow(label: "Audio Format", value: "AAC · \(asset.bitrateKbps) kbps", monospaced: true)
                     infoRow(label: "Stream Source", value: "YouTube Music")
                     if let lufs = asset.loudnessDb {

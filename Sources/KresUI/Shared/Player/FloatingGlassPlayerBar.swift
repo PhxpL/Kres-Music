@@ -754,7 +754,7 @@ struct AudioQuickControlsPopover: View {
             }
             .buttonStyle(.rush)
 
-            if let asset = engine.currentAsset {
+            if let asset = engine.currentAsset, !asset.isLocalFile {
                 RushHairline()
                 HStack {
                     Text("Active Stream")
