@@ -1,7 +1,7 @@
 import RushCore
 import SwiftUI
 
-/// The pet in one pose, filling a box that is as wide as it is high. A jump goes over the top of the box.
+/// The pet in one pose, filling a box that is as wide as it is high. A jump or a lean goes over its edges.
 struct PetPicture: View {
     let skin: PetSkin
     var pose = PetPose()
@@ -14,18 +14,18 @@ struct PetPicture: View {
         GeometryReader { box in
             let scale = min(box.size.width, box.size.height)
             let room = scale * Self.room
-            picture(scale: scale)
-                .frame(width: box.size.width + room * 2, height: box.size.height + room)
+            picture(scale: scale, room: room)
+                .frame(width: box.size.width + room * 2, height: box.size.height + room * 2)
                 .offset(x: -room, y: -room)
         }
         .allowsHitTesting(false)
     }
 
-    private func picture(scale: CGFloat) -> some View {
+    private func picture(scale: CGFloat, room: CGFloat) -> some View {
         Canvas { canvas, size in
             var pet = canvas
             // It moves around its feet.
-            pet.translateBy(x: size.width / 2, y: size.height - pose.hop * scale)
+            pet.translateBy(x: size.width / 2, y: size.height - room - pose.hop * scale)
             pet.rotate(by: .degrees(pose.lean))
             pet.scaleBy(x: (pose.facesLeft ? -1 : 1) * (1 + pose.squash * 0.7) * scale, y: (1 - pose.squash) * scale)
             pet.translateBy(x: -0.5, y: -1)
