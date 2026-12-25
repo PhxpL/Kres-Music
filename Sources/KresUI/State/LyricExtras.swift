@@ -36,7 +36,10 @@ final class LyricExtras {
         didSet {
             UserDefaults.standard.set(showsTranslation, forKey: "rush.lyricsTranslation")
             // Turning it on again is a way to be asked about the download again.
-            if showsTranslation && !oldValue { declinedPairs = [] }
+            if showsTranslation && !oldValue {
+                declinedPairs = []
+                askedPairs = []
+            }
             wasJustTurnedOn = showsTranslation
         }
     }
@@ -52,6 +55,9 @@ final class LyricExtras {
     private var declinedPairs = Set(UserDefaults.standard.stringArray(forKey: "rush.lyricsTranslationDeclined") ?? []) {
         didSet { UserDefaults.standard.set(declinedPairs.sorted(), forKey: "rush.lyricsTranslationDeclined") }
     }
+
+    /// Apple's question can be closed with Done and nothing downloaded, so it comes up once per launch.
+    private var askedPairs: Set<String> = []
 
     private(set) var isTranslating = false
     private(set) var problem: Problem?
@@ -180,11 +186,12 @@ final class LyricExtras {
         case .supported: break
         default: return false
         }
-        guard !Task.isCancelled, !declinedPairs.contains(pair) else { return false }
+        guard !Task.isCancelled, !declinedPairs.contains(pair), !askedPairs.contains(pair) else { return false }
         guard await askForDownload(from: source, to: target) else {
             if !Task.isCancelled { declinedPairs.insert(pair) }
             return false
         }
+        askedPairs.insert(pair)
         // The answer can come before the download ends. Google can fill that gap, if it may.
         for _ in 0..<(waits ? 60 : 1) {
             if await Self.status(from: source, to: target) == .installed { return true }
