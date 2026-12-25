@@ -7,7 +7,7 @@ import RushCore
 ///
 /// The sale has not started, so they are open to everyone. To start it: make a pair of keys with
 /// `Scripts/pro-keys.swift`, put the public one here, replace the test link with the live one, and turn on
-/// `isSaleOpen`.
+/// `isSaleOpen`. Everyone then has a trial of `ProTrial.days` from the first start of that version.
 @MainActor
 @Observable
 final class ProAccess {
@@ -18,6 +18,9 @@ final class ProAccess {
     nonisolated static let publicKey = ""
 
     private(set) var license: ProLicense?
+    /// 0 once the trial is over, and before there is a sale. Counted when the app starts, so nothing closes
+    /// in the middle of a song.
+    let trialDaysLeft: Int
 
     @ObservationIgnored private let store: UserDefaults
     @ObservationIgnored private let isSaleOpen: Bool
@@ -25,14 +28,25 @@ final class ProAccess {
 
     private static let keyName = "rush.proKey"
 
-    init(store: UserDefaults = .standard, isSaleOpen: Bool = ProAccess.isSaleOpen, publicKey: String = ProAccess.publicKey) {
+    init(store: UserDefaults = .standard, isSaleOpen: Bool = ProAccess.isSaleOpen, publicKey: String = ProAccess.publicKey, now: Date = Date()) {
         self.store = store
         self.isSaleOpen = isSaleOpen
+        if isSaleOpen {
+            let trial = ProTrial(
+                start: store.object(forKey: "rush.proTrialStart") as? Date,
+                latest: store.object(forKey: "rush.proTrialLatest") as? Date, now: now
+            )
+            store.set(trial.start, forKey: "rush.proTrialStart")
+            store.set(trial.latest, forKey: "rush.proTrialLatest")
+            trialDaysLeft = trial.daysLeft
+        } else {
+            trialDaysLeft = 0
+        }
         self.publicKey = Data(base64Encoded: publicKey).flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }
         license = store.string(forKey: Self.keyName).flatMap(read)
     }
 
-    var isOpen: Bool { !isSaleOpen || license != nil }
+    var isOpen: Bool { !isSaleOpen || license != nil || trialDaysLeft > 0 }
     var isPreview: Bool { !isSaleOpen }
 
     /// The way to the shop. While the sale is closed only someone who tests it sees it:
