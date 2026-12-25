@@ -38,6 +38,7 @@ struct LyricShareSheet: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Share Lyrics")
                     .font(.kres(17, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
                 Text("Pick up to four lines that follow each other.")
                     .font(.kres(12))
                     .foregroundStyle(RushTheme.secondaryText)

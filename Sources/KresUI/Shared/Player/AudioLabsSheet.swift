@@ -17,6 +17,7 @@ struct AudioLabsSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Audio Labs")
                         .font(RushTheme.pageTitle(22))
+                        .accessibilityAddTraits(.isHeader)
                         .foregroundStyle(.white)
                     Text("Equalizer, bass, spatial sound, speed and sleep timer")
                         .font(.kres(12))
@@ -223,6 +224,7 @@ struct AudioLabsSheet: View {
                                 }
                             }
                             .toggleStyle(.switch)
+                            .accessibilityLabel("Prevent Distortion")
 
                             Spacer()
 
@@ -251,6 +253,7 @@ struct AudioLabsSheet: View {
                             }
                         }
                         .toggleStyle(.switch)
+                        .accessibilityLabel("Spatial Sound")
 
                         Picker("Spatial Sound", selection: $engine.dspSettings.spatialPreset) {
                             ForEach(SpatialPreset.choices(canOpenFiles: FilePanel.isAvailable)) { preset in

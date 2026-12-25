@@ -98,6 +98,8 @@ private struct MiniPlayerContentView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+
     @State private var isHovering = false
     @State private var isCompactStrip = false
 
@@ -158,7 +160,7 @@ private struct MiniPlayerContentView: View {
                             } label: {
                                 Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(hasTrack ? appState.onAccent : .white)
                                     .frame(width: 30, height: 30)
                                     .contentShape(Circle())
                             }
@@ -195,7 +197,8 @@ private struct MiniPlayerContentView: View {
 
                         Spacer(minLength: 4)
 
-                        if isHovering {
+                        // VoiceOver has no pointer to bring these buttons out with.
+                        if isHovering || isVoiceOverOn {
                             RustGlassInnerButton(kind: .subtle, shape: .circle, help: isCompactStrip ? "Show Scrubber" : "Compact Strip") {
                                 let nextCompact = !isCompactStrip
                                 withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {

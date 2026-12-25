@@ -43,4 +43,29 @@ struct PlayerFixesTests {
         #expect(!FloatingGlassPlayerBar.mediumShowsAll(pageWidth: 900, isTouch: false))
         #expect(!FloatingGlassPlayerBar.mediumShowsAll(pageWidth: 984, isTouch: true))
     }
+
+    @Test("A shelf's arrows go on from what is on screen")
+    @MainActor
+    func shelfPaging() {
+        let paging = ShelfPaging()
+        #expect(!paging.canGoBack)
+        #expect(paging.next(count: 1) == 0)
+
+        // Two wide columns of three: the third must stay within reach.
+        paging.update(shown: [0, 1])
+        #expect(paging.canGoForward(count: 3))
+        #expect(paging.next(count: 3) == 2)
+
+        // Scrolled by hand to the middle of the row.
+        paging.update(shown: [8, 6, 7])
+        #expect(paging.next(count: 20) == 9)
+        #expect(paging.previous() == 3)
+
+        // Between two items neither is whole.
+        paging.update(shown: [])
+        #expect(paging.shown == 6...8)
+
+        paging.update(shown: [18, 19])
+        #expect(paging.canGoBack && !paging.canGoForward(count: 20))
+    }
 }

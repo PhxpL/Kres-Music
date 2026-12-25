@@ -226,6 +226,7 @@ struct TrackRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(RushPressStyle(pressedScale: 0.985, pressedOpacity: 0.94))
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
             // An artist with a button of their own is left out of the row's label.
             .accessibilityValue(Self.opensArtist(track.artists.first, isNarrow: isNarrow) ? track.artistDisplay : "")
             .onHover { hovering in
@@ -338,6 +339,7 @@ struct CompactTrackRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.97))
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
@@ -476,9 +478,11 @@ struct TrackContextMenu: View {
         }
         Button("Play Next", systemImage: "text.insert") {
             appState.engine.playNext(track)
+            RushHaptics.alignment()
         }
         Button("Add to Queue", systemImage: "text.append") {
             appState.engine.addToQueue(track)
+            RushHaptics.alignment()
         }
         if let artist = track.artists.first, let artistId = artist.id, !artistId.isEmpty {
             Divider()

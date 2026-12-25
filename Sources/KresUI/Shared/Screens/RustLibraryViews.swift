@@ -50,6 +50,7 @@ struct DownloadsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Downloads")
                             .font(RushTheme.pageTitle(28))
+                            .accessibilityAddTraits(.isHeader)
                             .foregroundStyle(.white)
                         Text("Songs you can play without internet")
                             .font(.kres(13))
@@ -159,6 +160,7 @@ struct LocalLibraryView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Local Library")
                             .font(RushTheme.pageTitle(28))
+                            .accessibilityAddTraits(.isHeader)
                             .foregroundStyle(.white)
                         Text("Songs on this Mac: FLAC, ALAC, M4A, MP3, Opus and WAV")
                             .font(.kres(13))
@@ -311,6 +313,7 @@ struct ReplayView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Replay")
                 .font(RushTheme.pageTitle(28))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
             Text(SystemDevice.isTouch ? "Your listening history. It stays on this device." : "Your listening history. It stays on this Mac.")
                 .font(.kres(13))
@@ -380,6 +383,7 @@ struct ReplayView: View {
                         Text("Top Songs")
                             .font(.kres(14, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.88))
+                            .accessibilityAddTraits(.isHeader)
                         OpaqueContentCard {
                             ForEach(Array(summary.topTracks.enumerated()), id: \.element.key) { idx, entry in
                                 if let track = replayTrack(entry) {
@@ -400,6 +404,7 @@ struct ReplayView: View {
                         Text("Top Artists")
                             .font(.kres(14, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.88))
+                            .accessibilityAddTraits(.isHeader)
                         OpaqueContentCard {
                             ForEach(Array(summary.topArtists.enumerated()), id: \.element.key) { idx, entry in
                                 // The history keeps an artist's name only, so it is looked up by name.

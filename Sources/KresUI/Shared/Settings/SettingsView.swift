@@ -221,10 +221,15 @@ struct SettingsView: View {
                 .font(.kres(13))
                 .foregroundStyle(.white)
             if !query.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(0.62))
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.white.opacity(0.62))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                        .fingerSized()
+                }
+                .buttonStyle(.plain)
+                .iconHelp("Clear Search")
             }
         }
         .padding(.horizontal, 11)

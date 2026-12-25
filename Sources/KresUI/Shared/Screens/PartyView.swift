@@ -27,6 +27,7 @@ struct PartyView: View {
                 .accessibilityHidden(true)
             Text("Party")
                 .font(.kres(24, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
             Text("Guests scan a code and add songs to your queue from their phones. They can't control the player.")
                 .font(.kres(13))
@@ -64,6 +65,7 @@ private struct RunningParty: View {
         VStack(spacing: 4) {
             Text("Scan to add songs")
                 .font(.kres(20, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
             Text("Guests must be on the same Wi-Fi")
                 .font(.kres(12))

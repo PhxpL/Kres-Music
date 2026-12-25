@@ -64,7 +64,6 @@ extension RepeatMode {
 struct FloatingGlassPlayerBar: View {
     static let topMargin: CGFloat = 8
 
-    /// The height pages leave free above them for the full bar.
     /// The player below the page, full or small, ends this far from the safe area, which is near the edge
     /// of the screen itself.
     static func bottomGap(safeAreaBottom: CGFloat) -> CGFloat {
@@ -82,9 +81,8 @@ struct FloatingGlassPlayerBar: View {
 
     nonisolated static func titleRoom(pageWidth: CGFloat) -> CGFloat { pageWidth >= 1400 ? 320 : 210 }
 
+    /// The height pages leave free for the full bar.
     static func room(barHeight: CGFloat) -> CGFloat { barHeight + topMargin + 10 }
-
-    /// Between the pill and the sidebar's own buttons.
 
     /// Beside the lyrics or queue panel, not on top of it, but never off a narrow page.
     static func pillTrailing(pageWidth: CGFloat, margin: CGFloat, panelWidth: CGFloat) -> CGFloat {
@@ -102,7 +100,6 @@ struct FloatingGlassPlayerBar: View {
     /// Told to the page, for the player below it.
     var sink: Binding<CGFloat> = .constant(0)
     var place = PlayerBarPlace.top
-    /// Only for a bar at the bottom: the sidebar beside the page, and the part of it below the pill.
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
@@ -384,6 +381,7 @@ struct FloatingGlassPlayerBar: View {
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())
                 }
+                .accessibilityAddTraits(engine.isShuffleEnabled ? .isSelected : [])
             }
 
             RushHoldSeekButton(
@@ -412,7 +410,7 @@ struct FloatingGlassPlayerBar: View {
                     } else {
                         Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(hasTrack ? appState.onAccent : .white)
                     }
                 }
                 .frame(width: 40, height: 36)
@@ -673,6 +671,7 @@ struct AudioQuickControlsPopover: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Audio & Playback")
                 .font(.kres(14, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
 
             VStack(alignment: .leading, spacing: 6) {
@@ -738,6 +737,7 @@ struct AudioQuickControlsPopover: View {
                 Text("Even Out Volume")
                     .font(.kres(12, weight: .medium))
             }
+            .accessibilityLabel("Even Out Volume")
             .toggleStyle(.switch)
             .tint(appState.accent)
             .controlSize(.small)
@@ -1031,6 +1031,7 @@ struct QueuePanelView: View {
             .foregroundStyle(.white.opacity(0.68))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -1164,6 +1165,7 @@ private struct QueueTrackRow: View {
             .contentShape(rowShape)
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.985))
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .background {
             if isCurrent {
                 rowShape

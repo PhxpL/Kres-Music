@@ -442,7 +442,7 @@ struct ImmersiveNowPlayingView: View {
                                 } else {
                                     Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                                         .font(.system(size: 16, weight: .bold))
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(hasTrack ? appState.onAccent : .white)
                                 }
                             }
                             .frame(width: 40, height: 40)
@@ -549,11 +549,12 @@ struct ImmersiveNowPlayingView: View {
 
                         if engine.currentTrack?.isExplicit == true {
                             Text("E")
-                                .font(.kres(9, weight: .bold))
+                                .font(.kres(10, weight: .bold))
                                 .foregroundStyle(.white.opacity(0.82))
                                 .padding(.horizontal, 4.5)
                                 .padding(.vertical, 2)
                                 .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                .accessibilityLabel("Explicit")
                         }
                     }
 
@@ -743,6 +744,7 @@ struct ImmersiveNowPlayingView: View {
                         .frame(width: side(38), height: side(38))
                         .contentShape(Circle())
                 }
+                .accessibilityAddTraits(engine.isShuffleEnabled ? .isSelected : [])
 
                 RushHoldSeekButton(
                     helpText: "Previous (Hold to Rewind)",
@@ -770,7 +772,7 @@ struct ImmersiveNowPlayingView: View {
                         } else {
                             Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                                 .font(.system(size: 21, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(hasTrack ? appState.onAccent : .white)
                                 .offset(x: engine.isPlaying ? 0 : 1.5)
                         }
                     }
@@ -836,6 +838,7 @@ struct ImmersiveNowPlayingView: View {
                         // The list below has its own "Up Next".
                         Text("Queue")
                             .font(.kres(18, weight: .bold))
+                            .accessibilityAddTraits(.isHeader)
                             .foregroundStyle(.white)
                         Spacer()
                         Text("\(appState.engine.queue.count) songs")

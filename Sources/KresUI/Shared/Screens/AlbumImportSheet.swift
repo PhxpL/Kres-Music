@@ -30,6 +30,7 @@ struct AlbumImportSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Import from Apple Music or Spotify")
                 .font(.kres(17, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
             Text("Paste an album or playlist link. KresMusic finds each song on YouTube Music and saves them as a private playlist.")
                 .font(.kres(12))
                 .foregroundStyle(RushTheme.secondaryText)

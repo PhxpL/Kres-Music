@@ -12,6 +12,8 @@ struct PlatformTests {
         }
         #expect(text(on: Color(red: 1, green: 0.95, blue: 0.6)) == .black.opacity(0.86))
         #expect(text(on: RushTheme.playingAccent) == .white)
+        // White on this orange is 2.8:1, which is too little even for an icon.
+        #expect(text(on: Color(red: 1, green: 0.42, blue: 0.35)) == .black.opacity(0.86))
         #expect(text(on: .black) == .white)
     }
 

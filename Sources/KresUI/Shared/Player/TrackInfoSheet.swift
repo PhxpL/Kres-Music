@@ -29,11 +29,12 @@ struct TrackInfoSheet: View {
 
                         if track.isExplicit {
                             Text("E")
-                                .font(.kres(9, weight: .bold))
+                                .font(.kres(10, weight: .bold))
                                 .foregroundStyle(.white.opacity(0.82))
                                 .padding(.horizontal, 4.5)
                                 .padding(.vertical, 2)
                                 .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                .accessibilityLabel("Explicit")
                         }
                     }
 

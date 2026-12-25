@@ -536,7 +536,7 @@ private struct LyricLineRow: View {
             if let bg = line.backgroundText, !bg.isEmpty {
                 Text(bg)
                     .font(.system(size: backingFontSize, weight: .semibold))
-                    .foregroundStyle(.white.opacity(isActive ? 0.72 : 0.32))
+                    .foregroundStyle(.white.opacity(isActive ? 0.72 : (contrast == .increased ? 0.7 : 0.45)))
                     .multilineTextAlignment(line.alignment == .trailing ? .trailing : .leading)
             }
         }
@@ -642,6 +642,10 @@ struct WordSweepText: View {
     let alignment: HorizontalAlignment
     let reduceMotion: Bool
 
+    @Environment(\.colorSchemeContrast) private var contrast
+    /// Large bold words need 3:1 against the cover's colors, and more with Increase Contrast.
+    private var unsungOpacity: Double { contrast == .increased ? 0.7 : 0.5 }
+
     var body: some View {
         let baseFont = Font.system(size: fontSize, weight: .bold)
         WrappingHStack(
@@ -662,11 +666,11 @@ struct WordSweepText: View {
                         } else if progress <= 0.0 {
                             Text(syl.text)
                                 .font(baseFont)
-                                .foregroundStyle(.white.opacity(0.42))
+                                .foregroundStyle(.white.opacity(unsungOpacity))
                         } else {
                             Text(syl.text)
                                 .font(baseFont)
-                                .foregroundStyle(.white.opacity(0.42))
+                                .foregroundStyle(.white.opacity(unsungOpacity))
                                 .overlay {
                                     Text(syl.text)
                                         .font(baseFont)

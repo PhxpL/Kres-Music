@@ -12,14 +12,12 @@ struct RootSplitView: View {
     private let playerBarPlace: PlayerBarPlace = SystemDevice.isTouch ? .bottom : .top
     @State private var isSidebarExpanded: Bool = true
     @State private var userToggledSidebar: Bool = false
-    /// The width behind the page, on a touch screen only.
     /// The height of an iPad window's own buttons. None while the app fills the screen.
     @State private var windowButtonsHeight: CGFloat = 0
     @State private var playerBarHeight: CGFloat = 78
     @State private var playerBarSink: CGFloat = 0
     @State private var rootHeight: CGFloat = 0
     @State private var rootWidth: CGFloat = 0
-    /// The page and the side panel together, on a Mac.
     /// How far up from the safe area the player reaches, which is what the page makes room for.
     private var playerBarReach: CGFloat { playerBarHeight - playerBarSink }
     @Namespace private var playerNamespace
@@ -537,6 +535,7 @@ struct RootSplitView: View {
                                                 .contentShape(Rectangle())
                                             }
                                             .buttonStyle(.plain)
+                                            .accessibilityAddTraits(selected ? .isSelected : [])
                                             .contextMenu {
                                                 Button(pinned ? "Unpin Playlist" : "Pin to Top", systemImage: pinned ? "pin.slash" : "pin") {
                                                     withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
@@ -589,6 +588,7 @@ struct RootSplitView: View {
                     .foregroundStyle(RushTheme.secondaryText)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 2)
+                    .accessibilityAddTraits(.isHeader)
             }
             content()
         }
@@ -651,6 +651,7 @@ struct RootSplitView: View {
         .buttonStyle(.plain)
         .help(title)
         .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     /// Round on a touch screen, like the capsule the icons stand in.
@@ -776,10 +777,14 @@ struct RootSplitView: View {
                 }
                 .contentShape(Rectangle())
             }
-            Button("Not Now", systemImage: "xmark") { appState.dismissUpdate() }
-                .labelStyle(.iconOnly)
-                .font(.kres(9, weight: .bold))
-                .foregroundStyle(RushTheme.secondaryText)
+            Button { appState.dismissUpdate() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(RushTheme.secondaryText)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+                    .fingerSized()
+            }
                 .iconHelp("Hide until the next version")
         }
         .buttonStyle(.plain)
@@ -994,6 +999,7 @@ private struct SidePanelColumn: View {
                             .fingerSized()
                         }
                         .buttonStyle(RushPressStyle())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
                 .padding(3)
@@ -1072,6 +1078,7 @@ struct AccountSwitcherPopover: View {
             HStack {
                 Text("Accounts & Channels")
                     .font(.kres(15, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
                     .foregroundStyle(.white)
                 Spacer()
                 if appState.isSwitchingAccount {
@@ -1102,9 +1109,8 @@ struct AccountSwitcherPopover: View {
                                     Button("Sign Out", role: .destructive) {
                                         appState.signOutGoogle(accountId: account.id)
                                     }
-                                    .font(.kres(11, weight: .semibold))
-                                    .foregroundStyle(RushTheme.destructive)
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.rush)
+                                    .controlSize(.small)
                                 }
                             }
 
@@ -1149,6 +1155,7 @@ struct AccountSwitcherPopover: View {
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(RushPressStyle(pressedScale: 0.98))
+                                    .accessibilityAddTraits(isActive ? .isSelected : [])
                                     .disabled(appState.isSwitchingAccount)
 
                                     if idx < channels.count - 1 {
