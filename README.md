@@ -91,6 +91,7 @@ Follow every word, click a line to jump to it, or translate the whole song.
 
 <sub>
 
-Lyrics come from [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [lrc.red](https://lrc.red), [SimpMusic](https://www.simpmusic.org) and [LRCLIB](https://lrclib.net). KresMusic has an [MIT License](LICENSE), and some interface code is adapted from other open-source projects, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). YouTube and YouTube Music are trademarks of Google LLC, Apple Music of Apple Inc., and Spotify of Spotify AB. The songs, covers and lyrics in the pictures are made up.
+Lyrics come from [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [lrc.red](https://lrc.red), [SimpMusic](https://www.simpmusic.org) and [LRCLIB](https://lrclib.net). KresMusic has an [MIT License](LICENSE), and some interface code is adapted from other open-source projects, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+YouTube and YouTube Music are trademarks of Google LLC, Apple Music of Apple Inc., and Spotify of Spotify AB. The songs, covers and lyrics in the pictures are made up.
 
 </sub>
