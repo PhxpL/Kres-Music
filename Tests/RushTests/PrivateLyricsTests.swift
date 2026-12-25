@@ -29,6 +29,18 @@ struct PrivateLyricsTests {
         _ = await repository.fetchLyrics(for: track)
         #expect(!CountingStub.hosts.withLock { $0 }.isEmpty)
     }
+
+    /// Every other test brings its own YouTube Music lyrics, so none noticed that asking for the real ones crashed.
+    @Test("A song that no lyrics site knows goes on to YouTube Music")
+    func testRealYouTubeMusicLyrics() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CountingStub.self]
+        let repository = LyricsRepository(session: URLSession(configuration: config))
+        // YouTube Music has no page for a song from a file, so nothing is sent to it.
+        let track = Track(id: LocalFiles.idPrefix + "song", title: "Song", artists: [ArtistRef(name: "Artist")], durationSeconds: 60)
+        #expect(await repository.fetchLyrics(for: track) == nil)
+        #expect(await repository.fetchLyrics(for: track, asksLyricsSites: false) == nil)
+    }
 }
 
 private final class CountingStub: URLProtocol, @unchecked Sendable {

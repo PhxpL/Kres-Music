@@ -23,6 +23,19 @@ jobs:
           workspaces: rust
       - name: Build Rust Core
         run: ./Scripts/build-rust.sh
+      - name: Lyrics crash, old code against new (temporary)
+        run: |
+          run() { swift test --scratch-path ".build-$1" --filter testRealYouTubeMusicLyrics 2>&1 | grep -E "signal|Test run|error:" | cut -c1-400 || true; }
+          old=45edce4
+          git fetch -q --unshallow
+          files="Sources/RushCore/Lyrics/LyricsRepository.swift Sources/RushCore/Covers/MovingCover.swift"
+          release="-c release -Xswiftc -enable-testing"
+          git checkout -q $old -- $files
+          echo "OLD debug"; run debug
+          echo "OLD release"; swift test $release --scratch-path .build-release --filter testRealYouTubeMusicLyrics 2>&1 | grep -E "signal|Test run|error:" | cut -c1-400 || true
+          git checkout -q HEAD -- $files
+          echo "NEW debug"; run debug
+          echo "NEW release"; swift test $release --scratch-path .build-release --filter testRealYouTubeMusicLyrics 2>&1 | grep -E "signal|Test run|error:" | cut -c1-400 || true
       - name: Take the pictures
         run: swift test --filter ScreenshotTests
         env:

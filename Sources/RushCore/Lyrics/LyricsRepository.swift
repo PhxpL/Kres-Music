@@ -25,16 +25,24 @@ public actor LyricsRepository {
 
     private let nativeLyrics: NativeLyrics
 
-    public init(session: URLSession? = nil, nativeLyrics: @escaping NativeLyrics = LyricsRepository.youTubeLyrics) {
+    // A closure, not the function itself: in a build made with Xcode 26.6, calling that crashed.
+    public init(
+        session: URLSession? = nil,
+        nativeLyrics: @escaping NativeLyrics = { await LyricsRepository.youTubeLyrics(videoId: $0) }
+    ) {
         self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
         self.nativeLyrics = nativeLyrics
     }
 
     /// Lyrics as YouTube Music has them, which are not timed.
-    @Sendable public static func youTubeLyrics(videoId: String) async -> String? {
-        guard let (_, browseId) = try? await InnerTubeClient.shared.nextQueue(videoId: videoId),
-              !Task.isCancelled, let browseId else { return nil }
-        return try? await InnerTubeClient.shared.fetchYouTubeLyrics(browseId: browseId)
+    public static func youTubeLyrics(videoId: String) async -> String? {
+        do {
+            let next = try await InnerTubeClient.shared.nextQueue(videoId: videoId)
+            guard !Task.isCancelled, let browseId = next.lyricsBrowseId else { return nil }
+            return try await InnerTubeClient.shared.fetchYouTubeLyrics(browseId: browseId)
+        } catch {
+            return nil
+        }
     }
 
     /// The lyrics sites are run by other people and get the title and artist. Without them,
