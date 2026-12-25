@@ -23,6 +23,8 @@ final class DesktopPetWindow {
 
     private func update(isVisible: Bool, size: Double, appState: AppState) {
         guard isVisible else {
+            // Without this the view would stay alive and keep listening.
+            panel?.contentView = nil
             panel?.close()
             panel = nil
             life = nil

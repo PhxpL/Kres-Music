@@ -467,6 +467,7 @@ final class AppState {
         let proAccess = ProAccess()
         self.proAccess = proAccess
         pro = ProSettings(isOpen: proAccess.isOpen)
+        MusicPulse.shared.follow(pro)
         // Created first: it holds network traffic until the saved proxy is loaded.
         _ = RustCoreBridge.shared
         let savedOffset = UserDefaults.standard.double(forKey: "rush.defaultLyricsOffset")

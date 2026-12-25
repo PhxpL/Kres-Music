@@ -53,6 +53,7 @@ final class PartyStageWindow: NSObject, NSWindowDelegate {
             leaving = window
         } else {
             window.delegate = nil
+            window.contentView = nil
             window.close()
         }
     }
@@ -64,11 +65,13 @@ final class PartyStageWindow: NSObject, NSWindowDelegate {
         guard let leaving, notification.object as? NSWindow === leaving else { return }
         self.leaving = nil
         leaving.delegate = nil
+        leaving.contentView = nil
         leaving.close()
     }
 
     func windowWillClose(_ notification: Notification) {
         guard notification.object as? NSWindow === window else { return }
+        window?.contentView = nil
         window = nil
         appState?.closePartyStage()
     }

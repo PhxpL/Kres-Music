@@ -9,21 +9,43 @@ final class MusicPulse {
 
     private let engine = DualDeckAudioEngine.shared
     private var listeners: Set<UUID> = []
+    private var isChosen = false
+    private var following: Task<Void, Never>?
     private var analyzer: SoundAnalyzer?
     private var sampleRate = 0.0
     private var lastPass = Date.distantPast
     private var samples = [Float](repeating: 0, count: SoundAnalyzer.windowSize)
 
+    /// Keeps the sound for as long as something that moves with it is turned on, also while it is not on
+    /// screen. A song that streams in pieces has to load again to be heard here, and would stop for a
+    /// moment each time the player opens or a song starts.
+    func follow(_ pro: ProSettings) {
+        following?.cancel()
+        isChosen = pro.movesWithSound
+        update()
+        following = Task { [weak self] in
+            for await isChosen in Observations({ pro.movesWithSound }) {
+                self?.isChosen = isChosen
+                self?.update()
+            }
+        }
+    }
+
     /// Keeps the song's sound within reach until `stop` with the same id.
     func start(_ id: UUID) {
         listeners.insert(id)
-        if !engine.dspSettings.keepsSound { engine.dspSettings.keepsSound = true }
+        update()
     }
 
     func stop(_ id: UUID) {
-        guard listeners.remove(id) != nil, listeners.isEmpty else { return }
-        engine.dspSettings.keepsSound = false
-        analyzer = nil
+        guard listeners.remove(id) != nil else { return }
+        update()
+    }
+
+    private func update() {
+        let isNeeded = isChosen || !listeners.isEmpty
+        if engine.dspSettings.keepsSound != isNeeded { engine.dspSettings.keepsSound = isNeeded }
+        if listeners.isEmpty { analyzer = nil }
     }
 
     /// Asked as often as something is drawn; two views in the same frame share one pass.

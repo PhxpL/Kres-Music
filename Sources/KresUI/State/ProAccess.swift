@@ -6,7 +6,8 @@ import RushCore
 /// Whether the features of KresMusic Pro are open.
 ///
 /// The sale has not started, so they are open to everyone. To start it: replace the test link with the live
-/// one and turn on `isSaleOpen`. The keys come from `Scripts/pro-keys.swift`. Everyone then has a trial of `ProTrial.days` from the first start of that version.
+/// one and turn on `isSaleOpen`. Everyone then has a trial of `ProTrial.days` from the first start of that
+/// version. The keys come from the private key that `Scripts/pro-keys.swift` made.
 @MainActor
 @Observable
 final class ProAccess {

@@ -63,7 +63,9 @@ struct ProTests {
         let store = emptyStore()
         let open = ProSettings(store: store)
         #expect(open.visualizer == .off && open.coverStyle == .cover && !open.isPetVisible && !open.trackpadBass)
+        #expect(!open.movesWithSound)
         open.visualizer = .waves
+        #expect(open.movesWithSound)
         open.petSkin = .robot
         #expect(ProSettings(store: store, isOpen: false).visualizer == .off)
         #expect(ProSettings(store: store).visualizer == .waves)

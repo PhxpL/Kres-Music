@@ -19,6 +19,8 @@ final class SingingSession {
     private(set) var recording: URL?
 
     @ObservationIgnored private var voice: VoiceListener?
+    /// False again when karaoke ends while the system still asks for permission.
+    @ObservationIgnored private var wantsMicrophone = false
     @ObservationIgnored private var songId: String?
     @ObservationIgnored private var songTitle = ""
     /// Follows every note; `score` changes only when a line is done, so the screen is not drawn for each.
@@ -45,19 +47,38 @@ final class SingingSession {
     var isScoring: Bool { microphone == .on }
 
     func startMicrophone() async {
-        guard microphone != .on else { return }
-        guard await VoiceListener.askForPermission() else { return microphone = .refused }
+        guard microphone != .on, !wantsMicrophone else { return }
+        wantsMicrophone = true
+        let isAllowed = await VoiceListener.askForPermission()
+        guard wantsMicrophone else { return }
+        guard isAllowed else {
+            wantsMicrophone = false
+            return microphone = .refused
+        }
         let voice = VoiceListener()
         do {
             try voice.start()
             self.voice = voice
             microphone = .on
         } catch {
+            wantsMicrophone = false
+            microphone = .missing
+        }
+    }
+
+    /// Plugging in headphones stops the microphone, since its format may be another one from then on.
+    private func restart(_ voice: VoiceListener) {
+        if isRecording { stopRecording() }
+        do {
+            try voice.start()
+        } catch {
+            stopMicrophone()
             microphone = .missing
         }
     }
 
     func stopMicrophone() {
+        wantsMicrophone = false
         if isRecording { stopRecording() }
         voice?.stop()
         voice = nil
@@ -99,6 +120,7 @@ final class SingingSession {
     /// Called about twenty times a second while karaoke is on screen.
     func listen(at time: TimeInterval, line index: Int?, in doc: LyricDocument, isPlaying: Bool) {
         guard let voice else { return }
+        if !voice.isRunning { restart(voice) }
         let (note, level) = voice.hear()
         if abs(self.level - level) > 0.02 { self.level = level }
         guard isPlaying else { return }

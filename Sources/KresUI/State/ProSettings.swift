@@ -57,6 +57,11 @@ final class ProSettings {
         karaokeDuet = store.bool(forKey: "rush.karaokeDuet")
     }
 
+    /// Whether anything that is turned on needs to hear the song.
+    var movesWithSound: Bool {
+        visualizer != .off || coverStyle == .turntable || lockScreenVisualizer != .off || trackpadBass || isPetVisible
+    }
+
     private func save(_ value: Any, _ key: String) { store.set(value, forKey: key) }
 }
 
