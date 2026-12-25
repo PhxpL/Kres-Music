@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var textSize
     @Namespace private var sortNamespace
 
     /// An iPhone, or a small window on an iPad.
@@ -24,6 +25,7 @@ struct LibraryView: View {
                     HStack(alignment: .center) {
                         Text("Library")
                             .font(RushTheme.pageTitle(28))
+                            .accessibilityAddTraits(.isHeader)
                             .foregroundStyle(.white)
 
                         Spacer()
@@ -99,6 +101,7 @@ struct LibraryView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("Playlists")
                             .font(RushTheme.sectionTitle(20))
+                            .accessibilityAddTraits(.isHeader)
                             .foregroundStyle(.white)
                             .padding(.horizontal, RushTheme.pageGutter)
 
@@ -125,12 +128,12 @@ struct LibraryView: View {
                                             Text(playlist.title)
                                                 .font(RushTheme.cardTitle)
                                                 .foregroundStyle(.white)
-                                                .lineLimit(1)
+                                                .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
 
                                             Text(playlist.subtitle ?? (playlist.isAlbum ? "Album" : "Playlist"))
                                                 .font(RushTheme.cardSubtitle)
                                                 .foregroundStyle(RushTheme.secondaryText)
-                                                .lineLimit(1)
+                                                .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                                         }
                                         .contentShape(Rectangle())
                                     }
@@ -181,8 +184,10 @@ struct LibraryView: View {
                                         .matchedGeometryEffect(id: "librarySort", in: sortNamespace)
                                 }
                             }
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(RushPressStyle())
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             .padding(3)
@@ -265,6 +270,8 @@ struct PlaylistDetailView: View {
     @State private var isCompactHeader = false
     @State private var cachedFilteredTracks: [Track] = []
     @State private var cachedTotalSeconds: TimeInterval = 0
+    /// A song's place in the whole list, which it keeps while the list is filtered or sorted.
+    @State private var songNumbers: [String: Int] = [:]
     @State private var didAddToQueue = false
     @FocusState private var filterFocused: Bool
 
@@ -359,20 +366,17 @@ struct PlaylistDetailView: View {
 
                     if filteredTracks.isEmpty && isFiltering && !filterText.isEmpty {
                         ContentUnavailableView.search(text: filterText)
+                            .readableNotice()
                             .frame(maxWidth: .infinity, minHeight: 200)
                     }
 
                     LazyVStack(spacing: 0) {
-                        let originalNumbers = Dictionary(
-                            detail.tracks.enumerated().map { ($0.element.id, $0.offset + 1) },
-                            uniquingKeysWith: { first, _ in first }
-                        )
                         ForEach(Array(filteredTracks.enumerated()), id: \.offset) { idx, track in
                             TrackRowView(
                                 track: track,
                                 queue: filteredTracks,
                                 index: idx,
-                                displayNumber: originalNumbers[track.id],
+                                displayNumber: songNumbers[track.id],
                                 showArtwork: !isAlbum,
                                 showAlbum: !isAlbum,
                                 showZebra: true,
@@ -389,6 +393,7 @@ struct PlaylistDetailView: View {
                     if appState.selectedDestination == .likedMusic {
                         Text("Liked Music")
                             .font(RushTheme.pageTitle(28))
+                            .accessibilityAddTraits(.isHeader)
                             .foregroundStyle(.white)
                             .padding(.horizontal, RushTheme.pageGutter)
                             .padding(.top, 16)
@@ -410,6 +415,7 @@ struct PlaylistDetailView: View {
                             .buttonStyle(.rushProminent)
                         }
                     }
+                    .readableNotice()
                     .frame(maxWidth: .infinity, minHeight: 360)
                 }
             }
@@ -461,10 +467,15 @@ struct PlaylistDetailView: View {
         guard let detail else {
             cachedFilteredTracks = []
             cachedTotalSeconds = 0
+            songNumbers = [:]
             return
         }
         cachedFilteredTracks = filteredTracks(in: detail.tracks)
         cachedTotalSeconds = detail.tracks.compactMap(\.durationSeconds).reduce(0, +)
+        songNumbers = Dictionary(
+            detail.tracks.enumerated().map { ($0.element.id, $0.offset + 1) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     @ViewBuilder
@@ -476,6 +487,7 @@ struct PlaylistDetailView: View {
 
             Text(detail.title)
                 .font(RushTheme.pageTitle(compact ? 22 : 30))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
                 .lineLimit(2)
 
@@ -567,7 +579,9 @@ struct PlaylistDetailView: View {
                     Image(systemName: isFiltering ? "xmark" : "magnifyingglass")
                 }
                 .buttonStyle(.rushIcon)
-                .iconHelp(isFiltering ? "Close" : "Filter tracks in this list")
+                .help(isFiltering ? "Close" : "Filter tracks in this list")
+                .accessibilityLabel("Filter tracks in this list")
+                .accessibilityAddTraits(isFiltering ? .isSelected : [])
 
                 Menu {
                     ForEach(PlaylistTrackSort.allCases) { mode in
@@ -691,6 +705,7 @@ struct ArtistDetailView: View {
 
                             Text(detail.title.isEmpty ? data.summary.title : detail.title)
                                 .font(RushTheme.pageTitle(32))
+                                .accessibilityAddTraits(.isHeader)
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
 
@@ -742,6 +757,7 @@ struct ArtistDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("About")
                                 .font(RushTheme.sectionTitle(18))
+                                .accessibilityAddTraits(.isHeader)
                                 .foregroundStyle(.white)
                             Text(desc)
                                 .font(.kres(13))
@@ -751,6 +767,8 @@ struct ArtistDetailView: View {
                         .padding(.horizontal, RushTheme.pageGutter)
                         .contentShape(Rectangle())
                         .onTapGesture { showsFullAbout.toggle() }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
                         .accessibilityAction { showsFullAbout.toggle() }
                     }
 
@@ -758,6 +776,7 @@ struct ArtistDetailView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Top Songs")
                                 .font(RushTheme.sectionTitle(20))
+                                .accessibilityAddTraits(.isHeader)
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, RushTheme.pageGutter)
 
@@ -778,6 +797,7 @@ struct ArtistDetailView: View {
                                         .id(colIdx)
                                     }
                                 }
+                                .scrollTargetLayout()
                                 .padding(.horizontal, RushTheme.pageGutter)
                             }
                         }
@@ -787,6 +807,7 @@ struct ArtistDetailView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Albums & Singles")
                                 .font(RushTheme.sectionTitle(20))
+                                .accessibilityAddTraits(.isHeader)
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, RushTheme.pageGutter)
 
@@ -823,6 +844,7 @@ struct ArtistDetailView: View {
                                         .id(idx)
                                     }
                                 }
+                                .scrollTargetLayout()
                                 .padding(.horizontal, RushTheme.pageGutter)
                             }
                         }
@@ -835,6 +857,7 @@ struct ArtistDetailView: View {
                     systemImage: "music.mic",
                     description: Text("Could not load artist details.")
                 )
+                .readableNotice()
                 .frame(maxWidth: .infinity, minHeight: 360)
             }
         }

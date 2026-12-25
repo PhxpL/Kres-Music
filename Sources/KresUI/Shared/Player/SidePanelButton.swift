@@ -23,6 +23,7 @@ struct SidePanelButton: View {
                 .frame(width: size, height: size)
                 .contentShape(Circle())
         }
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
         .onGeometryChange(for: CGPoint.self) { proxy in
             let frame = proxy.frame(in: .global)
             return CGPoint(x: frame.midX, y: frame.midY)

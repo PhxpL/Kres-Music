@@ -137,6 +137,7 @@ struct AccountSettings: View {
 /// Signing in without the Google page, for people who already have the browser's cookie.
 private struct CookieSignIn: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @State private var isExpanded = false
     @State private var cookie = ""
     @State private var authUser = "0"
@@ -149,7 +150,7 @@ private struct CookieSignIn: View {
         SettingsGroup("Advanced") {
             SettingsRow("Sign In with a Cookie", subtitle: "Use the YouTube Music cookie from your browser instead of the Google page") {
                 Button(isExpanded ? "Hide" : "Show") {
-                    withAnimation(.easeInOut(duration: 0.18)) { isExpanded.toggle() }
+                    withAnimation(RushMotion.ui(reduceMotion: sysReduceMotion || appState.reduceMotionOverride)) { isExpanded.toggle() }
                 }
             }
             if isExpanded {
@@ -298,6 +299,8 @@ struct GeneralSettings: View {
 struct AppearanceSettings: View {
     @Environment(AppState.self) private var appState
 
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+
     private static let strengths: [(name: LocalizedStringKey, value: Double)] = [("Low", 0.15), ("Medium", 0.48), ("High", 0.88)]
 
     var body: some View {
@@ -314,7 +317,7 @@ struct AppearanceSettings: View {
                 HStack(spacing: 8) {
                     ForEach(Self.strengths, id: \.value) { strength in
                         Button(strength.name) {
-                            withAnimation(.easeInOut(duration: 0.2)) { state.glassTintLevel = strength.value }
+                            withAnimation(RushMotion.ui(reduceMotion: sysReduceMotion || state.reduceMotionOverride)) { state.glassTintLevel = strength.value }
                             RushHaptics.alignment()
                         }
                         .buttonStyle(.rush(isSelected: abs(state.glassTintLevel - strength.value) < 0.08))
@@ -753,7 +756,7 @@ struct NetworkSettings: View {
         if core.coreStatus.hasPrefix("Rust core init failed") {
             Text(verbatim: core.coreStatus)
                 .font(.kres(11))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.white.opacity(0.62))
                 .textSelection(.enabled)
                 .padding(.horizontal, 14)
         }

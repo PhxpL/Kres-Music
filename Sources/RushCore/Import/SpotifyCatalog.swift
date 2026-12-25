@@ -48,8 +48,8 @@ public enum SpotifyImportError: Error, Equatable, LocalizedError {
 public struct SpotifyCatalog: Sendable {
     private let load: AppleMusicCatalog.Load
 
-    public init(load: @escaping AppleMusicCatalog.Load = { try await ProxiedSession.shared.data(from: $0) }) {
-        self.load = load
+    public init(load: AppleMusicCatalog.Load? = nil) {
+        self.load = load ?? { try await ProxiedSession.shared.data(from: $0) }
     }
 
     /// Comes back in the same shape as an Apple Music import, so the same matching applies.

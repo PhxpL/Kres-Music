@@ -14,14 +14,6 @@ struct SearchView: View {
         appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
     }
 
-    private var glassIntensity: Double {
-        0.72 + (min(max(appState.glassTintLevel, 0.0), 1.0) * 0.56)
-    }
-
-    private var activeThemeAccent: Color {
-        appState.accent
-    }
-
     var body: some View {
         @Bindable var state = appState
 
@@ -39,6 +31,7 @@ struct SearchView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Search")
                         .font(RushTheme.pageTitle(28))
+                        .accessibilityAddTraits(.isHeader)
                         .foregroundStyle(.white)
 
                     VStack(alignment: .leading, spacing: 12) {
@@ -108,7 +101,7 @@ struct SearchView: View {
                                         } label: {
                                             Text(LocalizedStringKey(filter.rawValue))
                                                 .font(.kres(12, weight: selected ? .semibold : .medium))
-                                                .foregroundStyle(selected ? .white : .white.opacity(0.84))
+                                                .foregroundStyle(selected ? appState.onAccent : .white.opacity(0.84))
                                                 .padding(.horizontal, 14)
                                                 .padding(.vertical, SystemDevice.isTouch ? 9 : 7)
                                                 .background {
@@ -116,7 +109,7 @@ struct SearchView: View {
                                                         Capsule()
                                                             .fill(
                                                                 hasSongColor
-                                                                    ? appState.accent.opacity(0.85)
+                                                                    ? appState.accentFill
                                                                     : Color.white.opacity(0.22)
                                                             )
                                                             .overlay {
@@ -135,8 +128,10 @@ struct SearchView: View {
                                                     reduceTransparency: reduceTransparency,
                                                     castsShadow: false
                                                 )
+                                                .contentShape(Capsule())
                                         }
                                         .buttonStyle(RushPressStyle())
+                                        .accessibilityAddTraits(selected ? .isSelected : [])
                                     }
                                 }
                                 .padding(.vertical, SystemDevice.isTouch ? 5 : 2)
@@ -176,6 +171,7 @@ struct SearchView: View {
                             }
                             .buttonStyle(.rush)
                         }
+                        .readableNotice()
                         .frame(maxWidth: .infinity, minHeight: 220)
                     } else if appState.searchResults.isEmpty && !appState.isSearching && appState.myMatches.isEmpty {
                         ContentUnavailableView(
@@ -183,6 +179,7 @@ struct SearchView: View {
                             systemImage: "magnifyingglass",
                             description: Text("Try a different song, artist, or album title.")
                         )
+                        .readableNotice()
                         .frame(maxWidth: .infinity, minHeight: 220)
                     } else {
                         resultsSections
@@ -217,20 +214,21 @@ struct SearchView: View {
                 systemImage: "magnifyingglass",
                 description: Text("Find songs, albums, artists, and playlists.")
             )
+            .readableNotice()
             .frame(maxWidth: .infinity, minHeight: 280)
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Recent Searches")
                         .font(RushTheme.sectionTitle(18))
+                        .accessibilityAddTraits(.isHeader)
                         .foregroundStyle(.white)
                     Spacer()
                     Button("Clear") {
                         appState.clearRecentSearches()
                     }
-                    .font(.kres(12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .buttonStyle(RushPressStyle())
+                    .buttonStyle(.rush)
+                    .controlSize(.small)
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
 
@@ -294,6 +292,7 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("In Your Music")
                 .font(RushTheme.sectionTitle(20))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
                 .padding(.horizontal, RushTheme.pageGutter)
 
@@ -387,6 +386,7 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Songs")
                     .font(RushTheme.sectionTitle(20))
+                    .accessibilityAddTraits(.isHeader)
                     .foregroundStyle(.white)
                     .padding(.horizontal, RushTheme.pageGutter)
 
@@ -422,6 +422,7 @@ struct SearchView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Top Result")
                 .font(RushTheme.sectionTitle(20))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
 
             ViewThatFits(in: .horizontal) {
@@ -465,39 +466,26 @@ struct SearchView: View {
 
     private func topResultButtons(_ track: Track) -> some View {
         HStack(spacing: 8) {
-            RustGlassInnerButton(
-                kind: .prominent(activeThemeAccent),
-                shape: .rounded(11),
-                help: "Play Top Result"
-            ) {
-                appState.engine.play(track: track, inQueue: appState.searchResults.tracks)
-            } label: {
-                Label("Play", systemImage: "play.fill")
-                    .font(.kres(12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+            Button("Play", systemImage: "play.fill") {
+                // Your own songs can be on top too, and those are not in YouTube's list.
+                let online = appState.searchResults.tracks
+                let isListed = online.contains { $0.id == track.id }
+                appState.engine.play(track: track, inQueue: isListed ? online : [track] + online)
             }
+            .buttonStyle(.rushProminent)
+            .iconHelp("Play Top Result")
 
-            RustGlassInnerButton(
-                kind: .filled,
-                shape: .rounded(11),
-                help: "Play Next"
-            ) {
-                appState.engine.playNext(track)
-            } label: {
-                Label("Play Next", systemImage: "text.insert")
-                    .font(.kres(12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+            Button("Play Next", systemImage: "text.insert") {
+                appState.playNext(track)
             }
+            .buttonStyle(.rush)
         }
         .fixedSize()
     }
 }
 
 private struct SearchArtistCarousel: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let artists: [PlaylistSummary]
     @Environment(AppState.self) private var appState
 
@@ -505,6 +493,7 @@ private struct SearchArtistCarousel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Artists")
                 .font(RushTheme.sectionTitle(20))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
                 .padding(.horizontal, RushTheme.pageGutter)
 
@@ -525,7 +514,8 @@ private struct SearchArtistCarousel: View {
                                 Text(artist.title)
                                     .font(RushTheme.cardTitle)
                                     .foregroundStyle(.white)
-                                    .lineLimit(1)
+                                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+                                    .multilineTextAlignment(.center)
                                     .frame(width: 136)
 
                                 Text(artist.subtitle ?? String(localized: "Artist"))
@@ -540,6 +530,7 @@ private struct SearchArtistCarousel: View {
                         .id(idx)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, RushTheme.pageGutter)
             }
         }
@@ -547,6 +538,7 @@ private struct SearchArtistCarousel: View {
 }
 
 private struct SearchSummaryCarousel: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let title: LocalizedStringKey
     let items: [PlaylistSummary]
     @Environment(AppState.self) private var appState
@@ -555,6 +547,7 @@ private struct SearchSummaryCarousel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(RushTheme.sectionTitle(20))
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
                 .padding(.horizontal, RushTheme.pageGutter)
 
@@ -574,7 +567,7 @@ private struct SearchSummaryCarousel: View {
                                 Text(item.title)
                                     .font(RushTheme.cardTitle)
                                     .foregroundStyle(.white)
-                                    .lineLimit(1)
+                                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                                     .frame(width: 156, alignment: .leading)
 
                                 if let sub = item.subtitle, !sub.isEmpty {
@@ -591,6 +584,7 @@ private struct SearchSummaryCarousel: View {
                         .id(idx)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, RushTheme.pageGutter)
             }
         }

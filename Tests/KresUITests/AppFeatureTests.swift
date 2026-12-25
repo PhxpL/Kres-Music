@@ -8,7 +8,7 @@ import Testing
 struct AppFeatureTests {
     @Test("The Mac has everything")
     func theMacHasEverything() {
-        #expect(AppFeature.allCases.allSatisfy { $0.isAvailable(on: .mac) })
+        #expect(AppFeature.allCases.filter { !$0.isAvailable(on: .mac) } == [.downloads])
     }
 
     @Test("A phone can host a party, and has none of the features that need a computer")
@@ -27,7 +27,7 @@ struct AppFeatureTests {
     @Test("A phone leaves out pages that would stay empty")
     func sidebarPages() {
         #expect(SidebarDestination.libraryPages(on: .mobile) == [.library, .likedMusic, .replay])
-        #expect(SidebarDestination.libraryPages(on: .mac) == [.library, .likedMusic, .downloads, .localLibrary, .replay])
+        #expect(SidebarDestination.libraryPages(on: .mac) == [.library, .likedMusic, .localLibrary, .replay])
     }
 
     @Test("A saved setting cannot switch on the phone remote on a phone")

@@ -15,10 +15,8 @@ struct TrackRowView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     private var isCurrent: Bool {
         appState.engine.currentTrack?.id == track.id
@@ -40,10 +38,7 @@ struct TrackRowView: View {
     /// Beside a cover the number only counts the rows. Without one it is the song's place on the album.
     private var showsNumber: Bool { !(isNarrow && showArtwork) }
 
-    /// The small player lies over the right end of the rows while the page is read, so their "more" button steps aside.
-    private var pillRoom: CGFloat {
-        SystemDevice.isTouch && appState.isPlayerBarSmall ? PlayerPill.metrics(.bottom).size.width : 0
-    }
+    private var pillRoom: CGFloat { PlayerPill.rowRoom(isSmall: appState.isPlayerBarSmall) }
 
     @Environment(\.dynamicTypeSize) private var textSize
     private var nameLines: Int { textSize.isAccessibilitySize ? 3 : 1 }
@@ -59,7 +54,7 @@ struct TrackRowView: View {
                     systemImage: "text.insert",
                     tint: appState.accent
                 ) {
-                    appState.engine.playNext(track)
+                    appState.playNext(track)
                 },
                 trailing: RushSwipeActionConfig(
                     title: isLiked ? "Unlike" : "Like",
@@ -215,17 +210,17 @@ struct TrackRowView: View {
                 .padding(.trailing, pillRoom)
                 .padding(.vertical, 7)
                 .background {
-                    TrackRowLiquidGlassSelection(
+                    TrackRowSelection(
                         isCurrent: isCurrent,
                         isHovering: isHovering,
                         showZebra: showZebra && (index.map { $0 % 2 == 1 } ?? false),
-                        cornerRadius: 10,
-                        reduceTransparency: reduceTransparency
+                        cornerRadius: 10
                     )
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(RushPressStyle(pressedScale: 0.985, pressedOpacity: 0.94))
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
             // An artist with a button of their own is left out of the row's label.
             .accessibilityValue(Self.opensArtist(track.artists.first, isNarrow: isNarrow) ? track.artistDisplay : "")
             .onHover { hovering in
@@ -251,10 +246,13 @@ struct TrackRowView: View {
 
 /// Compact 48pt-art track row used in the 4-up Quick Picks and Artist Top Songs columns.
 struct CompactTrackRowView: View {
-    static let height: CGFloat = 60
+    /// Before it grows with the text size setting. The name has a second line at the accessibility sizes.
+    static func height(for textSize: DynamicTypeSize) -> CGFloat { textSize.isAccessibilitySize ? 78 : 60 }
 
-    /// Grows with the text size setting, so two lines always fit.
-    @ScaledMetric(relativeTo: .body) private var height = Self.height
+    @ScaledMetric(relativeTo: .body) private var textPercent: CGFloat = 100
+    private var height: CGFloat { Self.height(for: textSize) * max(1, textPercent / 100) }
+    private var pillRoom: CGFloat { PlayerPill.rowRoom(isSmall: appState.isPlayerBarSmall) }
+    @Environment(\.dynamicTypeSize) private var textSize
 
     let track: Track
     let queue: [Track]
@@ -262,10 +260,8 @@ struct CompactTrackRowView: View {
     @State private var isHovering = false
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     private var isCurrent: Bool {
         appState.engine.currentTrack?.id == track.id
@@ -297,7 +293,8 @@ struct CompactTrackRowView: View {
                     Text(track.title)
                         .font(SystemDevice.isTouch ? (isCurrent ? RushTheme.rowTitleActive : RushTheme.rowTitle) : .kres(13, weight: isCurrent ? .semibold : .medium))
                         .foregroundStyle(RushTheme.primaryText)
-                        .lineLimit(1)
+                        // The row grows with the text and has room for a second line.
+                        .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
 
                     Text(track.artistDisplay)
                         .font(RushTheme.rowSubtitle)
@@ -325,19 +322,20 @@ struct CompactTrackRowView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: max(Self.height, height))
+            .padding(.trailing, pillRoom)
+            .frame(height: height)
             .background {
-                TrackRowLiquidGlassSelection(
+                TrackRowSelection(
                     isCurrent: isCurrent,
                     isHovering: isHovering,
                     showZebra: false,
-                    cornerRadius: 10,
-                    reduceTransparency: reduceTransparency
+                    cornerRadius: 10
                 )
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.97))
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
@@ -347,7 +345,7 @@ struct CompactTrackRowView: View {
             TrackContextMenu(track: track, queue: queue)
         }
         .overlay(alignment: .trailing) {
-            if SystemDevice.isTouch { TrackMenuButton(track: track, queue: queue) }
+            if SystemDevice.isTouch { TrackMenuButton(track: track, queue: queue).padding(.trailing, pillRoom) }
         }
     }
 }
@@ -372,14 +370,13 @@ struct TrackMenuButton: View {
     }
 }
 
-/// Song-reactive Liquid Glass selection & hover box for track rows.
-/// Uses clear refractive glass tinted with the active song's backdrop palette instead of an opaque dark bar.
-private struct TrackRowLiquidGlassSelection: View {
+/// What marks the playing row and the row under the pointer. Rows are content, so it is solid:
+/// glass is for the controls, and here it would be drawn again for every row that scrolls by.
+private struct TrackRowSelection: View {
     let isCurrent: Bool
     let isHovering: Bool
     let showZebra: Bool
     let cornerRadius: CGFloat
-    let reduceTransparency: Bool
 
     @Environment(AppState.self) private var appState
 
@@ -387,69 +384,12 @@ private struct TrackRowLiquidGlassSelection: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         if isCurrent || isHovering {
-            let hasSongColor = appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
-            let intensity = 0.72 + (min(max(appState.glassTintLevel, 0.0), 1.0) * 0.56)
-            let baseAlpha = (isCurrent ? 0.22 : 0.14) * intensity
-            let secondaryAlpha = (isCurrent ? 0.14 : 0.08) * intensity
-            let glassTint: Color = hasSongColor
-                ? appState.accent.opacity(min(0.36, baseAlpha))
-                : Color.white.opacity(isCurrent ? 0.13 : 0.08)
-
-            if reduceTransparency {
-                shape
-                    .fill(
-                        hasSongColor
-                            ? appState.accent.opacity(isCurrent ? 0.24 : 0.16)
-                            : Color.white.opacity(isCurrent ? 0.14 : 0.09)
-                    )
-                    .overlay {
-                        shape.strokeBorder(
-                            hasSongColor
-                                ? appState.accent.opacity(isCurrent ? 0.42 : 0.28)
-                                : Color.white.opacity(0.22),
-                            lineWidth: 0.75
-                        )
-                    }
-            } else {
-                ZStack {
-                    if hasSongColor {
-                        shape.fill(
-                            LinearGradient(
-                                colors: [
-                                    appState.accent.opacity(min(0.26, baseAlpha * 0.85)),
-                                    appState.palette.secondaryAccent.opacity(min(0.18, secondaryAlpha * 0.85))
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    } else {
-                        shape.fill(Color.white.opacity(isCurrent ? 0.09 : 0.05))
-                    }
-                }
-                .rustGlassMaterial(
-                    .blob,
-                    in: shape,
-                    tint: glassTint,
-                    interactive: false,
-                    reduceTransparency: false,
-                    castsShadow: isCurrent
-                )
+            let color = appState.followsSongColor ? appState.accent : .white
+            shape
+                .fill(color.opacity(appState.followsSongColor ? (isCurrent ? 0.24 : 0.16) : (isCurrent ? 0.14 : 0.09)))
                 .overlay {
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                (hasSongColor ? appState.accent : Color.white).opacity(isCurrent ? 0.36 : 0.22),
-                                Color.white.opacity(isCurrent ? 0.16 : 0.10),
-                                (hasSongColor ? appState.palette.secondaryAccent : Color.white).opacity(isCurrent ? 0.24 : 0.14)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.7
-                    )
+                    shape.strokeBorder(color.opacity(isCurrent ? 0.42 : 0.24), lineWidth: 0.75)
                 }
-            }
         } else if showZebra {
             shape.fill(RushTheme.zebraStripe)
         } else {
@@ -475,10 +415,10 @@ struct TrackContextMenu: View {
             }
         }
         Button("Play Next", systemImage: "text.insert") {
-            appState.engine.playNext(track)
+            appState.playNext(track)
         }
         Button("Add to Queue", systemImage: "text.append") {
-            appState.engine.addToQueue(track)
+            appState.addToQueue(track)
         }
         if let artist = track.artists.first, let artistId = artist.id, !artistId.isEmpty {
             Divider()
@@ -514,8 +454,7 @@ struct TrackContextMenu: View {
             appState.openTrackInfo(track)
         }
         Button("Copy Title", systemImage: "doc.on.doc") {
-            Clipboard.copy("\(track.title) — \(track.artistDisplay)")
-            RushHaptics.alignment()
+            appState.copyTitle(of: track)
         }
     }
 }

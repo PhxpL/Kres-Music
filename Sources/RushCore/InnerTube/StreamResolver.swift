@@ -33,9 +33,9 @@ public actor StreamResolver: StreamResolving {
         self.init(session: ProxiedSession(fixed: session))
     }
 
-    init(session: ProxiedSession, visitorData: @escaping VisitorData = { await InnerTubeClient.shared.anonymousVisitorData(replacing: $0) }) {
+    init(session: ProxiedSession, visitorData: VisitorData? = nil) {
         self.session = session
-        self.visitorData = visitorData
+        self.visitorData = visitorData ?? { await InnerTubeClient.shared.anonymousVisitorData(replacing: $0) }
     }
 
     private static func makeDefaultConfiguration() -> URLSessionConfiguration {

@@ -5,6 +5,8 @@ import SwiftUI
 struct KaraokeView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var activeIndex: Int?
     @State private var showsControls = true
     @State private var lastMove = Date()
@@ -22,7 +24,8 @@ struct KaraokeView: View {
                     .frame(width: proxy.size.width, height: proxy.size.height)
             }
 
-            let isShown = showsControls || !engine.isPlaying
+            // VoiceOver cannot reach what is faded out, and has no pointer to bring it back with.
+            let isShown = showsControls || !engine.isPlaying || isVoiceOverOn
             VStack {
                 heading(isShown: isShown)
                 Spacer()
@@ -32,7 +35,7 @@ struct KaraokeView: View {
             .padding(.horizontal, 32)
             .padding(.top, 44)
             .padding(.bottom, 32)
-            .animation(.easeInOut(duration: 0.3), value: showsControls)
+            .animation(RushMotion.ui(reduceMotion: reduceMotion), value: isShown)
         }
         // A touch screen has no pointer to move, so a tap brings the controls back.
         .contentShape(Rectangle())
@@ -71,6 +74,7 @@ struct KaraokeView: View {
                 systemImage: "music.microphone",
                 description: Text("Karaoke needs lyrics with timing, and this song has none. Try another one.")
             )
+            .readableNotice()
         }
     }
 
@@ -97,7 +101,7 @@ struct KaraokeView: View {
         } else {
             Text(verbatim: line.text)
                 .font(.system(size: fontSize * 0.62, weight: .bold))
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(.white.opacity(contrast == .increased ? 0.7 : 0.5))
                 .multilineTextAlignment(.center)
         }
     }
@@ -106,9 +110,9 @@ struct KaraokeView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: appState.engine.currentTrack?.title ?? "")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.kres(17, weight: .bold))
                 Text(verbatim: appState.engine.currentTrack?.artistDisplay ?? "")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.kres(13, weight: .medium))
                     .opacity(0.72)
             }
             .foregroundStyle(.white)

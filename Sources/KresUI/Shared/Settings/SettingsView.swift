@@ -221,10 +221,15 @@ struct SettingsView: View {
                 .font(.kres(13))
                 .foregroundStyle(.white)
             if !query.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(0.62))
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.white.opacity(0.62))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                        .fingerSized()
+                }
+                .buttonStyle(.plain)
+                .iconHelp("Clear Search")
             }
         }
         .padding(.horizontal, 11)
@@ -252,7 +257,7 @@ struct SettingsView: View {
             .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.86))
             .padding(.horizontal, 10)
             .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 40) : 32)
-            .background(isSelected ? appState.accent.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(isSelected ? appState.accentFill : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))

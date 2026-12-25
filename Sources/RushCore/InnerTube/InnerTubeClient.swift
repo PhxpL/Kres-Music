@@ -259,7 +259,7 @@ public actor InnerTubeClient {
     /// `continuation` is still set on the result when a page could not be loaded.
     public func loadRemainingPages(
         of detail: PlaylistDetail,
-        onPage: @Sendable (PlaylistDetail) async -> Void = { _ in }
+        onPage: (@Sendable (PlaylistDetail) async -> Void)? = nil
     ) async -> PlaylistDetail {
         await Self.collectPages(first: detail, onPage: onPage) { token in
             try await self.playlistPage(token: token)
@@ -277,7 +277,7 @@ public actor InnerTubeClient {
 
     static func collectPages(
         first: PlaylistDetail,
-        onPage: @Sendable (PlaylistDetail) async -> Void = { _ in },
+        onPage: (@Sendable (PlaylistDetail) async -> Void)? = nil,
         fetch: @Sendable (String) async throws -> (tracks: [Track], continuation: String?)
     ) async -> PlaylistDetail {
         var detail = first
@@ -288,7 +288,7 @@ public actor InnerTubeClient {
               !Task.isCancelled,
               let page = try? await fetch(token) {
             detail = detail.appending(tracks: page.tracks, continuation: page.continuation)
-            await onPage(detail)
+            await onPage?(detail)
         }
         return detail
     }
@@ -343,6 +343,14 @@ public actor InnerTubeClient {
         }
         let json = try await post(endpoint: "next", body: body)
         return InnerTubeParser.parseNextQueue(json)
+    }
+
+    /// The song's lyrics as YouTube Music has them, or nil when it has none.
+    public func lyrics(videoId: String) async throws -> String? {
+        let next = try await nextQueue(videoId: videoId)
+        try Task.checkCancellation()
+        guard let browseId = next.lyricsBrowseId else { return nil }
+        return try await fetchYouTubeLyrics(browseId: browseId)
     }
 
     public func fetchYouTubeLyrics(browseId: String) async throws -> String? {

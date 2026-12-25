@@ -23,18 +23,25 @@ public actor LyricsRepository {
 
     public typealias NativeLyrics = @Sendable (_ videoId: String) async -> String?
 
-    private let nativeLyrics: NativeLyrics
+    private let nativeLyrics: NativeLyrics?
 
-    public init(session: URLSession? = nil, nativeLyrics: @escaping NativeLyrics = LyricsRepository.youTubeLyrics) {
+    /// Without `nativeLyrics`, YouTube Music is asked. That is a direct call and not a default closure:
+    /// debug builds from Xcode 26.5 and 26.6 gave such a closure too little memory, and it crashed.
+    public init(session: URLSession? = nil, nativeLyrics: NativeLyrics? = nil) {
         self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
         self.nativeLyrics = nativeLyrics
     }
 
     /// Lyrics as YouTube Music has them, which are not timed.
-    @Sendable public static func youTubeLyrics(videoId: String) async -> String? {
-        guard let (_, browseId) = try? await InnerTubeClient.shared.nextQueue(videoId: videoId),
-              !Task.isCancelled, let browseId else { return nil }
-        return try? await InnerTubeClient.shared.fetchYouTubeLyrics(browseId: browseId)
+    private func untimedLyrics(videoId: String) async -> LyricDocument? {
+        let text: String?
+        if let nativeLyrics {
+            text = await nativeLyrics(videoId)
+        } else {
+            text = try? await InnerTubeClient.shared.lyrics(videoId: videoId)
+        }
+        let lines = LRCParser.parsePlain(text ?? "")
+        return lines.isEmpty ? nil : LyricDocument(source: .youtubeMusic, lines: lines, isSynced: false)
     }
 
     /// The lyrics sites are run by other people and get the title and artist. Without them,
@@ -46,7 +53,7 @@ public actor LyricsRepository {
         }
         guard asksLyricsSites else {
             // Not cached, so the timed version is still looked for next time.
-            return Self.untimed(await nativeLyrics(track.id))
+            return await untimedLyrics(videoId: track.id)
         }
         if let existing = inFlight[track.id], !existing.task.isCancelled {
             return await existing.task.value
@@ -60,7 +67,6 @@ public actor LyricsRepository {
         let durationSec = Int((track.durationSeconds ?? 0).rounded())
         let album = track.album?.name
         let session = self.session
-        let nativeLyrics = self.nativeLyrics
 
         let task = Task<LyricDocument?, Never> {
             guard !Task.isCancelled else { return nil }
@@ -102,7 +108,7 @@ public actor LyricsRepository {
             guard !Task.isCancelled else { return nil }
 
             // 4. YouTube Music native lyrics fallback
-            return Self.untimed(await nativeLyrics(trackId))
+            return await self.untimedLyrics(videoId: trackId)
         }
 
         let token = UUID()
@@ -119,11 +125,6 @@ public actor LyricsRepository {
             storeCache(doc, forKey: trackId)
         }
         return doc
-    }
-
-    private static func untimed(_ text: String?) -> LyricDocument? {
-        let lines = LRCParser.parsePlain(text ?? "")
-        return lines.isEmpty ? nil : LyricDocument(source: .youtubeMusic, lines: lines, isSynced: false)
     }
 
     private func touchCacheKey(_ key: String) {

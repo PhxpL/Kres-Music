@@ -2,10 +2,13 @@
 
 ## Set up
 
-You need macOS 26+ on Apple Silicon, Swift 6.2+ and Rust with the `aarch64-apple-darwin` target.
+You need macOS 26+ on Apple Silicon, Xcode 26 and [Rust](https://rustup.rs) with the `aarch64-apple-darwin` target.
 
 ```bash
+git clone https://github.com/PhxpL/KresMusic.git
+cd KresMusic
 ./Scripts/bundle-app.sh
+open build/KresMusic.app
 ```
 
 The first build creates the Rust framework that `swift build` and `swift test` link against.

@@ -22,8 +22,8 @@ public struct UpdateChecker: Sendable {
 
     private let load: Load
 
-    public init(load: @escaping Load = { try await ProxiedSession.shared.data(for: $0) }) {
-        self.load = load
+    public init(load: Load? = nil) {
+        self.load = load ?? { try await ProxiedSession.shared.data(for: $0) }
     }
 
     /// The latest release if it is newer than `current`, otherwise nil.

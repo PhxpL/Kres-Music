@@ -12,11 +12,28 @@ public struct ArtworkPalette: Sendable, Equatable {
         accent.opacity(0.20)
     }
 
-    /// White or black, whichever is easier to read on the accent. Some covers give a pale yellow.
+    /// White while it keeps 3:1 on the accent, else black. Some covers give a pale yellow.
     public var onAccent: Color {
+        1.05 / (Self.luminance(of: accent) + 0.05) >= 3 ? .white : .black.opacity(0.86)
+    }
+
+    /// The accent behind small text and icons. Under white it is darkened, in the same hue, until the
+    /// text has a contrast of 4.5:1. Under black text the accent is bright enough as it is.
+    public var accentFill: Color {
+        let brightest: Float = 1.05 / 4.6 - 0.05
+        let luminance = Self.luminance(of: accent)
+        guard onAccent == .white, luminance > brightest else { return accent }
         let rgb = accent.resolve(in: EnvironmentValues())
-        let luminance = 0.2126 * rgb.linearRed + 0.7152 * rgb.linearGreen + 0.0722 * rgb.linearBlue
-        return 1.05 / (luminance + 0.05) >= 2.6 ? .white : .black.opacity(0.86)
+        let share = brightest / luminance
+        return Color(
+            .sRGBLinear,
+            red: Double(rgb.linearRed * share), green: Double(rgb.linearGreen * share), blue: Double(rgb.linearBlue * share)
+        )
+    }
+
+    static func luminance(of color: Color) -> Float {
+        let rgb = color.resolve(in: EnvironmentValues())
+        return 0.2126 * rgb.linearRed + 0.7152 * rgb.linearGreen + 0.0722 * rgb.linearBlue
     }
 
     public var subtleGlassTint: Color {

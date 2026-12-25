@@ -93,8 +93,8 @@ public struct AppleMusicCatalog: Sendable {
 
     private let load: Load
 
-    public init(load: @escaping Load = { try await ProxiedSession.shared.data(from: $0) }) {
-        self.load = load
+    public init(load: Load? = nil) {
+        self.load = load ?? { try await ProxiedSession.shared.data(from: $0) }
     }
 
     /// The songs behind a link. A playlist comes back in the same shape, with its curator

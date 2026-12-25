@@ -1,0 +1,148 @@
+#if os(macOS)
+import AppKit
+import AVFoundation
+import RushCore
+import SwiftUI
+import Testing
+@testable import KresUI
+
+/// Takes the README's pictures of the main window, with songs, covers and lyrics that were made up.
+/// It opens a window and plays silence, so it only runs when asked:
+/// `KRES_SCREENSHOTS=<folder> swift test --filter ScreenshotTests`
+@Suite("README pictures", .enabled(if: ProcessInfo.processInfo.environment["KRES_SCREENSHOTS"] != nil))
+@MainActor
+struct ScreenshotTests {
+    private static let songs: [(title: String, artist: String)] = [
+        ("Paper Lanterns", "Sample Artist"), ("Night Ferry", "Example Trio"), ("Second Sunrise", "Example Trio"),
+        ("Glasshouse", "Sample Artist"), ("Blue Rooms", "Example Trio"), ("Slow Bloom", "Demo Ensemble"),
+        ("Northbound", "Placeholder Club"), ("Kite Weather", "Sample Artist"), ("Low Tide", "Placeholder Club"),
+        ("Long Way Home", "Demo Ensemble"), ("Soft Static", "Demo Ensemble"), ("Small Hours", "Placeholder Club")
+    ]
+    private static let words = [
+        "One more song before we go", "Turn the evening up a little", "Hold the note and let it glow",
+        "Paper lanterns in the rain", "Every word lands right on time", "Colours melt through the glass",
+        "Leave the lights low, stay a while", "Let the whole room sing along"
+    ]
+
+    private static func cover(_ title: String) -> URL {
+        let name = title.lowercased().replacingOccurrences(of: " ", with: "-")
+        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("SampleCovers/\(name).webp")
+    }
+
+    private static let tracks = songs.map { song in
+        Track(
+            id: "local:\(song.title)", title: song.title, artists: [ArtistRef(name: song.artist)],
+            durationSeconds: 171, artworkURL: cover(song.title)
+        )
+    }
+
+    private static func albums(_ order: [Int]) -> [HomeItem] {
+        order.map { index in
+            let song = songs[index]
+            return .playlist(PlaylistSummary(
+                id: "sample-\(index)", title: song.title, subtitle: song.artist, artworkURL: cover(song.title), isAlbum: true
+            ))
+        }
+    }
+
+    /// A line every four seconds, a word every half second.
+    private static let lyrics = LyricDocument(source: .betterLyrics, lines: (0..<42).map { number in
+        let start = number * 4000
+        let text = words[number % words.count]
+        let syllables = text.split(separator: " ").enumerated().map { index, word in
+            LyricSyllable(
+                id: index, text: String(word), startMs: start + index * 500, endMs: start + index * 500 + 480, trailingSpace: true
+            )
+        }
+        return LyricLine(id: number, startMs: start, endMs: start + 3900, text: text, syllables: syllables)
+    })
+
+    private func silence(seconds: Double) throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("screenshots-\(UUID().uuidString).caf")
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(8000 * seconds)))
+        buffer.frameLength = buffer.frameCapacity
+        try AVAudioFile(forWriting: file, settings: format.settings).write(from: buffer)
+        return file
+    }
+
+    private func take(_ name: String, of window: NSWindow, into folder: URL) throws {
+        let capture = Process()
+        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        capture.arguments = ["-x", "-o", "-l\(window.windowNumber)", folder.appendingPathComponent("\(name).png").path]
+        try capture.run()
+        capture.waitUntilExit()
+        #expect(capture.terminationStatus == 0)
+    }
+
+    @Test("Home and the full-screen player")
+    func mainWindow() async throws {
+        let folder = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["KRES_SCREENSHOTS"]), isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = try silence(seconds: 171)
+        defer { try? FileManager.default.removeItem(at: file) }
+        LocalFiles.register(Dictionary(uniqueKeysWithValues: Self.tracks.map { ($0.id, file) }))
+
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.finishLaunching()
+        let state = AppState.shared
+        state.movingCoversEnabled = false
+        // Otherwise the sidebar offers a release that is older than the pictures.
+        state.checksForUpdates = false
+        state.recentsAsList = true
+        state.nowPlayingPane = .lyrics
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 40, y: 40, width: 1500, height: 940),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentViewController = NSHostingController(
+            rootView: RootSplitView().environment(state).preferredColorScheme(.dark)
+        )
+        window.setContentSize(NSSize(width: 1500, height: 940))
+        window.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate()
+        defer {
+            state.engine.stop()
+            window.close()
+        }
+
+        // The real Home would otherwise arrive later and take the place of the made-up one.
+        for _ in 0..<300 where !state.hasLoadedHome { try await Task.sleep(for: .milliseconds(100)) }
+        state.homeSections = [
+            HomeSection(title: "Quick picks", items: [8, 9, 6, 7, 3, 10, 1, 4, 11, 5, 0, 2].map { .track(Self.tracks[$0]) }),
+            HomeSection(title: "Albums for you", items: Self.albums([0, 1, 2, 3, 4, 5, 6, 7])),
+            HomeSection(title: "Listen again", items: Self.albums([9, 8, 11, 10, 7, 6, 0, 5]))
+        ]
+        state.userPlaylists = ["Morning run", "Late study", "Road trip", "Sunday kitchen", "Rainy day"].map {
+            PlaylistSummary(id: "sample-\($0)", title: $0)
+        }
+        state.engine.play(track: Self.tracks[0], inQueue: Self.tracks)
+        for _ in 0..<300 where !state.engine.isPlaying || state.isLoadingLyrics { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(state.engine.isPlaying)
+        state.currentLyrics = Self.lyrics
+        state.engine.seek(to: 50)
+        try await Task.sleep(for: .seconds(4))
+        try take("home", of: window, into: folder)
+
+        state.isNowPlayingExpanded = true
+        state.engine.seek(to: 53)
+        try await Task.sleep(for: .seconds(4))
+        // In the middle of a line, so that a word is half lit.
+        state.engine.pause()
+        state.engine.seek(to: 57.75)
+        try await Task.sleep(for: .seconds(2))
+        try take("lyrics", of: window, into: folder)
+
+        state.nowPlayingPane = .cover
+        try await Task.sleep(for: .seconds(3))
+        try take("cover", of: window, into: folder)
+        state.isNowPlayingExpanded = false
+    }
+}
+#endif

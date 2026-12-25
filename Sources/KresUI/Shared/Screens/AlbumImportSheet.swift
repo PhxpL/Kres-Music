@@ -4,6 +4,7 @@ import SwiftUI
 /// Paste an Apple Music or Spotify album or playlist link, check the matches, and save them as a YouTube Music playlist.
 struct AlbumImportSheet: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -30,6 +31,7 @@ struct AlbumImportSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Import from Apple Music or Spotify")
                 .font(.kres(17, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
             Text("Paste an album or playlist link. KresMusic finds each song on YouTube Music and saves them as a private playlist.")
                 .font(.kres(12))
                 .foregroundStyle(RushTheme.secondaryText)
@@ -103,7 +105,7 @@ struct AlbumImportSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(draft.album.title) — \(draft.album.artist)")
                 .font(.kres(13, weight: .semibold))
-                .lineLimit(1)
+                .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
             Text(summary(draft))
                 .font(.kres(12))
                 .foregroundStyle(RushTheme.secondaryText)
@@ -141,11 +143,11 @@ struct AlbumImportSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.source.title).font(.kres(13)).lineLimit(1)
+                Text(item.source.title).font(.kres(13)).lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                 Text(item.source.artist)
                     .font(.kres(11))
                     .foregroundStyle(RushTheme.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
             }
 
             Spacer()

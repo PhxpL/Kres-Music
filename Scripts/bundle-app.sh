@@ -10,10 +10,12 @@ elif [ -z "${SDKROOT:-}" ] && [ -d "/Library/Developer/CommandLineTools/SDKs/Mac
     export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
 fi
 
-SWIFT_BUILD_FLAGS=()
+# Named because Xcode 26 would use an older build system, which leaves out what assemble-app.sh
+# needs for Siri and the widget.
+SWIFT_BUILD_FLAGS=(--build-system swiftbuild)
 if [ -n "${SWIFT_BUILD_EXTRA_FLAGS:-}" ]; then
     # shellcheck disable=SC2206
-    SWIFT_BUILD_FLAGS=(${SWIFT_BUILD_EXTRA_FLAGS})
+    SWIFT_BUILD_FLAGS+=(${SWIFT_BUILD_EXTRA_FLAGS})
 fi
 
 echo "Building Rust core (KresCoreFFI.xcframework)..."
@@ -23,9 +25,9 @@ echo "Building Rust core (KresCoreFFI.xcframework)..."
 rm -rf "$ROOT_DIR/.build/out/Intermediates.noindex/XCBuildData"
 
 echo "Building Rush (arm64 Release)..."
-swift build -c release --arch arm64 ${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"}
+swift build -c release --arch arm64 "${SWIFT_BUILD_FLAGS[@]}"
 
-BIN_DIR="$(swift build -c release --arch arm64 ${SWIFT_BUILD_FLAGS[@]+"${SWIFT_BUILD_FLAGS[@]}"} --show-bin-path)"
+BIN_DIR="$(swift build -c release --arch arm64 "${SWIFT_BUILD_FLAGS[@]}" --show-bin-path)"
 APP_DIR="$ROOT_DIR/build/KresMusic.app"
 
 echo "Assembling KresMusic.app with its widget, languages and Siri actions..."

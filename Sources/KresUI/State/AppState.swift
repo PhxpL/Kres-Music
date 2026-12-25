@@ -90,6 +90,8 @@ final class AppState {
     var showImportSheet: Bool = false
     var showTrackInfoSheet: Bool = false
     var trackInfoTarget: Track?
+    /// Told in a small message over the page, after an action the page itself does not show.
+    var actionNotice: ActionNotice?
     var isMiniPlayerVisible: Bool = false
     var rustLibraryRefreshToken: Int = 0
     var sleepTimerSelection: Int = 0 // 0=Off, 15/30/60=minutes, -1=EndOfTrack
@@ -101,6 +103,8 @@ final class AppState {
     /// unless Settings keeps the app from following it.
     var accent: Color { followsSongColor ? palette.accent : RushTheme.playingAccent }
     var onAccent: Color { followsSongColor ? palette.onAccent : .white }
+    /// The accent as a background, for `onAccent` to stand on.
+    var accentFill: Color { followsSongColor ? palette.accentFill : ArtworkPalette.default.accentFill }
     var followsSongColor: Bool { songReactiveBackdropEnabled && engine.currentTrack != nil }
 
     // Browse Data
@@ -369,6 +373,10 @@ final class AppState {
     private var hadActiveIntegrations: Bool = false
     private var playTracker = PlayTracker()
     private var isHydratingSecrets: Bool = false
+    /// Nothing is saved before the last queue is back, or an empty one would replace it.
+    private var hasRestoredPlayback = false
+    private var savedQueueRevision: UInt64?
+    private var savedSpot: SavedSpot?
 
     var canGoBack: Bool { !navigationHistory.isEmpty }
     var canGoForward: Bool { !navigationForwardHistory.isEmpty }
@@ -699,6 +707,7 @@ final class AppState {
         if AppFeature.localLibrary.isAvailable() {
             Task { _ = await RustCoreBridge.shared.listLocalTracksAsync() }
         }
+        await restorePlayback()
         await syncAuthSnapshot()
 
         // Home starts at once with the saved session. Checking that session takes two requests, and the
@@ -1441,6 +1450,31 @@ final class AppState {
         engine.dspSettings.reducesVocals = false
     }
 
+    // MARK: - The queue of the last launch
+
+    private func restorePlayback() async {
+        let last = await PlaybackStore.shared.load()
+        if let last, engine.restore(last.queue, at: last.spot), let track = engine.currentTrack {
+            loadPalette(for: track)
+            loadLyrics(for: track)
+        }
+        hasRestoredPlayback = true
+    }
+
+    /// Called about once a second while a song plays. The queue can be long, so it is written only
+    /// after it changed. A Private Session leaves no trace.
+    private func savePlayback() {
+        guard hasRestoredPlayback, !isPrivateSession else { return }
+        let spot = engine.savedSpot
+        let isNewQueue = savedQueueRevision != engine.queueRevision
+        guard isNewQueue || savedSpot?.isWorthReplacing(with: spot) ?? true else { return }
+        savedSpot = spot
+        savedQueueRevision = engine.queueRevision
+        let queue = isNewQueue ? engine.savedQueue : nil
+        let revision = engine.queueRevision
+        Task(priority: .utility) { await PlaybackStore.shared.save(queue: queue, revision: revision, spot: spot) }
+    }
+
     // MARK: - Listening history
 
     /// False when the history could not be deleted.
@@ -1549,18 +1583,24 @@ final class AppState {
         Task {
             await PlaybackNotificationService.shared.notifyTrackChanged(track, enabled: notifEnabled)
         }
+        loadPalette(for: track)
+        loadLyrics(for: track)
+        pushRemoteState(includeQueueAndLyrics: true)
+    }
+
+    private func loadPalette(for track: Track) {
+        paletteTask?.cancel()
         paletteTask = Task {
             let extracted = await ArtworkColorExtractor.shared.palette(for: track.mediumArtworkURL ?? track.highResArtworkURL)
             guard !Task.isCancelled && engine.currentTrack?.id == track.id else { return }
             palette = extracted
         }
-        loadLyrics(for: track)
-        pushRemoteState(includeQueueAndLyrics: true)
     }
 
     private func handlePlaybackStateChanged(track: Track?, isPlaying: Bool, position: TimeInterval, duration: TimeInterval) {
         Self.surfaces?.songChanged(appState: self)
         pushRemoteState(includeQueueAndLyrics: false)
+        savePlayback()
 
         if let track, playTracker.track?.id == track.id {
             playTracker.update(duration: duration, isPlaying: isPlaying, isPrivate: isPrivateSession, isParty: isPartyActive)

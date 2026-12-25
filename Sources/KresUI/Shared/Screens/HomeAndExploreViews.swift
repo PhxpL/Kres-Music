@@ -16,6 +16,7 @@ struct HomeAndExploreView: View {
                 HStack(alignment: .center) {
                     Text(title)
                         .font(RushTheme.pageTitle(28))
+                        .accessibilityAddTraits(.isHeader)
                         .foregroundStyle(.white)
 
                     Spacer()
@@ -44,6 +45,7 @@ struct HomeAndExploreView: View {
                         systemImage: "music.note.list",
                         description: Text("Check your internet connection, then refresh.")
                     )
+                    .readableNotice()
                     .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
                     let triggerIDs = isHome ? Set(sections.suffix(3).map(\.id)) : []
@@ -193,8 +195,13 @@ private struct HomeSectionView: View {
     @ScaledMetric(relativeTo: .body) private var textPercent: CGFloat = 100
     private var textScale: CGFloat { textPercent / 100 }
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     private var cardSize: HomeCardSize {
-        HomeCardSize(side: TouchDesign.coverSide(isWide: sizeClass == .regular), textScale: textScale)
+        HomeCardSize(
+            side: TouchDesign.coverSide(isWide: sizeClass == .regular), textScale: textScale,
+            titleLines: textSize.isAccessibilitySize ? 2 : 1
+        )
     }
 
     var body: some View {
@@ -234,6 +241,7 @@ private struct HomeSectionView: View {
                         .id(idx)
                 }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, RushTheme.pageGutter)
         }
         .frame(height: cardSize.height)
@@ -258,9 +266,10 @@ private struct HomeSectionView: View {
                     .id(idx)
                 }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, RushTheme.pageGutter)
         }
-        .frame(height: rows * CompactTrackRowView.height * max(1, textScale) + (rows - 1) * 2)
+        .frame(height: rows * CompactTrackRowView.height(for: textSize) * max(1, textScale) + (rows - 1) * 2)
     }
 
     private var layoutModePicker: some View {
@@ -306,20 +315,46 @@ private extension HomeSection {
     }
 }
 
-/// Horizontal scroll shelf with paging arrows that show on hover.
+/// Where a shelf's arrows go: one screenful on, from what is on screen now, however it got there.
+/// A class, so that noting what is on screen does not redraw the row.
+@MainActor
+final class ShelfPaging {
+    /// The first and last item that are fully on screen.
+    private(set) var shown: ClosedRange<Int>?
+
+    func update(shown indexes: [Int]) {
+        // Between two wide items neither is fully on screen, so the last answer stands.
+        guard let first = indexes.min(), let last = indexes.max() else { return }
+        shown = first...last
+    }
+
+    var canGoBack: Bool { (shown?.lowerBound ?? 0) > 0 }
+
+    func canGoForward(count: Int) -> Bool { (shown?.upperBound ?? 0) < count - 1 }
+
+    func next(count: Int) -> Int { max(0, min(count - 1, (shown?.upperBound ?? 0) + 1)) }
+
+    func previous() -> Int {
+        guard let shown else { return 0 }
+        return max(0, shown.lowerBound - shown.count)
+    }
+}
+
+/// Horizontal scroll shelf with paging arrows that show on hover. Its content is a stack of views with
+/// their index as id, marked with `scrollTargetLayout()`.
 struct PagedHorizontalShelf<Content: View>: View {
     let itemCount: Int
     @ViewBuilder let content: () -> Content
 
     @State private var isHovering = false
     @State private var scrollPos = ScrollPosition(idType: Int.self)
-    @State private var currentLeadingIndex = 0
+    @State private var paging = ShelfPaging()
+    @State private var canGoBack = false
+    @State private var canGoForward = true
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
         ZStack {
@@ -327,39 +362,42 @@ struct PagedHorizontalShelf<Content: View>: View {
                 content()
             }
             .scrollPosition($scrollPos)
+            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.95) { shown in
+                paging.update(shown: shown)
+                // Only a change at either end redraws the row, not every card that goes by.
+                if canGoBack != paging.canGoBack { canGoBack = paging.canGoBack }
+                let hasMore = paging.canGoForward(count: itemCount)
+                if canGoForward != hasMore { canGoForward = hasMore }
+            }
 
-            if isHovering && itemCount > 3 {
+            if isHovering && itemCount > 1 {
                 HStack {
-                    if currentLeadingIndex > 0 {
-                        pagingArrow(systemName: "chevron.left") {
-                            let target = max(0, currentLeadingIndex - 3)
-                            currentLeadingIndex = target
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                scrollPos.scrollTo(id: target, anchor: .leading)
-                            }
-                        }
+                    if canGoBack {
+                        pagingArrow(systemName: "chevron.left") { scroll(to: paging.previous()) }
                     }
 
                     Spacer()
 
-                    if currentLeadingIndex < max(0, itemCount - 3) {
-                        pagingArrow(systemName: "chevron.right") {
-                            let target = min(max(0, itemCount - 1), currentLeadingIndex + 3)
-                            currentLeadingIndex = target
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                scrollPos.scrollTo(id: target, anchor: .leading)
-                            }
-                        }
+                    if canGoForward {
+                        pagingArrow(systemName: "chevron.right") { scroll(to: paging.next(count: itemCount)) }
                     }
                 }
                 .padding(.horizontal, 10)
                 .transition(.opacity)
+                // VoiceOver moves through the row by itself.
+                .accessibilityHidden(true)
             }
         }
         .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
             }
+        }
+    }
+
+    private func scroll(to index: Int) {
+        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+            scrollPos.scrollTo(id: index, anchor: .leading)
         }
     }
 
@@ -381,12 +419,16 @@ struct PagedHorizontalShelf<Content: View>: View {
 struct HomeCardSize {
     let side: CGFloat
     let textHeight: CGFloat
+    let titleLines: Int
     var height: CGFloat { side + 8 + textHeight }
     var isLarge: Bool { side > 160 }
 
-    init(side: CGFloat, textScale: CGFloat, isTouch: Bool = SystemDevice.isTouch) {
+    init(side: CGFloat, textScale: CGFloat, titleLines: Int = 1, isTouch: Bool = SystemDevice.isTouch) {
         self.side = side
-        textHeight = isTouch ? ((side > 160 ? 46 : 42) * max(1, textScale)).rounded(.up) : 38
+        self.titleLines = titleLines
+        let oneTitleLine: CGFloat = side > 160 ? 46 : 42
+        let moreLines = CGFloat(titleLines - 1) * (side > 160 ? 24 : 22)
+        textHeight = isTouch ? ((oneTitleLine + moreLines) * max(1, textScale)).rounded(.up) : 38
     }
 }
 
@@ -452,7 +494,7 @@ private struct HomeCardView: View {
                     Text(item.title)
                         .font(size.isLarge ? .body.weight(.semibold) : RushTheme.cardTitle)
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(size.titleLines)
 
                     Text(item.subtitle)
                         .font(size.isLarge ? .subheadline : RushTheme.cardSubtitle)

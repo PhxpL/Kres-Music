@@ -97,6 +97,7 @@ struct ReplayShareSheet: View {
         VStack(spacing: 14) {
             Text("Share Replay")
                 .font(.kres(17, weight: .bold))
+                .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
             CardPreview(size: ReplayCard.size, fitting: CGSize(width: 300, height: 470)) { card }
             Picker("Background", selection: $background) {
