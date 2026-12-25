@@ -5,4 +5,6 @@ protocol AppSurfaces: AnyObject {
     func lyricsChanged(appState: AppState)
     func songChanged(appState: AppState)
     func toggleMiniPlayer(appState: AppState)
+    var canCoverLockScreen: Bool { get }
+    func previewLockScreen(appState: AppState)
 }

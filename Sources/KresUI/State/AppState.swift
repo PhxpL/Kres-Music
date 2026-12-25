@@ -199,6 +199,20 @@ final class AppState {
     }
     private(set) var isKaraokeActive = false
 
+    // The song on the lock screen; see LockScreenWallpaper. Off until someone turns it on.
+    var lockScreenWallpaper = UserDefaults.standard.bool(forKey: "rush.lockScreenWallpaper") {
+        didSet { UserDefaults.standard.set(lockScreenWallpaper, forKey: "rush.lockScreenWallpaper") }
+    }
+    var lockScreenStyle = LockScreenStyle(saved: UserDefaults.standard.string(forKey: "rush.lockScreenStyle")) {
+        didSet { UserDefaults.standard.set(lockScreenStyle.rawValue, forKey: "rush.lockScreenStyle") }
+    }
+    var lockScreenButtons = UserDefaults.standard.object(forKey: "rush.lockScreenButtons") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(lockScreenButtons, forKey: "rush.lockScreenButtons") }
+    }
+    var lockScreenStaysOn = UserDefaults.standard.bool(forKey: "rush.lockScreenStaysOn") {
+        didSet { UserDefaults.standard.set(lockScreenStaysOn, forKey: "rush.lockScreenStaysOn") }
+    }
+
     // Appearance & Liquid Glass Optical Tuning (`rust-glass` Theme::glass_tint, default 0.35)
     var glassTintLevel: Double {
         didSet { UserDefaults.standard.set(glassTintLevel, forKey: "rush.glassTintLevel") }

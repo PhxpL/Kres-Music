@@ -28,6 +28,8 @@ Only do this for apps you trust. The code is all here, so you can also read it o
 
 **Around your Mac.** A mini player, menu bar controls, shortcuts that work in any app, Siri and Shortcuts, and a desktop widget.
 
+**Your lock screen.** Fill the locked screen with the cover of your song, moving when the album has a moving one. Turn it on in **Settings › Lock Screen**. Any key brings back the password field.
+
 **Your library.** Playlists, liked music, several accounts and brand channels, songs from your own files, and Replay, a picture of your listening that you can share.
 
 **Look.** Colors taken from the cover, and switches for less motion and less transparency.
