@@ -23,12 +23,18 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - name: Build the app
-        run: ./Scripts/bundle-app.sh
+      # Builds the app first, then the installer people download from a release.
+      - name: Build the app and its DMG
+        run: ./Scripts/build-dmg.sh
       - name: Zip the app
         run: ditto -c -k --keepParent build/KresMusic.app build/KresMusic.zip
       - uses: actions/upload-artifact@v4
         with:
           name: KresMusic-app
           path: build/KresMusic.zip
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KresMusic-dmg
+          path: build/KresMusic.dmg
           retention-days: 14
