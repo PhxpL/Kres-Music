@@ -29,21 +29,18 @@ jobs:
           KRES_SCREENSHOTS: ${{ github.workspace }}/build/screenshots
       - name: Show where it crashed
         if: failure()
+        timeout-minutes: 10
         run: |
-          sleep 10
-          for report in ~/Library/Logs/DiagnosticReports/*.ips; do
-            [ -e "$report" ] || continue
-            python3 - "$report" << 'PYTHON'
-          import json, sys
-          text = open(sys.argv[1]).read().split("\n", 1)[1]
-          report = json.loads(text)
-          print(sys.argv[1], report.get("exception"), report.get("asi"), report.get("vmRegionInfo"))
-          images = report["usedImages"]
-          thread = report["threads"][report["faultingThread"]]
-          for frame in thread["frames"][:60]:
-              print(images[frame["imageIndex"]].get("name"), frame.get("symbol"), frame.get("sourceFile"), frame.get("sourceLine"))
-          PYTHON
-          done
+          platform="$(xcrun --sdk macosx --show-sdk-platform-path)/Developer"
+          tests="$(find -L .build/debug/RushPackageTests.xctest/Contents/MacOS -type f -name RushPackageTests)"
+          helper="$(dirname "$(xcrun --find swift)")/../libexec/swift/pm/swiftpm-testing-helper"
+          xcrun lldb --batch \
+            -o "settings set target.env-vars DYLD_FRAMEWORK_PATH=$platform/Library/Frameworks DYLD_LIBRARY_PATH=$platform/usr/lib" \
+            -o run \
+            -k "thread info" -k "register read sp pc" -k "bt 80" -k "bt -s 400 -c 40" -k "quit 1" \
+            -- "$helper" --test-bundle-path "$tests" --filter ScreenshotTests "$tests" --testing-library swift-testing
+        env:
+          KRES_SCREENSHOTS: ${{ github.workspace }}/build/screenshots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

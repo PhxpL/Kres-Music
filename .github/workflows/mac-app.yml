@@ -26,6 +26,26 @@ jobs:
       # Builds the app first, then the installer people download from a release.
       - name: Build the app and its DMG
         run: ./Scripts/build-dmg.sh
+      # A build that quits by itself right after opening must not reach a release.
+      - name: Open the app and check that it stays open
+        run: |
+          mkdir -p "$RUNNER_TEMP/disk"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" build/KresMusic.dmg
+          app="$RUNNER_TEMP/disk/KresMusic.app"
+          plutil -p "$app/Contents/Info.plist" | grep -E "CFBundle(ShortVersionString|Version|Executable)"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" > "$RUNNER_TEMP/app.log" 2>&1 &
+          app_pid=$!
+          sleep 40
+          if ! kill -0 "$app_pid" 2>/dev/null; then
+            status=0; wait "$app_pid" || status=$?
+            echo "::error::KresMusic closed by itself, status $status"
+            tail -50 "$RUNNER_TEMP/app.log"
+            exit 1
+          fi
+          screencapture -x build/opened.png || true
+          kill "$app_pid"; wait "$app_pid" || true
+          hdiutil detach "$RUNNER_TEMP/disk"
       - name: Zip the app
         run: ditto -c -k --keepParent build/KresMusic.app build/KresMusic.zip
       - uses: actions/upload-artifact@v4
@@ -37,4 +57,11 @@ jobs:
         with:
           name: KresMusic-dmg
           path: build/KresMusic.dmg
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: opened
+          path: build/opened.png
+          if-no-files-found: ignore
           retention-days: 14
