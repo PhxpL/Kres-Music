@@ -354,6 +354,6 @@ struct ScreenshotTests {
 private struct PlayerShot: View {
     @Namespace private var namespace
 
-    var body: some View { ImmersiveNowPlayingView(namespace: namespace) }
+    var body: some View { ImmersiveNowPlayingView(namespace: namespace, isPulledDown: .constant(false)) }
 }
 #endif
