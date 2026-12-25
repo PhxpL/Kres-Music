@@ -9,6 +9,7 @@ struct PlayerCover: View {
     let size: CGFloat
     let isMoving: Bool
     let driftsWhenStill: Bool
+    var pausesWhenCovered = true
     /// How far the moving cover is through its loop, from 0 to 1, told four times a second.
     var onLoopProgress: @MainActor (Double) -> Void = { _ in }
 
@@ -25,7 +26,7 @@ struct PlayerCover: View {
             }
             .overlay {
                 if let loop {
-                    LoopingVideo(file: loop, isPlaying: isMoving, onProgress: onLoopProgress)
+                    LoopingVideo(file: loop, isPlaying: isMoving, pausesWhenCovered: pausesWhenCovered, onProgress: onLoopProgress)
                         .id(loop)
                         .transition(.opacity)
                 }
@@ -41,15 +42,18 @@ struct PlayerCover: View {
 }
 
 /// A silent video that repeats without a gap and without the controls of a video player.
-private struct LoopingVideo {
+struct LoopingVideo {
     let file: URL
     let isPlaying: Bool
+    /// Off for a window over the lock screen, which macOS may count as covered.
+    var pausesWhenCovered = true
     let onProgress: @MainActor (Double) -> Void
 
     @MainActor
-    fileprivate func makeView() -> LoopingVideoView {
+    private func makeView() -> LoopingVideoView {
         let view = LoopingVideoView()
         view.onProgress = onProgress
+        view.pausesWhenCovered = pausesWhenCovered
         view.load(file)
         view.isPlaying = isPlaying
         return view
@@ -62,23 +66,24 @@ extension LoopingVideo: NSViewRepresentable {
     func updateNSView(_ view: LoopingVideoView, context: Context) { view.isPlaying = isPlaying }
     static func dismantleNSView(_ view: LoopingVideoView, coordinator: ()) { view.stop() }
 }
-private typealias PlatformView = NSView
+typealias PlatformView = NSView
 #else
 extension LoopingVideo: UIViewRepresentable {
     func makeUIView(context: Context) -> LoopingVideoView { makeView() }
     func updateUIView(_ view: LoopingVideoView, context: Context) { view.isPlaying = isPlaying }
     static func dismantleUIView(_ view: LoopingVideoView, coordinator: ()) { view.stop() }
 }
-private typealias PlatformView = UIView
+typealias PlatformView = UIView
 #endif
 
-private final class LoopingVideoView: PlatformView {
+final class LoopingVideoView: PlatformView {
     private let player = AVQueuePlayer()
     private let videoLayer = AVPlayerLayer()
     private var looper: AVPlayerLooper?
     private var readiness: NSKeyValueObservation?
     private var clock: Any?
     var onProgress: @MainActor (Double) -> Void = { _ in }
+    var pausesWhenCovered = true
 
     var isPlaying = false {
         didSet { if isPlaying != oldValue { applyPlayback() } }
@@ -140,7 +145,7 @@ private final class LoopingVideoView: PlatformView {
     }
 
     private func applyPlayback() {
-        if isPlaying && isSeen { player.play() } else { player.pause() }
+        if isPlaying && (isSeen || !pausesWhenCovered) { player.play() } else { player.pause() }
     }
 
     @objc private func visibilityChanged(_ notification: Notification) {

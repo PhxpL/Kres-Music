@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case account, general, appearance, playback, lyrics, privacy, shortcuts, remote, connections, network
+    case account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .playback: "Playback"
         case .lyrics: "Lyrics"
+        case .lockScreen: "Lock Screen"
         case .privacy: "Privacy"
         case .shortcuts: "Shortcuts"
         case .remote: "Phone Remote"
@@ -27,6 +28,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush"
         case .playback: "play.circle"
         case .lyrics: "quote.bubble"
+        case .lockScreen: "lock.display"
         case .privacy: "hand.raised"
         case .shortcuts: "keyboard"
         case .remote: "iphone"
@@ -50,6 +52,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
                 + only(.seeThroughWindow, ["See-Through Window"])
         case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Audio Labs"]
         case .lyrics: ["Lyrics Timing"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
+        case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Play/Pause", "Next Song", "Volume Up"]
         case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN"]
@@ -66,6 +69,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: ["theme", "background", "accessibility"]
         case .playback: ["audio", "bitrate", "gapless", "loudness", "equalizer", "eq", "speed"]
         case .lyrics: ["offset", "source", "karaoke"]
+        case .lockScreen: ["live wallpaper", "background", "unlock", "clock"]
         case .privacy: ["clear", "replay"]
         case .shortcuts: ["hotkey"]
         case .remote: ["websocket", "qr", "stream deck", "raycast", "lan"]
@@ -77,6 +81,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     static func available(on platform: AppPlatform = .current) -> [SettingsPage] {
         allCases.filter { page in
             switch page {
+            case .lockScreen: AppFeature.lockScreen.isAvailable(on: platform)
             case .shortcuts: AppFeature.globalShortcuts.isAvailable(on: platform)
             case .remote: AppFeature.phoneRemote.isAvailable(on: platform)
             default: true
@@ -278,6 +283,7 @@ struct SettingsView: View {
         case .appearance: AppearanceSettings()
         case .playback: PlaybackSettings(onOpenAudioLabs: { isAudioLabsShown = true })
         case .lyrics: LyricsSettings()
+        case .lockScreen: LockScreenSettings()
         case .privacy: PrivacySettings(historyMessage: historyMessage, onClearHistory: { isConfirmingClearHistory = true })
         case .shortcuts: ShortcutSettings()
         case .remote: RemoteSettings()

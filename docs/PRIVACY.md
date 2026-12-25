@@ -12,8 +12,9 @@ It does have to talk to a few other services to play music and find lyrics. Here
 - **Last.fm, ListenBrainz and Discord** get the song you are playing, but only if you turn them on.
 - **Translating lyrics** sends the text of the lyrics to Google Translate.
 - **Importing a playlist** opens the link you paste on Apple's or Spotify's site.
-- **Apple** gets the title and artist of a song to find its moving cover, while the full-screen player is open. A switch in Settings turns that off.
+- **Apple** gets the title and artist of a song to find its moving cover, while the full-screen player is open or the song is on your lock screen. A switch in Settings turns that off.
 - **A volunteer-run list** of moving covers (`vivimusicanvas.mkmdevilmi.workers.dev`) is downloaded when Apple has none. No song is named to it, but its server sees your network address. The same switch turns it off.
+- **The lock screen** shows the title, artist and cover of your song to anyone who can see your Mac, but only if you turn on **Settings › Lock Screen**. It shows nothing during a Private Session. KresMusic can tell that a key was pressed there, but not which one.
 - **The phone remote** is off by default. When it is on, only phones you pair can connect.
 - **Party guests** can search and add songs only while a party is running. The app forgets them, and the code, when it ends.
 - **Update checks** ask GitHub once a day and send nothing about you. Nothing installs by itself.

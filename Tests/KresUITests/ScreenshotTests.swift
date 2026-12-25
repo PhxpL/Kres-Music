@@ -143,6 +143,46 @@ struct ScreenshotTests {
         try await Task.sleep(for: .seconds(3))
         try take("cover", of: window, into: folder)
         state.isNowPlayingExpanded = false
+
+        try await takeLockScreen(state: state, into: folder)
+    }
+
+    /// The wallpaper as it covers a 14-inch MacBook, and its page in Settings.
+    private func takeLockScreen(state: AppState, into folder: URL) async throws {
+        let saved = (state.lockScreenStyle, state.lockScreenWallpaper)
+        defer {
+            AppState.surfaces = nil
+            state.lockScreenStyle = saved.0
+            state.lockScreenWallpaper = saved.1
+        }
+        // Settings asks it whether this Mac can do it.
+        AppState.surfaces = MacSurfaces()
+        state.lockScreenWallpaper = true
+        for style in LockScreenStyle.allCases {
+            state.lockScreenStyle = style
+            try await take(
+                "lock-\(style.rawValue)", LockScreenScene(showsControls: true, isSeen: true, hint: "Press any key to unlock"),
+                size: NSSize(width: 1512, height: 982), state: state, into: folder
+            )
+        }
+        state.lockScreenStyle = .fullScreen
+        let page = VStack(alignment: .leading, spacing: 20) { LockScreenSettings() }
+            .buttonStyle(.rush)
+            .padding(24)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background { SongReactiveTranslucentBackdrop() }
+        try await take("settings-lock-screen", page, size: NSSize(width: 560, height: 760), state: state, into: folder)
+    }
+
+    private func take(_ name: String, _ view: some View, size: NSSize, state: AppState, into folder: URL) async throws {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view.environment(state).preferredColorScheme(.dark))
+        window.setContentSize(size)
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .seconds(3))
+        try take(name, of: window, into: folder)
     }
 }
 #endif
