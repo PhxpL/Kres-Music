@@ -95,6 +95,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The section being read: the last one whose heading has reached the top of the scroll.
+    static func current(in shown: [SettingsPage], passed: Set<SettingsPage>) -> SettingsPage? {
+        shown.last(where: passed.contains) ?? shown.first
+    }
+
     static func available(on platform: AppPlatform = .current) -> [SettingsPage] {
         allCases.filter { page in
             switch page {
@@ -126,11 +131,20 @@ struct SettingsView: View {
     @State private var isConfirmingClearHistory = false
     @State private var historyMessage: LocalizedStringKey?
     @FocusState private var isSidebarFocused: Bool
+    /// The section to scroll to, until the scroll has been asked.
+    @State private var jump: SettingsPage?
+    /// The sections whose heading is at the top or above it.
+    @State private var passed: Set<SettingsPage> = []
+    /// False until the scroll is back where it was left, so opening does not forget the place.
+    @State private var isPlaced = false
+    @State private var viewportHeight: CGFloat = 0
     /// On a phone the page list shows only its icons, as the main sidebar does.
     @State private var isNarrow = false
 
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
     private var pages: [SettingsPage] { SettingsPage.available().filter { $0.matches(query) } }
+    /// A search with no results leaves everything where it is.
+    private var shown: [SettingsPage] { pages.isEmpty ? SettingsPage.available() : pages }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -145,30 +159,7 @@ struct SettingsView: View {
                         .padding(.trailing, 24)
                         .padding(.top, 20)
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        Text(page.title)
-                            .font(RushTheme.pageTitle(24))
-                            .foregroundStyle(.white)
-                            .padding(.leading, 14)
-                            .accessibilityAddTraits(.isHeader)
-                        if page.isLocked(signedIn: appState.isSignedIn, inUse: isPageInUse) {
-                            SignInNotice()
-                            VStack(alignment: .leading, spacing: 20) { content }
-                                .disabled(true)
-                                .opacity(0.45)
-                        } else {
-                            content
-                        }
-                    }
-                    .padding(.leading, 14)
-                    .padding(.trailing, 24)
-                    .padding(.top, SystemDevice.isTouch ? 8 : 20)
-                    .padding(.bottom, 24)
-                }
-                // A number pad has no key that closes it.
-                .scrollDismissesKeyboard(.immediately)
-                .id(page)
+                sections
             }
         }
         .buttonStyle(.rush)
@@ -183,6 +174,7 @@ struct SettingsView: View {
         .defaultFocus($isSidebarFocused, true)
         .onChange(of: query) {
             if !pages.contains(page), let first = pages.first { page = first }
+            jump = page
         }
         // Presented from the Settings root, outside the ScrollView and SettingsGroup,
         // so both the sheet and the alert work reliably across iPhone, iPad, and Mac.
@@ -206,6 +198,73 @@ struct SettingsView: View {
         } message: {
             Text("Replay starts again from zero. This cannot be undone.")
         }
+    }
+
+    /// Every page one after another; the sidebar jumps between them and follows the scroll.
+    private var sections: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 36) {
+                    ForEach(shown) { item in
+                        section(item)
+                            // Room below the last one, so its heading can reach the top too.
+                            .frame(minHeight: item == shown.last ? max(0, viewportHeight - 44) : nil, alignment: .top)
+                            .id(item)
+                            .onGeometryChange(for: Bool.self) {
+                                $0.frame(in: .scrollView).minY <= 60
+                            } action: { isPassed in
+                                if isPassed { passed.insert(item) } else { passed.remove(item) }
+                            }
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 24)
+                .padding(.top, SystemDevice.isTouch ? 8 : 20)
+                .padding(.bottom, 24)
+            }
+            // A number pad has no key that closes it.
+            .scrollDismissesKeyboard(.immediately)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+            .onChange(of: jump) {
+                guard let target = jump else { return }
+                proxy.scrollTo(target, anchor: .top)
+                jump = nil
+            }
+            .onChange(of: passed) {
+                if isPlaced, let current = SettingsPage.current(in: shown, passed: passed) { page = current }
+            }
+            .task {
+                // The sections need one layout before the scroll can find them.
+                await Task.yield()
+                proxy.scrollTo(page, anchor: .top)
+                await Task.yield()
+                isPlaced = true
+            }
+        }
+    }
+
+    private func section(_ item: SettingsPage) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text(item.title)
+                .font(RushTheme.pageTitle(24))
+                .foregroundStyle(.white)
+                .padding(.leading, 14)
+                .accessibilityAddTraits(.isHeader)
+            if item.isLocked(signedIn: appState.isSignedIn, inUse: isInUse(item)) {
+                SignInNotice()
+                VStack(alignment: .leading, spacing: 20) { content(of: item) }
+                    .disabled(true)
+                    .opacity(0.45)
+            } else {
+                content(of: item)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func show(_ item: SettingsPage) {
+        page = item
+        jump = item
     }
 
     private var sidebar: some View {
@@ -270,7 +329,7 @@ struct SettingsView: View {
     private func sidebarRow(_ item: SettingsPage) -> some View {
         let isSelected = item == page
         return Button {
-            page = item
+            show(item)
             isSidebarFocused = true
         } label: {
             HStack(spacing: 10) {
@@ -297,11 +356,11 @@ struct SettingsView: View {
 
     private func move(by step: Int) {
         guard let index = pages.firstIndex(of: page), pages.indices.contains(index + step) else { return }
-        page = pages[index + step]
+        show(pages[index + step])
     }
 
-    private var isPageInUse: Bool {
-        switch page {
+    private func isInUse(_ item: SettingsPage) -> Bool {
+        switch item {
         case .lockScreen: appState.lockScreenWallpaper
         case .remote: appState.remoteServerEnabled
         case .connections:
@@ -312,8 +371,8 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private var content: some View {
-        switch page {
+    private func content(of item: SettingsPage) -> some View {
+        switch item {
         case .account: AccountSettings(onImport: { isImportShown = true })
         case .general: GeneralSettings()
         case .appearance: AppearanceSettings()

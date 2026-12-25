@@ -575,6 +575,8 @@ struct PrivacySettings: View {
 
 struct RemoteSettings: View {
     @Environment(AppState.self) private var appState
+    /// A pairing code is offered only while its picture is scrolled into sight.
+    @State private var isCodeInSight = false
 
     var body: some View {
         @Bindable var state = appState
@@ -641,7 +643,10 @@ struct RemoteSettings: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .task { await appState.offerPairingCodes() }
+            .onScrollVisibilityChange(threshold: 0.2) { isCodeInSight = $0 }
+            .task(id: isCodeInSight) {
+                if isCodeInSight { await appState.offerPairingCodes() }
+            }
 
             SettingsRow("No camera? Use the PIN", subtitle: "Open \(appState.remoteAddress) on your phone") {
                 HStack(spacing: 10) {
