@@ -17,34 +17,40 @@ public struct SavedSpot: Codable, Equatable, Sendable {
     public let trackId: String?
     public let index: Int
     public let position: TimeInterval
+    /// Many songs come without their length, which is known only once they have been loaded.
+    public let duration: TimeInterval?
     public let isShuffled: Bool
     public let repeatMode: RepeatMode
 
-    public init(trackId: String?, index: Int, position: TimeInterval, isShuffled: Bool, repeatMode: RepeatMode) {
+    public init(
+        trackId: String?, index: Int, position: TimeInterval, duration: TimeInterval? = nil, isShuffled: Bool, repeatMode: RepeatMode
+    ) {
         self.trackId = trackId
         self.index = index
         self.position = position
+        self.duration = duration
         self.isShuffled = isShuffled
         self.repeatMode = repeatMode
     }
 
     /// Finds the song again. The two files are written one after the other, so after a crash they may
     /// not match; then the song counts more than its number, and without the song the queue starts over.
-    func place(in tracks: [Track]) -> (index: Int, position: TimeInterval)? {
+    func place(in tracks: [Track]) -> (index: Int, position: TimeInterval, duration: TimeInterval)? {
         guard !tracks.isEmpty else { return nil }
         let found = tracks.indices.contains(index) && tracks[index].id == trackId
             ? index
             : tracks.firstIndex { $0.id == trackId }
-        guard let found else { return (0, 0) }
-        let length = tracks[found].durationSeconds ?? .infinity
+        guard let found else { return (0, 0, tracks[0].durationSeconds ?? 0) }
+        let length = duration ?? tracks[found].durationSeconds ?? 0
         // A song that was as good as over starts again.
-        let isUsable = position.isFinite && position > 0 && position < length - 5
-        return (found, isUsable ? position : 0)
+        let isUsable = position.isFinite && position > 0 && (length <= 0 || position < length - 5)
+        return (found, isUsable ? position : 0, length)
     }
 
     /// A few seconds more of the same song are not worth a write.
     public func isWorthReplacing(with new: SavedSpot) -> Bool {
         trackId != new.trackId || index != new.index || isShuffled != new.isShuffled || repeatMode != new.repeatMode
+            || duration != new.duration
             || abs(position - new.position) >= 5
     }
 }

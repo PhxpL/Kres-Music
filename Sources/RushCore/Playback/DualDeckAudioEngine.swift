@@ -337,6 +337,7 @@ public final class DualDeckAudioEngine {
             trackId: queue.indices.contains(currentIndex) ? queue[currentIndex].id : nil,
             index: currentIndex,
             position: position,
+            duration: duration > 0 ? duration : nil,
             isShuffled: isShuffleEnabled,
             repeatMode: repeatMode
         )
@@ -355,7 +356,7 @@ public final class DualDeckAudioEngine {
         currentIndex = place.index
         let track = queue[place.index]
         currentTrack = track
-        duration = track.durationSeconds ?? 0
+        duration = place.duration
         position = place.position
         lastAnchorPosition = place.position
         lastAnchorTimestamp = Date()
@@ -836,7 +837,8 @@ public final class DualDeckAudioEngine {
         isLoading = true
         errorMessage = nil
         position = startAt
-        duration = track.durationSeconds ?? 0
+        // Going on halfway, the length is already known.
+        duration = startAt > 0 && duration > 0 ? duration : track.durationSeconds ?? 0
         lastAnchorPosition = startAt
         lastAnchorTimestamp = Date()
         onTrackChanged?(track)

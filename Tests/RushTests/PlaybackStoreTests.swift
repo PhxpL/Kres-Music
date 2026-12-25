@@ -69,7 +69,7 @@ struct PlaybackStoreTests {
         #expect(gone.index == 0 && gone.position == 0)
         let ended = try #require(spot("b", at: 1, position: 98).place(in: queue))
         #expect(ended.index == 1 && ended.position == 0)
-        #expect(spot(nil, at: 0).place(in: []) == nil)
+        #expect(spot(nil, at: 0).place(in: [])?.index == nil)
     }
 }
 
@@ -91,6 +91,16 @@ extension EngineRegressionTests {
         engine.resume()
         try await wait("it plays") { engine.isPlaying && !engine.isLoading && engine.position > 4 }
         #expect(engine.position < 7)
+    }
+
+    @Test("A song that came without its length still shows it after a relaunch")
+    func restoringLength() {
+        let engine = DualDeckAudioEngine(streams: StubStreams(files: [:]))
+        let saved = SavedSpot(trackId: "a", index: 0, position: 11, duration: 200, isShuffled: false, repeatMode: .off)
+        engine.restore(SavedQueue(tracks: [Track(id: "a", title: "a")]), at: saved)
+        #expect(engine.duration == 200)
+        #expect(engine.position == 11)
+        #expect(engine.savedSpot == saved)
     }
 
     @Test("Turning shuffle off after a relaunch brings back the first order")
