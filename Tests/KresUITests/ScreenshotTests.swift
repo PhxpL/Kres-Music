@@ -88,6 +88,8 @@ struct ScreenshotTests {
         NSApplication.shared.finishLaunching()
         let state = AppState.shared
         state.movingCoversEnabled = false
+        // Otherwise the sidebar offers a release that is older than the pictures.
+        state.checksForUpdates = false
         state.recentsAsList = true
         state.nowPlayingPane = .lyrics
 
