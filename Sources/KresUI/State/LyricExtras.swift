@@ -189,7 +189,6 @@ final class LyricExtras {
         }
         guard !Task.isCancelled, !declinedPairs.contains(pair), !askedPairs.contains(pair) else { return false }
         guard await askForDownload(from: source, to: target) else {
-            if !Task.isCancelled { declinedPairs.insert(pair) }
             return false
         }
         askedPairs.insert(pair)

@@ -11,7 +11,7 @@ struct ProPage: View {
         ("pawprint", "Desktop Pet", "Dances to your music over the other windows. Click it to play or pause, drag it to move it."),
         ("record.circle", "Turntable", nil),
         ("waveform", "Visualizer", "Moves with the song"),
-        ("music.microphone", "Karaoke Scores", nil),
+        ("music.microphone", "Karaoke Scores & Key Change", nil),
         ("tv", "Party Karaoke", nil),
         ("clock.arrow.circlepath", "Time Machine", nil),
         ("rectangle.portrait.on.rectangle.portrait", "Artist Cards", nil),
@@ -76,7 +76,10 @@ struct ProPage: View {
 
     private func unlock() {
         isWrong = !appState.proAccess.unlock(with: key)
-        if !isWrong { key = "" }
+        if !isWrong {
+            key = ""
+            appState.pro.reload(isOpen: appState.proAccess.isOpen)
+        }
     }
 
     private func status(_ access: ProAccess) -> LocalizedStringKey {

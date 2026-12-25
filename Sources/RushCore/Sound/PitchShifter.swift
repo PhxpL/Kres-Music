@@ -18,8 +18,9 @@ final class PitchShifter: @unchecked Sendable {
     let latency: TimeInterval
 
     init(sampleRate: Double) {
-        shifter = kres_pitch_create(2, sampleRate)
-        latency = Double(kres_pitch_latency(shifter)) / sampleRate
+        let safeRate = sampleRate > 0 ? sampleRate : 44_100
+        shifter = kres_pitch_create(2, safeRate)
+        latency = Double(kres_pitch_latency(shifter)) / safeRate
         left = .allocate(capacity: Self.blockSize)
         right = .allocate(capacity: Self.blockSize)
         left.initialize(repeating: 0, count: Self.blockSize)

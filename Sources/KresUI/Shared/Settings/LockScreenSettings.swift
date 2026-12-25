@@ -23,7 +23,9 @@ struct LockScreenSettings: View {
             .disabled(!isSupported)
             SettingsChoice("Style", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
             SettingsChoice("Clock", options: ClockStyle.allCases, selection: $pro.lockScreenClock, name: \.name)
+                .needsPro()
             SettingsChoice("Visualizer", options: VisualizerStyle.allCases, selection: $pro.lockScreenVisualizer, name: \.name)
+                .needsPro()
             SettingsToggle(
                 "Playback Buttons",
                 subtitle: "Move the pointer to pause or skip without unlocking",
