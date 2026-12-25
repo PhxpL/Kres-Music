@@ -4,6 +4,7 @@ name: Mac app
 on:
   push:
     branches-ignore: [ main ]
+    paths-ignore: [ '**.md', 'docs/**' ]
   workflow_dispatch:
 
 concurrency:
