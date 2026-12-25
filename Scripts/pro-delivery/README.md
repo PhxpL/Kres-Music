@@ -1,6 +1,6 @@
 # Key delivery for KresMusic Pro
 
-After someone pays on Stripe, this sends them their key. It is a small Google Apps Script in the owner's Google account, so there is no server to rent. The buyer sees the key on the page after the payment and gets it by email. The email comes from the owner's Gmail address, and answers go there.
+After someone pays on Stripe, this sends them their key. It is a small Google Apps Script in the owner's Google account, so there is no server to rent. The buyer gets the key by email, usually within ten minutes. With the optional page (below), they also see it right after the payment. The email comes from the owner's Gmail address, and answers go there.
 
 ## Set it up once
 
@@ -11,20 +11,27 @@ Never put the secrets in a chat, a file of this repo or a screenshot.
 3. **Save it** in Project Settings > Script Properties under the name `STRIPE_KEY`.
 4. **Run `setup`** in the editor and allow what Google asks for. It makes the signing key, sends you a sample email, and shows the public key for `ProAccess.swift` in the log.
 5. **Back up `SIGNING_KEY`** from Script Properties in a password manager. Saved as `~/.kresmusic-pro/private-key`, it also lets `Scripts/pro-keys.swift new` make keys to give away.
-6. **Deploy it**: Deploy > New deployment > Web app, Execute as **Me**, Who has access **Anyone**. Copy the address that ends in `/exec`.
-7. **Tell Stripe**: in the Payment Link, set the page after the payment to that address with `?session={CHECKOUT_SESSION_ID}` at the end.
+6. **Tell buyers**: in the Payment Link, let the confirmation page say that the key comes by email.
 
 Then buy one yourself, unlock the app with the key, and refund the payment in Stripe.
+
+## Optional: show the key right after the payment
+
+The emails work without this. It puts a page on the internet that anyone can open, but it shows a key only for the session number of a paid sale.
+
+1. Deploy > New deployment > Web app, Execute as **Me**, Who has access **Anyone**. Copy the address that ends in `/exec`.
+2. In the Payment Link, set the page after the payment to that address with `?session={CHECKOUT_SESSION_ID}` at the end.
+
+After a change to `Code.gs`, choose Deploy > Manage deployments > Edit > New version. The address stays the same.
 
 ## Good to know
 
 - Never change or delete `SIGNING_KEY` once the app is on sale. The app opens only for keys made with it.
-- A free Gmail account can send 100 emails a day to people. What does not fit is sent the next day, and the page still shows the key at once.
-- A sale always gets the same key. If a buyer loses it, open the `/exec` address with their session number from Stripe.
-- The timer looks 30 days back. If it was off for longer, older sales need that address too.
+- A free Gmail account can send 100 emails a day to people. What does not fit is sent the next day.
+- A sale always gets the same key. If a buyer loses it, find the email in your Gmail's Sent folder and send it again.
+- The timer looks 30 days back. If it was off for longer, raise `DAYS_TO_LOOK_BACK` in `Code.gs` and keep it below `DAYS_TO_REMEMBER`, or some buyers get the email twice.
 - Google emails you when the timer fails, for example when the Stripe key was removed.
 - A refund does not close the key, because the app checks keys without a network.
-- After a change to `Code.gs`, choose Deploy > Manage deployments > Edit > New version. The address stays the same.
 - The script stores only the numbers of sales it has sent, for 45 days. Buyers' addresses are in Stripe and in your Gmail.
 
 Test it with `node --test Scripts/pro-delivery/test.mjs`.
