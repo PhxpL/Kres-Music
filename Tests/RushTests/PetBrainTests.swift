@@ -78,4 +78,14 @@ struct PetBrainTests {
         #expect(first.squash > 0 && first.squash < 0.05)
         #expect(target.eased(from: PetPose(), elapsed: 0.5).lean > 9.9)
     }
+
+    @Test("A hiding Dock comes out at the edge of the screen and stays while the pointer is on it")
+    func hidingDock() {
+        var dock = HidingDock()
+        #expect(dock.reach(pointer: 40, height: 76) == 0)
+        #expect(dock.reach(pointer: 0, height: 76) == 76)
+        #expect(dock.reach(pointer: 60, height: 76) == 76)
+        #expect(dock.reach(pointer: 120, height: 76) == 0)
+        #expect(dock.reach(pointer: .infinity, height: 76) == 0)
+    }
 }

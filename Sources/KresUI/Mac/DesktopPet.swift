@@ -98,11 +98,25 @@ final class PetLife {
         return drawn
     }
 
-    /// Its feet belong on the Dock, or on the edge of the screen where the Dock hides. Dragged elsewhere,
+    @ObservationIgnored private var hidingDock = HidingDock()
+    @ObservationIgnored private let dockSettings = UserDefaults(suiteName: "com.apple.dock")
+
+    /// The height its feet belong at. A Dock that hides leaves no trace in the screen's measures, so its
+    /// height is worked out from the size of its icons.
+    private func floor(of screen: NSScreen) -> Double {
+        guard let dockSettings, dockSettings.bool(forKey: "autohide"),
+              (dockSettings.string(forKey: "orientation") ?? "bottom") == "bottom" else { return screen.visibleFrame.minY }
+        let mouse = NSEvent.mouseLocation
+        let tile = dockSettings.object(forKey: "tilesize") as? Double ?? 48
+        let pointer = screen.frame.minX...screen.frame.maxX ~= mouse.x ? mouse.y - screen.frame.minY : .infinity
+        return screen.frame.minY + hidingDock.reach(pointer: pointer, height: tile + 20)
+    }
+
+    /// Its feet belong on the Dock, and on the edge of the screen while the Dock hides. Dragged elsewhere,
     /// it drops back once it is let go.
     private func land(_ panel: NSPanel, footRoom: Double, elapsed: TimeInterval) {
         guard NSEvent.pressedMouseButtons & 1 == 0, let screen = panel.screen ?? NSScreen.main else { return }
-        let floor = screen.visibleFrame.minY - footRoom
+        let floor = floor(of: screen) - footRoom
         let above = panel.frame.minY - floor
         guard abs(above) > 0.5 else { return }
         let next = abs(above) < 2 ? floor : floor + above * max(0, 1 - elapsed * 12)
