@@ -1,6 +1,6 @@
 // Runs Code.gs with stand-ins for Google's services: node --test Scripts/pro-delivery/test.mjs
 import assert from 'node:assert/strict';
-import { createHash, createPrivateKey, createPublicKey, randomBytes, sign, verify } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, randomBytes, randomUUID, sign, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
@@ -24,7 +24,7 @@ function sale(id, changes = {}) {
 }
 
 function start({ sessions = [], pageSize = 100, seed = randomBytes(32), stripeKey = 'rk_live_x' } = {}) {
-  const properties = { STRIPE_KEY: stripeKey, PRIVATE_KEY: seed.toString('base64') };
+  const properties = { STRIPE_KEY: stripeKey, ...(seed && { SIGNING_KEY: seed.toString('base64') }) };
   const mails = [], triggers = [], state = { mailFails: () => false };
   const context = vm.createContext({
     console: { log() {}, error() {} },
@@ -43,6 +43,7 @@ function start({ sessions = [], pageSize = 100, seed = randomBytes(32), stripeKe
     },
     HtmlService: { createHtmlOutput: (html) => ({ html, setTitle() { return this; }, addMetaTag() { return this; } }) },
     Utilities: {
+      getUuid: () => randomUUID(),
       DigestAlgorithm: { SHA_512: 'sha512' },
       computeDigest: (name, data) => signed(createHash(name).update(Int8Array.from(data)).digest()),
       base64Encode: (data) => Buffer.from(Int8Array.from(data).buffer).toString('base64'),
@@ -157,7 +158,7 @@ test('sales are forgotten only after Stripe no longer lists them', () => {
   properties.sent_new = String(Date.now() - 31 * 86400000);
   app.deliverAll();
   assert.equal(properties.sent_old, undefined);
-  assert.ok(properties.sent_new && properties.STRIPE_KEY && properties.PRIVATE_KEY);
+  assert.ok(properties.sent_new && properties.STRIPE_KEY && properties.SIGNING_KEY);
 });
 
 test('setup starts one timer and sends the owner a sample that opens nothing', () => {
@@ -169,7 +170,19 @@ test('setup starts one timer and sends the owner a sample that opens nothing', (
   assert.equal(opens(keyIn(mails[0].body), createPublicKey(nodeKey(seed).key)), false);
 });
 
-test('setup refuses a Stripe key with full access and a cut private key', () => {
+test('setup makes the signing key once, and buyers get keys made with it', () => {
+  const { app, mails, properties } = start({ seed: null, sessions: [sale('buyer')] });
+  app.setup();
+  const made = properties.SIGNING_KEY;
+  assert.equal(Buffer.from(made, 'base64').length, 32);
+  app.setup();
+  assert.equal(properties.SIGNING_KEY, made);
+  app.deliverAll();
+  assert.ok(opens(keyIn(mails.at(-1).body), createPublicKey(nodeKey(Buffer.from(made, 'base64')).key)));
+  assert.notEqual(start({ seed: null }).properties.SIGNING_KEY, made);
+});
+
+test('setup refuses a Stripe key with full access and a damaged signing key', () => {
   assert.throws(() => start({ stripeKey: 'sk_live_x' }).app.setup(), /restricted/);
-  assert.throws(() => start({ seed: randomBytes(20) }).app.setup(), /PRIVATE_KEY/);
+  assert.throws(() => start({ seed: randomBytes(20) }).app.setup(), /SIGNING_KEY/);
 });

@@ -4,15 +4,13 @@ After someone pays on Stripe, this sends them their key. It is a small Google Ap
 
 ## Set it up once
 
-Never put the two secrets in a chat, a file of this repo or a screenshot.
+Never put the secrets in a chat, a file of this repo or a screenshot.
 
-1. **Make the pair of keys** on your Mac, if you have not yet: `swift Scripts/pro-keys.swift setup`. Back up `~/.kresmusic-pro/private-key` in a safe place.
-2. **Make the project** at https://script.google.com: New project, name it `KresMusic Pro keys`, and replace the text of `Code.gs` with [Code.gs](Code.gs). In Project Settings, turn on "Show appsscript.json", then replace the text of that file with [appsscript.json](appsscript.json).
-3. **Make a Stripe key** at https://dashboard.stripe.com/apikeys: Create restricted key, give **Checkout Sessions** the permission **Read** and leave everything else at None. It starts with `rk_live_`.
-4. **Save both secrets** in Project Settings > Script Properties:
-   - `STRIPE_KEY`: the key from step 3
-   - `PRIVATE_KEY`: the text of the private key file. `pbcopy < ~/.kresmusic-pro/private-key` copies it.
-5. **Run `setup`** in the editor and allow what Google asks for. You get a sample email, and the log shows the public key for `ProAccess.swift`.
+1. **Make the project** at https://script.google.com: New project, name it `KresMusic Pro keys`, and replace the text of `Code.gs` with [Code.gs](Code.gs). In Project Settings, turn on "Show appsscript.json", then replace the text of that file with [appsscript.json](appsscript.json).
+2. **Make a Stripe key** at https://dashboard.stripe.com/apikeys: Create restricted key, give **Checkout Sessions** the permission **Read** and leave everything else at None. It starts with `rk_live_`.
+3. **Save it** in Project Settings > Script Properties under the name `STRIPE_KEY`.
+4. **Run `setup`** in the editor and allow what Google asks for. It makes the signing key, sends you a sample email, and shows the public key for `ProAccess.swift` in the log.
+5. **Back up `SIGNING_KEY`** from Script Properties in a password manager. Saved as `~/.kresmusic-pro/private-key`, it also lets `Scripts/pro-keys.swift new` make keys to give away.
 6. **Deploy it**: Deploy > New deployment > Web app, Execute as **Me**, Who has access **Anyone**. Copy the address that ends in `/exec`.
 7. **Tell Stripe**: in the Payment Link, set the page after the payment to that address with `?session={CHECKOUT_SESSION_ID}` at the end.
 
@@ -20,6 +18,7 @@ Then buy one yourself, unlock the app with the key, and refund the payment in St
 
 ## Good to know
 
+- Never change or delete `SIGNING_KEY` once the app is on sale. The app opens only for keys made with it.
 - A free Gmail account can send 100 emails a day to people. What does not fit is sent the next day, and the page still shows the key at once.
 - A sale always gets the same key. If a buyer loses it, open the `/exec` address with their session number from Stripe.
 - The timer looks 30 days back. If it was off for longer, older sales need that address too.

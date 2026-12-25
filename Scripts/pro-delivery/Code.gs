@@ -5,16 +5,17 @@
 // payments every five minutes, for buyers who closed that page or whose bank was slow.
 //
 // Two secrets are in Project Settings > Script Properties, never in this file:
-//   STRIPE_KEY   a restricted key (rk_live_...) that can only read Checkout Sessions
-//   PRIVATE_KEY  the line in ~/.kresmusic-pro/private-key, made by Scripts/pro-keys.swift
+//   STRIPE_KEY   a restricted key (rk_live_...) that can only read Checkout Sessions. The owner adds it.
+//   SIGNING_KEY  makes the buyers' keys. setup() makes it once. If it changes, new keys no longer open the app.
 
 const PAYMENT_LINK = 'plink_1UqXd9IITYqE7zKpoqCvPy8Y';
 const DAYS_TO_LOOK_BACK = 30;
 const DAYS_TO_REMEMBER = 45;
 
-/** Run this once by hand. It checks both secrets, starts the timer and sends you a sample email. */
+/** Run this once by hand. It checks the Stripe key, makes the signing key, starts the timer and emails you a sample. */
 function setup() {
   paidSessions();
+  makePrivateKey();
   const publicKey = toBase64(ed25519PublicKey(privateKey()));
   ScriptApp.getProjectTriggers()
     .filter((trigger) => trigger.getHandlerFunction() === 'deliverAll')
@@ -122,15 +123,24 @@ function stripe(path) {
 
 function secret(name) {
   const value = (PropertiesService.getScriptProperties().getProperty(name) || '').trim();
-  if (!value) throw new Error(name + ' is missing in Project Settings > Script Properties.');
+  if (!value) throw new Error(name + ' is missing in Project Settings > Script Properties. Run setup first.');
   return value;
 }
 
 // Keys, in the shape ProLicense.swift reads
 
+/** Never replaces a key that is there, because the app knows only that one. */
+function makePrivateKey() {
+  const settings = PropertiesService.getScriptProperties();
+  if (settings.getProperty('SIGNING_KEY')) return;
+  // Each getUuid() has 122 random bits from Java's secure generator.
+  const random = Array.from({ length: 8 }, () => Utilities.getUuid()).join('');
+  settings.setProperty('SIGNING_KEY', toBase64(sha512(text(random)).slice(0, 32)));
+}
+
 function privateKey() {
-  const seed = bytes(Utilities.base64Decode(secret('PRIVATE_KEY')));
-  if (seed.length !== 32) throw new Error('PRIVATE_KEY must be the whole line in ~/.kresmusic-pro/private-key.');
+  const seed = bytes(Utilities.base64Decode(secret('SIGNING_KEY')));
+  if (seed.length !== 32) throw new Error('SIGNING_KEY is damaged. Put back your copy of it.');
   return seed;
 }
 
