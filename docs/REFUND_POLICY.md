@@ -9,7 +9,7 @@
 
 You may request a full refund **within 48 hours of the purchase timestamp** shown on your Stripe receipt.
 
-To request a refund within 48 hours, email or contact support using the same email address used at checkout and include:
+To request a refund within 48 hours, email **`psph268@gmail.com`** using the same email address used at checkout and include:
 - Your **Stripe receipt / session reference**
 - The **date and time of purchase**
 - A brief reason (optional, helps us improve KresMusic)

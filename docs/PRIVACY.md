@@ -43,4 +43,4 @@ When you purchase **KresMusic Pro**:
 - **Data Controller:** PhxpL (independent developer, Thailand).
 - Depending on where you live (including under Thailand's Personal Data Protection Act B.E. 2562 and the EU GDPR), you may request access to, correction of, export of, or deletion of personal data we hold in connection with a Pro purchase email. Local app data can be deleted directly on your Mac at any time.
 
-To make a privacy request or report a security issue, please follow [SECURITY.md](../SECURITY.md) or contact us via `https://github.com/PhxpL/KresMusic`.
+To make a privacy request or report a security issue, email **`psph268@gmail.com`**, follow [SECURITY.md](../SECURITY.md), or contact us via `https://github.com/PhxpL/Kres-Music`.
