@@ -130,6 +130,10 @@ struct ImmersiveNowPlayingView: View {
             guard !Task.isCancelled else { return }
             coverColors = colors
         }
+        // Solid from the first frame it slides in, before the gradient has been drawn.
+        .background { RushTheme.baseBackground.ignoresSafeArea() }
+        // One sheet: the background and what is on it move together.
+        .geometryGroup()
         // The whole player follows the pointer, one point for one point.
         .offset(y: reduceMotion ? 0 : dismissDragOffset)
         .onChange(of: appState.isNowPlayingExpanded) { _, isExpanded in
