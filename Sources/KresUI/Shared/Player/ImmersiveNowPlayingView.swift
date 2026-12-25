@@ -68,6 +68,8 @@ struct ImmersiveNowPlayingView: View {
         ZStack {
             // Album-art MeshGradient backdrop so Liquid Glass refracts and blends with the song's colors
             ArtworkMeshBackdrop(palette: backdropPalette, isPlaying: engine.isPlaying, followsVideo: !coverColors.isEmpty)
+                // Drawn past the bottom: while the player slides, it can come up short by the title bar's height.
+                .padding(.bottom, -64)
             if AppFeature.visualizer.isAvailable() {
                 Visualizer(style: appState.pro.visualizer).ignoresSafeArea()
             }
