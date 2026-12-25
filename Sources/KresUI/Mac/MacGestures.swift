@@ -252,6 +252,65 @@ private struct ScrollWheelVolumeModifier: ViewModifier {
     }
 }
 
+// MARK: - Two Fingers on the Record
+
+private struct ScrollWheelScratchModifier: ViewModifier {
+    let isEnabled: Bool
+    let onScroll: @MainActor (ScratchScroll) -> Void
+
+    @State private var handlerID = UUID()
+    @State private var touch = Touch()
+
+    /// Kept outside of the view's state changes: it follows every event.
+    @MainActor
+    private final class Touch {
+        var isScratching = false
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                if hovering, isEnabled {
+                    ScrollWheelMonitorHub.shared.register(id: handlerID, priority: 40, handler: handle)
+                } else {
+                    leave()
+                }
+            }
+            .onDisappear { leave() }
+    }
+
+    private func leave() {
+        ScrollWheelMonitorHub.shared.unregister(id: handlerID)
+        end()
+    }
+
+    private func end() {
+        guard touch.isScratching else { return }
+        touch.isScratching = false
+        onScroll(.ended)
+    }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        // A mouse wheel has no fingers to lift, and what rolls on after the fingers left is not a hand.
+        guard event.hasPreciseScrollingDeltas else { return event }
+        guard event.momentumPhase == [] else { return touch.isScratching ? nil : event }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+            guard touch.isScratching else { return event }
+            end()
+            return nil
+        }
+        let dy = event.scrollingDeltaY
+        if !touch.isScratching {
+            // Sideways still skips to another song.
+            guard event.phase.contains(.changed), abs(dy) > abs(event.scrollingDeltaX) * 1.15 else { return event }
+            touch.isScratching = true
+            onScroll(.began)
+        }
+        onScroll(.moved(-dy))
+        return nil
+    }
+}
+
 // MARK: - Two-Finger Trackpad Swipe on a Row
 
 private struct TrackpadRowSwipeModifier: ViewModifier {
@@ -539,6 +598,11 @@ extension View {
         sensitivity: Float = 0.0045
     ) -> some View {
         modifier(ScrollWheelVolumeModifier(volume: volume, sensitivity: sensitivity))
+    }
+
+    /// Two fingers up or down on the trackpad, from the first touch to the last.
+    func scrollWheelScratch(isEnabled: Bool, onScroll: @escaping @MainActor (ScratchScroll) -> Void) -> some View {
+        modifier(ScrollWheelScratchModifier(isEnabled: isEnabled, onScroll: onScroll))
     }
 
     func spacebarPlayPause(onToggle: @escaping () -> Void) -> some View {

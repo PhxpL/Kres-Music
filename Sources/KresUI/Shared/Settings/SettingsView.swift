@@ -49,10 +49,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .appearance:
             ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
-                + only(.seeThroughWindow, ["See-Through Window"])
+                + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"])
         case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Audio Labs"]
         case .lyrics: ["Lyrics Timing"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
-        case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On"])
+        case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Play/Pause", "Next Song", "Volume Up"]
         case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN"]

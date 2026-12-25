@@ -64,6 +64,7 @@ final class AppState {
     static var surfaces: (any AppSurfaces)?
 
     let engine = DualDeckAudioEngine.shared
+    let pro = ProSettings()
 
     // Navigation & Chrome
     var selectedDestination: SidebarDestination = .home {

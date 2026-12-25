@@ -25,6 +25,10 @@ extension View {
         self
     }
 
+    func scrollWheelScratch(isEnabled: Bool, onScroll: @escaping @MainActor (ScratchScroll) -> Void) -> some View {
+        self
+    }
+
     func spacebarPlayPause(onToggle: @escaping () -> Void) -> some View {
         self
     }

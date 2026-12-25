@@ -63,10 +63,17 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     public var customIRPath: String?
     /// Karaoke. Left out of `CodingKeys` on purpose, so no song ever starts without its singer.
     public var reducesVocals: Bool = false
+    /// Karaoke: how many semitones the song is moved. Not saved either.
+    public var keyShift: Int = 0
+    /// Keeps the last seconds of sound for the visualizer, the turntable and the like. Not saved: what
+    /// needs it asks for it.
+    public var keepsSound: Bool = false
+    /// The name of a `HeadphoneCorrection`.
+    public var headphones: String?
 
     private enum CodingKeys: String, CodingKey {
         case isEQEnabled, preset, bandGains, vibrantBass, autoHeadroomComp
-        case isSpatialEnabled, spatialPreset, customIRPath
+        case isSpatialEnabled, spatialPreset, customIRPath, headphones
     }
 
     public init() {}
@@ -74,13 +81,19 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     public var isAnyProcessingActive: Bool {
         let eqActive = isEQEnabled && (bandGains.contains { abs($0) > 0.05 } || vibrantBass > 0.05)
         let spatialActive = isSpatialEnabled && spatialPreset != .off
-        return eqActive || spatialActive || reducesVocals
+        return eqActive || spatialActive || reducesVocals || keyShift != 0 || headphones != nil
     }
+
+    /// Whether the sound has to pass through the processor at all, which streams in pieces cannot do.
+    public var needsTap: Bool { isAnyProcessingActive || keepsSound }
+
+    /// A correction for headphones always makes room for itself, since its boosts are not chosen by ear.
+    private var makesHeadroom: Bool { autoHeadroomComp || headphones != nil }
 
     /// Computes Cider-inspired `intelliGainComp` pre-gain attenuation in dB (<= 0 dB)
     /// by sweeping the combined biquad magnitude response across 20 Hz..20 kHz.
     public func computedHeadroomAttenuationDb(sampleRate: Double = 48_000) -> Double {
-        guard autoHeadroomComp, isAnyProcessingActive else { return 0.0 }
+        guard makesHeadroom, isAnyProcessingActive else { return 0.0 }
         let safeRate = sampleRate > 0 ? sampleRate : 48_000
         let coeffs = AudioDSPProcessor.buildBiquadCoefficients(settings: self, sampleRate: safeRate)
         return Self.headroomAttenuationDb(settings: self, coeffs: coeffs, sampleRate: safeRate)
@@ -91,7 +104,7 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
         coeffs: [BiquadSection],
         sampleRate: Double
     ) -> Double {
-        guard settings.autoHeadroomComp, settings.isAnyProcessingActive else { return 0.0 }
+        guard settings.makesHeadroom, settings.isAnyProcessingActive else { return 0.0 }
         let safeRate = sampleRate > 0 ? sampleRate : 48_000
         var peakLinear: Double = 1.0
 
@@ -171,7 +184,7 @@ public struct BiquadSection: Sendable {
 public final class AudioDSPProcessor: @unchecked Sendable {
     public static let shared = AudioDSPProcessor()
 
-    private static let maxBiquadSections = 12 // 10 ISO bands + 2 Vibrant Bass filters
+    private static let maxBiquadSections = 22 // 10 ISO bands + 2 Vibrant Bass filters + 10 for headphones
     private static let maxIRTaps = 1024
 
     private final class WeakTap: @unchecked Sendable {
@@ -242,6 +255,11 @@ public final class AudioDSPProcessor: @unchecked Sendable {
                 self.compileAndPublishToActiveTaps()
             }
         }
+    }
+
+    /// The kept sound of every deck. Two of them play during a crossfade.
+    public func soundRings() -> [SoundRing] {
+        stateLock.withLock { $0.activeTaps.compactMap(\.tap) }.compactMap(\.ring)
     }
 
     public func currentSettings() -> AudioDSPSettings {
@@ -333,12 +351,12 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         guard !taps.isEmpty else { return }
         for tap in taps {
             let sr = tap.configuredSampleRate
-            let compiled = Self.compileConfig(snapshot: snapshot, sampleRate: sr)
+            let compiled = Self.compileConfig(snapshot: snapshot, sampleRate: sr, tap: tap)
             tap.publishConfig(compiled)
         }
     }
 
-    private static func compileConfig(snapshot: ConfigSnapshot, sampleRate: Double) -> CompiledTapConfig {
+    private static func compileConfig(snapshot: ConfigSnapshot, sampleRate: Double, tap: TapContext) -> CompiledTapConfig {
         let settings = snapshot.settings
         let safeRate = sampleRate > 0 ? sampleRate : 48_000
         let (sections, sectionMask) = buildBiquadCoefficientsWithMask(settings: settings, sampleRate: safeRate)
@@ -385,12 +403,16 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             irRBuf = UnsafeMutableBufferPointer(start: nil, count: 0)
         }
 
+        let tools = tap.tools(for: settings, sampleRate: safeRate)
         return CompiledTapConfig(
             version: snapshot.version,
             irVersion: snapshot.irVersion,
             isAnyProcessingActive: settings.isAnyProcessingActive,
             isSpatialEnabled: settings.isSpatialEnabled,
             reducesVocals: settings.reducesVocals,
+            keyShift: settings.keyShift,
+            shifter: tools.shifter,
+            ring: tools.ring,
             spatialPreset: settings.spatialPreset,
             targetGainLinear: targetGainLinear,
             biquadSetup: setup,
@@ -409,26 +431,35 @@ public final class AudioDSPProcessor: @unchecked Sendable {
     private static func buildBiquadCoefficientsWithMask(
         settings: AudioDSPSettings,
         sampleRate: Double
-    ) -> (sections: [BiquadSection], mask: UInt16) {
-        guard settings.isEQEnabled, sampleRate > 0 else { return ([], 0) }
+    ) -> (sections: [BiquadSection], mask: UInt32) {
+        guard sampleRate > 0 else { return ([], 0) }
         var sections: [BiquadSection] = []
         sections.reserveCapacity(maxBiquadSections)
-        var mask: UInt16 = 0
+        var mask: UInt32 = 0
 
         // 10 ISO peaking bands
-        for (idx, freq) in AudioDSPSettings.bandFrequencies.enumerated() {
-            let gainDb = idx < settings.bandGains.count ? settings.bandGains[idx] : 0.0
-            guard abs(gainDb) > 0.05, freq < sampleRate * 0.45 else { continue }
-            sections.append(peakingEQ(frequency: freq, q: 1.414, gainDb: gainDb, sampleRate: sampleRate))
-            mask |= (1 << idx)
+        if settings.isEQEnabled {
+            for (idx, freq) in AudioDSPSettings.bandFrequencies.enumerated() {
+                let gainDb = idx < settings.bandGains.count ? settings.bandGains[idx] : 0.0
+                guard abs(gainDb) > 0.05, freq < sampleRate * 0.45 else { continue }
+                sections.append(peakingEQ(frequency: freq, q: 1.414, gainDb: gainDb, sampleRate: sampleRate))
+                mask |= (1 << idx)
+            }
+
+            // Cider-inspired Vibrant Bass (warm sub + punchy mid-bass shaping)
+            if settings.vibrantBass > 0.05 {
+                let factor = settings.vibrantBass / 10.0
+                sections.append(lowShelfEQ(frequency: 58.0, q: 0.72, gainDb: 5.5 * factor, sampleRate: sampleRate))
+                sections.append(peakingEQ(frequency: 112.0, q: 1.25, gainDb: 2.8 * factor, sampleRate: sampleRate))
+                mask |= (1 << 10) | (1 << 11)
+            }
         }
 
-        // Cider-inspired Vibrant Bass (warm sub + punchy mid-bass shaping)
-        if settings.vibrantBass > 0.05 {
-            let factor = settings.vibrantBass / 10.0
-            sections.append(lowShelfEQ(frequency: 58.0, q: 0.72, gainDb: 5.5 * factor, sampleRate: sampleRate))
-            sections.append(peakingEQ(frequency: 112.0, q: 1.25, gainDb: 2.8 * factor, sampleRate: sampleRate))
-            mask |= (1 << 10) | (1 << 11)
+        if let correction = HeadphoneCorrection.named(settings.headphones) {
+            for (idx, freq) in HeadphoneCorrection.frequencies.enumerated() where freq < sampleRate * 0.45 {
+                sections.append(peakingEQ(frequency: freq, q: HeadphoneCorrection.q, gainDb: correction.gains[idx], sampleRate: sampleRate))
+                mask |= 1 << (12 + idx)
+            }
         }
 
         return (sections, mask)
@@ -495,10 +526,11 @@ public final class AudioDSPProcessor: @unchecked Sendable {
                 ctx.unprepare()
             },
             process: { tap, numberFrames, _, bufferListInOut, numberFramesOut, flagsOut in
-                let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames, bufferListInOut, flagsOut, nil, numberFramesOut)
+                var time = CMTimeRange.invalid
+                let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames, bufferListInOut, flagsOut, &time, numberFramesOut)
                 guard status == noErr else { return }
                 let ctx = Unmanaged<TapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
-                ctx.process(bufferList: bufferListInOut, frameCount: Int(numberFramesOut.pointee))
+                ctx.process(bufferList: bufferListInOut, frameCount: Int(numberFramesOut.pointee), time: time)
             }
         )
 
@@ -530,10 +562,14 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         let isAnyProcessingActive: Bool
         let isSpatialEnabled: Bool
         let reducesVocals: Bool
+        let keyShift: Int
+        /// Shared by every config of one tap, so that a change of setting does not interrupt them.
+        let shifter: PitchShifter?
+        let ring: SoundRing?
         let spatialPreset: SpatialPreset
         let targetGainLinear: Float
         let biquadSetup: vDSP_biquad_Setup?
-        let sectionMask: UInt16
+        let sectionMask: UInt32
         let customIRL: UnsafeMutableBufferPointer<Float>
         let customIRR: UnsafeMutableBufferPointer<Float>
 
@@ -543,10 +579,13 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             isAnyProcessingActive: Bool,
             isSpatialEnabled: Bool,
             reducesVocals: Bool,
+            keyShift: Int,
+            shifter: PitchShifter?,
+            ring: SoundRing?,
             spatialPreset: SpatialPreset,
             targetGainLinear: Float,
             biquadSetup: vDSP_biquad_Setup?,
-            sectionMask: UInt16,
+            sectionMask: UInt32,
             customIRL: UnsafeMutableBufferPointer<Float>,
             customIRR: UnsafeMutableBufferPointer<Float>
         ) {
@@ -555,6 +594,9 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             self.isAnyProcessingActive = isAnyProcessingActive
             self.isSpatialEnabled = isSpatialEnabled
             self.reducesVocals = reducesVocals
+            self.keyShift = keyShift
+            self.shifter = shifter
+            self.ring = ring
             self.spatialPreset = spatialPreset
             self.targetGainLinear = targetGainLinear
             self.biquadSetup = biquadSetup
@@ -597,7 +639,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         private var channels: Int = 2
         private var isSupportedFormat: Bool = true
         private var activeConfig: CompiledTapConfig?
-        private var activeSectionMask: UInt16 = 0
+        private var activeSectionMask: UInt32 = 0
         private var activeIRVersion: UInt64 = 0
         private var currentGainLinear: Float = 1.0
         private var vocalReducer = VocalReducer(sampleRate: 48_000)
@@ -616,6 +658,33 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         private var firScratchR = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
         private var firOutL = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
         private var firOutR = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
+
+        /// What takes memory, made only for a setting that needs it and never on the audio thread.
+        private struct Tools: Sendable {
+            var shifter: PitchShifter?
+            var ring: SoundRing?
+            var sampleRate = 0.0
+        }
+
+        private static let ringSeconds = 10.0
+        private let toolbox = OSAllocatedUnfairLock(initialState: Tools())
+
+        func tools(for settings: AudioDSPSettings, sampleRate: Double) -> (shifter: PitchShifter?, ring: SoundRing?) {
+            toolbox.withLock { tools in
+                if tools.sampleRate != sampleRate { tools = Tools(sampleRate: sampleRate) }
+                if settings.keyShift != 0, tools.shifter == nil { tools.shifter = PitchShifter(sampleRate: sampleRate) }
+                if settings.keepsSound {
+                    if tools.ring == nil {
+                        tools.ring = SoundRing(capacity: Int(sampleRate * Self.ringSeconds), sampleRate: sampleRate)
+                    }
+                } else {
+                    tools.ring = nil
+                }
+                return (tools.shifter, tools.ring)
+            }
+        }
+
+        var ring: SoundRing? { toolbox.withLock { $0.ring } }
 
         var configuredSampleRate: Double {
             mailbox.withLock { $0.sampleRate }
@@ -676,7 +745,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
 
             // Register with processor and synchronously compile initial config on this non-RT thread
             let snapshot = processor.registerTapAndSnapshot(self)
-            let initialConfig = AudioDSPProcessor.compileConfig(snapshot: snapshot, sampleRate: resolvedRate)
+            let initialConfig = AudioDSPProcessor.compileConfig(snapshot: snapshot, sampleRate: resolvedRate, tap: self)
 
             let chosen = mailbox.withLock { box -> CompiledTapConfig in
                 if let pending = box.pending, pending.version >= initialConfig.version {
@@ -765,10 +834,11 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             }
         }
 
-        func process(bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
+        func process(bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int, time: CMTimeRange) {
             guard frameCount > 0, isSupportedFormat else { return }
             pollPendingConfigNonBlocking()
             guard let config = activeConfig else { return }
+            if let ring = config.ring { keep(bufferList, frameCount: frameCount, time: time, in: ring) }
 
             let isActive = config.isAnyProcessingActive
             let targetGain: Float = isActive ? config.targetGainLinear : 1.0
@@ -799,6 +869,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
                let right = abl[1].mData?.assumingMemoryBound(to: Float.self) {
                 let frames = min(frameCount, Int(min(abl[0].mDataByteSize, abl[1].mDataByteSize)) / floatStride)
                 vocalReducer.process(left: left, right: right, frames: frames, isEnabled: config.reducesVocals)
+                config.shifter?.process(left: left, right: right, frames: frames, semitones: config.keyShift)
             }
 
             // 1. Pre-gain (`intelliGainComp`) + Biquad EQ cascade per non-interleaved channel
@@ -858,6 +929,17 @@ public final class AudioDSPProcessor: @unchecked Sendable {
                     applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.2, wetMix: 0.15, tapMs1: 14, tapMs2: 29)
                 }
             }
+        }
+
+        /// As it comes from the song, before any effect.
+        private func keep(_ list: UnsafeMutablePointer<AudioBufferList>, frameCount: Int, time: CMTimeRange, in ring: SoundRing) {
+            let buffers = UnsafeMutableAudioBufferListPointer(list)
+            guard time.isValid, let first = buffers.first,
+                  let left = first.mData?.assumingMemoryBound(to: Float.self) else { return }
+            let second = buffers.count > 1 ? buffers[1] : first
+            let right = second.mData?.assumingMemoryBound(to: Float.self) ?? left
+            let frames = min(frameCount, Int(min(first.mDataByteSize, second.mDataByteSize)) / MemoryLayout<Float>.stride)
+            ring.write(left: left, right: right, frames: frames, start: time.start.seconds, duration: time.duration.seconds)
         }
 
         private func applyAlgorithmicSpatial(

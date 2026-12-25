@@ -305,6 +305,17 @@ struct AppearanceSettings: View {
 
     var body: some View {
         @Bindable var state = appState
+        @Bindable var pro = appState.pro
+
+        if AppFeature.visualizer.isAvailable() {
+            SettingsGroup("Full-Screen Player") {
+                SettingsChoice("Visualizer", subtitle: "Moves with the song", options: VisualizerStyle.allCases, selection: $pro.visualizer, name: \.name)
+                SettingsChoice("Cover Style", options: CoverStyle.allCases, selection: $pro.coverStyle, name: \.name)
+                if pro.coverStyle == .turntable {
+                    SettingsChoice("Record", subtitle: "Drag it to scratch", options: RecordStyle.allCases, selection: $pro.record, name: \.name)
+                }
+            }
+        }
 
         SettingsGroup("Glass") {
             VStack(alignment: .leading, spacing: 12) {

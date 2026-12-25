@@ -66,6 +66,9 @@ struct ImmersiveNowPlayingView: View {
         ZStack {
             // Album-art MeshGradient backdrop so Liquid Glass refracts and blends with the song's colors
             ArtworkMeshBackdrop(palette: backdropPalette, isPlaying: engine.isPlaying, followsVideo: !coverColors.isEmpty)
+            if AppFeature.visualizer.isAvailable() {
+                Visualizer(style: appState.pro.visualizer).ignoresSafeArea()
+            }
 
             VStack(spacing: 0) {
                 topChromeBar(engine: engine)
@@ -502,40 +505,50 @@ struct ImmersiveNowPlayingView: View {
             let poseScale: CGFloat = reduceMotion ? 1.0 : (artworkPulse ? 0.955 : (isDraggingSeek ? 0.965 : (engine.isPlaying ? 1.0 : 0.935)))
             let artShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
-            PlayerCover(
-                url: engine.currentTrack?.highResArtworkURL,
-                loop: movingCover,
-                size: layout.artSize,
-                isMoving: engine.isPlaying && !reduceMotion,
-                driftsWhenStill: showsOnlyCover && appState.movingCoversEnabled,
-                onLoopProgress: { progress in
-                    guard !coverColors.isEmpty else { return }
-                    // One ahead, to make up for the time the fade takes.
-                    let moment = (Int((progress * Double(coverColors.count)).rounded()) + 1) % coverColors.count
-                    if moment != coverMoment { coverMoment = moment }
-                }
-            )
-                .scaleEffect(poseScale)
-                .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: engine.isPlaying)
-                .animation(RushMotion.press(reduceMotion: reduceMotion), value: isDraggingSeek)
-                .animation(RushMotion.press(reduceMotion: reduceMotion), value: artworkPulse)
-                .contentShape(artShape)
-                .onTapGesture(count: 2) {
-                    engine.togglePlayPause()
-                    RushHaptics.generic()
-                    guard !reduceMotion else { return }
-                    artworkPulse = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                        artworkPulse = false
+            if AppFeature.turntable.isAvailable(), appState.pro.coverStyle == .turntable {
+                TurntableCover(size: layout.artSize, style: appState.pro.record)
+                    .trackpadSwipeSkip(
+                        enabled: hasTrack,
+                        reduceMotion: reduceMotion,
+                        onNext: { engine.next() },
+                        onPrevious: { engine.previous() }
+                    )
+            } else {
+                PlayerCover(
+                    url: engine.currentTrack?.highResArtworkURL,
+                    loop: movingCover,
+                    size: layout.artSize,
+                    isMoving: engine.isPlaying && !reduceMotion,
+                    driftsWhenStill: showsOnlyCover && appState.movingCoversEnabled,
+                    onLoopProgress: { progress in
+                        guard !coverColors.isEmpty else { return }
+                        // One ahead, to make up for the time the fade takes.
+                        let moment = (Int((progress * Double(coverColors.count)).rounded()) + 1) % coverColors.count
+                        if moment != coverMoment { coverMoment = moment }
                     }
-                }
-                .trackpadSwipeSkip(
-                    enabled: hasTrack,
-                    reduceMotion: reduceMotion,
-                    onNext: { engine.next() },
-                    onPrevious: { engine.previous() }
                 )
-                .help("Double-click to Play/Pause · Two-finger swipe to Skip")
+                    .scaleEffect(poseScale)
+                    .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: engine.isPlaying)
+                    .animation(RushMotion.press(reduceMotion: reduceMotion), value: isDraggingSeek)
+                    .animation(RushMotion.press(reduceMotion: reduceMotion), value: artworkPulse)
+                    .contentShape(artShape)
+                    .onTapGesture(count: 2) {
+                        engine.togglePlayPause()
+                        RushHaptics.generic()
+                        guard !reduceMotion else { return }
+                        artworkPulse = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                            artworkPulse = false
+                        }
+                    }
+                    .trackpadSwipeSkip(
+                        enabled: hasTrack,
+                        reduceMotion: reduceMotion,
+                        onNext: { engine.next() },
+                        onPrevious: { engine.previous() }
+                    )
+                    .help("Double-click to Play/Pause · Two-finger swipe to Skip")
+            }
 
             // Track Metadata & Like Control
             HStack(alignment: .center, spacing: 12) {
