@@ -315,6 +315,7 @@ struct AppearanceSettings: View {
                     SettingsChoice("Record", subtitle: "Drag it to scratch", options: RecordStyle.allCases, selection: $pro.record, name: \.name)
                 }
             }
+            .needsPro()
         }
 
         if AppFeature.desktopPet.isAvailable() {
@@ -334,6 +335,7 @@ struct AppearanceSettings: View {
                     )
                 }
             }
+            .needsPro()
         }
 
         SettingsGroup("Glass") {
@@ -458,6 +460,7 @@ struct PlaybackSettings: View {
                     }
                 }
             }
+            .needsPro()
         }
     }
 }

@@ -149,6 +149,7 @@ struct AudioLabsSheet: View {
                     }
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 12)
+                    .needsPro()
 
                     // 10-Band ISO Equalizer
                     VStack(alignment: .leading, spacing: 14) {

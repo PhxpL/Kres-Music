@@ -33,8 +33,11 @@ final class ProSettings {
 
     @ObservationIgnored private let store: UserDefaults
 
-    init(store: UserDefaults = .standard) {
+    /// While Pro is not open nothing is read, so the app looks as it does without it, and the choices
+    /// someone made are still there once it is.
+    init(store: UserDefaults = .standard, isOpen: Bool = true) {
         self.store = store
+        let store = isOpen ? store : UserDefaults(suiteName: "rush.closed") ?? store
         func choice<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
             store.string(forKey: key).flatMap(T.init) ?? fallback
         }

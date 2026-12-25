@@ -26,6 +26,7 @@ struct SingingControls: View {
             }
             .toggleStyle(.switch)
             .fixedSize()
+            .needsPro()
 
             if let note { Text(note).font(.kres(12)).foregroundStyle(.white.opacity(0.8)) }
         }
@@ -130,7 +131,10 @@ struct SingingScoreView: View {
     }
 
     private func begin() {
-        appState.singing.begin(appState.engine.currentTrack, lyrics: appState.currentLyrics, isDuet: appState.pro.karaokeDuet)
+        let track = appState.engine.currentTrack
+        appState.singing.begin(
+            track, lyrics: appState.currentLyrics, isDuet: appState.pro.karaokeDuet, guest: track.flatMap(appState.partyOwner)
+        )
     }
 
     /// Twenty times a second, without drawing anything.
@@ -168,7 +172,7 @@ struct SingingScoreView: View {
 
     private func resultCard(_ result: SingingSession.Result) -> some View {
         VStack(spacing: 6) {
-            Text(verbatim: result.title)
+            Text(verbatim: result.guest.map { "\($0) · \(result.title)" } ?? result.title)
                 .font(.kres(13, weight: .medium))
                 .opacity(0.8)
                 .lineLimit(1)

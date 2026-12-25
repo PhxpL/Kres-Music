@@ -192,6 +192,10 @@
   .added-by { font-size: 11px; font-weight: 600; color: #ff8b9a; }
   .now { display: flex; align-items: center; gap: 13px; padding: 12px; }
   .now img { width: 58px; height: 58px; border-radius: 12px; object-fit: cover; }
+  .cheers { display: flex; justify-content: space-between; gap: 8px; }
+  .cheers button { flex: 1; padding: 8px 0; font-size: 22px; transition: transform 0.15s; }
+  .cheers button:active { transform: scale(1.25); }
+  @media (prefers-reduced-motion: reduce) { .cheers button:active { transform: none; } }
   .guest-field {
     width: 100%; padding: 12px 15px; border-radius: 14px; margin-bottom: 12px;
     border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08);
@@ -321,6 +325,8 @@
         <button class="glass-tab" role="tab" aria-selected="false" data-tab="1">Queue</button>
         <button class="glass-tab" role="tab" aria-selected="false" data-tab="2">Lyrics</button>
       </div>
+
+      <div class="cheers" id="cheers" role="group" aria-label="Cheer"></div>
 
       <div class="hint" id="guestStatus" role="status" style="min-height:16px;margin:-6px 0;text-align:center;"></div>
 
@@ -788,6 +794,13 @@
       if (!id || !send({ action: 'party-add', id })) return;
       pending.add(id);
       renderResults();
+    };
+    $('cheers').setAttribute('aria-label', tr('Cheer'));
+    $('cheers').innerHTML = ['👏', '❤️', '🔥', '🎉', '😂']
+      .map(cheer => `<button class="glass-btn" type="button">${cheer}</button>`).join('');
+    $('cheers').onclick = e => {
+      const tapped = e.target.closest('button');
+      if (tapped) send({ action: 'party-cheer', cheer: tapped.textContent });
     };
     $('queueList').onclick = e => {
       const tapped = e.target.closest('[data-remove]');

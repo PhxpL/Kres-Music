@@ -24,6 +24,8 @@ final class MacSurfaces: AppSurfaces {
         MiniPlayerWindowController.shared.toggle(appState: appState)
     }
 
+    func partyStageChanged(appState: AppState) { PartyStageWindow.shared.update(appState: appState) }
+
     func tryTrackpadBass(strength: Double) { TrackpadBass.shared.tryOut(strength: strength) }
 
     var canCoverLockScreen: Bool { LockScreenSpace.isAvailable }

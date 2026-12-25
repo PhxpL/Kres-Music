@@ -4,6 +4,7 @@ import RushCore
 /// Party Mode: guests add songs from their phones, without control over the player.
 extension AppState {
     private static let maxPartyResults = 25
+    private static let maxCheers = 30
 
     var isPartyActive: Bool { party != nil }
 
@@ -41,6 +42,7 @@ extension AppState {
     /// Songs that are still waiting stay in the queue.
     func endParty() async {
         guard isPartyActive else { return }
+        closePartyStage()
         await RemoteControlServer.shared.endParty()
         // Marks the song playing now as a party song while there still is a party.
         syncIntegrations()
@@ -51,6 +53,30 @@ extension AppState {
         partyCode = nil
         engine.heldTrackIds = []
         syncRemoteServer()
+    }
+
+    // MARK: - The big screen
+
+    /// Karaoke for the room, on a TV or another display.
+    func openPartyStage() {
+        guard AppFeature.partyScreen.isAvailable(), isPartyActive else { return }
+        if !isPartyStageOpen {
+            stopKaraoke()
+            isPartyStageOpen = true
+            singing.clearBoard()
+            engine.dspSettings.reducesVocals = true
+        }
+        Self.surfaces?.partyStageChanged(appState: self)
+    }
+
+    func closePartyStage() {
+        guard isPartyStageOpen else { return }
+        isPartyStageOpen = false
+        partyCheers = []
+        engine.dspSettings.reducesVocals = false
+        engine.dspSettings.keyShift = 0
+        singing.end()
+        Self.surfaces?.partyStageChanged(appState: self)
     }
 
     /// iOS closes the connections of an app it puts to sleep. Guests' pages come back by themselves.
@@ -102,6 +128,7 @@ extension AppState {
         case .search(let query): await search(query, for: guest)
         case .add(let id): add(id, for: guest)
         case .remove(let id): takeBack(id, for: guest)
+        case .cheer(let cheer): show(cheer, from: guest)
         }
     }
 
@@ -131,6 +158,17 @@ extension AppState {
         }
     }
 
+    private func show(_ cheer: PartyCheer, from guest: PartyGuest) -> GuestReply {
+        guard isPartyStageOpen, partyCheers.count < Self.maxCheers, party?.cheer(by: guest, at: .now) == true else { return .nothing }
+        let shown = ShownCheer(cheer: cheer, name: guest.name, place: .random(in: 0.08...0.92))
+        partyCheers.append(shown)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ShownCheer.seconds))
+            self?.partyCheers.removeAll { $0.id == shown.id }
+        }
+        return .nothing
+    }
+
     private func takeBack(_ id: String, for guest: PartyGuest) -> GuestReply {
         guard party?.canRemove(id, by: guest, upcoming: engine.upcomingHeld.map(\.id)) == true else {
             return .refused(.unknownSong)
@@ -138,4 +176,15 @@ extension AppState {
         engine.removeHeld([id])
         return .removed(id)
     }
+}
+
+/// A cheer on its way up the big screen.
+struct ShownCheer: Identifiable, Equatable {
+    static let seconds = 3.2
+
+    let id = UUID()
+    let cheer: PartyCheer
+    let name: String
+    /// 0 at the left and 1 at the right.
+    let place: Double
 }

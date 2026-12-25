@@ -64,7 +64,8 @@ final class AppState {
     static var surfaces: (any AppSurfaces)?
 
     let engine = DualDeckAudioEngine.shared
-    let pro = ProSettings()
+    let proAccess: ProAccess
+    let pro: ProSettings
     let singing = SingingSession()
 
     // Navigation & Chrome
@@ -306,6 +307,8 @@ final class AppState {
     /// Nil when no party is running.
     var party: PartyQueue?
     var partyGuests: [PartyGuest] = []
+    var isPartyStageOpen = false
+    var partyCheers: [ShownCheer] = []
     var partyCode: String?
     var removedPartyGuests: Set<UUID> = []
     var partyNetworkTask: Task<Void, Never>?
@@ -461,6 +464,9 @@ final class AppState {
     }
 
     init() {
+        let proAccess = ProAccess()
+        self.proAccess = proAccess
+        pro = ProSettings(isOpen: proAccess.isOpen)
         // Created first: it holds network traffic until the saved proxy is loaded.
         _ = RustCoreBridge.shared
         let savedOffset = UserDefaults.standard.double(forKey: "rush.defaultLyricsOffset")
@@ -1456,6 +1462,8 @@ final class AppState {
 
     func startKaraoke() {
         guard !isKaraokeActive else { return }
+        // The song has one singer at a time, and that one is on the big screen.
+        guard !isPartyStageOpen else { return openPartyStage() }
         isKaraokeActive = true
         Self.surfaces?.lyricsChanged(appState: self)
         engine.dspSettings.reducesVocals = true

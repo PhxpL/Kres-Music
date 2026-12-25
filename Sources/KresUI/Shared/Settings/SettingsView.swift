@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network
+    case account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, pro
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .remote: "Phone Remote"
         case .connections: "Connections"
         case .network: "Network"
+        case .pro: "KresMusic Pro"
         }
     }
 
@@ -34,6 +35,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .remote: "iphone"
         case .connections: "link"
         case .network: "network"
+        case .pro: "sparkles"
         }
     }
 
@@ -58,6 +60,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN"]
         case .connections: ["ListenBrainz", "Last.fm"] + only(.discord, ["Show My Music on Discord"])
         case .network: ["Proxy"]
+        case .pro: ["Desktop Pet", "Turntable", "Karaoke Scores", "Artist Cards", "Time Machine"]
         }
     }
 
@@ -75,6 +78,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .remote: ["websocket", "qr", "stream deck", "raycast", "lan"]
         case .connections: ["scrobble", "rich presence", "integrations"]
         case .network: ["http", "socks5"]
+        case .pro: ["buy", "license", "key", "premium"]
         }
     }
 
@@ -84,6 +88,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             case .lockScreen: AppFeature.lockScreen.isAvailable(on: platform)
             case .shortcuts: AppFeature.globalShortcuts.isAvailable(on: platform)
             case .remote: AppFeature.phoneRemote.isAvailable(on: platform)
+            case .pro: AppFeature.pro.isAvailable(on: platform)
             default: true
             }
         }
@@ -289,6 +294,7 @@ struct SettingsView: View {
         case .remote: RemoteSettings()
         case .connections: ConnectionSettings()
         case .network: NetworkSettings()
+        case .pro: ProPage()
         }
     }
 }

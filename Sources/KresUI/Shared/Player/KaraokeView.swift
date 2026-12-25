@@ -7,6 +7,8 @@ struct KaraokeView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.colorSchemeContrast) private var contrast
+    /// Set on the big screen of a party, which has its own window.
+    var onLeaveStage: (() -> Void)?
     @State private var activeIndex: Int?
     @State private var showsControls = true
     @State private var lastMove = Date()
@@ -60,7 +62,7 @@ struct KaraokeView: View {
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { showsControls = false }
         }
-        .fillsScreenWhileShown()
+        .modifier(OwnScreen(isStage: onLeaveStage != nil))
     }
 
     @ViewBuilder
@@ -132,6 +134,7 @@ struct KaraokeView: View {
             .opacity(isShown ? 1 : 0)
             Spacer()
             Button("Leave Karaoke", systemImage: "xmark") {
+                if let onLeaveStage { return onLeaveStage() }
                 withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
             }
             .buttonStyle(.rush)
@@ -173,5 +176,14 @@ struct KaraokeView: View {
         .buttonStyle(.rushIcon)
         .controlSize(.large)
         .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+/// The window of a stage fills its screen by itself.
+private struct OwnScreen: ViewModifier {
+    let isStage: Bool
+
+    func body(content: Content) -> some View {
+        if isStage { content } else { content.fillsScreenWhileShown() }
     }
 }

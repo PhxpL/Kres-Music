@@ -32,7 +32,15 @@ final class SingingSession {
         let points: Int
         /// Only for two singers.
         let each: [Int]
+        /// The guest whose song it was, at a party.
+        let guest: String?
     }
+
+    /// The best songs of a party, best first.
+    private(set) var board: [Result] = []
+    @ObservationIgnored private var songGuest: String?
+
+    func clearBoard() { board = [] }
 
     var isScoring: Bool { microphone == .on }
 
@@ -57,15 +65,20 @@ final class SingingSession {
         level = 0
     }
 
-    func begin(_ track: Track?, lyrics: LyricDocument?, isDuet: Bool) {
+    func begin(_ track: Track?, lyrics: LyricDocument?, isDuet: Bool, guest: String? = nil) {
         singers = DuetParts.singers(for: lyrics?.lines ?? [])
         guard track?.id != songId else { return }
         live.finishLine()
         if isScoring, live.lines.count >= 4, let points = live.total() {
-            result = Result(title: songTitle, points: points, each: isDuet ? (0...1).compactMap { live.total(singer: $0) } : [])
+            let done = Result(
+                title: songTitle, points: points, each: isDuet ? (0...1).compactMap { live.total(singer: $0) } : [], guest: songGuest
+            )
+            result = done
+            board = Array((board + [done]).sorted { $0.points > $1.points }.prefix(5))
         }
         songId = track?.id
         songTitle = track?.title ?? ""
+        songGuest = guest
         startOver()
     }
 

@@ -60,7 +60,8 @@ enum RemotePage {
             "Added by %@": String(localized: "Added by %@"),
             "Add to Queue": String(localized: "Add to Queue"),
             "Remove": String(localized: "Remove"),
-            "No results": String(localized: "No results")
+            "No results": String(localized: "No results"),
+            "Cheer": String(localized: "Cheer")
         ]
     }
 

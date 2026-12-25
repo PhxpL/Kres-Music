@@ -1,0 +1,53 @@
+import CryptoKit
+import Foundation
+import RushCore
+import Testing
+@testable import KresUI
+
+@MainActor
+@Suite("KresMusic Pro")
+struct ProTests {
+    private func emptyStore() -> UserDefaults {
+        let name = "ProTests.\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: name)!
+        store.removePersistentDomain(forName: name)
+        return store
+    }
+
+    @Test("Everything is open while there is no sale, and nobody is sent to the test shop")
+    func preview() {
+        let access = ProAccess(store: emptyStore())
+        #expect(!ProAccess.isSaleOpen)
+        #expect(access.isOpen && access.isPreview)
+        #expect(access.shop == nil)
+    }
+
+    @Test("The sale can't start with Stripe's test page or without a public key")
+    func saleIsReady() {
+        guard ProAccess.isSaleOpen else { return }
+        #expect(ProAccess.shop?.path().hasPrefix("/test_") == false)
+        #expect(!ProAccess.publicKey.isEmpty)
+    }
+
+    @Test("Once on sale it is closed without a key, and a wrong key changes nothing")
+    func sale() {
+        let key = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
+        let access = ProAccess(store: emptyStore(), isSaleOpen: true, publicKey: key)
+        #expect(!access.isOpen)
+        #expect(!access.unlock(with: "KRES-nothing"))
+        #expect(!access.isOpen)
+        #expect(access.shop != nil)
+    }
+
+    @Test("Without Pro the app looks as it always did, and the choices wait")
+    func choicesWait() {
+        let store = emptyStore()
+        let open = ProSettings(store: store)
+        #expect(open.visualizer == .off && open.coverStyle == .cover && !open.isPetVisible && !open.trackpadBass)
+        open.visualizer = .waves
+        open.petSkin = .robot
+        #expect(ProSettings(store: store, isOpen: false).visualizer == .off)
+        #expect(ProSettings(store: store).visualizer == .waves)
+        #expect(ProSettings(store: store).petSkin == .robot)
+    }
+}
