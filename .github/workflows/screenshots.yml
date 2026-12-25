@@ -27,6 +27,23 @@ jobs:
         run: swift test --filter ScreenshotTests
         env:
           KRES_SCREENSHOTS: ${{ github.workspace }}/build/screenshots
+      - name: Show where it crashed
+        if: failure()
+        run: |
+          sleep 10
+          for report in ~/Library/Logs/DiagnosticReports/*.ips; do
+            [ -e "$report" ] || continue
+            python3 - "$report" << 'PYTHON'
+          import json, sys
+          text = open(sys.argv[1]).read().split("\n", 1)[1]
+          report = json.loads(text)
+          print(sys.argv[1], report.get("exception"), report.get("asi"), report.get("vmRegionInfo"))
+          images = report["usedImages"]
+          thread = report["threads"][report["faultingThread"]]
+          for frame in thread["frames"][:60]:
+              print(images[frame["imageIndex"]].get("name"), frame.get("symbol"), frame.get("sourceFile"), frame.get("sourceLine"))
+          PYTHON
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
