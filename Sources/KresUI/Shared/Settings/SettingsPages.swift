@@ -420,6 +420,7 @@ struct LyricsSettings: View {
 
     var body: some View {
         @Bindable var state = appState
+        @Bindable var extras = appState.lyricExtras
 
         SettingsGroup {
             SettingsSlider(
@@ -443,6 +444,25 @@ struct LyricsSettings: View {
                         .foregroundStyle(state.accent)
                 }
             }
+        }
+
+        SettingsGroup {
+            SettingsRow("Translate Lyrics Into") {
+                Picker("Translate Lyrics Into", selection: $extras.chosenTarget) {
+                    Text(SystemDevice.isTouch ? "Same as This Device" : "Same as This Mac").tag(String?.none)
+                    Divider()
+                    ForEach(LyricExtras.targets, id: \.self) { target in
+                        Text(verbatim: LyricExtras.name(of: target)).tag(String?.some(target))
+                    }
+                }
+                .controlSize(.regular)
+                .tint(.white)
+            }
+            SettingsToggle(
+                "Translate Without Google",
+                subtitle: "Apple translates on your device. Without this, Google Translate steps in when Apple can't.",
+                isOn: $extras.staysOnDevice
+            )
         }
 
         if AppFeature.desktopLyrics.isAvailable() {

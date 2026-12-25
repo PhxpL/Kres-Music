@@ -172,6 +172,8 @@ final class AppState {
 
     // Lyrics
     var currentLyrics: LyricDocument?
+    /// The pronunciation and translation under the lyrics.
+    let lyricExtras = LyricExtras()
     var isLoadingLyrics: Bool = false
     var lyricsOffsetSeconds: Double = 0.0
     var defaultLyricsOffsetSeconds: Double {
@@ -249,7 +251,7 @@ final class AppState {
             reloadLyricsIfPrivacyChanged(from: isPrivateSession && oldValue)
         }
     }
-    private var asksLyricsSites: Bool { !(isPrivateSession && hidesLyricsLookups) }
+    var asksLyricsSites: Bool { !(isPrivateSession && hidesLyricsLookups) }
     /// Finding one gives Apple the title and artist, so a strict Private Session does without.
     var showsMovingCovers: Bool { movingCoversEnabled && asksLyricsSites }
     var movingCoversEnabled = UserDefaults.standard.object(forKey: "rush.movingCovers") as? Bool ?? true {

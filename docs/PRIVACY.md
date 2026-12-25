@@ -10,7 +10,8 @@ It does have to talk to a few other services to play music and find lyrics. Here
 - **Your queue** is kept on your Mac, so the next launch goes on where you stopped. Nothing is saved during a Private Session.
 - **Lyrics sites** get the title, artist, album and length of a song, or its YouTube ID, to find its lyrics. To stop that, turn on both **Private Session** and **Strict Private Session** in **Settings › Privacy**.
 - **Last.fm, ListenBrainz and Discord** get the song you are playing, but only if you turn them on.
-- **Translating lyrics** sends the text of the lyrics to Google Translate.
+- **Translating lyrics** happens on your Mac with Apple's translation, once you have let it download the language. When Apple can't translate them, or the language is not downloaded, the text of the lyrics goes to Google Translate. To stop that, turn on **Translate Without Google** in **Settings › Lyrics**. A strict Private Session stops it too. Finished translations are kept on your Mac, except those made during a Private Session.
+- **How lyrics are pronounced** is worked out on your Mac.
 - **Importing a playlist** opens the link you paste on Apple's or Spotify's site.
 - **Apple** gets the title and artist of a song to find its moving cover, while the full-screen player is open or the song is on your lock screen. A switch in Settings turns that off.
 - **A volunteer-run list** of moving covers (`vivimusicanvas.mkmdevilmi.workers.dev`) is downloaded when Apple has none. No song is named to it, but its server sees your network address. The same switch turns it off.

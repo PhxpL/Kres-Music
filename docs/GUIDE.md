@@ -18,7 +18,7 @@ Only do this for apps you trust. The code is all here, so you can also read it o
 
 ## Everything it can do
 
-**Lyrics.** They light up word by word when a timed version exists, and line by line when it doesn't. Click a line to jump to it, translate the song, or float the current line over your other windows.
+**Lyrics.** They light up word by word when a timed version exists, and line by line when it doesn't. Click a line to jump to it, show how a Japanese, Korean or Chinese song is pronounced and what it means, or float the current line over your other windows.
 
 **Playing music.** No gaps between songs, crossfade up to 12 seconds, even volume, AirPlay and a sleep timer. A song that won't play is skipped, and your queue is still there after you quit.
 
