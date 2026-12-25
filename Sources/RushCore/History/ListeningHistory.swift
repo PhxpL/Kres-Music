@@ -25,6 +25,11 @@ public struct ListeningHabits: Equatable, Sendable {
         public let date: Date
         public let minutes: Double
         public var id: Date { date }
+
+        public init(date: Date, minutes: Double) {
+            self.date = date
+            self.minutes = minutes
+        }
     }
 
     /// Oldest first, without gaps, up to today.

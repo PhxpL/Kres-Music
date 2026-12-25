@@ -7,18 +7,18 @@ struct ProPage: View {
     @State private var key = ""
     @State private var isWrong = false
 
-    private static let features: [(symbol: String, name: LocalizedStringKey, note: LocalizedStringKey)] = [
-        ("pawprint", "Desktop Pet", "Six characters that dance to your music"),
-        ("record.circle", "Turntable", "The cover becomes a record you can scratch"),
-        ("waveform", "Visualizer", "Bars, waves or a glow that move with the song"),
-        ("music.microphone", "Karaoke Scores", "Points, two singers, another key and your voice recorded"),
-        ("tv", "Party Karaoke", "Lyrics, next singers and cheers on a TV"),
-        ("clock.arrow.circlepath", "Time Machine", "What you listened to a year ago, as a playlist"),
-        ("rectangle.portrait.on.rectangle.portrait", "Artist Cards", "Collect the artists you love, and share them"),
-        ("chart.bar", "Habits", "When and how you listen, day by day"),
-        ("headphones", "Headphones", "The sound corrected for the model you wear"),
-        ("hand.tap", "Feel the Bass", "The trackpad taps with the drums"),
-        ("lock.display", "Lock Screen Themes", "More layouts, clocks and a visualizer")
+    private static let features: [(symbol: String, name: LocalizedStringKey, note: LocalizedStringKey?)] = [
+        ("pawprint", "Desktop Pet", "Dances to your music over the other windows. Click it to play or pause, drag it to move it."),
+        ("record.circle", "Turntable", nil),
+        ("waveform", "Visualizer", "Moves with the song"),
+        ("music.microphone", "Karaoke Scores", nil),
+        ("tv", "Party Karaoke", nil),
+        ("clock.arrow.circlepath", "Time Machine", nil),
+        ("rectangle.portrait.on.rectangle.portrait", "Artist Cards", nil),
+        ("chart.bar", "Habits", nil),
+        ("headphones", "Headphones", "Evens out the sound of the headphones you wear"),
+        ("hand.tap", "Feel the Bass", "The trackpad taps with the drums. Rest a finger on it."),
+        ("lock.display", "Lock Screen", nil)
     ]
 
     var body: some View {
@@ -47,7 +47,7 @@ struct ProPage: View {
                 }
             }
             if access.license != nil {
-                SettingsRow("Your key", subtitle: "Remove it before you give this Mac away") {
+                SettingsRow("Your key") {
                     Button("Remove") { access.removeKey() }
                 }
             }
@@ -64,7 +64,9 @@ struct ProPage: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(feature.name).font(.kres(13, weight: .medium)).foregroundStyle(.white)
-                        Text(feature.note).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
+                        if let note = feature.note {
+                            Text(note).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
+                        }
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -111,7 +113,6 @@ private struct NeedsPro: ViewModifier {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .background(.black.opacity(0.7), in: Capsule())
-                        .help("Unlock it in Settings, under KresMusic Pro")
                 }
             }
     }

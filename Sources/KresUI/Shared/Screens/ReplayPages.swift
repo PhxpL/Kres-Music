@@ -393,7 +393,7 @@ struct ArtistCardsPage: View {
                     }
                 }
             }
-            EmptyView().sheet(item: $shared) { ArtistCardSheet(card: $0) }
+            Color.clear.frame(height: 0).sheet(item: $shared) { ArtistCardSheet(card: $0) }
         }
     }
 }
@@ -536,7 +536,7 @@ private struct ArtistCardSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("Artist Card")
+            Text("Artist Cards")
                 .font(.kres(17, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -76,7 +76,6 @@ private struct RunningParty: View {
         if AppFeature.partyScreen.isAvailable() {
             Button("Show Karaoke on a TV", systemImage: "tv") { appState.openPartyStage() }
                 .buttonStyle(.rushProminent)
-                .help("Opens the lyrics, the next singers and the code on another display")
                 .needsPro()
         }
         HStack(spacing: 10) {

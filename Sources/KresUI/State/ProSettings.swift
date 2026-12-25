@@ -96,7 +96,7 @@ enum RecordStyle: String, CaseIterable, Identifiable {
         switch self {
         case .black: "Black"
         case .song: "Song's Color"
-        case .clear: "Clear"
+        case .clear: "Transparent"
         }
     }
 }
