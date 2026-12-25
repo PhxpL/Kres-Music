@@ -146,6 +146,101 @@ struct ScreenshotTests {
 
         try await takeSearch(state: state, into: folder)
         try await takeLockScreen(state: state, into: folder)
+        try await takePro(state: state, into: folder)
+    }
+
+    /// Drums and a chord, so that what moves with the sound has something to move to.
+    private func beat(seconds: Double) throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("screenshots-\(UUID().uuidString).caf")
+        let rate = 44_100.0
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * seconds)))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try #require(buffer.floatChannelData)[0]
+        for index in 0..<Int(buffer.frameLength) {
+            let time = Double(index) / rate
+            let inBeat = time.truncatingRemainder(dividingBy: 0.5)
+            var sound = 0.5 * sin(2 * .pi * 55 * inBeat) * exp(-inBeat * 9)
+            for note in [220.0, 277.2, 329.6, 880, 2637] { sound += 0.05 * sin(2 * .pi * note * time) }
+            samples[index] = Float(sound)
+        }
+        try AVAudioFile(forWriting: file, settings: format.settings).write(from: buffer)
+        return file
+    }
+
+    /// Two years of made-up listening.
+    private static var history: [HeardSong] {
+        var history: [HeardSong] = []
+        for day in 0..<740 where day % 9 != 4 {
+            for turn in 0..<(2 + day * 7 % 6) {
+                let song = songs[(day * 5 + turn * turn) % songs.count]
+                history.append(HeardSong(
+                    trackId: song.title, title: song.title, artist: song.artist,
+                    startedAt: Date().addingTimeInterval(-Double(day) * 86_400 - Double((turn * 5 + day) % 11) * 3600),
+                    seconds: 171, isWhole: (day + turn) % 5 != 0
+                ))
+            }
+        }
+        return history
+    }
+
+    private func takePro(state: AppState, into folder: URL) async throws {
+        let file = try beat(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        LocalFiles.register(["local:beat": file])
+        let song = Track(
+            id: "local:beat", title: "Paper Lanterns", artists: [ArtistRef(name: "Sample Artist")],
+            durationSeconds: 60, artworkURL: Self.cover("Paper Lanterns")
+        )
+        let pro = state.pro
+        let saved = (pro.visualizer, pro.coverStyle, pro.record, pro.karaokeDuet, pro.isPetVisible, pro.trackpadBass)
+        defer {
+            (pro.visualizer, pro.coverStyle, pro.record, pro.karaokeDuet, pro.isPetVisible, pro.trackpadBass) = saved
+        }
+        state.engine.play(track: song, inQueue: [song])
+        for _ in 0..<100 where !state.engine.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        state.currentLyrics = Self.lyrics
+        state.nowPlayingPane = .cover
+        pro.coverStyle = .turntable
+        // With Reduce Motion on, the pictures show no visualizer, as they should.
+        print("Reduce Motion: \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
+        for (style, record) in [(VisualizerStyle.bars, RecordStyle.black), (.waves, .song), (.glow, .clear)] {
+            pro.visualizer = style
+            pro.record = record
+            try await take(
+                "player-\(style.rawValue)", PlayerShot(), size: NSSize(width: 1500, height: 940), state: state, into: folder
+            )
+        }
+        pro.karaokeDuet = true
+        // By now the app has looked for this made-up song's lyrics and found none.
+        state.currentLyrics = Self.lyrics
+        try await take("karaoke-stage", PartyStage(), size: NSSize(width: 1440, height: 810), state: state, into: folder)
+
+        func page(_ content: some View) -> some View {
+            VStack(alignment: .leading, spacing: 20) { content }
+                .buttonStyle(.rush)
+                .padding(24)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(RushTheme.baseBackground)
+        }
+        let pets = HStack(spacing: 30) {
+            ForEach(PetSkin.allCases) { PetPicture(skin: $0, accent: state.accent).frame(width: 150, height: 150) }
+        }
+        try await take("pets", page(pets), size: NSSize(width: 1140, height: 200), state: state, into: folder)
+        let habits = ListeningHabits(Self.history, dayCount: 30, now: Date())
+        try await take("replay-habits", page(HabitsPage(habits: habits)), size: NSSize(width: 900, height: 800), state: state, into: folder)
+        try await take(
+            "replay-time-machine", page(TimeMachinePage(machine: TimeMachine(Self.history, now: Date()))),
+            size: NSSize(width: 900, height: 1000), state: state, into: folder
+        )
+        try await take(
+            "replay-artist-cards", page(ArtistCardsPage(cards: ArtistCard.collection(from: Self.history))),
+            size: NSSize(width: 900, height: 420), state: state, into: folder
+        )
+        pro.isPetVisible = true
+        pro.trackpadBass = true
+        try await take("settings-appearance", page(AppearanceSettings()), size: NSSize(width: 560, height: 980), state: state, into: folder)
+        try await take("settings-pro", page(ProPage()), size: NSSize(width: 560, height: 760), state: state, into: folder)
     }
 
     /// The Search page before anything is typed, in the color of the song.
@@ -254,5 +349,11 @@ struct ScreenshotTests {
         try await Task.sleep(for: .seconds(3))
         try take(name, of: window, into: folder)
     }
+}
+
+private struct PlayerShot: View {
+    @Namespace private var namespace
+
+    var body: some View { ImmersiveNowPlayingView(namespace: namespace) }
 }
 #endif

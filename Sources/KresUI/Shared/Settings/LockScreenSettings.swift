@@ -2,13 +2,13 @@ import SwiftUI
 
 struct LockScreenSettings: View {
     @Environment(AppState.self) private var appState
-    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
 
     private var isSupported: Bool { AppState.surfaces?.canCoverLockScreen ?? false }
     private var canPreview: Bool { appState.engine.currentTrack != nil && !appState.isPrivateSession }
 
     var body: some View {
         @Bindable var state = appState
+        @Bindable var pro = appState.pro
 
         LockScreenThumbnail(isEmpty: !canPreview)
 
@@ -21,20 +21,9 @@ struct LockScreenSettings: View {
                 isOn: $state.lockScreenWallpaper
             )
             .disabled(!isSupported)
-            SettingsRow("Style") {
-                HStack(spacing: 8) {
-                    ForEach(LockScreenStyle.allCases) { style in
-                        Button(style.name) {
-                            withAnimation(RushMotion.ui(reduceMotion: sysReduceMotion || state.reduceMotionOverride)) {
-                                state.lockScreenStyle = style
-                            }
-                            RushHaptics.alignment()
-                        }
-                        .buttonStyle(.rush(isSelected: state.lockScreenStyle == style))
-                        .accessibilityAddTraits(state.lockScreenStyle == style ? .isSelected : [])
-                    }
-                }
-            }
+            SettingsChoice("Style", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
+            SettingsChoice("Clock", options: ClockStyle.allCases, selection: $pro.lockScreenClock, name: \.name)
+            SettingsChoice("Visualizer", options: VisualizerStyle.allCases, selection: $pro.lockScreenVisualizer, name: \.name)
             SettingsToggle(
                 "Playback Buttons",
                 subtitle: "Move the pointer to pause or skip without unlocking",

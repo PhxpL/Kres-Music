@@ -110,6 +110,46 @@ struct SettingsToggle: View {
     }
 }
 
+/// A choice among a few, each a button of its own, with the chosen one filled.
+struct SettingsChoice<Option: Identifiable & Equatable>: View {
+    let title: LocalizedStringKey
+    var subtitle: LocalizedStringKey?
+    let options: [Option]
+    @Binding var selection: Option
+    let name: (Option) -> LocalizedStringKey
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+
+    init(
+        _ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, options: [Option],
+        selection: Binding<Option>, name: @escaping (Option) -> LocalizedStringKey
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.options = options
+        _selection = selection
+        self.name = name
+    }
+
+    var body: some View {
+        SettingsRow(title, subtitle: subtitle) {
+            HStack(spacing: 8) {
+                ForEach(options) { option in
+                    Button(name(option)) {
+                        withAnimation(RushMotion.ui(reduceMotion: sysReduceMotion || appState.reduceMotionOverride)) {
+                            selection = option
+                        }
+                        RushHaptics.alignment()
+                    }
+                    .buttonStyle(.rush(isSelected: selection == option))
+                    .accessibilityAddTraits(selection == option ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
 struct SettingsSlider<Accessory: View>: View {
     let title: LocalizedStringKey
     let value: Text

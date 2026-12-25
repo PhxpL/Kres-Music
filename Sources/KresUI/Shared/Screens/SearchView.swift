@@ -213,7 +213,7 @@ struct SearchView: View {
             ContentUnavailableView(
                 "Search YouTube Music",
                 systemImage: "magnifyingglass",
-                description: Text("Find songs, albums, artists, and playlists.")
+                description: Text("Find songs, albums, artists, and playlists, or type a line you remember from the lyrics.")
             )
             .readableNotice()
             .frame(maxWidth: .infinity, minHeight: 280)
@@ -232,6 +232,11 @@ struct SearchView: View {
                     .controlSize(.small)
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
+
+                Text("Forgot the title? Type a line you remember from the lyrics.")
+                    .font(.kres(12))
+                    .foregroundStyle(RushTheme.secondaryText)
+                    .padding(.horizontal, RushTheme.pageGutter)
 
                 VStack(spacing: 0) {
                     ForEach(Array(appState.recentSearches.enumerated()), id: \.element) { idx, query in

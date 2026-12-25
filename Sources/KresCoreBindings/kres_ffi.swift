@@ -1685,15 +1685,21 @@ public struct FfiPlay {
     public var trackId: String
     public var title: String
     public var artist: String?
+    public var album: String?
     public var startedAt: Int64
+    public var listenedMs: UInt64
+    public var completed: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(trackId: String, title: String, artist: String?, startedAt: Int64) {
+    public init(trackId: String, title: String, artist: String?, album: String?, startedAt: Int64, listenedMs: UInt64, completed: Bool) {
         self.trackId = trackId
         self.title = title
         self.artist = artist
+        self.album = album
         self.startedAt = startedAt
+        self.listenedMs = listenedMs
+        self.completed = completed
     }
 }
 
@@ -1713,7 +1719,16 @@ extension FfiPlay: Equatable, Hashable {
         if lhs.artist != rhs.artist {
             return false
         }
+        if lhs.album != rhs.album {
+            return false
+        }
         if lhs.startedAt != rhs.startedAt {
+            return false
+        }
+        if lhs.listenedMs != rhs.listenedMs {
+            return false
+        }
+        if lhs.completed != rhs.completed {
             return false
         }
         return true
@@ -1723,7 +1738,10 @@ extension FfiPlay: Equatable, Hashable {
         hasher.combine(trackId)
         hasher.combine(title)
         hasher.combine(artist)
+        hasher.combine(album)
         hasher.combine(startedAt)
+        hasher.combine(listenedMs)
+        hasher.combine(completed)
     }
 }
 
@@ -1739,7 +1757,10 @@ public struct FfiConverterTypeFfiPlay: FfiConverterRustBuffer {
                 trackId: FfiConverterString.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
                 artist: FfiConverterOptionString.read(from: &buf), 
-                startedAt: FfiConverterInt64.read(from: &buf)
+                album: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterInt64.read(from: &buf), 
+                listenedMs: FfiConverterUInt64.read(from: &buf), 
+                completed: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -1747,7 +1768,10 @@ public struct FfiConverterTypeFfiPlay: FfiConverterRustBuffer {
         FfiConverterString.write(value.trackId, into: &buf)
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterOptionString.write(value.artist, into: &buf)
+        FfiConverterOptionString.write(value.album, into: &buf)
         FfiConverterInt64.write(value.startedAt, into: &buf)
+        FfiConverterUInt64.write(value.listenedMs, into: &buf)
+        FfiConverterBool.write(value.completed, into: &buf)
     }
 }
 

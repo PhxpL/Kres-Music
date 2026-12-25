@@ -7,6 +7,8 @@ struct KaraokeView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.colorSchemeContrast) private var contrast
+    /// Set on the big screen of a party, which has its own window.
+    var onLeaveStage: (() -> Void)?
     @State private var activeIndex: Int?
     @State private var showsControls = true
     @State private var lastMove = Date()
@@ -29,13 +31,22 @@ struct KaraokeView: View {
             VStack {
                 heading(isShown: isShown)
                 Spacer()
-                controls(engine: engine)
-                    .opacity(isShown ? 1 : 0)
+                VStack(spacing: 16) {
+                    if AppFeature.karaokeScore.isAvailable() { SingingControls() }
+                    controls(engine: engine)
+                }
+                .opacity(isShown ? 1 : 0)
             }
             .padding(.horizontal, 32)
             .padding(.top, 44)
             .padding(.bottom, 32)
             .animation(RushMotion.ui(reduceMotion: reduceMotion), value: isShown)
+        }
+        .overlay(alignment: .top) {
+            if AppFeature.karaokeScore.isAvailable() {
+                SingingScoreView(activeIndex: activeIndex)
+                    .padding(.top, 44)
+            }
         }
         // A touch screen has no pointer to move, so a tap brings the controls back.
         .contentShape(Rectangle())
@@ -51,7 +62,7 @@ struct KaraokeView: View {
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { showsControls = false }
         }
-        .fillsScreenWhileShown()
+        .modifier(OwnScreen(isStage: onLeaveStage != nil))
     }
 
     @ViewBuilder
@@ -59,6 +70,9 @@ struct KaraokeView: View {
         if let doc = appState.currentLyrics, doc.isSynced {
             let fontSize = min(84, max(34, width / 17))
             VStack(spacing: fontSize * 0.5) {
+                if AppFeature.karaokeScore.isAvailable(), appState.pro.karaokeDuet {
+                    SingerName(singer: appState.singing.singer(of: activeIndex ?? 0))
+                }
                 ForEach(shownLines(in: doc), id: \.self) { index in
                     line(doc.lines[index], isActive: index == activeIndex, fontSize: fontSize)
                 }
@@ -90,7 +104,7 @@ struct KaraokeView: View {
             LiveLyricLine(
                 line: line,
                 engine: appState.engine,
-                offsetSeconds: appState.lyricsOffsetSeconds,
+                offsetSeconds: appState.sungOffsetSeconds,
                 isPlaying: appState.engine.isPlaying,
                 fontSize: fontSize,
                 alignment: .center,
@@ -120,6 +134,7 @@ struct KaraokeView: View {
             .opacity(isShown ? 1 : 0)
             Spacer()
             Button("Leave Karaoke", systemImage: "xmark") {
+                if let onLeaveStage { return onLeaveStage() }
                 withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
             }
             .buttonStyle(.rush)
@@ -161,5 +176,14 @@ struct KaraokeView: View {
         .buttonStyle(.rushIcon)
         .controlSize(.large)
         .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+/// The window of a stage fills its screen by itself.
+private struct OwnScreen: ViewModifier {
+    let isStage: Bool
+
+    func body(content: Content) -> some View {
+        if isStage { content } else { content.fillsScreenWhileShown() }
     }
 }

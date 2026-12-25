@@ -48,6 +48,8 @@ struct PartyAccessTests {
         #expect(read(["action": "party-search", "query": " abba "]) == .search("abba"))
         #expect(read(["action": "party-add", "id": "x"]) == .add("x"))
         #expect(read(["action": "party-remove", "id": "x"]) == .remove("x"))
+        #expect(read(["action": "party-cheer", "cheer": "🔥"]) == .cheer(.fire))
+        #expect(read(["action": "party-cheer", "cheer": "<b>hi</b>"]) == nil)
         #expect(read(["action": "party-search"]) == nil)
         #expect(read(["action": "party-search", "query": "  "]) == nil)
         #expect(read(["action": "party-add", "id": 5]) == nil)

@@ -47,6 +47,13 @@ struct AppFeatureTests {
         #expect(SettingsPage.lyrics.matches("Lyrics Timing", on: .mobile))
     }
 
+    @Test("Settings search finds the new Mac features, and only on the Mac")
+    func searchFindsProFeatures() {
+        #expect(SettingsPage.appearance.matches("Desktop Pet", on: .mac))
+        #expect(SettingsPage.playback.matches("Feel the Bass", on: .mac))
+        #expect(!SettingsPage.appearance.matches("Desktop Pet", on: .mobile))
+    }
+
     @Test("A phone cannot open a sound file, so it does not offer to")
     func roomSounds() {
         #expect(SpatialPreset.choices(canOpenFiles: false) == [.off, .studio, .wideStage, .concertHall])

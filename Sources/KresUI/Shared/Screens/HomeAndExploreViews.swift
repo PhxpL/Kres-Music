@@ -106,7 +106,7 @@ struct HomeAndExploreView: View {
             }
         }
         .padding(14)
-        .rushElevatedCard(cornerRadius: 12)
+        .rushElevatedCard(cornerRadius: 12, fill: RushTheme.insetFill)
     }
 
     private var signInText: some View {

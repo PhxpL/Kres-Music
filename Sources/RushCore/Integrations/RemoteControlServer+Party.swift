@@ -5,6 +5,12 @@ public enum GuestRequest: Sendable, Equatable {
     case search(String)
     case add(String)
     case remove(String)
+    case cheer(PartyCheer)
+}
+
+/// What a guest can send up to the big screen.
+public enum PartyCheer: String, CaseIterable, Sendable {
+    case clap = "👏", heart = "❤️", fire = "🔥", party = "🎉", laugh = "😂"
 }
 
 public enum GuestReply: Sendable {
@@ -12,6 +18,8 @@ public enum GuestReply: Sendable {
     case added(String)
     case removed(String)
     case refused(PartyRefusal)
+    /// The guest sees nothing: the cheer is on the big screen, or came too fast.
+    case nothing
 }
 
 /// Guests at a party: a role that can search, add songs and read, and never control the player.
@@ -22,7 +30,7 @@ extension RemoteControlServer {
         let onRequest: @Sendable (PartyGuest, GuestRequest) async -> GuestReply
     }
 
-    private static let partyActions: Set<String> = ["party-search", "party-add", "party-remove"]
+    private static let partyActions: Set<String> = ["party-search", "party-add", "party-remove", "party-cheer"]
     private static let readActions: Set<String> = ["get-queue", "get-lyrics", "get-status", "get-currentmediaitem"]
     private static let maxQueryLength = 100
     /// Guests see what comes next, not the whole library someone put in the queue.
@@ -46,6 +54,7 @@ extension RemoteControlServer {
         case "party-search": text("query").map { .search(String($0.prefix(maxQueryLength))) }
         case "party-add": text("id").map { .add($0) }
         case "party-remove": text("id").map { .remove($0) }
+        case "party-cheer": text("cheer").flatMap(PartyCheer.init).map { .cheer($0) }
         default: nil
         }
     }
@@ -167,11 +176,13 @@ extension RemoteControlServer {
         let reply = await party.onRequest(guest, request)
         // The guest may have been removed, or the party ended, while a search was running.
         guard webSocketAccess[ObjectIdentifier(conn)] == .guest(guestId) else { return }
-        let (type, data): (String, Any) = switch reply {
-        case .results(let tracks): ("party-results", tracks.map(Self.songPayload))
-        case .added(let id): ("party-added", id)
-        case .removed(let id): ("party-removed", id)
-        case .refused(let refusal): ("party-refused", refusal.rawValue)
+        let (type, data): (String, Any)
+        switch reply {
+        case .nothing: return
+        case .results(let tracks): (type, data) = ("party-results", tracks.map(Self.songPayload))
+        case .added(let id): (type, data) = ("party-added", id)
+        case .removed(let id): (type, data) = ("party-removed", id)
+        case .refused(let refusal): (type, data) = ("party-refused", refusal.rawValue)
         }
         sendJSON(to: conn, object: ["status": 0, "type": type, "message": "OK", "data": data])
     }

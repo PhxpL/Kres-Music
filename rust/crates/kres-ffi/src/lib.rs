@@ -145,7 +145,10 @@ pub struct FfiPlay {
     pub track_id: String,
     pub title: String,
     pub artist: Option<String>,
+    pub album: Option<String>,
     pub started_at: i64,
+    pub listened_ms: u64,
+    pub completed: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -603,7 +606,10 @@ impl KresCoreHandle {
                 track_id: p.track_id,
                 title: p.title,
                 artist: p.artist,
+                album: p.album,
                 started_at: p.started_at,
+                listened_ms: p.listened_ms,
+                completed: p.completed,
             })
             .collect())
     }
