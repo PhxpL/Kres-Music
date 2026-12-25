@@ -149,6 +149,11 @@ extension View {
             }
     }
 
+    /// For a `ContentUnavailableView`: its own grays are hard to read on the dark and song-colored pages.
+    func readableNotice() -> some View {
+        foregroundStyle(RushTheme.primaryText, RushTheme.secondaryText, RushTheme.secondaryText)
+    }
+
     /// Applies `rust-glass-0.4.0` optical Liquid Glass strictly for functional chrome, with Reduce Transparency fallback.
     func rushChromeGlass<S: InsettableShape>(
         in shape: S,

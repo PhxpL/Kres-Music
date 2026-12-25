@@ -38,10 +38,7 @@ struct TrackRowView: View {
     /// Beside a cover the number only counts the rows. Without one it is the song's place on the album.
     private var showsNumber: Bool { !(isNarrow && showArtwork) }
 
-    /// The small player lies over the right end of the rows while the page is read, so their "more" button steps aside.
-    private var pillRoom: CGFloat {
-        SystemDevice.isTouch && appState.isPlayerBarSmall ? PlayerPill.metrics(.bottom).size.width : 0
-    }
+    private var pillRoom: CGFloat { PlayerPill.rowRoom(isSmall: appState.isPlayerBarSmall) }
 
     @Environment(\.dynamicTypeSize) private var textSize
     private var nameLines: Int { textSize.isAccessibilitySize ? 3 : 1 }
@@ -249,10 +246,12 @@ struct TrackRowView: View {
 
 /// Compact 48pt-art track row used in the 4-up Quick Picks and Artist Top Songs columns.
 struct CompactTrackRowView: View {
-    static let height: CGFloat = 60
+    /// Before it grows with the text size setting. The name has a second line at the accessibility sizes.
+    static func height(for textSize: DynamicTypeSize) -> CGFloat { textSize.isAccessibilitySize ? 78 : 60 }
 
-    /// Grows with the text size setting, so two lines always fit.
-    @ScaledMetric(relativeTo: .body) private var height = Self.height
+    @ScaledMetric(relativeTo: .body) private var textPercent: CGFloat = 100
+    private var height: CGFloat { Self.height(for: textSize) * max(1, textPercent / 100) }
+    private var pillRoom: CGFloat { PlayerPill.rowRoom(isSmall: appState.isPlayerBarSmall) }
     @Environment(\.dynamicTypeSize) private var textSize
 
     let track: Track
@@ -323,7 +322,8 @@ struct CompactTrackRowView: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: max(Self.height, height))
+            .padding(.trailing, pillRoom)
+            .frame(height: height)
             .background {
                 TrackRowSelection(
                     isCurrent: isCurrent,
@@ -345,7 +345,7 @@ struct CompactTrackRowView: View {
             TrackContextMenu(track: track, queue: queue)
         }
         .overlay(alignment: .trailing) {
-            if SystemDevice.isTouch { TrackMenuButton(track: track, queue: queue) }
+            if SystemDevice.isTouch { TrackMenuButton(track: track, queue: queue).padding(.trailing, pillRoom) }
         }
     }
 }

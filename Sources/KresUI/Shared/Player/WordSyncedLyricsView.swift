@@ -57,6 +57,7 @@ struct WordSyncedLyricsView: View {
                     systemImage: "quote.bubble",
                     description: Text(appState.engine.currentTrack == nil ? "Play a song to see lyrics" : "No lyrics were found for this song.")
                 )
+                .readableNotice()
                 Spacer()
             }
         }

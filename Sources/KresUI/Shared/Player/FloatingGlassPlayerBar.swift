@@ -301,7 +301,7 @@ struct FloatingGlassPlayerBar: View {
                                     .help("Private Session Active")
                             }
                         }
-                        Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? String(localized: "Select a track to start KresMusic"))
+                        Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? String(localized: "Pick a song to start"))
                             .font(.kres(isCompact ? 11.5 : 13, weight: .medium))
                             .foregroundStyle(.white.opacity(0.72))
                             .lineLimit(1)
@@ -397,7 +397,7 @@ struct FloatingGlassPlayerBar: View {
             }
 
             RustGlassInnerButton(
-                kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
+                kind: .prominent(hasTrack ? appState.accentFill : Color.white.opacity(0.22)),
                 shape: .rounded(12),
                 help: engine.isPlaying ? "Pause" : "Play"
             ) {
@@ -812,6 +812,7 @@ struct QueuePanelView: View {
                     systemImage: "music.note.list",
                     description: Text("Play a song or album to fill Up Next.")
                 )
+                .readableNotice()
                 PartyButton()
                     .frame(maxWidth: .infinity)
                 Spacer()
@@ -976,7 +977,7 @@ struct QueuePanelView: View {
         let engine = appState.engine
         PartyButton()
         RustGlassInnerButton(
-            kind: .choice(isOn: engine.isAutoPlayEnabled, accent: appState.accent),
+            kind: .choice(isOn: engine.isAutoPlayEnabled, accent: appState.accentFill),
             shape: .capsule,
             help: engine.isAutoPlayEnabled ? "AutoPlay On — Plays similar songs when queue ends" : "AutoPlay Off"
         ) {
@@ -1042,7 +1043,7 @@ private struct PartyButton: View {
     var body: some View {
         if AppFeature.party.isAvailable() {
             RustGlassInnerButton(
-                kind: .choice(isOn: appState.isPartyActive, accent: appState.accent),
+                kind: .choice(isOn: appState.isPartyActive, accent: appState.accentFill),
                 shape: .capsule,
                 help: appState.isPartyActive ? "Show Party" : "Start Party"
             ) {

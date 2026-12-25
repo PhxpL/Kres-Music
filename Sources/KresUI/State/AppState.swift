@@ -103,6 +103,8 @@ final class AppState {
     /// unless Settings keeps the app from following it.
     var accent: Color { followsSongColor ? palette.accent : RushTheme.playingAccent }
     var onAccent: Color { followsSongColor ? palette.onAccent : .white }
+    /// The accent as a background, for `onAccent` to stand on.
+    var accentFill: Color { followsSongColor ? palette.accentFill : ArtworkPalette.default.accentFill }
     var followsSongColor: Bool { songReactiveBackdropEnabled && engine.currentTrack != nil }
 
     // Browse Data

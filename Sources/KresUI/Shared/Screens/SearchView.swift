@@ -109,7 +109,7 @@ struct SearchView: View {
                                                         Capsule()
                                                             .fill(
                                                                 hasSongColor
-                                                                    ? appState.accent.opacity(0.85)
+                                                                    ? appState.accentFill
                                                                     : Color.white.opacity(0.22)
                                                             )
                                                             .overlay {
@@ -171,6 +171,7 @@ struct SearchView: View {
                             }
                             .buttonStyle(.rush)
                         }
+                        .readableNotice()
                         .frame(maxWidth: .infinity, minHeight: 220)
                     } else if appState.searchResults.isEmpty && !appState.isSearching && appState.myMatches.isEmpty {
                         ContentUnavailableView(
@@ -178,6 +179,7 @@ struct SearchView: View {
                             systemImage: "magnifyingglass",
                             description: Text("Try a different song, artist, or album title.")
                         )
+                        .readableNotice()
                         .frame(maxWidth: .infinity, minHeight: 220)
                     } else {
                         resultsSections
@@ -212,6 +214,7 @@ struct SearchView: View {
                 systemImage: "magnifyingglass",
                 description: Text("Find songs, albums, artists, and playlists.")
             )
+            .readableNotice()
             .frame(maxWidth: .infinity, minHeight: 280)
         } else {
             VStack(alignment: .leading, spacing: 10) {

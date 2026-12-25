@@ -17,6 +17,26 @@ struct PlatformTests {
         #expect(text(on: .black) == .white)
     }
 
+    /// 4.5 to 1 is what Apple asks of text this small.
+    @Test("Small text on a coloured button has a contrast of 4.5 to 1", arguments: [
+        RushTheme.playingAccent,
+        Color(red: 0.84, green: 0.26, blue: 0.35), Color(red: 1, green: 0.95, blue: 0.6),
+        Color(red: 1, green: 0.42, blue: 0.35), Color(red: 0.2, green: 0.45, blue: 0.9),
+        Color(red: 0.81, green: 0.35, blue: 0.27), Color(red: 0.3, green: 0.68, blue: 0.38), .black
+    ])
+    func smallTextOnButtons(accent: Color) {
+        let palette = ArtworkPalette(accent: accent, secondaryAccent: accent, meshColors: [])
+        let fill = Double(ArtworkPalette.luminance(of: palette.accentFill))
+        let ratio = palette.onAccent == .white ? 1.05 / (fill + 0.05) : (fill + 0.05) / 0.05
+        #expect(ratio >= 4.5)
+    }
+
+    @Test("A colour that already carries its text stays as it is")
+    func readableFillsStay() {
+        let blue = Color(red: 0.1, green: 0.25, blue: 0.6)
+        #expect(ArtworkPalette(accent: blue, secondaryAccent: blue, meshColors: []).accentFill == blue)
+    }
+
     @Test("Pictures keep their size when saved")
     func picturesKeepTheirSize() throws {
         let pixels = try #require(Self.solid(width: 64, height: 36))

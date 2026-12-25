@@ -45,6 +45,7 @@ struct HomeAndExploreView: View {
                         systemImage: "music.note.list",
                         description: Text("Check your internet connection, then refresh.")
                     )
+                    .readableNotice()
                     .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
                     let triggerIDs = isHome ? Set(sections.suffix(3).map(\.id)) : []
@@ -268,7 +269,7 @@ private struct HomeSectionView: View {
             .scrollTargetLayout()
             .padding(.horizontal, RushTheme.pageGutter)
         }
-        .frame(height: rows * CompactTrackRowView.height * max(1, textScale) + (rows - 1) * 2)
+        .frame(height: rows * CompactTrackRowView.height(for: textSize) * max(1, textScale) + (rows - 1) * 2)
     }
 
     private var layoutModePicker: some View {

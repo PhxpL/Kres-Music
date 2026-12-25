@@ -48,6 +48,7 @@ struct PartyView: View {
 private struct RunningParty: View {
     @Environment(AppState.self) private var appState
     @Environment(\.verticalSizeClass) private var height
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var didCopy = false
 
     var body: some View {
@@ -120,7 +121,7 @@ private struct RunningParty: View {
                         Text(verbatim: guest.name)
                             .font(.kres(14, weight: .medium))
                             .foregroundStyle(.white)
-                            .lineLimit(1)
+                            .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                         Spacer()
                         Button("Remove", role: .destructive) {
                             Task { await appState.removeGuest(guest) }

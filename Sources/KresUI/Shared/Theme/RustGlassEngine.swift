@@ -520,7 +520,8 @@ struct RustGlassInnerSurface: View {
 
         case .prominent(let accent):
             ZStack {
-                shapedFill(accent.opacity(isPressed ? 0.96 : (isHovered ? 0.90 : 0.85)), rimOpacity: 0.42)
+                // Solid, so the color is the one its text was measured against, whatever is behind the glass.
+                shapedFill(accent, rimOpacity: 0.42)
                 if hoverLift + pressLift > 0 {
                     shapedFill(Color.white.opacity(hoverLift + pressLift), rimOpacity: 0)
                 }

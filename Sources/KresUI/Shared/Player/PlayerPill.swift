@@ -17,6 +17,12 @@ struct PlayerPill: View {
         }
     }
 
+    /// The small player lies over the right end of the rows while the page is read, so their "more" button steps aside.
+    /// The Mac keeps the long bar.
+    static func rowRoom(isSmall: Bool, isTouch: Bool = SystemDevice.isTouch) -> CGFloat {
+        isTouch && isSmall ? metrics(.bottom).size.width : 0
+    }
+
     let metrics: Metrics
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion

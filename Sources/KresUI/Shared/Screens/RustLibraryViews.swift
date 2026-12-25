@@ -73,6 +73,7 @@ struct DownloadsView: View {
                         systemImage: "arrow.down.circle",
                         description: Text("Downloaded songs appear here.")
                     )
+                    .readableNotice()
                     .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
                     LazyOpaqueContentCard {
@@ -82,7 +83,9 @@ struct DownloadsView: View {
                     }
                 }
             }
-            .padding(RushTheme.pageGutter)
+            .padding([.horizontal, .bottom], RushTheme.pageGutter)
+            // Every page title at the same height.
+            .padding(.top, 16)
         }
         .shrinksPlayerBar()
         .task(id: appState.rustLibraryRefreshToken) {
@@ -196,6 +199,7 @@ struct LocalLibraryView: View {
                         systemImage: "folder",
                         description: Text("Add a folder to see its music here.")
                     )
+                    .readableNotice()
                     .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
                     LazyOpaqueContentCard {
@@ -205,7 +209,9 @@ struct LocalLibraryView: View {
                     }
                 }
             }
-            .padding(RushTheme.pageGutter)
+            .padding([.horizontal, .bottom], RushTheme.pageGutter)
+            // Every page title at the same height.
+            .padding(.top, 16)
         }
         .shrinksPlayerBar()
         .task(id: appState.rustLibraryRefreshToken) {
@@ -423,10 +429,13 @@ struct ReplayView: View {
                         systemImage: "chart.bar",
                         description: Text("A song counts after 30 seconds. A Private Session is not counted.")
                     )
+                    .readableNotice()
                     .frame(maxWidth: .infinity, minHeight: 280)
                 }
             }
-            .padding(RushTheme.pageGutter)
+            .padding([.horizontal, .bottom], RushTheme.pageGutter)
+            // Every page title at the same height.
+            .padding(.top, 16)
         }
         .shrinksPlayerBar()
         .task(id: "\(windowDays)-\(appState.rustLibraryRefreshToken)") {

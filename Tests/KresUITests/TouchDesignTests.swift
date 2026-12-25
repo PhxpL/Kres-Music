@@ -56,4 +56,18 @@ struct TouchDesignTests {
         #expect(!TrackRowView.opensArtist(ArtistRef(name: "No page"), isNarrow: false))
         #expect(!TrackRowView.opensArtist(nil, isNarrow: false))
     }
+
+    @Test("A song row in a column has the height for a second line of the name at accessibility text sizes")
+    func compactRowHeight() {
+        #expect(CompactTrackRowView.height(for: .large) == 60)
+        #expect(CompactTrackRowView.height(for: .xxxLarge) == 60)
+        #expect(CompactTrackRowView.height(for: .accessibility1) == 78)
+    }
+
+    @Test("Song rows keep their right end clear of the small player, on touch only")
+    func pillRoom() {
+        #expect(PlayerPill.rowRoom(isSmall: true, isTouch: true) == PlayerPill.metrics(.bottom).size.width)
+        #expect(PlayerPill.rowRoom(isSmall: false, isTouch: true) == 0)
+        #expect(PlayerPill.rowRoom(isSmall: true, isTouch: false) == 0)
+    }
 }

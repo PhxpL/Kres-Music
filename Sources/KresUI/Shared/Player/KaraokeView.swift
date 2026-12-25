@@ -74,6 +74,7 @@ struct KaraokeView: View {
                 systemImage: "music.microphone",
                 description: Text("Karaoke needs lyrics with timing, and this song has none. Try another one.")
             )
+            .readableNotice()
         }
     }
 
@@ -109,9 +110,9 @@ struct KaraokeView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: appState.engine.currentTrack?.title ?? "")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.kres(17, weight: .bold))
                 Text(verbatim: appState.engine.currentTrack?.artistDisplay ?? "")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.kres(13, weight: .medium))
                     .opacity(0.72)
             }
             .foregroundStyle(.white)

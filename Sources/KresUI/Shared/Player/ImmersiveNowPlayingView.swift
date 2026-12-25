@@ -360,7 +360,7 @@ struct ImmersiveNowPlayingView: View {
                         .background {
                             if isSelected {
                                 Capsule()
-                                    .fill(appState.accent)
+                                    .fill(appState.accentFill)
                                     .matchedGeometryEffect(id: "nowPlayingPaneThumb", in: paneNamespace)
                             }
                         }
@@ -430,7 +430,7 @@ struct ImmersiveNowPlayingView: View {
                         }
 
                         RustGlassInnerButton(
-                            kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
+                            kind: .prominent(hasTrack ? appState.accentFill : Color.white.opacity(0.22)),
                             shape: .circle,
                             help: engine.isPlaying ? "Pause" : "Play"
                         ) {
@@ -732,7 +732,7 @@ struct ImmersiveNowPlayingView: View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 10) {
                 RustGlassInnerButton(
-                    kind: .choice(isOn: engine.isShuffleEnabled, accent: appState.accent),
+                    kind: .choice(isOn: engine.isShuffleEnabled, accent: appState.accentFill),
                     shape: .circle,
                     help: "Shuffle"
                 ) {
@@ -759,7 +759,7 @@ struct ImmersiveNowPlayingView: View {
                 }
 
                 RustGlassInnerButton(
-                    kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
+                    kind: .prominent(hasTrack ? appState.accentFill : Color.white.opacity(0.22)),
                     shape: .circle,
                     help: engine.isPlaying ? "Pause" : "Play"
                 ) {
@@ -793,7 +793,7 @@ struct ImmersiveNowPlayingView: View {
                 }
 
                 RustGlassInnerButton(
-                    kind: .choice(isOn: engine.repeatMode != .off, accent: appState.accent),
+                    kind: .choice(isOn: engine.repeatMode != .off, accent: appState.accentFill),
                     shape: .circle,
                     help: "Repeat"
                 ) {

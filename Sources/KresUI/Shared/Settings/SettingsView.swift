@@ -257,7 +257,7 @@ struct SettingsView: View {
             .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.86))
             .padding(.horizontal, 10)
             .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 40) : 32)
-            .background(isSelected ? appState.accent.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(isSelected ? appState.accentFill : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))

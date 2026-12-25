@@ -73,7 +73,7 @@ private struct RushButtonBody: View {
 
     private var surface: RustGlassInnerKind {
         guard kind == .prominent else { return .filled }
-        return .prominent(isDestructive ? RushTheme.destructive : (appState?.accent ?? RushTheme.playingAccent))
+        return .prominent(isDestructive ? RushTheme.destructive : (appState?.accentFill ?? ArtworkPalette.default.accentFill))
     }
 
     private var foreground: Color {

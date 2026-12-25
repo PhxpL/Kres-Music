@@ -133,7 +133,7 @@ struct LibraryView: View {
                                             Text(playlist.subtitle ?? (playlist.isAlbum ? "Album" : "Playlist"))
                                                 .font(RushTheme.cardSubtitle)
                                                 .foregroundStyle(RushTheme.secondaryText)
-                                                .lineLimit(1)
+                                                .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                                         }
                                         .contentShape(Rectangle())
                                     }
@@ -366,6 +366,7 @@ struct PlaylistDetailView: View {
 
                     if filteredTracks.isEmpty && isFiltering && !filterText.isEmpty {
                         ContentUnavailableView.search(text: filterText)
+                            .readableNotice()
                             .frame(maxWidth: .infinity, minHeight: 200)
                     }
 
@@ -414,6 +415,7 @@ struct PlaylistDetailView: View {
                             .buttonStyle(.rushProminent)
                         }
                     }
+                    .readableNotice()
                     .frame(maxWidth: .infinity, minHeight: 360)
                 }
             }
@@ -855,6 +857,7 @@ struct ArtistDetailView: View {
                     systemImage: "music.mic",
                     description: Text("Could not load artist details.")
                 )
+                .readableNotice()
                 .frame(maxWidth: .infinity, minHeight: 360)
             }
         }

@@ -152,7 +152,7 @@ private struct MiniPlayerContentView: View {
                             }
 
                             RustGlassInnerButton(
-                                kind: .prominent(hasTrack ? appState.accent : Color.white.opacity(0.22)),
+                                kind: .prominent(hasTrack ? appState.accentFill : Color.white.opacity(0.22)),
                                 shape: .circle,
                                 help: engine.isPlaying ? "Pause" : "Play"
                             ) {
