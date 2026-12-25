@@ -142,9 +142,12 @@ struct SettingsView: View {
     @State private var isNarrow = false
 
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
-    private var pages: [SettingsPage] { SettingsPage.available().filter { $0.matches(query) } }
+    private var visiblePages: [SettingsPage] {
+        SettingsPage.available().filter { !$0.isLocked(signedIn: appState.isSignedIn, inUse: isInUse($0)) }
+    }
+    private var pages: [SettingsPage] { visiblePages.filter { $0.matches(query) } }
     /// A search with no results leaves everything where it is.
-    private var shown: [SettingsPage] { pages.isEmpty ? SettingsPage.available() : pages }
+    private var shown: [SettingsPage] { pages.isEmpty ? visiblePages : pages }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -175,6 +178,10 @@ struct SettingsView: View {
         .onChange(of: query) {
             if !pages.contains(page), let first = pages.first { page = first }
             jump = page
+        }
+        .onChange(of: appState.isSignedIn) {
+            if !visiblePages.contains(page), let first = visiblePages.first { page = first }
+            passed = passed.filter(visiblePages.contains)
         }
         // Presented from the Settings root, outside the ScrollView and SettingsGroup,
         // so both the sheet and the alert work reliably across iPhone, iPad, and Mac.
@@ -224,6 +231,7 @@ struct SettingsView: View {
             }
             // A number pad has no key that closes it.
             .scrollDismissesKeyboard(.immediately)
+            .scrollEdgeEffectHidden(true, for: .top)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
             .onChange(of: jump) {
                 guard let target = jump else { return }
@@ -234,6 +242,7 @@ struct SettingsView: View {
                 if isPlaced, let current = SettingsPage.current(in: shown, passed: passed) { page = current }
             }
             .task {
+                if !visiblePages.contains(page), let first = visiblePages.first { page = first }
                 // The sections need one layout before the scroll can find them.
                 await Task.yield()
                 proxy.scrollTo(page, anchor: .top)

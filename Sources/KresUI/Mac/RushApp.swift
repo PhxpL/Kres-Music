@@ -204,8 +204,27 @@ public struct RushApp: App {
                 .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                 .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
                 .preferredColorScheme(.dark)
+                .background(SettingsWindowChrome())
         }
     }
+}
+
+/// Makes the Settings titlebar transparent with no divider so the song-colored backdrop runs edge-to-edge.
+private struct SettingsWindowChrome: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            window.styleMask.insert(.fullSizeContentView)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 /// A menu's shortcut wins over a text field. These arrows move the cursor, so while someone is
