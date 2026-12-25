@@ -305,6 +305,38 @@ struct AppearanceSettings: View {
 
     var body: some View {
         @Bindable var state = appState
+        @Bindable var pro = appState.pro
+
+        if AppFeature.visualizer.isAvailable() {
+            SettingsGroup("Full-Screen Player") {
+                SettingsChoice("Visualizer", subtitle: "Moves with the song", options: VisualizerStyle.allCases, selection: $pro.visualizer, name: \.name)
+                SettingsChoice("Cover Style", options: CoverStyle.allCases, selection: $pro.coverStyle, name: \.name)
+                if pro.coverStyle == .turntable {
+                    SettingsChoice("Record", subtitle: "Drag it to scratch", options: RecordStyle.allCases, selection: $pro.record, name: \.name)
+                }
+            }
+            .needsPro()
+        }
+
+        if AppFeature.desktopPet.isAvailable() {
+            SettingsGroup("Desktop Pet") {
+                SettingsToggle(
+                    "Show Desktop Pet",
+                    subtitle: "Dances to your music over the other windows. Click it to play or pause, drag it to move it.",
+                    isOn: $pro.isPetVisible
+                )
+                if pro.isPetVisible {
+                    PetChooser()
+                    SettingsRow("Name") {
+                        SettingsField("Name", text: $pro.petName).frame(width: 180)
+                    }
+                    SettingsSlider(
+                        title: "Size", value: Text(verbatim: percent(pro.petSize)), position: $pro.petSize, range: 0.6...1.8, step: 0.1
+                    )
+                }
+            }
+            .needsPro()
+        }
 
         SettingsGroup("Glass") {
             VStack(alignment: .leading, spacing: 12) {
@@ -384,6 +416,7 @@ struct PlaybackSettings: View {
 
     var body: some View {
         @Bindable var engine = appState.engine
+        @Bindable var pro = appState.pro
 
         SettingsGroup {
             SettingsRow("Streaming Quality") {
@@ -410,6 +443,25 @@ struct PlaybackSettings: View {
                 Button("Open…", action: onOpenAudioLabs)
             }
         }
+
+        if AppFeature.trackpadBass.isAvailable() {
+            SettingsGroup("Trackpad") {
+                SettingsToggle(
+                    "Feel the Bass", subtitle: "The trackpad taps with the drums. Rest a finger on it.", isOn: $pro.trackpadBass
+                )
+                if pro.trackpadBass {
+                    SettingsSlider(
+                        title: "Strength",
+                        value: Text(verbatim: pro.trackpadBassStrength.formatted(.percent.precision(.fractionLength(0)))),
+                        position: $pro.trackpadBassStrength, range: 0.1...1, step: 0.1
+                    )
+                    .onChange(of: pro.trackpadBassStrength) { _, strength in
+                        AppState.surfaces?.tryTrackpadBass(strength: strength)
+                    }
+                }
+            }
+            .needsPro()
+        }
     }
 }
 
@@ -420,6 +472,7 @@ struct LyricsSettings: View {
 
     var body: some View {
         @Bindable var state = appState
+        @Bindable var extras = appState.lyricExtras
 
         SettingsGroup {
             SettingsSlider(
@@ -443,6 +496,25 @@ struct LyricsSettings: View {
                         .foregroundStyle(state.accent)
                 }
             }
+        }
+
+        SettingsGroup {
+            SettingsRow("Translate Lyrics Into") {
+                Picker("Translate Lyrics Into", selection: $extras.chosenTarget) {
+                    Text(SystemDevice.isTouch ? "Same as This Device" : "Same as This Mac").tag(String?.none)
+                    Divider()
+                    ForEach(LyricExtras.targets, id: \.self) { target in
+                        Text(verbatim: LyricExtras.name(of: target)).tag(String?.some(target))
+                    }
+                }
+                .controlSize(.regular)
+                .tint(.white)
+            }
+            SettingsToggle(
+                "Translate Without Google",
+                subtitle: "Apple translates on your device. Without this, Google Translate steps in when Apple can't.",
+                isOn: $extras.staysOnDevice
+            )
         }
 
         if AppFeature.desktopLyrics.isAvailable() {

@@ -26,7 +26,9 @@ public enum EqualPowerCrossfade {
 public final class DualDeckAudioEngine {
     public static let shared = DualDeckAudioEngine()
 
-    public private(set) var currentTrack: Track?
+    public private(set) var currentTrack: Track? {
+        didSet { if currentTrack?.id != oldValue?.id { dropScratch() } }
+    }
     public private(set) var currentAsset: StreamAsset?
     public private(set) var queue: [Track] = [] {
         didSet { queueRevision &+= 1 }
@@ -73,8 +75,8 @@ public final class DualDeckAudioEngine {
     }
     public var dspSettings: AudioDSPSettings = AudioDSPProcessor.shared.currentSettings() {
         didSet {
-            let wasActive = oldValue.isAnyProcessingActive
-            let nowActive = dspSettings.isAnyProcessingActive
+            let wasActive = oldValue.needsTap
+            let nowActive = dspSettings.needsTap
             AudioDSPProcessor.shared.updateSettings(dspSettings)
             if nowActive && !wasActive {
                 if standbyAsset?.isHLS == true {
@@ -696,6 +698,52 @@ public final class DualDeckAudioEngine {
         notifyObservers(force: true)
     }
 
+    // MARK: - A hand on the record
+
+    public var isScratching: Bool { scratchTime != nil }
+    /// Where the hand holds the song, while there is one.
+    public private(set) var scratchTime: TimeInterval?
+    @ObservationIgnored private var scratchPlayer: ScratchPlayer?
+    private static let scratchReach: TimeInterval = 9
+
+    /// Without the sound of the last seconds the record still turns, silently.
+    public func beginScratch() {
+        guard currentTrack != nil, !isScratching else { return }
+        let time = interpolatedPosition()
+        scratchTime = time
+        if let ring = AudioDSPProcessor.shared.soundRings().first(where: { $0.clip(around: time, before: 0.1) != nil }),
+           let clip = ring.clip(around: time, before: Self.scratchReach) {
+            scratchPlayer = ScratchPlayer(clip: clip, at: time, sampleRate: ring.sampleRate, volume: heardVolume)
+        }
+        applyDeckVolumes()
+    }
+
+    public func scratch(by seconds: TimeInterval) {
+        guard let time = scratchTime else { return }
+        let moved = min(max(time + seconds, 0), duration > 0 ? duration : .greatestFiniteMagnitude)
+        scratchTime = moved
+        scratchPlayer?.move(to: moved)
+    }
+
+    /// The song goes on from where the record was let go.
+    public func endScratch() {
+        guard let time = scratchTime else { return }
+        scratchPlayer?.stop()
+        scratchPlayer = nil
+        scratchTime = nil
+        seek(to: time)
+        applyDeckVolumes()
+    }
+
+    /// Another song is on: the old record is not there any more.
+    private func dropScratch() {
+        guard isScratching else { return }
+        scratchPlayer?.stop()
+        scratchPlayer = nil
+        scratchTime = nil
+        applyDeckVolumes()
+    }
+
     public func seekBy(_ delta: TimeInterval) {
         guard currentTrack != nil else { return }
         seek(to: position + delta)
@@ -855,7 +903,7 @@ public final class DualDeckAudioEngine {
             let needMP4 = requiresProgressiveStream
             var asset = try await streams.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: needMP4)
             guard generation == loadGeneration, !Task.isCancelled else { return }
-            if asset.isHLS && !needMP4 && dspSettings.isAnyProcessingActive {
+            if asset.isHLS && !needMP4 && dspSettings.needsTap {
                 // DSP was switched on while resolving; taps need a progressive stream.
                 asset = try await streams.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: true)
                 guard generation == loadGeneration, !Task.isCancelled else { return }
@@ -986,7 +1034,7 @@ public final class DualDeckAudioEngine {
 
     /// Audio taps and the proxy both need a stream that goes through `RangeProxyServer`.
     private var requiresProgressiveStream: Bool {
-        dspSettings.isAnyProcessingActive || AppNetwork.shared.isProxied
+        dspSettings.needsTap || AppNetwork.shared.isProxied
     }
 
     private func rejectUnproxiable(_ asset: StreamAsset) throws {
@@ -1345,7 +1393,9 @@ public final class DualDeckAudioEngine {
         fadeInTimer = timer
     }
 
-    private var outputVolume: Float { volume * min(max(sleepFadeGain, 0), 1) }
+    /// A hand on the record silences the deck, which plays on underneath.
+    private var outputVolume: Float { isScratching ? 0 : heardVolume }
+    private var heardVolume: Float { volume * min(max(sleepFadeGain, 0), 1) }
 
     private func applyDeckVolumes() {
         guard !activeDeckIsRetired else { return }

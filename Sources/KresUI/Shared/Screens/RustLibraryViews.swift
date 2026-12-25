@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Shared opaque grouped card surface for the **content layer** (per Apple Liquid Glass HIG:
 /// never put Liquid Glass on content cards).
-private struct OpaqueContentCard<Content: View>: View {
+struct OpaqueContentCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -305,7 +305,20 @@ struct ReplayView: View {
     @State private var windowDays: UInt32 = 30
     @State private var summary: FfiReplaySummary?
     @State private var isSharing = false
+    @State private var page = ReplayPage.overview
+    @State private var history: [HeardSong] = []
     @Environment(\.dynamicTypeSize) private var textSize
+
+    private var hasPages: Bool { AppFeature.pro.isAvailable() }
+
+    private var pagePicker: some View {
+        Picker("Replay", selection: $page) {
+            ForEach(ReplayPage.allCases) { Text($0.name).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
 
     private var shareTitle: String {
         switch windowDays {
@@ -373,9 +386,17 @@ struct ReplayView: View {
                     }
                 }
 
+                if hasPages { pagePicker }
+
                 if summary == nil {
                     ProgressView("Loading…")
                         .frame(maxWidth: .infinity, minHeight: 280)
+                } else if page == .habits {
+                    HabitsPage(habits: ListeningHabits(history, dayCount: windowDays == 0 ? nil : Int(windowDays), now: Date())).needsPro()
+                } else if page == .timeMachine {
+                    TimeMachinePage(machine: TimeMachine(history, now: Date())).needsPro()
+                } else if page == .artistCards {
+                    ArtistCardsPage(cards: ArtistCard.collection(from: history)).needsPro()
                 } else if let summary, summary.totalPlays > 0 {
                     (textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 14))) {
                         statCard(title: "Plays", value: "\(summary.totalPlays)")
@@ -424,13 +445,7 @@ struct ReplayView: View {
                         }
                     }
                 } else {
-                    ContentUnavailableView(
-                        "No Replay Data Yet",
-                        systemImage: "chart.bar",
-                        description: Text("A song counts after 30 seconds. A Private Session is not counted.")
-                    )
-                    .readableNotice()
-                    .frame(maxWidth: .infinity, minHeight: 280)
+                    NoReplayYet()
                 }
             }
             .padding([.horizontal, .bottom], RushTheme.pageGutter)
@@ -439,6 +454,10 @@ struct ReplayView: View {
         }
         .shrinksPlayerBar()
         .task(id: "\(windowDays)-\(appState.rustLibraryRefreshToken)") {
+            if hasPages {
+                // Everything there is: the time machine goes back for years.
+                history = await rustCore.recentPlaysAsync(days: 36_500).map(HeardSong.init)
+            }
             summary = await rustCore.computeReplayAsync(days: windowDays, limit: 20)
         }
         .sheet(isPresented: $isSharing) {

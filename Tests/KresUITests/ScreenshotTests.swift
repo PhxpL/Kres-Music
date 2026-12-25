@@ -144,7 +144,172 @@ struct ScreenshotTests {
         try take("cover", of: window, into: folder)
         state.isNowPlayingExpanded = false
 
+        try await takeSearch(state: state, into: folder)
         try await takeLockScreen(state: state, into: folder)
+        try await takePro(state: state, into: folder)
+    }
+
+    /// Drums and a chord, so that what moves with the sound has something to move to.
+    private func beat(seconds: Double) throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("screenshots-\(UUID().uuidString).caf")
+        let rate = 44_100.0
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * seconds)))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try #require(buffer.floatChannelData)[0]
+        for index in 0..<Int(buffer.frameLength) {
+            let time = Double(index) / rate
+            let inBeat = time.truncatingRemainder(dividingBy: 0.5)
+            var sound = 0.5 * sin(2 * .pi * 55 * inBeat) * exp(-inBeat * 9)
+            for note in [220.0, 277.2, 329.6, 880, 2637] { sound += 0.05 * sin(2 * .pi * note * time) }
+            samples[index] = Float(sound)
+        }
+        try AVAudioFile(forWriting: file, settings: format.settings).write(from: buffer)
+        return file
+    }
+
+    /// Two years of made-up listening.
+    private static var history: [HeardSong] {
+        var history: [HeardSong] = []
+        for day in 0..<740 where day % 9 != 4 {
+            for turn in 0..<(2 + day * 7 % 6) {
+                let song = songs[(day * 5 + turn * turn) % songs.count]
+                history.append(HeardSong(
+                    trackId: song.title, title: song.title, artist: song.artist,
+                    startedAt: Date().addingTimeInterval(-Double(day) * 86_400 - Double((turn * 5 + day) % 11) * 3600),
+                    seconds: 171, isWhole: (day + turn) % 5 != 0
+                ))
+            }
+        }
+        return history
+    }
+
+    private func takePro(state: AppState, into folder: URL) async throws {
+        let file = try beat(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        LocalFiles.register(["local:beat": file])
+        let song = Track(
+            id: "local:beat", title: "Paper Lanterns", artists: [ArtistRef(name: "Sample Artist")],
+            durationSeconds: 60, artworkURL: Self.cover("Paper Lanterns")
+        )
+        let pro = state.pro
+        let saved = (pro.visualizer, pro.coverStyle, pro.record, pro.karaokeDuet, pro.isPetVisible, pro.trackpadBass)
+        defer {
+            (pro.visualizer, pro.coverStyle, pro.record, pro.karaokeDuet, pro.isPetVisible, pro.trackpadBass) = saved
+        }
+        state.engine.play(track: song, inQueue: [song])
+        for _ in 0..<100 where !state.engine.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        state.currentLyrics = Self.lyrics
+        state.nowPlayingPane = .cover
+        pro.coverStyle = .turntable
+        // With Reduce Motion on, the pictures show no visualizer, as they should.
+        print("Reduce Motion: \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
+        for (style, record) in [(VisualizerStyle.bars, RecordStyle.black), (.waves, .song), (.glow, .clear)] {
+            pro.visualizer = style
+            pro.record = record
+            try await take(
+                "player-\(style.rawValue)", PlayerShot(), size: NSSize(width: 1500, height: 940), state: state, into: folder
+            )
+        }
+        pro.karaokeDuet = true
+        // By now the app has looked for this made-up song's lyrics and found none.
+        state.currentLyrics = Self.lyrics
+        try await take("karaoke-stage", PartyStage(), size: NSSize(width: 1440, height: 810), state: state, into: folder)
+
+        func page(_ content: some View) -> some View {
+            VStack(alignment: .leading, spacing: 20) { content }
+                .buttonStyle(.rush)
+                .padding(24)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(RushTheme.baseBackground)
+        }
+        let pets = HStack(spacing: 30) {
+            ForEach(PetSkin.allCases) { PetPicture(skin: $0, accent: state.accent).frame(width: 150, height: 150) }
+        }
+        try await take("pets", page(pets), size: NSSize(width: 1140, height: 200), state: state, into: folder)
+        let habits = ListeningHabits(Self.history, dayCount: 30, now: Date())
+        try await take("replay-habits", page(HabitsPage(habits: habits)), size: NSSize(width: 900, height: 800), state: state, into: folder)
+        try await take(
+            "replay-time-machine", page(TimeMachinePage(machine: TimeMachine(Self.history, now: Date()))),
+            size: NSSize(width: 900, height: 1000), state: state, into: folder
+        )
+        try await take(
+            "replay-artist-cards", page(ArtistCardsPage(cards: ArtistCard.collection(from: Self.history))),
+            size: NSSize(width: 900, height: 420), state: state, into: folder
+        )
+        pro.isPetVisible = true
+        pro.trackpadBass = true
+        try await take("settings-appearance", page(AppearanceSettings()), size: NSSize(width: 560, height: 980), state: state, into: folder)
+        try await take("settings-pro", page(ProPage()), size: NSSize(width: 560, height: 760), state: state, into: folder)
+    }
+
+    /// The Search page before anything is typed, in the color of the song.
+    private func takeSearch(state: AppState, into folder: URL) async throws {
+        let saved = (state.recentSearches, state.searchQuery)
+        defer { (state.recentSearches, state.searchQuery) = saved }
+        state.recentSearches = Self.songs.prefix(5).map(\.title)
+        state.searchQuery = ""
+        // GitHub's Macs have Reduce Transparency on, which would show the solid look instead.
+        let page = SearchView()
+            .background { SongReactiveTranslucentBackdrop() }
+            .environment(\._accessibilityReduceTransparency, false)
+        try await take("search", page, size: NSSize(width: 1100, height: 700), state: state, into: folder)
+    }
+
+    /// Made-up lines in the player and in the side panel. The translation is put in the store, so nothing is asked of Apple or Google.
+    @Test("Pronunciation and translation under the lyrics")
+    func lyricExtras() async throws {
+        let folder = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["KRES_SCREENSHOTS"]), isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let state = AppState.shared
+        let extras = state.lyricExtras
+        let saved = (state.currentLyrics, extras.showsReading, extras.showsTranslation, extras.chosenTarget, extras.staysOnDevice)
+        defer {
+            state.currentLyrics = saved.0
+            extras.showsReading = saved.1
+            extras.showsTranslation = saved.2
+            extras.chosenTarget = saved.3
+            extras.staysOnDevice = saved.4
+        }
+        let songs = [
+            ("japanese", ["君の名前を呼ぶ", "明日へ走っていく", "今日は空が綺麗だね", "一人で東京の夜を歩く"],
+             ["ฉันเรียกชื่อของเธอ", "วิ่งไปสู่วันพรุ่งนี้", "วันนี้ท้องฟ้าสวยจังเลยนะ", "เดินคนเดียวในค่ำคืนของโตเกียว"]),
+            ("korean", ["사랑해 너를", "같이 걷던 그 길", "괜찮아 울지 마", "좋은 날이 올 거야"],
+             ["ฉันรักเธอ", "ถนนที่เราเคยเดินด้วยกัน", "ไม่เป็นไร อย่าร้องไห้", "วันดีๆ จะมาถึง"])
+        ]
+        extras.chosenTarget = "th"
+        extras.staysOnDevice = true
+        extras.showsReading = true
+        extras.showsTranslation = true
+        // Soon after the start the app brings back the last song, which clears the lyrics.
+        try await Task.sleep(for: .seconds(3))
+        for _ in 0..<100 where state.isLoadingLyrics { try await Task.sleep(for: .milliseconds(100)) }
+        for (name, words, meanings) in songs {
+            await LyricTranslationStore.shared.save(meanings, of: words, into: "th")
+            state.currentLyrics = LyricDocument(source: .betterLyrics, lines: words.enumerated().map { index, text in
+                LyricLine(id: index, startMs: index * 4000, endMs: index * 4000 + 3900, text: text)
+            })
+            for compact in [false, true] {
+                // The side panel is 356 points wide and leaves 14 on each side.
+                let size = NSSize(width: compact ? 356 : 760, height: 700)
+                let view = WordSyncedLyricsView(compact: compact).padding(14)
+                    .frame(width: size.width, height: size.height)
+                    .background { SongReactiveTranslucentBackdrop() }
+                try await take(
+                    "lyrics-\(name)-\(compact ? "panel" : "player")", view,
+                    size: size, state: state, into: folder
+                )
+            }
+            let shown = extras.lines(for: try #require(state.currentLyrics))
+            #expect(shown.map(\.translation) == meanings)
+            #expect(shown.allSatisfy { $0.reading != nil })
+        }
+        let page = VStack(alignment: .leading, spacing: 20) { LyricsSettings() }
+            .buttonStyle(.rush)
+            .padding(24)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background { SongReactiveTranslucentBackdrop() }
+        try await take("settings-lyrics", page, size: NSSize(width: 560, height: 560), state: state, into: folder)
     }
 
     /// The wallpaper as it covers a 14-inch MacBook, and its page in Settings.
@@ -184,5 +349,11 @@ struct ScreenshotTests {
         try await Task.sleep(for: .seconds(3))
         try take(name, of: window, into: folder)
     }
+}
+
+private struct PlayerShot: View {
+    @Namespace private var namespace
+
+    var body: some View { ImmersiveNowPlayingView(namespace: namespace) }
 }
 #endif

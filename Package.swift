@@ -4,8 +4,7 @@ import PackageDescription
 let package = Package(
     name: "Rush",
     platforms: [
-        .macOS(.v26),
-        .iOS(.v26)
+        .macOS(.v26)
     ],
     products: [
         .library(
@@ -35,8 +34,14 @@ let package = Package(
             dependencies: ["KresCoreFFI"],
             path: "Sources/KresCoreBindings"
         ),
+        // Signalsmith Stretch (MIT) with a C face; moves a song to another key.
+        .target(
+            name: "KresStretch",
+            path: "Sources/KresStretch"
+        ),
         .target(
             name: "RushCore",
+            dependencies: ["KresStretch"],
             path: "Sources/RushCore",
             linkerSettings: [
                 .linkedFramework("AVFoundation"),
@@ -95,5 +100,6 @@ let package = Package(
             dependencies: ["KresUI"],
             path: "Tests/KresUITests"
         )
-    ]
+    ],
+    cxxLanguageStandard: .cxx17
 )

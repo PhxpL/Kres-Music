@@ -15,6 +15,8 @@ public struct PartyQueue: Sendable {
     /// What each guest was shown. Titles and covers come from here, never from a phone.
     private var offered: [UUID: [[Track]]] = [:]
     private var lastSearch: [UUID: Date] = [:]
+    private static let secondsBetweenCheers: TimeInterval = 0.4
+    private var lastCheer: [UUID: Date] = [:]
 
     public init() {}
 
@@ -22,6 +24,13 @@ public struct PartyQueue: Sendable {
     public mutating func startSearch(by guest: PartyGuest, at now: Date) -> Bool {
         if let last = lastSearch[guest.id], now.timeIntervalSince(last) < Self.secondsBetweenSearches { return false }
         lastSearch[guest.id] = now
+        return true
+    }
+
+    /// False when this guest cheered a moment ago, so one phone can't cover the screen.
+    public mutating func cheer(by guest: PartyGuest, at now: Date) -> Bool {
+        if let last = lastCheer[guest.id], now.timeIntervalSince(last) < Self.secondsBetweenCheers { return false }
+        lastCheer[guest.id] = now
         return true
     }
 
@@ -63,6 +72,7 @@ public struct PartyQueue: Sendable {
     public mutating func forget(_ guest: PartyGuest) -> [String] {
         offered[guest.id] = nil
         lastSearch[guest.id] = nil
+        lastCheer[guest.id] = nil
         let ids = owners.filter { $0.value.id == guest.id }.map(\.key)
         for id in ids { owners[id] = nil }
         return ids

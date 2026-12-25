@@ -120,6 +120,37 @@ struct AudioLabsSheet: View {
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 12)
 
+                    // Headphones
+                    VStack(alignment: .leading, spacing: 8) {
+                        labsRow {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Headphones")
+                                    .font(.kres(13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Text("Evens out the sound of the headphones you wear")
+                                    .font(.kres(11))
+                                    .foregroundStyle(RushTheme.secondaryText)
+                            }
+                        } control: {
+                            Picker("Headphones", selection: $engine.dspSettings.headphones) {
+                                Text("None").tag(String?.none)
+                                ForEach(HeadphoneCorrection.all) { model in
+                                    Text(verbatim: model.name).tag(String?.some(model.name))
+                                }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                        if let model = HeadphoneCorrection.named(engine.dspSettings.headphones) {
+                            Text("Measured by \(model.source), from the AutoEq project")
+                                .font(.kres(11))
+                                .foregroundStyle(RushTheme.secondaryText)
+                        }
+                    }
+                    .padding(14)
+                    .rushElevatedCard(cornerRadius: 12)
+                    .needsPro()
+
                     // 10-Band ISO Equalizer
                     VStack(alignment: .leading, spacing: 14) {
                         labsRow {

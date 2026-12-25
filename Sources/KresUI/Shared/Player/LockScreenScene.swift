@@ -2,7 +2,7 @@ import RushCore
 import SwiftUI
 
 enum LockScreenStyle: String, CaseIterable, Identifiable {
-    case fullScreen, centered
+    case fullScreen, centered, sideBySide, corner
 
     var id: String { rawValue }
 
@@ -12,6 +12,8 @@ enum LockScreenStyle: String, CaseIterable, Identifiable {
         switch self {
         case .fullScreen: "Full Screen"
         case .centered: "Centered"
+        case .sideBySide: "Side by Side"
+        case .corner: "Corner"
         }
     }
 }
@@ -49,6 +51,7 @@ struct LockScreenScene: View {
                     fullCover(size: size)
                     shade
                 }
+                Visualizer(style: appState.pro.lockScreenVisualizer, isSeen: isSeen)
                 content(size: size)
             }
             .frame(width: size.width, height: size.height)
@@ -100,20 +103,67 @@ struct LockScreenScene: View {
 
     // MARK: - Words and buttons
 
+    @ViewBuilder
     private func content(size: CGSize) -> some View {
+        switch appState.lockScreenStyle {
+        case .fullScreen, .centered: column(size: size)
+        case .sideBySide: sideBySide(size: size)
+        case .corner: corner(size: size)
+        }
+    }
+
+    private func cover(size: CGFloat) -> some View {
+        PlayerCover(
+            url: track?.highResArtworkURL,
+            loop: loop,
+            size: size,
+            isMoving: isMoving,
+            driftsWhenStill: appState.movingCoversEnabled,
+            pausesWhenCovered: false
+        )
+        .accessibilityHidden(true)
+    }
+
+    /// The cover on one side, the time and the song on the other.
+    private func sideBySide(size: CGSize) -> some View {
+        HStack(spacing: size.width * 0.06) {
+            cover(size: min(size.height * 0.56, size.width * 0.38))
+            VStack(alignment: .leading, spacing: size.height * 0.05) {
+                clock(size: size, alignment: .leading)
+                names(size: size, alignment: .leading)
+                controls
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 40)
+        .frame(width: size.width, height: size.height)
+    }
+
+    /// The time large in the middle, the song small in one corner below and the buttons in the other.
+    private func corner(size: CGSize) -> some View {
+        VStack(spacing: 0) {
+            clock(size: size, scale: 1.5)
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: size.height * 0.025) {
+                cover(size: size.height * 0.2)
+                names(size: size, alignment: .leading)
+                Spacer(minLength: 0)
+                controls
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.top, max(44, size.height * 0.12))
+        .padding(.bottom, size.height * 0.06)
+        .padding(.horizontal, size.height * 0.07)
+        .frame(width: size.width, height: size.height)
+    }
+
+    private func column(size: CGSize) -> some View {
         VStack(spacing: 0) {
             clock(size: size)
             Spacer(minLength: 0)
             if appState.lockScreenStyle == .centered {
-                PlayerCover(
-                    url: track?.highResArtworkURL,
-                    loop: loop,
-                    size: size.height * 0.5,
-                    isMoving: isMoving,
-                    driftsWhenStill: appState.movingCoversEnabled,
-                    pausesWhenCovered: false
-                )
-                .accessibilityHidden(true)
+                cover(size: size.height * 0.5)
                 Spacer(minLength: 0)
             }
             names(size: size)
@@ -127,22 +177,23 @@ struct LockScreenScene: View {
         .frame(width: size.width, height: size.height)
     }
 
-    private func clock(size: CGSize) -> some View {
+    private func clock(size: CGSize, alignment: HorizontalAlignment = .center, scale: CGFloat = 1) -> some View {
         TimelineView(.everyMinute) { context in
-            VStack(spacing: 0) {
+            VStack(alignment: alignment, spacing: 0) {
                 Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
                     .font(.system(size: max(17, size.height * 0.024), weight: .semibold))
                 // Without AM or PM, as macOS shows it here.
                 Text(context.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
-                    .font(.system(size: size.height * 0.12, weight: .bold))
+                    .font(appState.pro.lockScreenClock.font(size: size.height * 0.12 * scale))
             }
             .lineLimit(1)
+            .minimumScaleFactor(0.5)
             .shadow(color: .black.opacity(0.35), radius: 8, y: 1)
         }
     }
 
-    private func names(size: CGSize) -> some View {
-        VStack(spacing: 4) {
+    private func names(size: CGSize, alignment: HorizontalAlignment = .center) -> some View {
+        VStack(alignment: alignment, spacing: 4) {
             Text(verbatim: track?.title ?? "")
                 .font(.system(size: max(20, size.height * 0.03), weight: .bold))
             Text(verbatim: track?.artistDisplay ?? "")
@@ -151,7 +202,10 @@ struct LockScreenScene: View {
         }
         .lineLimit(1)
         .shadow(color: .black.opacity(0.35), radius: 8, y: 1)
-        .frame(maxWidth: min(760, size.width * 0.8))
+        .frame(
+            maxWidth: min(760, size.width * (alignment == .leading ? 0.45 : 0.8)),
+            alignment: Alignment(horizontal: alignment, vertical: .center)
+        )
     }
 
     /// Always takes its place, so the song's name does not jump when the pointer moves.

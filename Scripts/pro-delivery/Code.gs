@@ -1,0 +1,281 @@
+// Sends the key of KresMusic Pro to everyone who paid. It runs in the owner's Google account as an Apps Script.
+// How to set it up: README.md in this folder.
+//
+// A buyer gets the key twice: on the page Stripe opens after the payment (doGet), and by email. A timer looks for
+// payments every five minutes, for buyers who closed that page or whose bank was slow.
+//
+// Two secrets are in Project Settings > Script Properties, never in this file:
+//   STRIPE_KEY   a restricted key (rk_live_...) that can only read Checkout Sessions. The owner adds it.
+//   SIGNING_KEY  makes the buyers' keys. setup() makes it once. If it changes, new keys no longer open the app.
+
+const PAYMENT_LINK = 'plink_1UqXd9IITYqE7zKpoqCvPy8Y';
+const DAYS_TO_LOOK_BACK = 30;
+const DAYS_TO_REMEMBER = 45;
+
+/** Run this once by hand. It checks the Stripe key, makes the signing key, starts the timer and emails you a sample. */
+function setup() {
+  paidSessions();
+  makePrivateKey();
+  const publicKey = toBase64(ed25519PublicKey(privateKey()));
+  ScriptApp.getProjectTriggers()
+    .filter((trigger) => trigger.getHandlerFunction() === 'deliverAll')
+    .forEach((trigger) => ScriptApp.deleteTrigger(trigger));
+  ScriptApp.newTrigger('deliverAll').timeBased().everyMinutes(5).create();
+  sendKey(Session.getEffectiveUser().getEmail(), 'KRES-THIS-IS-A-SAMPLE-AND-OPENS-NOTHING');
+  console.log('Ready. Public key, for publicKey in ProAccess.swift: ' + publicKey);
+}
+
+/** The timer runs this. One failed email does not stop the others; Google tells the owner about the failure. */
+function deliverAll() {
+  const failures = [];
+  paidSessions().forEach((session) => {
+    try {
+      deliver(session);
+    } catch (error) {
+      failures.push(session.id + ': ' + error.message);
+    }
+  });
+  forgetOldSales();
+  if (failures.length) throw new Error('Not delivered, will be tried again:\n' + failures.join('\n'));
+}
+
+/** The page after the payment: .../exec?session={CHECKOUT_SESSION_ID} */
+function doGet(event) {
+  const id = String((event && event.parameter && event.parameter.session) || '');
+  if (!/^cs_(live|test)_[A-Za-z0-9]{10,200}$/.test(id)) return page(NOT_FOUND);
+  let session;
+  try {
+    session = stripe('checkout/sessions/' + id);
+  } catch (error) {
+    console.error(error.message);
+    return page(NOT_FOUND);
+  }
+  if (session.payment_link !== PAYMENT_LINK) return page(NOT_FOUND);
+  if (!isPaid(session)) return page(WAITING);
+  try {
+    deliver(session);
+  } catch (error) {
+    // The key is on the page all the same, and the timer tries the email again.
+    console.error(error.message);
+  }
+  return page(keyHTML(keyFor(session.id)));
+}
+
+// Sales
+
+function isPaid(session) {
+  return session.status === 'complete' && session.payment_status !== 'unpaid';
+}
+
+function paidSessions() {
+  const since = Math.floor(Date.now() / 1000) - DAYS_TO_LOOK_BACK * 86400;
+  const sessions = [];
+  let after = '';
+  for (;;) {
+    const list = stripe('checkout/sessions?limit=100&status=complete&payment_link=' + PAYMENT_LINK +
+      '&created%5Bgte%5D=' + since + (after && '&starting_after=' + after));
+    sessions.push(...list.data);
+    if (!list.has_more) return sessions.filter(isPaid);
+    after = list.data[list.data.length - 1].id;
+  }
+}
+
+/** Emails the key of a sale, once. */
+function deliver(session) {
+  const sales = PropertiesService.getScriptProperties();
+  const name = 'sent_' + session.id;
+  if (sales.getProperty(name)) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (sales.getProperty(name)) return;
+    const email = session.customer_details && session.customer_details.email;
+    if (!email) throw new Error('The sale has no email address.');
+    sendKey(email, keyFor(session.id));
+    sales.setProperty(name, String(Date.now()));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function forgetOldSales() {
+  const sales = PropertiesService.getScriptProperties();
+  const all = sales.getProperties();
+  const oldest = Date.now() - DAYS_TO_REMEMBER * 86400000;
+  Object.keys(all)
+    .filter((name) => name.startsWith('sent_') && Number(all[name]) < oldest)
+    .forEach((name) => sales.deleteProperty(name));
+}
+
+function stripe(path) {
+  const key = secret('STRIPE_KEY');
+  if (!key.startsWith('rk_')) throw new Error('STRIPE_KEY must be a restricted key. It starts with rk_.');
+  const answer = UrlFetchApp.fetch('https://api.stripe.com/v1/' + path, {
+    headers: { Authorization: 'Bearer ' + key },
+    muteHttpExceptions: true
+  });
+  const body = JSON.parse(answer.getContentText());
+  if (answer.getResponseCode() !== 200) {
+    throw new Error('Stripe ' + answer.getResponseCode() + ': ' + ((body.error && body.error.message) || 'no reason given'));
+  }
+  return body;
+}
+
+function secret(name) {
+  const value = (PropertiesService.getScriptProperties().getProperty(name) || '').trim();
+  if (!value) throw new Error(name + ' is missing in Project Settings > Script Properties. Run setup first.');
+  return value;
+}
+
+// Keys, in the shape ProLicense.swift reads
+
+/** Never replaces a key that is there, because the app knows only that one. */
+function makePrivateKey() {
+  const settings = PropertiesService.getScriptProperties();
+  if (settings.getProperty('SIGNING_KEY')) return;
+  // Each getUuid() has 122 random bits from Java's secure generator.
+  const random = Array.from({ length: 8 }, () => Utilities.getUuid()).join('');
+  settings.setProperty('SIGNING_KEY', toBase64(sha512(text(random)).slice(0, 32)));
+}
+
+function privateKey() {
+  const seed = bytes(Utilities.base64Decode(secret('SIGNING_KEY')));
+  if (seed.length !== 32) throw new Error('SIGNING_KEY is damaged. Put back your copy of it.');
+  return seed;
+}
+
+/** One sale always gets the same key, so nothing has to be stored to send it again. */
+function keyFor(sessionID) {
+  const seed = privateKey();
+  const number = sha512(seed, text('KresMusic Pro sale ' + sessionID)).slice(0, 8);
+  const signature = ed25519Sign(seed, [...text('KresMusic Pro 1'), ...number]);
+  return 'KRES-' + toBase64([...number, ...signature]).replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function text(string) {
+  return bytes(Utilities.newBlob(string).getBytes());
+}
+
+/** Apps Script counts bytes from -128 to 127. */
+function bytes(signed) {
+  return Array.from(signed, (byte) => byte & 255);
+}
+
+function toBase64(unsigned) {
+  return Utilities.base64Encode(unsigned.map((byte) => (byte << 24) >> 24));
+}
+
+function sha512(...parts) {
+  const all = [].concat(...parts).map((byte) => (byte << 24) >> 24);
+  return bytes(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_512, all));
+}
+
+// Ed25519 signatures (RFC 8032). Apps Script has none of its own,
+// and its editor does not know numbers like 2n.
+
+const ZERO = BigInt(0), ONE = BigInt(1), TWO = BigInt(2);
+const P = TWO ** BigInt(255) - BigInt(19);
+const ORDER = TWO ** BigInt(252) + BigInt('27742317777372353535851937790883648493');
+const D = mod(BigInt(-121665) * power(BigInt('121666'), P - TWO));
+const BASE = (() => {
+  const x = BigInt('15112221349535400772501151409588531511454012693041857206046113283949847762202');
+  const y = BigInt('46316835694926478169428394003475163141307993866256225615783033603165251855960');
+  return [x, y, ONE, mod(x * y)];
+})();
+
+function mod(a, m = P) {
+  const rest = a % m;
+  return rest < ZERO ? rest + m : rest;
+}
+
+function power(base, exponent) {
+  let result = ONE;
+  for (let b = mod(base), e = exponent; e > ZERO; e >>= ONE, b = mod(b * b)) if (e & ONE) result = mod(result * b);
+  return result;
+}
+
+function addPoints([x1, y1, z1, t1], [x2, y2, z2, t2]) {
+  const a = mod((y1 - x1) * (y2 - x2)), b = mod((y1 + x1) * (y2 + x2));
+  const c = mod(TWO * t1 * t2 * D), d = mod(TWO * z1 * z2);
+  const e = b - a, f = d - c, g = d + c, h = b + a;
+  return [mod(e * f), mod(g * h), mod(f * g), mod(e * h)];
+}
+
+function encodedMultiple(scalar) {
+  let sum = [ZERO, ONE, ONE, ZERO];
+  for (let point = BASE, s = scalar; s > ZERO; s >>= ONE, point = addPoints(point, point)) if (s & ONE) sum = addPoints(sum, point);
+  const inverse = power(sum[2], P - TWO);
+  const x = mod(sum[0] * inverse), y = mod(sum[1] * inverse);
+  return littleEndian(y | ((x & ONE) << BigInt(255)));
+}
+
+function littleEndian(number) {
+  return Array.from({ length: 32 }, (_, i) => Number((number >> BigInt(8 * i)) & BigInt(255)));
+}
+
+function fromLittleEndian(list) {
+  return list.reduceRight((number, byte) => (number << BigInt(8)) | BigInt(byte), ZERO);
+}
+
+function secretScalar(hash) {
+  const half = hash.slice(0, 32);
+  half[0] &= 248;
+  half[31] = (half[31] & 127) | 64;
+  return fromLittleEndian(half);
+}
+
+function ed25519PublicKey(seed) {
+  return encodedMultiple(secretScalar(sha512(seed)));
+}
+
+function ed25519Sign(seed, message) {
+  const hash = sha512(seed), scalar = secretScalar(hash);
+  const r = mod(fromLittleEndian(sha512(hash.slice(32), message)), ORDER);
+  const R = encodedMultiple(r);
+  const k = mod(fromLittleEndian(sha512(R, encodedMultiple(scalar), message)), ORDER);
+  return [...R, ...littleEndian(mod(r + k * scalar, ORDER))];
+}
+
+// What the buyer reads
+
+const NOT_FOUND = '<h1>ไม่พบรายการนี้</h1><p>ถ้าจ่ายเงินแล้ว รหัสจะส่งไปทางอีเมลภายในไม่กี่นาที</p>' +
+  '<h2>Order not found</h2><p>If you have paid, your key comes by email within a few minutes.</p>';
+const WAITING = '<h1>กำลังรอการยืนยันการจ่ายเงิน</h1><p>รหัสจะส่งไปทางอีเมลเมื่อธนาคารยืนยันแล้ว หรือโหลดหน้านี้ใหม่ในอีกสักครู่</p>' +
+  '<h2>Waiting for your payment</h2><p>Your key comes by email once the bank confirms it. You can also reload this page in a moment.</p>';
+
+function keyHTML(key) {
+  return '<h1>ขอบคุณที่ซื้อ KresMusic Pro</h1><p>คีย์ของคุณ (Your key):</p>' +
+    '<p style="padding:14px;border-radius:10px;background:#f1f1f4;color:#111;font:14px ui-monospace,Menlo,monospace;' +
+    'word-break:break-all;-webkit-user-select:all;user-select:all">' + key + '</p>' +
+    '<ol><li>เปิด KresMusic บน Mac แล้วไปที่ การตั้งค่า › KresMusic Pro</li>' +
+    '<li>วางคีย์ทั้งบรรทัดในช่อง "คีย์ของคุณ" แล้วกด ปลดล็อก</li></ol>' +
+    '<h2>Thank you for buying KresMusic Pro</h2>' +
+    '<ol><li>Open KresMusic on your Mac and go to Settings › KresMusic Pro.</li>' +
+    '<li>Paste the whole key into "Your key" and click Unlock.</li></ol>' +
+    '<p>เก็บคีย์นี้ไว้ใช้เมื่อเปลี่ยนเครื่อง / Keep this key for when you change your Mac.</p>';
+}
+
+function keyText(key) {
+  return 'ขอบคุณที่ซื้อ KresMusic Pro\n\nคีย์ของคุณ (Your key):\n\n' + key + '\n\n' +
+    'เปิด KresMusic บน Mac ไปที่ การตั้งค่า › KresMusic Pro วางคีย์ทั้งบรรทัด แล้วกด ปลดล็อก\n\n' +
+    'Open KresMusic on your Mac, go to Settings › KresMusic Pro, paste the whole key and click Unlock.\n\n' +
+    'มีปัญหา ตอบกลับอีเมลนี้ได้เลย / Need help? Reply to this email.';
+}
+
+function sendKey(email, key) {
+  MailApp.sendEmail({
+    to: email,
+    name: 'KresMusic',
+    subject: 'คีย์ KresMusic Pro ของคุณ / Your KresMusic Pro key',
+    body: keyText(key),
+    htmlBody: '<div style="max-width:520px;font:16px/1.6 -apple-system,sans-serif">' + keyHTML(key) +
+      '<p>มีปัญหา ตอบกลับอีเมลนี้ได้เลย / Need help? Reply to this email.</p></div>'
+  });
+}
+
+function page(content) {
+  return HtmlService.createHtmlOutput(
+    '<style>body{max-width:520px;margin:8vh auto;padding:0 20px;font:16px/1.6 -apple-system,sans-serif;color:#111}' +
+    'h1{font-size:24px}h2{font-size:18px;margin-top:32px}</style>' + content
+  ).setTitle('KresMusic Pro').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network
+    case account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, pro
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .remote: "Phone Remote"
         case .connections: "Connections"
         case .network: "Network"
+        case .pro: "KresMusic Pro"
         }
     }
 
@@ -34,6 +35,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .remote: "iphone"
         case .connections: "link"
         case .network: "network"
+        case .pro: "sparkles"
         }
     }
 
@@ -49,15 +51,16 @@ enum SettingsPage: String, CaseIterable, Identifiable {
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .appearance:
             ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
-                + only(.seeThroughWindow, ["See-Through Window"])
-        case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Audio Labs"]
-        case .lyrics: ["Lyrics Timing"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
-        case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On"])
+                + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"]) + only(.desktopPet, ["Desktop Pet"])
+        case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Audio Labs"] + only(.trackpadBass, ["Feel the Bass"])
+        case .lyrics: ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
+        case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Play/Pause", "Next Song", "Volume Up"]
         case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN"]
         case .connections: ["ListenBrainz", "Last.fm"] + only(.discord, ["Show My Music on Discord"])
         case .network: ["Proxy"]
+        case .pro: ["Desktop Pet", "Turntable", "Karaoke Scores", "Artist Cards", "Time Machine"]
         }
     }
 
@@ -67,14 +70,15 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
         case .general: ["update", "translation"]
         case .appearance: ["theme", "background", "accessibility"]
-        case .playback: ["audio", "bitrate", "gapless", "loudness", "equalizer", "eq", "speed"]
-        case .lyrics: ["offset", "source", "karaoke"]
+        case .playback: ["audio", "bitrate", "gapless", "loudness", "equalizer", "eq", "speed", "headphones", "haptic"]
+        case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation"]
         case .lockScreen: ["live wallpaper", "background", "unlock", "clock"]
         case .privacy: ["clear", "replay"]
         case .shortcuts: ["hotkey"]
         case .remote: ["websocket", "qr", "stream deck", "raycast", "lan"]
         case .connections: ["scrobble", "rich presence", "integrations"]
         case .network: ["http", "socks5"]
+        case .pro: ["buy", "license", "key", "premium"]
         }
     }
 
@@ -84,6 +88,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             case .lockScreen: AppFeature.lockScreen.isAvailable(on: platform)
             case .shortcuts: AppFeature.globalShortcuts.isAvailable(on: platform)
             case .remote: AppFeature.phoneRemote.isAvailable(on: platform)
+            case .pro: AppFeature.pro.isAvailable(on: platform)
             default: true
             }
         }
@@ -289,6 +294,7 @@ struct SettingsView: View {
         case .remote: RemoteSettings()
         case .connections: ConnectionSettings()
         case .network: NetworkSettings()
+        case .pro: ProPage()
         }
     }
 }

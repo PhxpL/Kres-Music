@@ -284,6 +284,148 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic listens while you sing in karaoke, to give points and to record your voice when you ask for it. The sound stays on this Mac."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستمع KresMusic أثناء غنائك في الكاريوكي لمنح النقاط ولتسجيل صوتك عندما تطلب ذلك. يبقى الصوت على جهاز Mac هذا."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic poslouchá, když zpíváte karaoke, aby dával body a nahrál váš hlas, když o to požádáte. Zvuk zůstává v tomto Macu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic hört beim Karaoke zu, um Punkte zu geben und deine Stimme aufzunehmen, wenn du es möchtest. Der Ton bleibt auf diesem Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic escucha mientras cantas en el karaoke para dar puntos y grabar tu voz cuando lo pidas. El sonido se queda en este Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic écoute pendant que vous chantez au karaoké pour donner des points et enregistrer votre voix si vous le demandez. Le son reste sur ce Mac."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कराओके में अंक देने और आपके कहने पर आवाज़ रिकॉर्ड करने के लिए KresMusic आपका गाना सुनता है। आवाज़ इसी Mac पर रहती है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic mendengarkan saat Anda berkaraoke untuk memberi poin dan merekam suara Anda bila diminta. Suaranya tetap di Mac ini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic ascolta mentre canti al karaoke per dare punti e registrare la tua voce quando lo chiedi. Il suono resta su questo Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カラオケで採点するため、また希望したときに声を録音するために、KresMusicが歌声を聴きます。音はこのMacの外に出ません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노래방에서 점수를 주고 원할 때 목소리를 녹음하려고 KresMusic이 노래를 들어요. 소리는 이 Mac에만 머물러요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic mendengar semasa anda berkaraoke untuk memberi mata dan merakam suara anda apabila diminta. Bunyinya kekal pada Mac ini."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic luistert terwijl je karaoke zingt om punten te geven en je stem op te nemen als je dat vraagt. Het geluid blijft op deze Mac."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic słucha, gdy śpiewasz karaoke, aby przyznawać punkty i nagrywać twój głos, gdy o to poprosisz. Dźwięk zostaje na tym Macu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O KresMusic ouve enquanto você canta no karaokê para dar pontos e gravar sua voz quando você pedir. O som fica neste Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic слушает, пока вы поёте в караоке, чтобы начислять очки и записывать ваш голос, когда вы попросите. Звук остаётся на этом Mac."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic lyssnar när du sjunger karaoke för att ge poäng och spela in din röst när du ber om det. Ljudet stannar på den här datorn."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic ฟังเสียงขณะคุณร้องคาราโอเกะ เพื่อให้คะแนนและอัดเสียงคุณเมื่อคุณสั่ง เสียงอยู่บน Mac เครื่องนี้เท่านั้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic, karaokede puan vermek ve istediğinde sesini kaydetmek için sen söylerken dinler. Ses bu Mac'te kalır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic слухає, поки ви співаєте в караоке, щоб давати бали й записувати ваш голос, коли ви попросите. Звук лишається на цьому Mac."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic lắng nghe khi bạn hát karaoke để cho điểm và thu giọng bạn khi bạn yêu cầu. Âm thanh chỉ ở trên máy Mac này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你唱卡拉 OK 时，KresMusic 会聆听以便打分，并在你要求时录下你的声音。声音只留在这台 Mac 上。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你唱卡拉 OK 時，KresMusic 會聆聽以便評分，並在你要求時錄下你的聲音。聲音只留在這部 Mac 上。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

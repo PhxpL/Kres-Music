@@ -64,6 +64,9 @@ final class AppState {
     static var surfaces: (any AppSurfaces)?
 
     let engine = DualDeckAudioEngine.shared
+    let proAccess: ProAccess
+    let pro: ProSettings
+    let singing = SingingSession()
 
     // Navigation & Chrome
     var selectedDestination: SidebarDestination = .home {
@@ -172,8 +175,12 @@ final class AppState {
 
     // Lyrics
     var currentLyrics: LyricDocument?
+    /// The pronunciation and translation under the lyrics.
+    let lyricExtras = LyricExtras()
     var isLoadingLyrics: Bool = false
     var lyricsOffsetSeconds: Double = 0.0
+    /// The same, with the time it takes to move the song to another key.
+    var sungOffsetSeconds: Double { lyricsOffsetSeconds - (engine.dspSettings.keyShift == 0 ? 0 : 0.12) }
     var defaultLyricsOffsetSeconds: Double {
         didSet {
             guard defaultLyricsOffsetSeconds != oldValue else { return }
@@ -249,7 +256,7 @@ final class AppState {
             reloadLyricsIfPrivacyChanged(from: isPrivateSession && oldValue)
         }
     }
-    private var asksLyricsSites: Bool { !(isPrivateSession && hidesLyricsLookups) }
+    var asksLyricsSites: Bool { !(isPrivateSession && hidesLyricsLookups) }
     /// Finding one gives Apple the title and artist, so a strict Private Session does without.
     var showsMovingCovers: Bool { movingCoversEnabled && asksLyricsSites }
     var movingCoversEnabled = UserDefaults.standard.object(forKey: "rush.movingCovers") as? Bool ?? true {
@@ -302,6 +309,8 @@ final class AppState {
     /// Nil when no party is running.
     var party: PartyQueue?
     var partyGuests: [PartyGuest] = []
+    var isPartyStageOpen = false
+    var partyCheers: [ShownCheer] = []
     var partyCode: String?
     var removedPartyGuests: Set<UUID> = []
     var partyNetworkTask: Task<Void, Never>?
@@ -457,6 +466,10 @@ final class AppState {
     }
 
     init() {
+        let proAccess = ProAccess()
+        self.proAccess = proAccess
+        pro = ProSettings(isOpen: proAccess.isOpen)
+        MusicPulse.shared.follow(pro)
         // Created first: it holds network traffic until the saved proxy is loaded.
         _ = RustCoreBridge.shared
         let savedOffset = UserDefaults.standard.double(forKey: "rush.defaultLyricsOffset")
@@ -1452,6 +1465,8 @@ final class AppState {
 
     func startKaraoke() {
         guard !isKaraokeActive else { return }
+        // The song has one singer at a time, and that one is on the big screen.
+        guard !isPartyStageOpen else { return openPartyStage() }
         isKaraokeActive = true
         Self.surfaces?.lyricsChanged(appState: self)
         engine.dspSettings.reducesVocals = true
@@ -1462,6 +1477,8 @@ final class AppState {
         isKaraokeActive = false
         Self.surfaces?.lyricsChanged(appState: self)
         engine.dspSettings.reducesVocals = false
+        engine.dspSettings.keyShift = 0
+        singing.end()
     }
 
     // MARK: - The queue of the last launch

@@ -73,6 +73,11 @@ private struct RunningParty: View {
                 .foregroundStyle(.white.opacity(0.62))
         }
         guestList
+        if AppFeature.partyScreen.isAvailable() {
+            Button("Show Karaoke on a TV", systemImage: "tv") { appState.openPartyStage() }
+                .buttonStyle(.rushProminent)
+                .needsPro()
+        }
         HStack(spacing: 10) {
             Button(didCopy ? "Copied" : "Copy Link") {
                 guard let link = appState.partyLink else { return }
