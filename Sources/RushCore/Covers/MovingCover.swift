@@ -16,8 +16,8 @@ public struct MovingCoverFinder: Sendable {
     private let load: Load
     private let list: CommunityList?
 
-    public init(load: @escaping Load = { try await ProxiedSession.shared.data(from: $0) }, community: URL? = nil) {
-        self.load = load
+    public init(load: Load? = nil, community: URL? = nil) {
+        self.load = load ?? { try await ProxiedSession.shared.data(from: $0) }
         self.list = community.map(CommunityList.init)
     }
 
@@ -196,17 +196,19 @@ public actor MovingCoverStore {
     public init(
         folder: URL,
         limit: Int = 200 * 1024 * 1024,
-        finder: MovingCoverFinder = MovingCoverFinder(load: MovingCoverStore.polite, community: MovingCoverFinder.communityList),
-        download: @escaping Download = { url in
+        finder: MovingCoverFinder? = nil,
+        download: Download? = nil
+    ) {
+        self.folder = folder
+        self.limit = limit
+        self.finder = finder ?? MovingCoverFinder(
+            load: { try await MovingCoverStore.polite($0) }, community: MovingCoverFinder.communityList
+        )
+        self.download = download ?? { url in
             let (data, response) = try await MovingCoverStore.polite(url)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             return data
         }
-    ) {
-        self.folder = folder
-        self.limit = limit
-        self.finder = finder
-        self.download = download
     }
 
     /// Decoration only: nothing is fetched while Low Data Mode is on.
