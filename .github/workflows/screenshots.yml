@@ -21,7 +21,7 @@ jobs:
       - name: Build Rust Core
         run: ./Scripts/build-rust.sh
       - name: Take the pictures
-        run: swift test --filter ScreenshotTests
+        run: swift test
         env:
           KRES_SCREENSHOTS: ${{ github.workspace }}/build/screenshots
       - uses: actions/upload-artifact@v4
