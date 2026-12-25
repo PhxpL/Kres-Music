@@ -23,44 +23,8 @@ jobs:
           workspaces: rust
       - name: Build Rust Core
         run: ./Scripts/build-rust.sh
-      - name: Lyrics crash (temporary)
-        run: |
-          cat > "$RUNNER_TEMP/run.sh" << 'EOF'
-          export DEVELOPER_DIR="/Applications/Xcode_$1.app/Contents/Developer"
-          scratch=".build-$1"
-          echo "=== Xcode $1: $(xcrun swift --version 2>&1 | head -1)"
-          swift build --build-tests --scratch-path "$scratch" 2>&1 | grep -E "error:|Compiling|Complete" | tail -2
-          platform="$(xcrun --sdk macosx --show-sdk-platform-path)/Developer"
-          tests="$PWD/$scratch/debug/RushPackageTests.xctest/Contents/MacOS/RushPackageTests"
-          helper="$(dirname "$(xcrun --find swift)")/../libexec/swift/pm/swiftpm-testing-helper"
-          export DYLD_FRAMEWORK_PATH="$platform/Library/Frameworks" DYLD_LIBRARY_PATH="$platform/usr/lib"
-          for name in testRealYouTubeMusicLyricsWhenPrivate 'testRealYouTubeMusicLyrics\(\)' noRadioForAFile; do
-            echo "--- $name"
-            "$helper" --test-bundle-path "$tests" --filter "$name" "$tests" --testing-library swift-testing > "$RUNNER_TEMP/o" 2>&1; echo "status $?"
-            grep -E "Test run with" "$RUNNER_TEMP/o"
-            echo "--- $name, checked"
-            DYLD_INSERT_LIBRARIES="$RUNNER_TEMP/check.dylib" "$helper" --test-bundle-path "$tests" --filter "$name" "$tests" --testing-library swift-testing > "$RUNNER_TEMP/o" 2>&1; echo "status $?"
-            grep -A5 -E "OVERFLOW|HEADER" "$RUNNER_TEMP/o" | xcrun swift-demangle | cut -c1-400 | head -40
-          done
-          EOF
-          clang -arch arm64 -arch arm64e -dynamiclib -undefined dynamic_lookup -o "$RUNNER_TEMP/check.dylib" Scripts/debug/task-alloc-check.c
-          for version in 26.6 26.5 26.3; do bash "$RUNNER_TEMP/run.sh" $version || true; done
       - name: Take the pictures
         run: swift test --filter ScreenshotTests
-        env:
-          KRES_SCREENSHOTS: ${{ github.workspace }}/build/screenshots
-      - name: Show where it crashed
-        if: failure()
-        timeout-minutes: 10
-        run: |
-          platform="$(xcrun --sdk macosx --show-sdk-platform-path)/Developer"
-          tests="$PWD/.build/debug/RushPackageTests.xctest/Contents/MacOS/RushPackageTests"
-          helper="$(dirname "$(xcrun --find swift)")/../libexec/swift/pm/swiftpm-testing-helper"
-          xcrun lldb --batch \
-            -o "settings set target.env-vars DYLD_FRAMEWORK_PATH=$platform/Library/Frameworks DYLD_LIBRARY_PATH=$platform/usr/lib" \
-            -o run \
-            -k "thread info" -k "register read sp pc" -k "bt 80" -k "bt -s 400 -c 40" -k "quit 1" \
-            -- "$helper" --test-bundle-path "$tests" --filter ScreenshotTests "$tests" --testing-library swift-testing
         env:
           KRES_SCREENSHOTS: ${{ github.workspace }}/build/screenshots
       - uses: actions/upload-artifact@v4
