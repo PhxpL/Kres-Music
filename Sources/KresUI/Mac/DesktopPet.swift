@@ -32,7 +32,7 @@ final class DesktopPetWindow {
         }
         let side = 120 * size
         // Room above for a jump, sideways for a lean, and for the name of the song.
-        let box = NSSize(width: max(side * 1.5, 180), height: side * 1.4 + 34)
+        let box = NSSize(width: max(side * 1.5, 180), height: side * 1.55 + 34)
         if let panel {
             let old = panel.frame
             panel.setFrame(NSRect(x: old.midX - box.width / 2, y: old.minY, width: box.width, height: box.height), display: true)
@@ -142,6 +142,8 @@ private struct DesktopPetView: View {
                     .onChange(of: now) { life.tick(now: now, isPlaying: isPlaying, staysPut: reduceMotion || isHovering) }
             }
             .frame(width: side * 1.4, height: side * 1.15)
+            // A lean or a squash reaches under its feet, and the window ends where its content does.
+            .padding(.bottom, side * 0.14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .overlay {
