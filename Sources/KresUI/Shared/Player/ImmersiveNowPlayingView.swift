@@ -66,10 +66,6 @@ struct ImmersiveNowPlayingView: View {
         let engine = appState.engine
 
         ZStack {
-            // Album-art MeshGradient backdrop so Liquid Glass refracts and blends with the song's colors
-            ArtworkMeshBackdrop(palette: backdropPalette, isPlaying: engine.isPlaying, followsVideo: !coverColors.isEmpty)
-                // Drawn past the bottom: while the player slides, it can come up short by the title bar's height.
-                .padding(.bottom, -64)
             if AppFeature.visualizer.isAvailable() {
                 Visualizer(style: appState.pro.visualizer).ignoresSafeArea()
             }
@@ -132,8 +128,14 @@ struct ImmersiveNowPlayingView: View {
             guard !Task.isCancelled else { return }
             coverColors = colors
         }
-        // Solid from the first frame it slides in, before the gradient has been drawn.
-        .background { RushTheme.baseBackground.ignoresSafeArea() }
+        // Solid base behind the mesh backdrop, sized to the full sheet so both move together as one.
+        .background {
+            ZStack {
+                RushTheme.baseBackground
+                ArtworkMeshBackdrop(palette: backdropPalette, isPlaying: engine.isPlaying, followsVideo: !coverColors.isEmpty)
+            }
+            .ignoresSafeArea()
+        }
         // One sheet: the background and what is on it move together.
         .geometryGroup()
         // The whole player follows the pointer, one point for one point.

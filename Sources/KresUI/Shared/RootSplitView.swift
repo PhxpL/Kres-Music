@@ -237,6 +237,7 @@ struct RootSplitView: View {
         .spacebarPlayPause {
             appState.engine.togglePlayPause()
         }
+        .escapeKeyHandler(onEscape: handleEscapeKey)
         .sheet(isPresented: $state.showImportSheet) {
             AlbumImportSheet()
                 .environment(appState)
@@ -269,28 +270,32 @@ struct RootSplitView: View {
         // After the sheets, so their sliders follow the song's colour too.
         .tint(appState.accent)
         .onKeyPress(.escape) {
-            if appState.isKaraokeActive {
-                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
-                return .handled
-            }
-            if appState.showAccountSwitcher {
-                appState.showAccountSwitcher = false
-                return .handled
-            }
-            if appState.isNowPlayingExpanded {
-                withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
-                    appState.isNowPlayingExpanded = false
-                }
-                return .handled
-            }
-            if appState.sidePanel != nil {
-                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                    appState.sidePanel = nil
-                }
-                return .handled
-            }
-            return .ignored
+            handleEscapeKey() ? .handled : .ignored
         }
+    }
+
+    private func handleEscapeKey() -> Bool {
+        if appState.isKaraokeActive {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
+            return true
+        }
+        if appState.showAccountSwitcher {
+            appState.showAccountSwitcher = false
+            return true
+        }
+        if appState.isNowPlayingExpanded {
+            withAnimation(RushMotion.player(reduceMotion: reduceMotion)) {
+                appState.isNowPlayingExpanded = false
+            }
+            return true
+        }
+        if appState.sidePanel != nil {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                appState.sidePanel = nil
+            }
+            return true
+        }
+        return false
     }
 
     private var detailContent: some View {
