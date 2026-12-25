@@ -83,24 +83,21 @@ public struct AlbumMatcher: Sendable {
     private let search: Search
     private let localSearch: LocalSearch
 
-    public init(
-        search: @escaping Search = { try await InnerTubeClient.shared.searchSongs(query: $0) },
-        localSearch: @escaping LocalSearch = { try await InnerTubeClient.shared.searchSongs(query: $0, language: $1) }
-    ) {
-        self.search = search
-        self.localSearch = localSearch
+    public init(search: Search? = nil, localSearch: LocalSearch? = nil) {
+        self.search = search ?? { try await InnerTubeClient.shared.searchSongs(query: $0) }
+        self.localSearch = localSearch ?? { try await InnerTubeClient.shared.searchSongs(query: $0, language: $1) }
     }
 
     /// Throws if any search fails, so that a lost connection never reads as "not found".
     public func match(
         _ album: ImportedAlbum,
-        onProgress: @Sendable (Int) async -> Void = { _ in }
+        onProgress: (@Sendable (Int) async -> Void)? = nil
     ) async throws -> [TrackImport] {
         var imports: [TrackImport] = []
         for source in album.tracks {
             try Task.checkCancellation()
             imports.append(TrackImport(source: source, match: try await match(source)))
-            await onProgress(imports.count)
+            await onProgress?(imports.count)
         }
         return imports
     }

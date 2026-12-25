@@ -23,19 +23,25 @@ public actor LyricsRepository {
 
     public typealias NativeLyrics = @Sendable (_ videoId: String) async -> String?
 
-    private let nativeLyrics: NativeLyrics
+    private let nativeLyrics: NativeLyrics?
 
-    public init(
-        session: URLSession? = nil,
-        nativeLyrics: @escaping NativeLyrics = { await LyricsRepository.youTubeLyrics(videoId: $0) }
-    ) {
+    /// Without `nativeLyrics`, YouTube Music is asked. That is a direct call and not a default closure:
+    /// debug builds from Xcode 26.5 and 26.6 gave such a closure too little memory, and it crashed.
+    public init(session: URLSession? = nil, nativeLyrics: NativeLyrics? = nil) {
         self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
         self.nativeLyrics = nativeLyrics
     }
 
     /// Lyrics as YouTube Music has them, which are not timed.
-    public static func youTubeLyrics(videoId: String) async -> String? {
-        try? await InnerTubeClient.shared.lyrics(videoId: videoId)
+    private func untimedLyrics(videoId: String) async -> LyricDocument? {
+        let text: String?
+        if let nativeLyrics {
+            text = await nativeLyrics(videoId)
+        } else {
+            text = try? await InnerTubeClient.shared.lyrics(videoId: videoId)
+        }
+        let lines = LRCParser.parsePlain(text ?? "")
+        return lines.isEmpty ? nil : LyricDocument(source: .youtubeMusic, lines: lines, isSynced: false)
     }
 
     /// The lyrics sites are run by other people and get the title and artist. Without them,
@@ -47,7 +53,7 @@ public actor LyricsRepository {
         }
         guard asksLyricsSites else {
             // Not cached, so the timed version is still looked for next time.
-            return Self.untimed(await nativeLyrics(track.id))
+            return await untimedLyrics(videoId: track.id)
         }
         if let existing = inFlight[track.id], !existing.task.isCancelled {
             return await existing.task.value
@@ -61,45 +67,48 @@ public actor LyricsRepository {
         let durationSec = Int((track.durationSeconds ?? 0).rounded())
         let album = track.album?.name
         let session = self.session
-        let nativeLyrics = self.nativeLyrics
 
         let task = Task<LyricDocument?, Never> {
             guard !Task.isCancelled else { return nil }
 
-            // Ask the top 3 providers at once and take the first answer in order of priority.
-            // Tasks and not `async let`: in a debug build made with Xcode 26.6, that damaged the
-            // task's memory, and the call to YouTube Music below crashed.
-            let requests = [
-                Task {
-                    await Self.fetchBetterLyrics(
-                        title: title, artist: artist, durationSec: durationSec, album: album, session: session
-                    )
-                },
-                Task {
-                    await Self.fetchLrcRed(title: title, artists: artistNames, durationSec: durationSec, session: session)
-                },
-                Task {
-                    await Self.fetchLRCLib(
-                        title: title, artist: artist, durationSec: durationSec, album: album, session: session
-                    )
-                }
-            ]
-            // The rest are no longer needed once there is an answer.
-            defer { requests.forEach { $0.cancel() } }
-            let found: LyricDocument? = await withTaskCancellationHandler {
-                for request in requests {
-                    if let doc = await request.value { return doc }
-                    if Task.isCancelled { return nil }
-                }
-                return nil
-            } onCancel: {
-                requests.forEach { $0.cancel() }
+            // Fetch top 3 providers concurrently, returning in strict priority order so
+            // structured concurrency cancels remaining lower-priority requests on hit.
+            async let betterDoc = Self.fetchBetterLyrics(
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                album: album,
+                session: session
+            )
+            async let lrcRedDoc = Self.fetchLrcRed(
+                title: title,
+                artists: artistNames,
+                durationSec: durationSec,
+                session: session
+            )
+            async let lrclibDoc = Self.fetchLRCLib(
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                album: album,
+                session: session
+            )
+
+            if let doc = await betterDoc {
+                return doc
             }
-            if let found { return found }
+            guard !Task.isCancelled else { return nil }
+            if let doc = await lrcRedDoc {
+                return doc
+            }
+            guard !Task.isCancelled else { return nil }
+            if let doc = await lrclibDoc {
+                return doc
+            }
             guard !Task.isCancelled else { return nil }
 
             // 4. YouTube Music native lyrics fallback
-            return Self.untimed(await nativeLyrics(trackId))
+            return await self.untimedLyrics(videoId: trackId)
         }
 
         let token = UUID()
@@ -116,11 +125,6 @@ public actor LyricsRepository {
             storeCache(doc, forKey: trackId)
         }
         return doc
-    }
-
-    private static func untimed(_ text: String?) -> LyricDocument? {
-        let lines = LRCParser.parsePlain(text ?? "")
-        return lines.isEmpty ? nil : LyricDocument(source: .youtubeMusic, lines: lines, isSynced: false)
     }
 
     private func touchCacheKey(_ key: String) {
