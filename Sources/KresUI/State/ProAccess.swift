@@ -12,8 +12,8 @@ import RushCore
 @Observable
 final class ProAccess {
     nonisolated static let isSaleOpen = false
-    /// A Stripe page in test mode. It takes no real money.
-    nonisolated static let shop = URL(string: "https://buy.stripe.com/test_aFadR93q42KndTmfB34Ni00")
+    /// Live Stripe Payment Link for KresMusic Pro (kept inactive in Stripe and gated off here until live testing completes).
+    nonisolated static let shop = URL(string: "https://buy.stripe.com/14A7sM03h3VS5NEgb65os02")
     /// In base64. It only checks keys; the private one is with the script that sends them to buyers.
     nonisolated static let publicKey = "7ZXltfosUsoB/yyYKRFsdBvvdqs7oKIyy42xiXBl+dg="
 
