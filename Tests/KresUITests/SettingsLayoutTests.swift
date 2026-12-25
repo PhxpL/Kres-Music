@@ -10,4 +10,13 @@ struct SettingsLayoutTests {
         renderer.scale = 1
         #expect(renderer.cgImage?.height == 20)
     }
+
+    @Test("A guest is locked out of the extras, but can still turn off one that is on")
+    func guestLimits() {
+        #expect(SettingsPage.allCases.filter(\.needsSignIn) == [.lockScreen, .remote, .connections])
+        #expect(SettingsPage.remote.isLocked(signedIn: false, inUse: false))
+        #expect(!SettingsPage.remote.isLocked(signedIn: false, inUse: true))
+        #expect(!SettingsPage.remote.isLocked(signedIn: true, inUse: false))
+        #expect(!SettingsPage.playback.isLocked(signedIn: false, inUse: false))
+    }
 }

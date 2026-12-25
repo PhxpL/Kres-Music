@@ -22,8 +22,12 @@ struct AccountSettings: View {
         }
 
         SettingsGroup("Playlists") {
-            SettingsRow("Import from Apple Music or Spotify", subtitle: "Paste a link and get the same songs as a YouTube Music playlist") {
+            SettingsRow(
+                "Import from Apple Music or Spotify",
+                subtitle: appState.isSignedIn ? "Paste a link and get the same songs as a YouTube Music playlist" : "Sign in to use this"
+            ) {
                 Button("Import…", action: onImport)
+                    .disabled(!appState.isSignedIn)
             }
         }
 

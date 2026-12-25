@@ -909,11 +909,21 @@ final class AppState {
                 await YouTubeAuthManager.shared.signOutAll()
             }
             await syncAuthSnapshot()
+            if !isSignedIn { turnOffSignedInFeatures() }
             await InnerTubeClient.shared.resetSessionCache()
             await StreamResolver.shared.clearCache()
             await loadUserLibrary()
             await loadHome(force: true)
         }
+    }
+
+    /// Signing out turns off what only a signed-in person can turn on; see `SettingsPage.needsSignIn`.
+    private func turnOffSignedInFeatures() {
+        lockScreenWallpaper = false
+        remoteServerEnabled = false
+        discordEnabled = false
+        listenBrainzEnabled = false
+        lastFmEnabled = false
     }
 
     // MARK: - Navigation

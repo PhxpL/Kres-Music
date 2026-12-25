@@ -39,6 +39,19 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The extras a guest cannot turn on. Playing, looks, privacy, the network and buying Pro stay open.
+    var needsSignIn: Bool {
+        switch self {
+        case .lockScreen, .remote, .connections: true
+        default: false
+        }
+    }
+
+    /// A page with something already on stays open, so it can always be turned off.
+    func isLocked(signedIn: Bool, inUse: Bool) -> Bool {
+        needsSignIn && !signedIn && !inUse
+    }
+
     /// What is on the page, as it is shown, so the search works in every language.
     private func contents(on platform: AppPlatform) -> [LocalizedStringResource] {
         func only(_ feature: AppFeature, _ names: [LocalizedStringResource]) -> [LocalizedStringResource] {
@@ -139,7 +152,14 @@ struct SettingsView: View {
                             .foregroundStyle(.white)
                             .padding(.leading, 14)
                             .accessibilityAddTraits(.isHeader)
-                        content
+                        if page.isLocked(signedIn: appState.isSignedIn, inUse: isPageInUse) {
+                            SignInNotice()
+                            VStack(alignment: .leading, spacing: 20) { content }
+                                .disabled(true)
+                                .opacity(0.45)
+                        } else {
+                            content
+                        }
                     }
                     .padding(.leading, 14)
                     .padding(.trailing, 24)
@@ -278,6 +298,17 @@ struct SettingsView: View {
     private func move(by step: Int) {
         guard let index = pages.firstIndex(of: page), pages.indices.contains(index + step) else { return }
         page = pages[index + step]
+    }
+
+    private var isPageInUse: Bool {
+        switch page {
+        case .lockScreen: appState.lockScreenWallpaper
+        case .remote: appState.remoteServerEnabled
+        case .connections:
+            appState.listenBrainzEnabled || appState.lastFmEnabled
+                || (appState.discordEnabled && AppFeature.discord.isAvailable())
+        default: false
+        }
     }
 
     @ViewBuilder

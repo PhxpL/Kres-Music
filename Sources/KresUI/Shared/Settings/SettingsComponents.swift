@@ -231,3 +231,21 @@ struct SettingsField: View {
         .onTapGesture { isFocused = true }
     }
 }
+
+/// Heads a page that a guest can read but not change.
+struct SignInNotice: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        SettingsGroup {
+            SettingsRow("Sign in to use this") {
+                Button("Sign In") {
+                    appState.showLoginSheet = true
+                    AppWindow.show()
+                }
+                .buttonStyle(.rushProminent)
+                .controlSize(.small)
+            }
+        }
+    }
+}
