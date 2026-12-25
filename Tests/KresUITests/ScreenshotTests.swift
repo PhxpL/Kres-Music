@@ -154,7 +154,10 @@ struct ScreenshotTests {
         defer { (state.recentSearches, state.searchQuery) = saved }
         state.recentSearches = Self.songs.prefix(5).map(\.title)
         state.searchQuery = ""
-        let page = SearchView().background { SongReactiveTranslucentBackdrop() }
+        // GitHub's Macs have Reduce Transparency on, which would show the solid look instead.
+        let page = SearchView()
+            .background { SongReactiveTranslucentBackdrop() }
+            .environment(\._accessibilityReduceTransparency, false)
         try await take("search", page, size: NSSize(width: 1100, height: 700), state: state, into: folder)
     }
 
