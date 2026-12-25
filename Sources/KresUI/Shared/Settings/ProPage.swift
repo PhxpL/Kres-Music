@@ -29,14 +29,20 @@ struct ProPage: View {
                 Text(explanation(access)).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
             }
             .fixedSize(horizontal: false, vertical: true)
-            if access.license == nil, let shop = access.shop {
-                SettingsRow("Pay once, keep it", subtitle: "Opens a Stripe page in your browser. Your key comes by email.") {
-                    Button("Buy KresMusic Pro…") { openURL(shop) }.buttonStyle(.rushProminent)
+            if access.license == nil {
+                if let shop = access.shop {
+                    SettingsRow("Pay once, keep it", subtitle: "Opens a Stripe page in your browser. Your key comes by email.") {
+                        Button("Buy KresMusic Pro…") { openURL(shop) }.buttonStyle(.rushProminent)
+                    }
+                }
+                SettingsRow("License key", subtitle: "Paste your KresMusic Pro key to unlock on this Mac.") {
+                    EmptyView()
                 }
                 HStack(spacing: 10) {
                     SettingsField("Your key", text: $key)
                         .onSubmit(unlock)
                     Button("Unlock", action: unlock)
+                        .buttonStyle(.rushProminent)
                         .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .controlSize(.small)
                 }
