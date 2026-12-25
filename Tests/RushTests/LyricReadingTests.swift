@@ -25,6 +25,8 @@ struct LyricReadingTests {
         #expect(said([("ありがとう", "arigatou"), ("、", nil), ("また", "mata"), ("ね", "ne")]) == "arigatou, mata ne")
         #expect(said([("待っ", "ma~tsu"), ("ちゃう", "chau")]) == "matchau")
         #expect(said([("あっ", "a~tsu")]) == "a")
+        #expect(said([("ラーメン", "rāmen"), ("こんな", "kon'na")]) == "raamen konna")
+        #expect(said([("こんにちは", "kon'nichiha")]) == "konnichiwa")
         #expect(said([("「", nil), ("好き", "suki"), ("」", nil), ("と", "to")]) == "“suki” to")
     }
 
@@ -64,6 +66,7 @@ struct LyricReadingTests {
     @Test("Apple's dictionary reads whole Japanese and Chinese words")
     func dictionary() {
         #expect(LyricReading.readings(of: ["君の名前を呼ぶ", "明日へ走っていく", "東京"]) == ["kimi no namae o yobu", "asu e hashitte iku", "toukyou"])
+        #expect(LyricReading.readings(of: ["「好き」と言った", "Loveを歌う", "待って"]) == ["“suki” to itta", "Love o utau", "matte"])
         #expect(LyricReading.readings(of: ["我喜欢你"]) == ["wǒ xǐhuān nǐ"])
     }
 

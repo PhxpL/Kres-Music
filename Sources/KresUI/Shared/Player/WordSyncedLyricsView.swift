@@ -195,7 +195,7 @@ struct WordSyncedLyricsView: View {
         GlassEffectContainer(spacing: short ? 0 : 10) {
             HStack(spacing: short ? (SystemDevice.isTouch ? 3 : 6) : 10) {
                 // Consolidated Source + Reload capsule (zero nested glass)
-                HStack(spacing: 6) {
+                HStack(spacing: short ? 3 : 6) {
                     Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(appState.accent)
@@ -368,7 +368,8 @@ struct WordSyncedLyricsView: View {
     private func footerIcon(_ name: String, isOn: Bool) -> some View {
         Image(systemName: name)
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(isOn ? appState.accent : .white.opacity(0.84))
+            // The accent can be close to the filled circle, which already says it is on.
+            .foregroundStyle(.white.opacity(isOn ? 1 : 0.84))
             .frame(width: 28, height: 28)
             .contentShape(Circle())
     }
@@ -494,7 +495,7 @@ private struct LyricLineRow: View {
                     }
                 }
                 // Small text needs more contrast than the large line above it.
-                .foregroundStyle(.white.opacity(isActive ? 0.86 : (contrast == .increased ? 0.8 : 0.6)))
+                .foregroundStyle(.white.opacity(isActive ? 0.9 : (contrast == .increased ? 0.9 : 0.78)))
                 .multilineTextAlignment(line.alignment == .trailing ? .trailing : .leading)
             }
 

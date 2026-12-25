@@ -55,7 +55,13 @@ public enum LyricReading {
         if let last = fixed.last, let latin = last.latin, latin.hasSuffix("~tsu") {
             fixed[fixed.count - 1] = Word(text: last.text, latin: String(latin.dropLast(4)))
         }
-        return joined(fixed.map { Word(text: $0.text, latin: $0.latin?.replacingOccurrences(of: "~", with: "")) })
+        return joined(fixed.map { Word(text: $0.text, latin: $0.latin.map(plain)) })
+    }
+
+    /// Long vowels are spelled out everywhere, as in "toukyou", and こんな is "konna" and not "kon'na".
+    private static func plain(_ latin: String) -> String {
+        [("~", ""), ("n'n", "nn"), ("ā", "aa"), ("ī", "ii"), ("ū", "uu"), ("ē", "ee"), ("ō", "oo")]
+            .reduce(latin) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
     }
 
     static func joined(_ words: [Word]) -> String? {

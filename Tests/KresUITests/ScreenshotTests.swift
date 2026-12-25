@@ -172,16 +172,23 @@ struct ScreenshotTests {
         extras.staysOnDevice = true
         extras.showsReading = true
         extras.showsTranslation = true
+        // Soon after the start the app brings back the last song, which clears the lyrics.
+        try await Task.sleep(for: .seconds(3))
+        for _ in 0..<100 where state.isLoadingLyrics { try await Task.sleep(for: .milliseconds(100)) }
         for (name, words, meanings) in songs {
             await LyricTranslationStore.shared.save(meanings, of: words, into: "th")
             state.currentLyrics = LyricDocument(source: .betterLyrics, lines: words.enumerated().map { index, text in
                 LyricLine(id: index, startMs: index * 4000, endMs: index * 4000 + 3900, text: text)
             })
             for compact in [false, true] {
-                let view = WordSyncedLyricsView(compact: compact).padding(12).background { SongReactiveTranslucentBackdrop() }
+                // The side panel is 356 points wide and leaves 14 on each side.
+                let size = NSSize(width: compact ? 356 : 760, height: 700)
+                let view = WordSyncedLyricsView(compact: compact).padding(14)
+                    .frame(width: size.width, height: size.height)
+                    .background { SongReactiveTranslucentBackdrop() }
                 try await take(
                     "lyrics-\(name)-\(compact ? "panel" : "player")", view,
-                    size: NSSize(width: compact ? 340 : 760, height: 700), state: state, into: folder
+                    size: size, state: state, into: folder
                 )
             }
             let shown = extras.lines(for: try #require(state.currentLyrics))
