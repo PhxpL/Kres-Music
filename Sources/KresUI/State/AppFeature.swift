@@ -24,6 +24,8 @@ enum AppFeature: CaseIterable {
     func isAvailable(on platform: AppPlatform = .current) -> Bool {
         switch self {
         case .party: true
+        // Nothing in the app can download a song yet, so its page would always be empty.
+        case .downloads: false
         default: platform == .mac
         }
     }
