@@ -116,10 +116,21 @@ plutil -lint -s "$CONTENTS_DIR/Info.plist" "$WIDGET_DIR/Contents/Info.plist"
 # which Xcode would write and `swift build` does not.
 describe_intents() {
     local module="$1" output="$2"
-    # Swift's build folder for a module ends in -p for a program and in -t for a library.
+    # Swift's build folder for a module ends in -p for a program and in -t for a library, and some
+    # versions of Swift leave the ending out.
     local builds="$BIN_DIR/../../Intermediates.noindex/Rush.build/$CONFIGURATION"
-    local objects="$builds/$module-p.build/Objects-normal/arm64"
-    [ -d "$objects" ] || objects="$builds/$module-t.build/Objects-normal/arm64"
+    local objects="" name
+    for name in "$module-p" "$module-t" "$module"; do
+        [ -d "$builds/$name.build/Objects-normal/arm64" ] || continue
+        objects="$builds/$name.build/Objects-normal/arm64"
+        break
+    done
+    if [ -z "$objects" ]; then
+        echo "error: no build folder for $module in $builds. Found instead:" >&2
+        find "$BIN_DIR/../.." -maxdepth 5 -name "$module*" >&2 || true
+        find "$BIN_DIR/../.." -name '*.swiftconstvalues' >&2 || true
+        return 1
+    fi
     find "$ROOT_DIR/Sources/$module" -name '*.swift' > "$WORK_DIR/$module.sources"
     # A release build has one file for the whole module, a debug build one for each source file.
     if [ -e "$objects/$module-primary.swiftconstvalues" ]; then
