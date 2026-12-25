@@ -67,4 +67,15 @@ struct PetBrainTests {
         }
         #expect(PetSkin.allCases.filter { PetDrawing.shapes($0, pose: PetPose()) == shapes } == [skin])
     }
+
+    @Test("A beat moves the pet part of the way at once, and all the way soon after")
+    func eases() {
+        var target = PetPose()
+        target.lean = 10
+        target.squash = 0.1
+        let first = target.eased(from: PetPose(), elapsed: 1.0 / 60)
+        #expect(first.lean > 0 && first.lean < 5)
+        #expect(first.squash > 0 && first.squash < 0.05)
+        #expect(target.eased(from: PetPose(), elapsed: 0.5).lean > 9.9)
+    }
 }

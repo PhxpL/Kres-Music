@@ -92,6 +92,16 @@ public struct PetPose: Equatable, Sendable {
 
     public init() {}
 
+    /// Part of the way from the pose drawn before, so that a beat does not snap the pet into its next shape.
+    public func eased(from old: PetPose, elapsed: TimeInterval) -> PetPose {
+        let share = 1 - exp(-max(elapsed, 0) / 0.06)
+        var pose = self
+        pose.hop = old.hop + (hop - old.hop) * share
+        pose.squash = old.squash + (squash - old.squash) * share
+        pose.lean = old.lean + (lean - old.lean) * share
+        return pose
+    }
+
     public static func pose(
         mood: PetBrain.Mood, since: TimeInterval, now: TimeInterval, beat: Double, beatCount: Int, isStill: Bool = false
     ) -> PetPose {
