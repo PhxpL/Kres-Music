@@ -7,15 +7,15 @@ import RushCore
 ///
 /// The sale has not started, so they are open to everyone. To start it: replace the test link with the live
 /// one and turn on `isSaleOpen`. Everyone then has a trial of `ProTrial.days` from the first start of that
-/// version. The keys come from the private key that `Scripts/pro-keys.swift` made.
+/// version.
 @MainActor
 @Observable
 final class ProAccess {
     nonisolated static let isSaleOpen = false
     /// A Stripe page in test mode. It takes no real money.
     nonisolated static let shop = URL(string: "https://buy.stripe.com/test_aFadR93q42KndTmfB34Ni00")
-    /// In base64. It only checks keys; the private one that makes them is on the owner's Mac.
-    nonisolated static let publicKey = "fUNxKiFxA4K36XwPVVUi0bOe6Rq1GL+cgFfoXToEFdo="
+    /// In base64. It only checks keys; the private one is with the script that sends them to buyers.
+    nonisolated static let publicKey = "7ZXltfosUsoB/yyYKRFsdBvvdqs7oKIyy42xiXBl+dg="
 
     private(set) var license: ProLicense?
     /// 0 once the trial is over, and before there is a sale. Counted when the app starts, so nothing closes
