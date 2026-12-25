@@ -145,7 +145,7 @@ struct WordSyncedLyricsView: View {
 
                     Color.clear.frame(height: compact ? 72 : 140)
                 }
-                .padding(.horizontal, compact ? 4 : 10)
+                .padding(.horizontal, compact ? 4 : 0)
             }
             // Smooth Apple Music scroll-edge dissolve so lyrics never clip sharply
             .mask(
@@ -335,7 +335,7 @@ struct WordSyncedLyricsView: View {
                     .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
                 }
             }
-            .padding(.horizontal, short ? 4 : 10)
+            .padding(.horizontal, compact ? 4 : 0)
             .padding(.bottom, 2)
             .opacity(compact || isHoveringFooter || hasOffset ? 1.0 : 0.74)
             .animation(RustGlassTuning.snap(reduceMotion: reduceMotion), value: isHoveringFooter)

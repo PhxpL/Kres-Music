@@ -102,8 +102,22 @@ struct ImmersiveNowPlayingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                // The three views are chosen at the bottom, on every device.
-                paneBar
+                // The three views are chosen at the bottom, aligned under the right column on wide layouts.
+                if !layout.isStacked && !showsOnlyCover {
+                    HStack(spacing: layout.columnSpacing) {
+                        Color.clear
+                            .frame(width: max(layout.columnWidth, layout.artSize), height: 1)
+                        paneBar
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: 1180)
+                    .padding(.horizontal, layout.horizontalPadding)
+                    .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
+                } else {
+                    paneBar
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
+                }
             }
         }
         .chromeTextSize()
@@ -396,8 +410,6 @@ struct ImmersiveNowPlayingView: View {
             castsShadow: false
         )
         .frame(maxWidth: 360)
-        .padding(.horizontal, 24)
-        .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
     }
 
     // MARK: - Compact Stacked Header (Narrow Windows < 740pt)
