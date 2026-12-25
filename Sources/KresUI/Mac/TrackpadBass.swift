@@ -18,7 +18,12 @@ final class TrackpadBass {
     func start(appState: AppState) {
         watching?.cancel()
         watching = Task { [weak self] in
-            for await isOn in Observations({ appState.pro.trackpadBass && appState.engine.isPlaying }) {
+            for await isOn in Observations({
+                appState.pro.trackpadBass
+                    && appState.engine.isPlaying
+                    && !appState.reduceMotionOverride
+                    && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            }) {
                 self?.update(isOn: isOn, appState: appState)
             }
         }

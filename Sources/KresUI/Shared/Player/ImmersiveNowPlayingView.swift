@@ -3,6 +3,8 @@ import SwiftUI
 
 struct ImmersiveNowPlayingView: View {
     let namespace: Namespace.ID
+    /// Set while a drag holds the player lower than its place.
+    @Binding var isPulledDown: Bool
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
@@ -64,8 +66,6 @@ struct ImmersiveNowPlayingView: View {
         let engine = appState.engine
 
         ZStack {
-            // Album-art MeshGradient backdrop so Liquid Glass refracts and blends with the song's colors
-            ArtworkMeshBackdrop(palette: backdropPalette, isPlaying: engine.isPlaying, followsVideo: !coverColors.isEmpty)
             if AppFeature.visualizer.isAvailable() {
                 Visualizer(style: appState.pro.visualizer).ignoresSafeArea()
             }
@@ -102,8 +102,22 @@ struct ImmersiveNowPlayingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                // The three views are chosen at the bottom, on every device.
-                paneBar
+                // The three views are chosen at the bottom, aligned under the right column on wide layouts.
+                if !layout.isStacked && !showsOnlyCover {
+                    HStack(spacing: layout.columnSpacing) {
+                        Color.clear
+                            .frame(width: max(layout.columnWidth, layout.artSize), height: 1)
+                        paneBar
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxWidth: 1180)
+                    .padding(.horizontal, layout.horizontalPadding)
+                    .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
+                } else {
+                    paneBar
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
+                }
             }
         }
         .chromeTextSize()
@@ -128,42 +142,54 @@ struct ImmersiveNowPlayingView: View {
             guard !Task.isCancelled else { return }
             coverColors = colors
         }
-        .scaleEffect(reduceMotion ? 1.0 : max(0.92, 1.0 - (dismissDragOffset / 1600.0)))
+        // Solid base behind the mesh backdrop, sized to the full sheet so both move together as one.
+        .background {
+            ZStack {
+                RushTheme.baseBackground
+                ArtworkMeshBackdrop(palette: backdropPalette, isPlaying: engine.isPlaying, followsVideo: !coverColors.isEmpty)
+            }
+            .ignoresSafeArea()
+        }
+        // One sheet: the background and what is on it move together.
+        .geometryGroup()
+        // The whole player follows the pointer, one point for one point.
         .offset(y: reduceMotion ? 0 : dismissDragOffset)
-        .opacity(max(0.55, 1.0 - Double(dismissDragOffset / 520.0)))
+        .onChange(of: appState.isNowPlayingExpanded) { _, isExpanded in
+            // Opened again while it was still sliding away.
+            if isExpanded { dismissDragOffset = 0 }
+        }
         .gesture(
-            DragGesture(minimumDistance: 24, coordinateSpace: .global)
+            DragGesture(minimumDistance: 10, coordinateSpace: .global)
                 .onChanged { value in
                     let dy = value.translation.height
-                    let dx = value.translation.width
-                    guard dy > 0, dy > abs(dx) * 1.35 else { return }
-                    dismissDragOffset = RushGesturePhysics.rubberBand(dy, limit: 220, coefficient: 0.72)
-                    let crossed = dy >= 110
-                    if crossed && !dismissThresholdCrossed {
-                        dismissThresholdCrossed = true
-                        RushHaptics.alignment()
-                    } else if !crossed && dismissThresholdCrossed {
-                        dismissThresholdCrossed = false
+                    if !isPulledDown {
+                        guard dy > 0, dy > abs(value.translation.width) * 1.35 else { return }
+                        isPulledDown = true
                     }
+                    dismissDragOffset = max(0, dy)
+                    let crossed = dy >= Self.dismissDistance
+                    if crossed && !dismissThresholdCrossed { RushHaptics.alignment() }
+                    dismissThresholdCrossed = crossed
                 }
                 .onEnded { value in
-                    let dy = value.translation.height
-                    let predictedDy = value.predictedEndTranslation.height
-                    if dy >= 110 || predictedDy >= 220 {
-                        withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
-                            appState.isNowPlayingExpanded = false
-                            dismissDragOffset = 0
-                            dismissThresholdCrossed = false
-                        }
+                    guard isPulledDown else { return }
+                    dismissThresholdCrossed = false
+                    if value.translation.height >= Self.dismissDistance
+                        || value.predictedEndTranslation.height >= Self.dismissDistance * 2 {
+                        // It slides on from where it was let go.
+                        appState.isNowPlayingExpanded = false
                     } else {
-                        dismissThresholdCrossed = false
-                        withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
+                        withAnimation(RushMotion.player(reduceMotion: reduceMotion)) {
                             dismissDragOffset = 0
+                        } completion: {
+                            if dismissDragOffset == 0 { isPulledDown = false }
                         }
                     }
                 }
         )
     }
+
+    private static let dismissDistance: CGFloat = 140
 
     // MARK: - Top Liquid Glass Chrome Bar
 
@@ -384,8 +410,6 @@ struct ImmersiveNowPlayingView: View {
             castsShadow: false
         )
         .frame(maxWidth: 360)
-        .padding(.horizontal, 24)
-        .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
     }
 
     // MARK: - Compact Stacked Header (Narrow Windows < 740pt)

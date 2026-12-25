@@ -426,6 +426,53 @@ private struct SpacebarPlayPauseModifier: ViewModifier {
     }
 }
 
+private struct EscapeKeyModifier: ViewModifier {
+    let onEscape: @MainActor () -> Bool
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard monitor == nil else { return }
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    guard event.keyCode == 53 else { return event } // Escape
+                    let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                    guard mods.isEmpty else { return event }
+                    let targetWindow = event.window ?? NSApp.keyWindow
+                    guard let mainWindow = MainWindow.current, targetWindow === mainWindow else {
+                        return event
+                    }
+                    if mainWindow.isSheet || mainWindow.attachedSheet != nil {
+                        return event
+                    }
+                    if mainWindow.childWindows?.contains(where: {
+                        $0.isVisible && String(describing: type(of: $0)).contains("Popover")
+                    }) == true {
+                        return event
+                    }
+                    if let responder = mainWindow.firstResponder {
+                        if responder is NSText || responder is NSTextField {
+                            return event
+                        }
+                        if String(describing: type(of: responder)).contains("WK") {
+                            return event
+                        }
+                    }
+                    let handled = MainActor.assumeIsolated {
+                        onEscape()
+                    }
+                    return handled ? nil : event
+                }
+            }
+            .onDisappear {
+                if let monitor {
+                    NSEvent.removeMonitor(monitor)
+                    self.monitor = nil
+                }
+            }
+    }
+}
+
 // MARK: - Two-Finger Trackpad Swipe Back / Forward Navigation
 
 /// The directions in which the shelf under the pointer can still scroll sideways.
@@ -607,6 +654,10 @@ extension View {
 
     func spacebarPlayPause(onToggle: @escaping () -> Void) -> some View {
         modifier(SpacebarPlayPauseModifier(onToggle: onToggle))
+    }
+
+    func escapeKeyHandler(onEscape: @escaping @MainActor () -> Bool) -> some View {
+        modifier(EscapeKeyModifier(onEscape: onEscape))
     }
 
     func trackpadSwipeNavigate(

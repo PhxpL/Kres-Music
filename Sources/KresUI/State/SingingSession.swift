@@ -23,6 +23,8 @@ final class SingingSession {
     @ObservationIgnored private var wantsMicrophone = false
     @ObservationIgnored private var songId: String?
     @ObservationIgnored private var songTitle = ""
+    @ObservationIgnored private var micRestartAttempts = 0
+    @ObservationIgnored private var lastMicRestart: Date = .distantPast
     /// Follows every note; `score` changes only when a line is done, so the screen is not drawn for each.
     @ObservationIgnored private var live = SingingScore()
 
@@ -68,9 +70,19 @@ final class SingingSession {
 
     /// Plugging in headphones stops the microphone, since its format may be another one from then on.
     private func restart(_ voice: VoiceListener) {
+        let now = Date()
+        guard now.timeIntervalSince(lastMicRestart) >= 0.75 else { return }
+        lastMicRestart = now
+        if micRestartAttempts >= 3 {
+            stopMicrophone()
+            microphone = .missing
+            return
+        }
+        micRestartAttempts += 1
         if isRecording { stopRecording() }
         do {
             try voice.start()
+            micRestartAttempts = 0
         } catch {
             stopMicrophone()
             microphone = .missing
@@ -79,6 +91,7 @@ final class SingingSession {
 
     func stopMicrophone() {
         wantsMicrophone = false
+        micRestartAttempts = 0
         if isRecording { stopRecording() }
         voice?.stop()
         voice = nil

@@ -1,9 +1,50 @@
 import SwiftUI
 
+enum SettingsCategory: String, CaseIterable, Identifiable {
+    case you, listening, system, connected
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .you: "You"
+        case .listening: "Listening"
+        case .system: "System"
+        case .connected: "Connected"
+        }
+    }
+}
+
 enum SettingsPage: String, CaseIterable, Identifiable {
     case account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, pro
 
     var id: String { rawValue }
+
+    var category: SettingsCategory {
+        switch self {
+        case .account, .pro: .you
+        case .playback, .lyrics, .appearance, .lockScreen: .listening
+        case .general, .shortcuts, .privacy: .system
+        case .remote, .connections, .network: .connected
+        }
+    }
+
+    var subtitle: LocalizedStringResource {
+        switch self {
+        case .account: "Sign in, channels, and playlist import"
+        case .general: "Language, notifications, and updates"
+        case .appearance: "Glass, song colors, and visual effects"
+        case .playback: "Audio quality, crossfade, and equalizer"
+        case .lyrics: "Timing, translation, and desktop lyrics"
+        case .lockScreen: "Music wallpaper and lock screen controls"
+        case .privacy: "Private sessions and listening history"
+        case .shortcuts: "Global keyboard controls"
+        case .remote: "Control playback from your phone"
+        case .connections: "Scrobbling and Discord status"
+        case .network: "Proxy settings"
+        case .pro: "Extra visuals, karaoke, and license key"
+        }
+    }
 
     var title: LocalizedStringResource {
         switch self {
@@ -37,6 +78,19 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .network: "network"
         case .pro: "sparkles"
         }
+    }
+
+    /// The extras a guest cannot turn on. Playing, looks, privacy, the network and buying Pro stay open.
+    var needsSignIn: Bool {
+        switch self {
+        case .lockScreen, .remote, .connections: true
+        default: false
+        }
+    }
+
+    /// A page with something already on stays open, so it can always be turned off.
+    func isLocked(signedIn: Bool, inUse: Bool) -> Bool {
+        needsSignIn && !signedIn && !inUse
     }
 
     /// What is on the page, as it is shown, so the search works in every language.
@@ -82,6 +136,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The section being read: the last one whose heading has reached the top of the scroll.
+    static func current(in shown: [SettingsPage], passed: Set<SettingsPage>) -> SettingsPage? {
+        shown.last(where: passed.contains) ?? shown.first
+    }
+
     static func available(on platform: AppPlatform = .current) -> [SettingsPage] {
         allCases.filter { page in
             switch page {
@@ -113,11 +172,23 @@ struct SettingsView: View {
     @State private var isConfirmingClearHistory = false
     @State private var historyMessage: LocalizedStringKey?
     @FocusState private var isSidebarFocused: Bool
+    /// The section to scroll to, until the scroll has been asked.
+    @State private var jump: SettingsPage?
+    /// The sections whose heading is at the top or above it.
+    @State private var passed: Set<SettingsPage> = []
+    /// False until the scroll is back where it was left, so opening does not forget the place.
+    @State private var isPlaced = false
+    @State private var viewportHeight: CGFloat = 0
     /// On a phone the page list shows only its icons, as the main sidebar does.
     @State private var isNarrow = false
 
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
-    private var pages: [SettingsPage] { SettingsPage.available().filter { $0.matches(query) } }
+    private var visiblePages: [SettingsPage] {
+        SettingsPage.available().filter { !$0.isLocked(signedIn: appState.isSignedIn, inUse: isInUse($0)) }
+    }
+    private var pages: [SettingsPage] { visiblePages.filter { $0.matches(query) } }
+    /// A search with no results leaves everything where it is.
+    private var shown: [SettingsPage] { pages.isEmpty ? visiblePages : pages }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -132,23 +203,7 @@ struct SettingsView: View {
                         .padding(.trailing, 24)
                         .padding(.top, 20)
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        Text(page.title)
-                            .font(RushTheme.pageTitle(24))
-                            .foregroundStyle(.white)
-                            .padding(.leading, 14)
-                            .accessibilityAddTraits(.isHeader)
-                        content
-                    }
-                    .padding(.leading, 14)
-                    .padding(.trailing, 24)
-                    .padding(.top, SystemDevice.isTouch ? 8 : 20)
-                    .padding(.bottom, 24)
-                }
-                // A number pad has no key that closes it.
-                .scrollDismissesKeyboard(.immediately)
-                .id(page)
+                sections
             }
         }
         .buttonStyle(.rush)
@@ -163,6 +218,11 @@ struct SettingsView: View {
         .defaultFocus($isSidebarFocused, true)
         .onChange(of: query) {
             if !pages.contains(page), let first = pages.first { page = first }
+            jump = page
+        }
+        .onChange(of: appState.isSignedIn) {
+            if !visiblePages.contains(page), let first = visiblePages.first { page = first }
+            passed = passed.filter(visiblePages.contains)
         }
         // Presented from the Settings root, outside the ScrollView and SettingsGroup,
         // so both the sheet and the alert work reliably across iPhone, iPad, and Mac.
@@ -188,13 +248,113 @@ struct SettingsView: View {
         }
     }
 
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var displayedPages: [SettingsPage] {
+        if isSearching { return pages }
+        let active = visiblePages.contains(page) ? page : (visiblePages.first ?? .account)
+        return [active]
+    }
+    private var groupedPages: [(category: SettingsCategory, items: [SettingsPage])] {
+        SettingsCategory.allCases.compactMap { category in
+            let items = pages.filter { $0.category == category }
+            return items.isEmpty ? nil : (category, items)
+        }
+    }
+
+    /// Shows the selected category cleanly; when searching, lists every matching page together.
+    private var sections: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                if isSearching && pages.isEmpty {
+                    ContentUnavailableView(
+                        "No Results",
+                        systemImage: "magnifyingglass",
+                        description: Text("Try a different word like equalizer, lyrics, or proxy.")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 80)
+                } else {
+                    ForEach(displayedPages) { item in
+                        section(item)
+                            .id(item)
+                    }
+                }
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 26)
+            .padding(.top, SystemDevice.isTouch ? 8 : 30)
+            .padding(.bottom, 28)
+        }
+        // A number pad has no key that closes it.
+        .scrollDismissesKeyboard(.immediately)
+        .scrollEdgeEffectHidden(true, for: .top)
+        .animation(appState.reduceMotionOverride ? nil : .easeOut(duration: 0.16), value: page)
+        .task {
+            if !visiblePages.contains(page), let first = visiblePages.first { page = first }
+            isPlaced = true
+        }
+    }
+
+    private func section(_ item: SettingsPage) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(appState.onAccent)
+                    .frame(width: 34, height: 34)
+                    .background(appState.accentFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(RushTheme.pageTitle(22))
+                        .foregroundStyle(.white)
+                    Text(item.subtitle)
+                        .font(.kres(12))
+                        .foregroundStyle(.white.opacity(0.62))
+                }
+            }
+            .padding(.leading, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if item.isLocked(signedIn: appState.isSignedIn, inUse: isInUse(item)) {
+                SignInNotice()
+                VStack(alignment: .leading, spacing: 20) { content(of: item) }
+                    .disabled(true)
+                    .opacity(0.45)
+            } else {
+                content(of: item)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func show(_ item: SettingsPage) {
+        page = item
+        jump = item
+    }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !isNarrow { searchField }
 
-            VStack(spacing: 2) {
-                ForEach(pages) { item in
-                    sidebarRow(item)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(groupedPages, id: \.category) { group in
+                        VStack(alignment: .leading, spacing: 2) {
+                            if !isNarrow {
+                                Text(group.category.title)
+                                    .font(.kres(11, weight: .semibold))
+                                    .textCase(.uppercase)
+                                    .foregroundStyle(.white.opacity(0.46))
+                                    .padding(.horizontal, 10)
+                                    .padding(.bottom, 2)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                            ForEach(group.items) { item in
+                                sidebarRow(item)
+                            }
+                        }
+                    }
                 }
             }
             .focusable()
@@ -211,7 +371,7 @@ struct SettingsView: View {
             Spacer(minLength: 0)
         }
         .padding(isNarrow ? 6 : 10)
-        .frame(width: isNarrow ? 52 : 204)
+        .frame(width: isNarrow ? 52 : 208)
         .rustGlassMaterial(
             .regular,
             in: RoundedRectangle(cornerRadius: 20, style: .continuous),
@@ -250,7 +410,7 @@ struct SettingsView: View {
     private func sidebarRow(_ item: SettingsPage) -> some View {
         let isSelected = item == page
         return Button {
-            page = item
+            show(item)
             isSidebarFocused = true
         } label: {
             HStack(spacing: 10) {
@@ -276,13 +436,25 @@ struct SettingsView: View {
     }
 
     private func move(by step: Int) {
-        guard let index = pages.firstIndex(of: page), pages.indices.contains(index + step) else { return }
-        page = pages[index + step]
+        let ordered = groupedPages.flatMap(\.items)
+        guard let index = ordered.firstIndex(of: page), ordered.indices.contains(index + step) else { return }
+        show(ordered[index + step])
+    }
+
+    private func isInUse(_ item: SettingsPage) -> Bool {
+        switch item {
+        case .lockScreen: appState.lockScreenWallpaper
+        case .remote: appState.remoteServerEnabled
+        case .connections:
+            appState.listenBrainzEnabled || appState.lastFmEnabled
+                || (appState.discordEnabled && AppFeature.discord.isAvailable())
+        default: false
+        }
     }
 
     @ViewBuilder
-    private var content: some View {
-        switch page {
+    private func content(of item: SettingsPage) -> some View {
+        switch item {
         case .account: AccountSettings(onImport: { isImportShown = true })
         case .general: GeneralSettings()
         case .appearance: AppearanceSettings()

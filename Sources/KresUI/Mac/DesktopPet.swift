@@ -57,7 +57,8 @@ final class DesktopPetWindow {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = .floating
+        // Over the Dock, so that it never sinks behind it.
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.contentView = NSHostingView(
             rootView: DesktopPetView(life: life)
@@ -83,20 +84,40 @@ final class PetLife {
     @ObservationIgnored private var random = SystemRandomNumberGenerator()
     @ObservationIgnored weak var panel: NSPanel?
 
+    @ObservationIgnored private var drawn = PetPose()
+    @ObservationIgnored private var drawnAt: TimeInterval?
+
     var since: TimeInterval { brain.since }
 
-    func tick(now: TimeInterval, isPlaying: Bool, staysPut: Bool) {
+    /// The room under its feet inside the window, as a share of its size.
+    static let footRoom = 0.14
+
+    func smooth(_ pose: PetPose, now: TimeInterval) -> PetPose {
+        drawn = pose.eased(from: drawn, elapsed: now - (drawnAt ?? now - 1))
+        drawnAt = now
+        return drawn
+    }
+
+    /// It lives in the two lower corners of the screen. Dragged elsewhere, it goes to the nearer one once
+    /// it is let go.
+    private func land(_ panel: NSPanel, footRoom: Double, elapsed: TimeInterval) {
+        guard NSEvent.pressedMouseButtons & 1 == 0, let screen = (panel.screen ?? NSScreen.main)?.frame else { return }
+        let now = panel.frame
+        let x = now.midX < screen.midX ? screen.minX : screen.maxX - now.width
+        let dx = x - now.minX, dy = screen.minY - footRoom - now.minY
+        let away = hypot(dx, dy)
+        guard away > 0.5 else { return }
+        let share = away < 2 ? 1 : min(1, elapsed * 12)
+        panel.setFrameOrigin(NSPoint(x: now.minX + dx * share, y: now.minY + dy * share))
+    }
+
+    func tick(now: TimeInterval, isPlaying: Bool, side: Double) {
         let elapsed = min(now - (lastTick ?? now), 0.1)
         lastTick = now
         guard let panel else { return }
-        let screen = panel.screen?.visibleFrame ?? panel.frame
-        let room = staysPut ? (left: 0, right: 0) : (
-            left: Double(panel.frame.minX - screen.minX), right: Double(screen.maxX - panel.frame.maxX)
-        )
-        brain.think(now: now, isPlaying: isPlaying, room: room, using: &random)
-        if case .walking(let direction) = brain.mood {
-            panel.setFrameOrigin(NSPoint(x: panel.frame.minX + direction * 34 * elapsed, y: panel.frame.minY))
-        }
+        land(panel, footRoom: side * Self.footRoom, elapsed: elapsed)
+        // No room to walk: it stays in its corner.
+        brain.think(now: now, isPlaying: isPlaying, room: (left: 0, right: 0), using: &random)
         if mood != brain.mood { mood = brain.mood }
     }
 
@@ -118,7 +139,7 @@ private struct DesktopPetView: View {
     private var frameRate: Double {
         if reduceMotion { return 1 }
         return switch life.mood {
-        case .dancing, .walking, .happy: 30
+        case .dancing, .walking, .happy: 60
         case .sitting: 15
         case .sleeping: 8
         }
@@ -133,17 +154,20 @@ private struct DesktopPetView: View {
             TimelineView(.animation(minimumInterval: 1 / frameRate)) { context in
                 let now = context.date.timeIntervalSinceReferenceDate
                 let music = isPlaying && !reduceMotion ? MusicPulse.shared.moment(at: context.date) : .silence
-                let pose = PetPose.pose(
-                    mood: life.mood, since: life.since, now: now,
-                    beat: Double(music.beat), beatCount: music.beatCount, isStill: reduceMotion
+                let pose = life.smooth(
+                    PetPose.pose(
+                        mood: life.mood, since: life.since, now: now,
+                        beat: Double(music.beat), beatCount: music.beatCount, isStill: reduceMotion
+                    ),
+                    now: now
                 )
                 PetPicture(skin: appState.pro.petSkin, pose: pose, accent: appState.accent)
                     .overlay(alignment: .topTrailing) { if let sleep = pose.sleep { dream(sleep, side: side) } }
-                    .onChange(of: now) { life.tick(now: now, isPlaying: isPlaying, staysPut: reduceMotion || isHovering) }
+                    .onChange(of: now) { life.tick(now: now, isPlaying: isPlaying, side: side) }
             }
             .frame(width: side * 1.4, height: side * 1.15)
             // A lean or a squash reaches under its feet, and the window ends where its content does.
-            .padding(.bottom, side * 0.14)
+            .padding(.bottom, side * PetLife.footRoom)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .overlay {

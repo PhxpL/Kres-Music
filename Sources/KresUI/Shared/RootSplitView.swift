@@ -21,6 +21,11 @@ struct RootSplitView: View {
     /// How far up from the safe area the player reaches, which is what the page makes room for.
     private var playerBarReach: CGFloat { playerBarHeight - playerBarSink }
     @Namespace private var playerNamespace
+    /// The full-screen player has finished sliding up, so nothing of the page shows.
+    @State private var isPlayerSettled = false
+    /// The full-screen player is being dragged down, which shows the page behind it.
+    @State private var isPlayerPulledDown = false
+    @AppStorage(FirstLaunchTermsSheet.storageKey) private var acceptedTermsVersion = 0
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -36,6 +41,9 @@ struct RootSplitView: View {
 
     /// The full-screen player and karaoke use every part of the window.
     private var coversWholeWindow: Bool { appState.isNowPlayingExpanded || appState.isKaraokeActive }
+
+    /// The page stays in place under the full-screen player, so it is there the moment that moves.
+    private var isPageHidden: Bool { appState.isNowPlayingExpanded && isPlayerSettled && !isPlayerPulledDown }
 
     /// On a touch screen the open sidebar slides over the page. A phone has no room beside it.
     private var sidebarCoversPage: Bool { playerBarPlace == .bottom }
@@ -83,13 +91,13 @@ struct RootSplitView: View {
         let isPageCovered = showExpanded && sidebarCoversPage
 
         ZStack {
-            if !appState.isNowPlayingExpanded {
-                SongReactiveTranslucentBackdrop()
-                    .ignoresSafeArea()
-            }
+            SongReactiveTranslucentBackdrop()
+                .ignoresSafeArea()
+                .opacity(isPageHidden ? 0 : 1)
+                .animation(nil, value: isPageHidden)
 
             HStack(spacing: 0) {
-                if !appState.isNowPlayingExpanded, !SystemDevice.isTouch {
+                if !SystemDevice.isTouch {
                     collapsibleSidebar(isExpanded: showExpanded)
                         .chromeTextSize()
                         .frame(width: sidebarWidth)
@@ -109,34 +117,29 @@ struct RootSplitView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // The room for the bar stays when the bar is small, so the page never jumps.
                     .safeAreaInset(edge: playerBarPlace == .top ? .top : .bottom, spacing: 0) {
-                        if !appState.isNowPlayingExpanded {
-                            Color.clear
-                                .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
-                                .allowsHitTesting(false)
-                        }
+                        Color.clear
+                            .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
+                            .allowsHitTesting(false)
                     }
                     .overlay {
-                        if !appState.isNowPlayingExpanded, playerBarPlace == .top {
+                        if playerBarPlace == .top {
                             FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight)
-                                .transition(.opacity)
                         }
                     }
             }
             .overlay {
-                if !appState.isNowPlayingExpanded, playerBarPlace == .bottom {
+                if playerBarPlace == .bottom {
                     FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight, sink: $playerBarSink, place: .bottom)
                         .chromeTextSize()
                         .accessibilityHidden(isPageCovered)
-                        .transition(.opacity)
                 }
             }
             // Over the player, which a long menu may reach.
             .overlay {
-                if !appState.isNowPlayingExpanded, SystemDevice.isTouch {
+                if SystemDevice.isTouch {
                     touchMenu(isOpen: showExpanded)
                         .padding(.top, windowButtonsHeight)
                         .chromeTextSize()
-                        .transition(.opacity)
                 }
             }
             // The keyboard covers the player instead of pushing it up over what you are searching.
@@ -144,6 +147,9 @@ struct RootSplitView: View {
             .scrollDismissesKeyboard(.immediately)
             // Covered, but still there: VoiceOver would read the page behind the player.
             .accessibilityHidden(coversWholeWindow)
+            .allowsHitTesting(!appState.isNowPlayingExpanded)
+            .opacity(isPageHidden ? 0 : 1)
+            .animation(nil, value: isPageHidden)
             .simultaneousGesture(
                 edgeSwipe(
                     isMenuOpen: isPageCovered,
@@ -178,12 +184,16 @@ struct RootSplitView: View {
             }
 
             if appState.isNowPlayingExpanded {
-                ImmersiveNowPlayingView(namespace: playerNamespace)
+                ImmersiveNowPlayingView(namespace: playerNamespace, isPulledDown: $isPlayerPulledDown)
                     // It keeps clear of the Mac's window buttons by itself.
                     .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
                     .accessibilityHidden(appState.isKaraokeActive)
                     .zIndex(20)
-                    .transition(.opacity)
+                    // Up from the bottom and back down, however it was opened or closed.
+                    .transition(
+                        (reduceMotion ? AnyTransition.opacity : .move(edge: .bottom))
+                            .animation(RushMotion.player(reduceMotion: reduceMotion))
+                    )
             }
 
             if appState.isKaraokeActive {
@@ -217,10 +227,18 @@ struct RootSplitView: View {
         .onGeometryChange(for: CGFloat.self) { proxy in
             SystemDevice.isTouch ? max(0, proxy.containerCornerInsets.topLeading.height - proxy.safeAreaInsets.top) : 0
         } action: { windowButtonsHeight = $0 }
+        .task(id: appState.isNowPlayingExpanded) {
+            isPlayerSettled = false
+            isPlayerPulledDown = false
+            guard appState.isNowPlayingExpanded else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { isPlayerSettled = true }
+        }
         .pageTextSize()
         .spacebarPlayPause {
             appState.engine.togglePlayPause()
         }
+        .escapeKeyHandler(onEscape: handleEscapeKey)
         .sheet(isPresented: $state.showImportSheet) {
             AlbumImportSheet()
                 .environment(appState)
@@ -250,31 +268,46 @@ struct RootSplitView: View {
                     .presentationDragIndicator(.visible)
             }
         }
+        .sheet(isPresented: Binding(
+            get: { acceptedTermsVersion < FirstLaunchTermsSheet.currentVersion },
+            set: { _ in }
+        )) {
+            FirstLaunchTermsSheet {
+                acceptedTermsVersion = FirstLaunchTermsSheet.currentVersion
+            }
+            .environment(appState)
+            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        }
         // After the sheets, so their sliders follow the song's colour too.
         .tint(appState.accent)
         .onKeyPress(.escape) {
-            if appState.isKaraokeActive {
-                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
-                return .handled
-            }
-            if appState.showAccountSwitcher {
-                appState.showAccountSwitcher = false
-                return .handled
-            }
-            if appState.isNowPlayingExpanded {
-                withAnimation(RushMotion.momentum(reduceMotion: reduceMotion)) {
-                    appState.isNowPlayingExpanded = false
-                }
-                return .handled
-            }
-            if appState.sidePanel != nil {
-                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                    appState.sidePanel = nil
-                }
-                return .handled
-            }
-            return .ignored
+            handleEscapeKey() ? .handled : .ignored
         }
+    }
+
+    private func handleEscapeKey() -> Bool {
+        if appState.isKaraokeActive {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
+            return true
+        }
+        if appState.showAccountSwitcher {
+            appState.showAccountSwitcher = false
+            return true
+        }
+        if appState.isNowPlayingExpanded {
+            withAnimation(RushMotion.player(reduceMotion: reduceMotion)) {
+                appState.isNowPlayingExpanded = false
+            }
+            return true
+        }
+        if appState.sidePanel != nil {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                appState.sidePanel = nil
+            }
+            return true
+        }
+        return false
     }
 
     private var detailContent: some View {
@@ -307,7 +340,7 @@ struct RootSplitView: View {
                 panelBox
                     .modifier(FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion))
                     .zIndex(10)
-            } else if !appState.isNowPlayingExpanded, let panel = appState.sidePanel {
+            } else if !isPageHidden, let panel = appState.sidePanel {
                 // It floats over the page, which keeps its width and its buttons their places.
                 sidePanel(panel)
                     .shadow(color: .black.opacity(0.4), radius: 24, y: 8)

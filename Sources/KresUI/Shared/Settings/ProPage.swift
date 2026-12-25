@@ -6,12 +6,17 @@ struct ProPage: View {
     @Environment(\.openURL) private var openURL
     @State private var key = ""
     @State private var isWrong = false
+    @State private var agreedToTerms = false
+
+    private static let termsURL = URL(string: "https://github.com/PhxpL/KresMusic/blob/main/docs/TERMS.md")!
+    private static let refundURL = URL(string: "https://github.com/PhxpL/KresMusic/blob/main/docs/REFUND_POLICY.md")!
+    private static let privacyURL = URL(string: "https://github.com/PhxpL/KresMusic/blob/main/docs/PRIVACY.md")!
 
     private static let features: [(symbol: String, name: LocalizedStringKey, note: LocalizedStringKey?)] = [
         ("pawprint", "Desktop Pet", "Dances to your music over the other windows. Click it to play or pause, drag it to move it."),
         ("record.circle", "Turntable", nil),
         ("waveform", "Visualizer", "Moves with the song"),
-        ("music.microphone", "Karaoke Scores", nil),
+        ("music.microphone", "Karaoke Scores & Key Change", nil),
         ("tv", "Party Karaoke", nil),
         ("clock.arrow.circlepath", "Time Machine", nil),
         ("rectangle.portrait.on.rectangle.portrait", "Artist Cards", nil),
@@ -29,14 +34,37 @@ struct ProPage: View {
                 Text(explanation(access)).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
             }
             .fixedSize(horizontal: false, vertical: true)
-            if access.license == nil, let shop = access.shop {
-                SettingsRow("Pay once, keep it", subtitle: "Opens a Stripe page in your browser. Your key comes by email.") {
-                    Button("Buy KresMusic Pro…") { openURL(shop) }.buttonStyle(.rushProminent)
+            if access.license == nil {
+                if let shop = access.shop {
+                    SettingsRow("Pay once, keep it", subtitle: "Opens a Stripe page in your browser. Your key comes by email.") {
+                        Button("Buy KresMusic Pro…") { openURL(shop) }
+                            .buttonStyle(.rushProminent)
+                            .disabled(!agreedToTerms)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle(isOn: $agreedToTerms) {
+                            Text("I agree to the Terms, Privacy Policy, and 48-hour Refund Policy. I request immediate delivery of this digital key and acknowledge the loss of any statutory withdrawal right once delivered (where allowed by law). Unofficial app, not affiliated with Google, YouTube, Apple, or Spotify.")
+                                .font(.kres(11))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .toggleStyle(.checkbox)
+                        HStack(spacing: 12) {
+                            Link("Terms of Use", destination: Self.termsURL)
+                            Link("48-Hour Refund Policy", destination: Self.refundURL)
+                            Link("Privacy Policy", destination: Self.privacyURL)
+                        }
+                        .font(.kres(11, weight: .medium))
+                    }
+                }
+                SettingsRow("License key", subtitle: "Paste your KresMusic Pro key to unlock on this Mac.") {
+                    EmptyView()
                 }
                 HStack(spacing: 10) {
                     SettingsField("Your key", text: $key)
                         .onSubmit(unlock)
                     Button("Unlock", action: unlock)
+                        .buttonStyle(.rushProminent)
                         .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .controlSize(.small)
                 }
@@ -76,7 +104,10 @@ struct ProPage: View {
 
     private func unlock() {
         isWrong = !appState.proAccess.unlock(with: key)
-        if !isWrong { key = "" }
+        if !isWrong {
+            key = ""
+            appState.pro.reload(isOpen: appState.proAccess.isOpen)
+        }
     }
 
     private func status(_ access: ProAccess) -> LocalizedStringKey {

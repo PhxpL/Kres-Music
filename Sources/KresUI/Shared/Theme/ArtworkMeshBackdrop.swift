@@ -25,13 +25,12 @@ struct ArtworkMeshBackdrop: View {
                 colors: palette.meshColors,
                 smoothsColors: true
             )
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: followsVideo ? 0.25 : 0.65), value: palette)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: isPlaying)
 
             // Subtle dark contrast veil so white lyrics and Liquid Glass edges stay razor-sharp
             Color.black.opacity(0.24)
         }
-        .drawingGroup(opaque: true)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: followsVideo ? 0.25 : 0.65), value: palette)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 1.0), value: isPlaying)
         .ignoresSafeArea()
     }
 }

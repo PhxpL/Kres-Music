@@ -96,6 +96,7 @@ final class LockScreenWallpaper {
         watch?.cancel()
         watch = nil
         stage.isSeen = false
+        keepDisplayOn(false)
     }
 
     private func resumeWatching() {
