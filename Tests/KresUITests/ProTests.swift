@@ -22,11 +22,16 @@ struct ProTests {
         #expect(access.shop == nil)
     }
 
-    @Test("The sale can't start with Stripe's test page or without a public key")
+    @Test("The sale can't start with Stripe's test page")
     func saleIsReady() {
         guard ProAccess.isSaleOpen else { return }
         #expect(ProAccess.shop?.path().hasPrefix("/test_") == false)
-        #expect(!ProAccess.publicKey.isEmpty)
+    }
+
+    @Test("The public key can check keys")
+    func publicKey() throws {
+        let data = try #require(Data(base64Encoded: ProAccess.publicKey))
+        #expect(throws: Never.self) { try Curve25519.Signing.PublicKey(rawRepresentation: data) }
     }
 
     @Test("The sale starts with a trial of seven days, which no other day before it uses up")

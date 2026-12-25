@@ -5,17 +5,16 @@ import RushCore
 
 /// Whether the features of KresMusic Pro are open.
 ///
-/// The sale has not started, so they are open to everyone. To start it: make a pair of keys with
-/// `Scripts/pro-keys.swift`, put the public one here, replace the test link with the live one, and turn on
-/// `isSaleOpen`. Everyone then has a trial of `ProTrial.days` from the first start of that version.
+/// The sale has not started, so they are open to everyone. To start it: replace the test link with the live
+/// one and turn on `isSaleOpen`. The keys come from `Scripts/pro-keys.swift`. Everyone then has a trial of `ProTrial.days` from the first start of that version.
 @MainActor
 @Observable
 final class ProAccess {
     nonisolated static let isSaleOpen = false
     /// A Stripe page in test mode. It takes no real money.
     nonisolated static let shop = URL(string: "https://buy.stripe.com/test_aFadR93q42KndTmfB34Ni00")
-    /// In base64. Empty until there is a pair of keys.
-    nonisolated static let publicKey = ""
+    /// In base64. It only checks keys; the private one that makes them is on the owner's Mac.
+    nonisolated static let publicKey = "fUNxKiFxA4K36XwPVVUi0bOe6Rq1GL+cgFfoXToEFdo="
 
     private(set) var license: ProLicense?
     /// 0 once the trial is over, and before there is a sale. Counted when the app starts, so nothing closes
