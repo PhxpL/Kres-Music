@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 
 const code = readFileSync(new URL('Code.gs', import.meta.url), 'utf8');
-const LINK = 'plink_1UqXd9IITYqE7zKpoqCvPy8Y';
+const LINK = 'plink_1UqcWSIITYqE7zKpy16tTmOs';
 const signed = (buffer) => [...new Int8Array(buffer)];
 
 function nodeKey(seed) {

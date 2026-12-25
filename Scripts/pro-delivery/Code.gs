@@ -8,7 +8,7 @@
 //   STRIPE_KEY   a restricted key (rk_live_...) that can only read Checkout Sessions. The owner adds it.
 //   SIGNING_KEY  makes the buyers' keys. setup() makes it once. If it changes, new keys no longer open the app.
 
-const PAYMENT_LINK = 'plink_1UqXd9IITYqE7zKpoqCvPy8Y';
+const PAYMENT_LINK = 'plink_1UqcWSIITYqE7zKpy16tTmOs';
 const DAYS_TO_LOOK_BACK = 30;
 const DAYS_TO_REMEMBER = 45;
 
