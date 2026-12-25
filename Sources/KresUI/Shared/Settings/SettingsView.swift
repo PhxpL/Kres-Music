@@ -51,7 +51,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
                 + only(.seeThroughWindow, ["See-Through Window"])
         case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Audio Labs"]
-        case .lyrics: ["Lyrics Timing"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
+        case .lyrics: ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
         case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Play/Pause", "Next Song", "Volume Up"]
@@ -68,7 +68,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: ["update", "translation"]
         case .appearance: ["theme", "background", "accessibility"]
         case .playback: ["audio", "bitrate", "gapless", "loudness", "equalizer", "eq", "speed"]
-        case .lyrics: ["offset", "source", "karaoke"]
+        case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation"]
         case .lockScreen: ["live wallpaper", "background", "unlock", "clock"]
         case .privacy: ["clear", "replay"]
         case .shortcuts: ["hotkey"]

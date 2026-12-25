@@ -161,6 +161,62 @@ struct ScreenshotTests {
         try await take("search", page, size: NSSize(width: 1100, height: 700), state: state, into: folder)
     }
 
+    /// Made-up lines in the player and in the side panel. The translation is put in the store, so nothing is asked of Apple or Google.
+    @Test("Pronunciation and translation under the lyrics")
+    func lyricExtras() async throws {
+        let folder = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["KRES_SCREENSHOTS"]), isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let state = AppState.shared
+        let extras = state.lyricExtras
+        let saved = (state.currentLyrics, extras.showsReading, extras.showsTranslation, extras.chosenTarget, extras.staysOnDevice)
+        defer {
+            state.currentLyrics = saved.0
+            extras.showsReading = saved.1
+            extras.showsTranslation = saved.2
+            extras.chosenTarget = saved.3
+            extras.staysOnDevice = saved.4
+        }
+        let songs = [
+            ("japanese", ["君の名前を呼ぶ", "明日へ走っていく", "今日は空が綺麗だね", "一人で東京の夜を歩く"],
+             ["ฉันเรียกชื่อของเธอ", "วิ่งไปสู่วันพรุ่งนี้", "วันนี้ท้องฟ้าสวยจังเลยนะ", "เดินคนเดียวในค่ำคืนของโตเกียว"]),
+            ("korean", ["사랑해 너를", "같이 걷던 그 길", "괜찮아 울지 마", "좋은 날이 올 거야"],
+             ["ฉันรักเธอ", "ถนนที่เราเคยเดินด้วยกัน", "ไม่เป็นไร อย่าร้องไห้", "วันดีๆ จะมาถึง"])
+        ]
+        extras.chosenTarget = "th"
+        extras.staysOnDevice = true
+        extras.showsReading = true
+        extras.showsTranslation = true
+        // Soon after the start the app brings back the last song, which clears the lyrics.
+        try await Task.sleep(for: .seconds(3))
+        for _ in 0..<100 where state.isLoadingLyrics { try await Task.sleep(for: .milliseconds(100)) }
+        for (name, words, meanings) in songs {
+            await LyricTranslationStore.shared.save(meanings, of: words, into: "th")
+            state.currentLyrics = LyricDocument(source: .betterLyrics, lines: words.enumerated().map { index, text in
+                LyricLine(id: index, startMs: index * 4000, endMs: index * 4000 + 3900, text: text)
+            })
+            for compact in [false, true] {
+                // The side panel is 356 points wide and leaves 14 on each side.
+                let size = NSSize(width: compact ? 356 : 760, height: 700)
+                let view = WordSyncedLyricsView(compact: compact).padding(14)
+                    .frame(width: size.width, height: size.height)
+                    .background { SongReactiveTranslucentBackdrop() }
+                try await take(
+                    "lyrics-\(name)-\(compact ? "panel" : "player")", view,
+                    size: size, state: state, into: folder
+                )
+            }
+            let shown = extras.lines(for: try #require(state.currentLyrics))
+            #expect(shown.map(\.translation) == meanings)
+            #expect(shown.allSatisfy { $0.reading != nil })
+        }
+        let page = VStack(alignment: .leading, spacing: 20) { LyricsSettings() }
+            .buttonStyle(.rush)
+            .padding(24)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background { SongReactiveTranslucentBackdrop() }
+        try await take("settings-lyrics", page, size: NSSize(width: 560, height: 560), state: state, into: folder)
+    }
+
     /// The wallpaper as it covers a 14-inch MacBook, and its page in Settings.
     private func takeLockScreen(state: AppState, into folder: URL) async throws {
         let saved = (state.lockScreenStyle, state.lockScreenWallpaper)

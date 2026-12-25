@@ -1,6 +1,6 @@
-import KresCoreBindings
 import RushCore
 import SwiftUI
+import Translation
 
 struct WordSyncedLyricsView: View {
     var compact: Bool = false
@@ -10,12 +10,6 @@ struct WordSyncedLyricsView: View {
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     @State private var isHoveringFooter = false
-    @State private var rustCore = RustCoreBridge.shared
-    @State private var isTranslating = false
-    @State private var isShowingTranslation = false
-    @State private var translatedLines: [FfiLyricLine]?
-    @State private var translationStatus: String?
-    @State private var translationTask: Task<Void, Never>?
     @State private var activeLineIndex: Int?
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -41,8 +35,8 @@ struct WordSyncedLyricsView: View {
                     lyricsScrollContent(doc: doc, activeIndex: nil, offsetSeconds: 0, isPlaying: false)
                 }
 
-                if let status = translationStatus, !status.isEmpty {
-                    Text(status)
+                if extras.showsTranslation, let problem = extras.problem {
+                    Text(notice(for: problem))
                         .font(.kres(11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.68))
                         .lineLimit(2)
@@ -61,15 +55,39 @@ struct WordSyncedLyricsView: View {
                 Spacer()
             }
         }
-        .onChange(of: appState.engine.currentTrack?.id) { _, _ in
-            resetTranslationState()
+        .task(id: extrasRequest) {
+            await extras.load(extrasRequest)
         }
-        .onChange(of: appState.currentLyrics) { _, _ in
-            resetTranslationState()
+        // Only a view can show Apple's question about downloading a language.
+        .translationTask(extras.download) { [number = extras.downloadNumber] session in
+            nonisolated(unsafe) let session = session
+            do {
+                try await session.prepareTranslation()
+                extras.finishDownload(number, accepted: true)
+            } catch {
+                extras.finishDownload(number, accepted: false)
+            }
         }
-        .onDisappear {
-            translationTask?.cancel()
-            translationTask = nil
+    }
+
+    private var extras: LyricExtras { appState.lyricExtras }
+
+    private var extrasRequest: LyricExtras.Request {
+        LyricExtras.Request(
+            document: appState.isLoadingLyrics ? nil : appState.currentLyrics,
+            showsReading: extras.showsReading,
+            showsTranslation: extras.showsTranslation,
+            target: extras.target,
+            asksGoogle: !extras.staysOnDevice && appState.asksLyricsSites,
+            keepsTranslations: !appState.isPrivateSession
+        )
+    }
+
+    private func notice(for problem: LyricExtras.Problem) -> LocalizedStringKey {
+        switch problem {
+        case .alreadyInTarget: "These lyrics are already in your language."
+        case .notDownloaded: "This language isn't downloaded for translation yet."
+        case .failed: "Couldn't translate these lyrics. Try again."
         }
     }
 
@@ -79,18 +97,10 @@ struct WordSyncedLyricsView: View {
         RushHaptics.alignment()
     }
 
-    private func resetTranslationState() {
-        translationTask?.cancel()
-        translationTask = nil
-        isTranslating = false
-        isShowingTranslation = false
-        translatedLines = nil
-        translationStatus = nil
-    }
-
     @MainActor
     @ViewBuilder
     private func lyricsScrollContent(doc: LyricDocument, activeIndex: Int?, offsetSeconds: Double, isPlaying: Bool) -> some View {
+        let extraLines = extras.lines(for: doc)
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: compact ? 16 : 24) {
@@ -102,7 +112,8 @@ struct WordSyncedLyricsView: View {
                         let isPast = activeIndex != nil && idx < activeIndex!
                         let distance = abs(idx - (activeIndex ?? 0))
                         LyricLineRow(
-                            line: displayedLine(for: line, at: idx),
+                            line: line,
+                            extra: extraLines.indices.contains(idx) ? extraLines[idx] : .init(),
                             isActive: isActive,
                             isPast: isPast,
                             distance: distance,
@@ -149,6 +160,11 @@ struct WordSyncedLyricsView: View {
                     endPoint: .bottom
                 )
             )
+            // The lines grow when their translation arrives, which would push the one being sung away.
+            .onChange(of: extraLines) { _, _ in
+                guard let activeIndex, activeIndex < doc.lines.count else { return }
+                proxy.scrollTo(doc.lines[activeIndex].id, anchor: .center)
+            }
             .onChange(of: activeIndex) { _, newIdx in
                 guard let newIdx, newIdx < doc.lines.count else { return }
                 withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
@@ -179,7 +195,7 @@ struct WordSyncedLyricsView: View {
         GlassEffectContainer(spacing: short ? 0 : 10) {
             HStack(spacing: short ? (SystemDevice.isTouch ? 3 : 6) : 10) {
                 // Consolidated Source + Reload capsule (zero nested glass)
-                HStack(spacing: 6) {
+                HStack(spacing: short ? 3 : 6) {
                     Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(appState.accent)
@@ -206,9 +222,6 @@ struct WordSyncedLyricsView: View {
                         .padding(.horizontal, short ? 0 : 4)
 
                     RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Reload Lyrics") {
-                        isShowingTranslation = false
-                        translatedLines = nil
-                        translationStatus = nil
                         appState.refreshLyrics()
                     } label: {
                         Image(systemName: "arrow.clockwise")
@@ -218,23 +231,31 @@ struct WordSyncedLyricsView: View {
                             .contentShape(Circle())
                     }
 
+                    if LyricReading.canRead(doc.lines.map(\.text)) {
+                        RustGlassInnerButton(
+                            kind: extras.showsReading ? .filled : .subtle,
+                            shape: .circle,
+                            help: extras.showsReading ? "Hide Pronunciation" : "Show Pronunciation"
+                        ) {
+                            extras.showsReading.toggle()
+                        } label: {
+                            footerIcon("character.phonetic", isOn: extras.showsReading)
+                        }
+                    }
+
                     RustGlassInnerButton(
-                        kind: isShowingTranslation ? .filled : .subtle,
+                        kind: extras.showsTranslation ? .filled : .subtle,
                         shape: .circle,
-                        help: isShowingTranslation ? "Show Original Lyrics" : "Translate Lyrics"
+                        help: extras.showsTranslation ? "Hide Translation" : "Translate Lyrics"
                     ) {
-                        toggleTranslation(for: doc)
+                        extras.showsTranslation.toggle()
                     } label: {
-                        if isTranslating {
+                        if extras.isTranslating {
                             ProgressView()
                                 .controlSize(.mini)
                                 .frame(width: 28, height: 28)
                         } else {
-                            Image(systemName: "translate")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(isShowingTranslation ? appState.accent : .white.opacity(0.84))
-                                .frame(width: 28, height: 28)
-                                .contentShape(Circle())
+                            footerIcon("translate", isOn: extras.showsTranslation)
                         }
                     }
                 }
@@ -347,84 +368,11 @@ struct WordSyncedLyricsView: View {
     private func footerIcon(_ name: String, isOn: Bool) -> some View {
         Image(systemName: name)
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(isOn ? appState.accent : .white.opacity(0.84))
+            // Dark on a white circle, because the accent can be close to the color of the glass.
+            .foregroundStyle(isOn ? .black.opacity(0.82) : .white.opacity(0.84))
             .frame(width: 28, height: 28)
+            .background { if isOn { Circle().fill(.white.opacity(0.9)).padding(2) } }
             .contentShape(Circle())
-    }
-
-    private func displayedLine(for line: LyricLine, at idx: Int) -> LyricLine {
-        guard isShowingTranslation,
-              let tLines = translatedLines,
-              idx < tLines.count else { return line }
-        return LyricLine(
-            id: line.id,
-            startMs: line.startMs,
-            endMs: line.endMs,
-            text: tLines[idx].text,
-            syllables: [],
-            backgroundText: line.backgroundText,
-            alignment: line.alignment
-        )
-    }
-
-    private func toggleTranslation(for doc: LyricDocument) {
-        if isShowingTranslation {
-            if reduceMotion {
-                isShowingTranslation = false
-            } else {
-                withAnimation(RustGlassTuning.snap(reduceMotion: false)) {
-                    isShowingTranslation = false
-                }
-            }
-            return
-        }
-        if translatedLines != nil {
-            if reduceMotion {
-                isShowingTranslation = true
-            } else {
-                withAnimation(RustGlassTuning.snap(reduceMotion: false)) {
-                    isShowingTranslation = true
-                }
-            }
-            return
-        }
-        guard !isTranslating else { return }
-        isTranslating = true
-        let targetLang = Locale.current.language.languageCode?.identifier ?? "en"
-        let ffiDoc = FfiLyricsDocument(
-            provider: doc.source.rawValue,
-            syncType: doc.isWordSynced ? "word" : (doc.isSynced ? "line" : "plain"),
-            lines: doc.lines.map { line in
-                FfiLyricLine(
-                    timeMs: UInt64(max(0, line.startMs)),
-                    endMs: UInt64(max(0, line.endMs)),
-                    text: line.text,
-                    isBackground: false,
-                    words: []
-                )
-            }
-        )
-        let trackId = appState.engine.currentTrack?.id
-        translationTask?.cancel()
-        translationTask = Task {
-            do {
-                if let result = try await rustCore.translateLyrics(document: ffiDoc, targetLang: targetLang),
-                   !Task.isCancelled,
-                   appState.engine.currentTrack?.id == trackId {
-                    translatedLines = result.lines
-                    isShowingTranslation = !result.alreadyInTargetLang
-                    translationStatus = result.alreadyInTargetLang ? "Already in \(targetLang)" : nil
-                }
-            } catch {
-                if !Task.isCancelled {
-                    print("Lyrics translation failed: \(error)")
-                    translationStatus = String(localized: "Couldn't translate these lyrics. Try again.")
-                }
-            }
-            if !Task.isCancelled {
-                isTranslating = false
-            }
-        }
     }
 
     /// O(log N) binary search for the latest line whose `startMs <= ms`.
@@ -475,6 +423,7 @@ private struct LyricsFooterCapsuleSurface: ViewModifier {
 
 private struct LyricLineRow: View {
     let line: LyricLine
+    let extra: LyricExtras.Line
     let isActive: Bool
     let isPast: Bool
     let distance: Int
@@ -492,6 +441,7 @@ private struct LyricLineRow: View {
     private var textScale: CGFloat { textPercent / 100 }
 
     private var fontSize: CGFloat { ((compact ? 21 : 30) * textScale).rounded() }
+    private var extraFontSize: CGFloat { ((compact ? 13 : 17) * textScale).rounded() }
     private var backingFontSize: CGFloat { ((compact ? 14 : 18) * textScale).rounded() }
 
     @Environment(\.colorSchemeContrast) private var contrast
@@ -532,6 +482,22 @@ private struct LyricLineRow: View {
                     .font(.system(size: fontSize, weight: .bold))
                     .foregroundStyle(.white.opacity(focusOpacity))
                     .multilineTextAlignment(line.alignment == .trailing ? .trailing : .leading)
+            }
+
+            if !extra.isEmpty {
+                VStack(alignment: horizontalAlignment, spacing: 3) {
+                    if let reading = extra.reading {
+                        Text(verbatim: reading)
+                            .font(.system(size: extraFontSize, weight: .medium))
+                    }
+                    if let translation = extra.translation {
+                        Text(verbatim: translation)
+                            .font(.system(size: extraFontSize, weight: .semibold))
+                    }
+                }
+                // Small text needs more contrast than the large line above it.
+                .foregroundStyle(.white.opacity(isActive ? 0.9 : (contrast == .increased ? 0.9 : 0.78)))
+                .multilineTextAlignment(line.alignment == .trailing ? .trailing : .leading)
             }
 
             if let bg = line.backgroundText, !bg.isEmpty {
