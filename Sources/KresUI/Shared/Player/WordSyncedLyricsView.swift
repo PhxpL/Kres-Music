@@ -368,9 +368,10 @@ struct WordSyncedLyricsView: View {
     private func footerIcon(_ name: String, isOn: Bool) -> some View {
         Image(systemName: name)
             .font(.system(size: 12, weight: .semibold))
-            // The accent can be close to the filled circle, which already says it is on.
-            .foregroundStyle(.white.opacity(isOn ? 1 : 0.84))
+            // Dark on a white circle, because the accent can be close to the color of the glass.
+            .foregroundStyle(isOn ? .black.opacity(0.82) : .white.opacity(0.84))
             .frame(width: 28, height: 28)
+            .background { if isOn { Circle().fill(.white.opacity(0.9)).padding(2) } }
             .contentShape(Circle())
     }
 
