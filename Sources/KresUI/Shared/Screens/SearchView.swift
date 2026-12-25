@@ -198,11 +198,12 @@ struct SearchView: View {
         }
     }
 
-    /// Rows of results are content, so they are solid: glass is for the controls above them.
-    private func searchSurface(cornerRadius: CGFloat, emphasized: Bool = false) -> some View {
+    /// Rows are content, so they get a light fill and no glass. The song's color shows through it,
+    /// as on the cards in Settings.
+    private func searchSurface(cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return shape
-            .fill(emphasized ? RushTheme.insetFill : RushTheme.elevatedSurface)
+            .fill(reduceTransparency ? RushTheme.elevatedSurface : RushTheme.insetFill)
             .overlay { shape.strokeBorder(RushTheme.hairline, lineWidth: RushTheme.hairlineWidth) }
     }
 
@@ -438,7 +439,7 @@ struct SearchView: View {
             }
             .padding(14)
             .background {
-                searchSurface(cornerRadius: 20, emphasized: true)
+                searchSurface(cornerRadius: 20)
             }
         }
     }

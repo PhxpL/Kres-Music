@@ -144,7 +144,18 @@ struct ScreenshotTests {
         try take("cover", of: window, into: folder)
         state.isNowPlayingExpanded = false
 
+        try await takeSearch(state: state, into: folder)
         try await takeLockScreen(state: state, into: folder)
+    }
+
+    /// The Search page before anything is typed, in the color of the song.
+    private func takeSearch(state: AppState, into folder: URL) async throws {
+        let saved = (state.recentSearches, state.searchQuery)
+        defer { (state.recentSearches, state.searchQuery) = saved }
+        state.recentSearches = Self.songs.prefix(5).map(\.title)
+        state.searchQuery = ""
+        let page = SearchView().background { SongReactiveTranslucentBackdrop() }
+        try await take("search", page, size: NSSize(width: 1100, height: 700), state: state, into: folder)
     }
 
     /// The wallpaper as it covers a 14-inch MacBook, and its page in Settings.
