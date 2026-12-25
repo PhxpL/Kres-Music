@@ -13,6 +13,9 @@ struct PlayerCover: View {
     /// How far the moving cover is through its loop, from 0 to 1, told four times a second.
     var onLoopProgress: @MainActor (Double) -> Void = { _ in }
 
+    @Environment(\.displayScale) private var displayScale
+    @State private var bars = CoverBars.none
+
     private var isDrifting: Bool { driftsWhenStill && isMoving && loop == nil }
 
     var body: some View {
@@ -32,12 +35,25 @@ struct PlayerCover: View {
                 }
             }
             .animation(.easeOut(duration: 0.4), value: loop)
-            // No edge: the picture fades into the colors behind it.
             .mask {
-                RoundedRectangle(cornerRadius: size * 0.14, style: .continuous)
-                    .padding(size * 0.08)
-                    .blur(radius: size * 0.04)
+                // A moving cover fills the square, whatever the still one looks like.
+                CoverFade(size: size, bars: loop == nil ? bars : .none)
+                    .animation(.easeOut(duration: 0.4), value: loop)
             }
+            .task(id: url) { await findBars() }
+    }
+
+    /// Asks for the same picture as `ArtworkImage`, so it is loaded only once.
+    private func findBars() async {
+        let pixelSize = ImageCache.bucketPixelSize(for: size, scale: displayScale)
+        let image = await ImageCache.shared.image(for: url, maxPixelSize: pixelSize)
+        var found = CoverBars.none
+        if let image, let picture = image.pixels {
+            found = await CoverBars.find(in: picture, scale: ArtworkImage.letterboxScale(url: url, imageSize: image.size))
+        }
+        // The next song's cover may already be on its way.
+        guard !Task.isCancelled else { return }
+        bars = found
     }
 }
 
