@@ -3,9 +3,6 @@
 name: Screenshots
 
 on:
-  push:
-    paths: [ Tests/KresUITests/ScreenshotTests.swift, Tests/SampleCovers/**, .github/workflows/screenshots.yml ]
-    branches-ignore: [ main ]
   workflow_dispatch:
 
 jobs:
