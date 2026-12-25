@@ -19,4 +19,13 @@ struct SettingsLayoutTests {
         #expect(!SettingsPage.remote.isLocked(signedIn: true, inUse: false))
         #expect(!SettingsPage.playback.isLocked(signedIn: false, inUse: false))
     }
+
+    @Test("The sidebar marks the last section whose heading reached the top")
+    func currentSection() {
+        let shown: [SettingsPage] = [.account, .general, .appearance]
+        #expect(SettingsPage.current(in: shown, passed: []) == .account)
+        #expect(SettingsPage.current(in: shown, passed: [.account, .general]) == .general)
+        #expect(SettingsPage.current(in: shown, passed: [.privacy]) == .account)
+        #expect(SettingsPage.current(in: [], passed: [.account]) == nil)
+    }
 }
