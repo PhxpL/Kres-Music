@@ -37,7 +37,8 @@ final class ProSettings {
     /// someone made are still there once it is.
     init(store: UserDefaults = .standard, isOpen: Bool = true) {
         self.store = store
-        let store = isOpen ? store : UserDefaults(suiteName: "rush.closed") ?? store
+        let closed = isOpen ? nil : UserDefaults(suiteName: "rush.closed")
+        let store = if let closed { closed } else { store }
         func choice<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
             store.string(forKey: key).flatMap(T.init) ?? fallback
         }
