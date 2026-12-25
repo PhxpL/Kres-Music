@@ -137,6 +137,7 @@ final class LyricExtras {
             guard !Task.isCancelled else { return }
             translations = saved
             translatedInto = target
+            wasJustTurnedOn = false
             return
         }
         let parts = await Self.findParts(of: texts).filter { !LyricLanguage.isSame($0.language, as: target) }
