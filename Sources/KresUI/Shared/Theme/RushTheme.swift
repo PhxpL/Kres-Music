@@ -76,6 +76,11 @@ enum RushMotion {
         RustGlassTuning.smooth(reduceMotion: reduceMotion)
     }
 
+    /// The full-screen player sliding up or down. No overshoot, which would open a gap at the top.
+    static func player(reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.46, dampingFraction: 1)
+    }
+
     /// Momentum sheet spring
     static func momentum(reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.38, dampingFraction: 0.82)

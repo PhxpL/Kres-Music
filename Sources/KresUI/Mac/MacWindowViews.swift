@@ -73,7 +73,13 @@ extension View {
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .windowToolbarFullScreenVisibility(isHidden ? .onHover : .visible)
             .toolbar {
-                if !isHidden {
+                if isHidden {
+                    // Holds the title bar's height. Without it the window shrinks and the page jumps.
+                    ToolbarItem(placement: .navigation) {
+                        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
                     ToolbarItemGroup(placement: .navigation) { buttons }
                 }
             }
