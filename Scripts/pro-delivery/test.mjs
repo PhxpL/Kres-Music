@@ -80,6 +80,10 @@ function opens(key, publicKey) {
 
 const keyIn = (string) => string.match(/KRES-[A-Za-z0-9_-]+/)?.[0];
 
+test('no number is written like 2n, which the Apps Script editor refuses', () => {
+  assert.doesNotMatch(code.replace(/\/\/.*/g, ''), /\b\d+n\b/);
+});
+
 test('signatures and public keys are the same as those of Node', () => {
   const { app } = start();
   for (let i = 0; i < 50; i++) {

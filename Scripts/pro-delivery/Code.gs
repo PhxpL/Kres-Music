@@ -160,49 +160,51 @@ function sha512(...parts) {
   return bytes(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_512, all));
 }
 
-// Ed25519 signatures (RFC 8032). Apps Script has none of its own.
+// Ed25519 signatures (RFC 8032). Apps Script has none of its own,
+// and its editor does not know numbers like 2n.
 
-const P = 2n ** 255n - 19n;
-const ORDER = 2n ** 252n + 27742317777372353535851937790883648493n;
-const D = mod(-121665n * power(121666n, P - 2n));
+const ZERO = BigInt(0), ONE = BigInt(1), TWO = BigInt(2);
+const P = TWO ** BigInt(255) - BigInt(19);
+const ORDER = TWO ** BigInt(252) + BigInt('27742317777372353535851937790883648493');
+const D = mod(BigInt(-121665) * power(BigInt('121666'), P - TWO));
 const BASE = (() => {
-  const x = 15112221349535400772501151409588531511454012693041857206046113283949847762202n;
-  const y = 46316835694926478169428394003475163141307993866256225615783033603165251855960n;
-  return [x, y, 1n, mod(x * y)];
+  const x = BigInt('15112221349535400772501151409588531511454012693041857206046113283949847762202');
+  const y = BigInt('46316835694926478169428394003475163141307993866256225615783033603165251855960');
+  return [x, y, ONE, mod(x * y)];
 })();
 
 function mod(a, m = P) {
   const rest = a % m;
-  return rest < 0n ? rest + m : rest;
+  return rest < ZERO ? rest + m : rest;
 }
 
 function power(base, exponent) {
-  let result = 1n;
-  for (let b = mod(base), e = exponent; e > 0n; e >>= 1n, b = mod(b * b)) if (e & 1n) result = mod(result * b);
+  let result = ONE;
+  for (let b = mod(base), e = exponent; e > ZERO; e >>= ONE, b = mod(b * b)) if (e & ONE) result = mod(result * b);
   return result;
 }
 
 function addPoints([x1, y1, z1, t1], [x2, y2, z2, t2]) {
   const a = mod((y1 - x1) * (y2 - x2)), b = mod((y1 + x1) * (y2 + x2));
-  const c = mod(2n * t1 * t2 * D), d = mod(2n * z1 * z2);
+  const c = mod(TWO * t1 * t2 * D), d = mod(TWO * z1 * z2);
   const e = b - a, f = d - c, g = d + c, h = b + a;
   return [mod(e * f), mod(g * h), mod(f * g), mod(e * h)];
 }
 
 function encodedMultiple(scalar) {
-  let sum = [0n, 1n, 1n, 0n];
-  for (let point = BASE, s = scalar; s > 0n; s >>= 1n, point = addPoints(point, point)) if (s & 1n) sum = addPoints(sum, point);
-  const inverse = power(sum[2], P - 2n);
+  let sum = [ZERO, ONE, ONE, ZERO];
+  for (let point = BASE, s = scalar; s > ZERO; s >>= ONE, point = addPoints(point, point)) if (s & ONE) sum = addPoints(sum, point);
+  const inverse = power(sum[2], P - TWO);
   const x = mod(sum[0] * inverse), y = mod(sum[1] * inverse);
-  return littleEndian(y | ((x & 1n) << 255n));
+  return littleEndian(y | ((x & ONE) << BigInt(255)));
 }
 
 function littleEndian(number) {
-  return Array.from({ length: 32 }, (_, i) => Number((number >> BigInt(8 * i)) & 255n));
+  return Array.from({ length: 32 }, (_, i) => Number((number >> BigInt(8 * i)) & BigInt(255)));
 }
 
 function fromLittleEndian(list) {
-  return list.reduceRight((number, byte) => (number << 8n) | BigInt(byte), 0n);
+  return list.reduceRight((number, byte) => (number << BigInt(8)) | BigInt(byte), ZERO);
 }
 
 function secretScalar(hash) {
