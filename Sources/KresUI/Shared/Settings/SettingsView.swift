@@ -1,9 +1,50 @@
 import SwiftUI
 
+enum SettingsCategory: String, CaseIterable, Identifiable {
+    case you, listening, system, connected
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .you: "You"
+        case .listening: "Listening"
+        case .system: "System"
+        case .connected: "Connected"
+        }
+    }
+}
+
 enum SettingsPage: String, CaseIterable, Identifiable {
     case account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, pro
 
     var id: String { rawValue }
+
+    var category: SettingsCategory {
+        switch self {
+        case .account, .pro: .you
+        case .playback, .lyrics, .appearance, .lockScreen: .listening
+        case .general, .shortcuts, .privacy: .system
+        case .remote, .connections, .network: .connected
+        }
+    }
+
+    var subtitle: LocalizedStringResource {
+        switch self {
+        case .account: "Sign in, channels, and playlist import"
+        case .general: "Language, notifications, and updates"
+        case .appearance: "Glass, song colors, and visual effects"
+        case .playback: "Audio quality, crossfade, and equalizer"
+        case .lyrics: "Timing, translation, and desktop lyrics"
+        case .lockScreen: "Music wallpaper and lock screen controls"
+        case .privacy: "Private sessions and listening history"
+        case .shortcuts: "Global keyboard controls"
+        case .remote: "Control playback from your phone"
+        case .connections: "Scrobbling and Discord status"
+        case .network: "Proxy settings"
+        case .pro: "Extra visuals, karaoke, and license key"
+        }
+    }
 
     var title: LocalizedStringResource {
         switch self {
@@ -207,58 +248,74 @@ struct SettingsView: View {
         }
     }
 
-    /// Every page one after another; the sidebar jumps between them and follows the scroll.
+    private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var displayedPages: [SettingsPage] {
+        if isSearching { return pages }
+        let active = visiblePages.contains(page) ? page : (visiblePages.first ?? .account)
+        return [active]
+    }
+    private var groupedPages: [(category: SettingsCategory, items: [SettingsPage])] {
+        SettingsCategory.allCases.compactMap { category in
+            let items = pages.filter { $0.category == category }
+            return items.isEmpty ? nil : (category, items)
+        }
+    }
+
+    /// Shows the selected category cleanly; when searching, lists every matching page together.
     private var sections: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 36) {
-                    ForEach(shown) { item in
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                if isSearching && pages.isEmpty {
+                    ContentUnavailableView(
+                        "No Results",
+                        systemImage: "magnifyingglass",
+                        description: Text("Try a different word like equalizer, lyrics, or proxy.")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 80)
+                } else {
+                    ForEach(displayedPages) { item in
                         section(item)
-                            // Room below the last one, so its heading can reach the top too.
-                            .frame(minHeight: item == shown.last ? max(0, viewportHeight - 44) : nil, alignment: .top)
                             .id(item)
-                            .onGeometryChange(for: Bool.self) {
-                                $0.frame(in: .scrollView).minY <= 60
-                            } action: { isPassed in
-                                if isPassed { passed.insert(item) } else { passed.remove(item) }
-                            }
                     }
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 24)
-                .padding(.top, SystemDevice.isTouch ? 8 : 20)
-                .padding(.bottom, 24)
             }
-            // A number pad has no key that closes it.
-            .scrollDismissesKeyboard(.immediately)
-            .scrollEdgeEffectHidden(true, for: .top)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
-            .onChange(of: jump) {
-                guard let target = jump else { return }
-                proxy.scrollTo(target, anchor: .top)
-                jump = nil
-            }
-            .onChange(of: passed) {
-                if isPlaced, let current = SettingsPage.current(in: shown, passed: passed) { page = current }
-            }
-            .task {
-                if !visiblePages.contains(page), let first = visiblePages.first { page = first }
-                // The sections need one layout before the scroll can find them.
-                await Task.yield()
-                proxy.scrollTo(page, anchor: .top)
-                await Task.yield()
-                isPlaced = true
-            }
+            .padding(.leading, 18)
+            .padding(.trailing, 26)
+            .padding(.top, SystemDevice.isTouch ? 8 : 30)
+            .padding(.bottom, 28)
+        }
+        // A number pad has no key that closes it.
+        .scrollDismissesKeyboard(.immediately)
+        .scrollEdgeEffectHidden(true, for: .top)
+        .animation(appState.reduceMotionOverride ? nil : .easeOut(duration: 0.16), value: page)
+        .task {
+            if !visiblePages.contains(page), let first = visiblePages.first { page = first }
+            isPlaced = true
         }
     }
 
     private func section(_ item: SettingsPage) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text(item.title)
-                .font(RushTheme.pageTitle(24))
-                .foregroundStyle(.white)
-                .padding(.leading, 14)
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(appState.onAccent)
+                    .frame(width: 34, height: 34)
+                    .background(appState.accentFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(RushTheme.pageTitle(22))
+                        .foregroundStyle(.white)
+                    Text(item.subtitle)
+                        .font(.kres(12))
+                        .foregroundStyle(.white.opacity(0.62))
+                }
+            }
+            .padding(.leading, 4)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             if item.isLocked(signedIn: appState.isSignedIn, inUse: isInUse(item)) {
                 SignInNotice()
                 VStack(alignment: .leading, spacing: 20) { content(of: item) }
@@ -280,9 +337,24 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             if !isNarrow { searchField }
 
-            VStack(spacing: 2) {
-                ForEach(pages) { item in
-                    sidebarRow(item)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(groupedPages, id: \.category) { group in
+                        VStack(alignment: .leading, spacing: 2) {
+                            if !isNarrow {
+                                Text(group.category.title)
+                                    .font(.kres(11, weight: .semibold))
+                                    .textCase(.uppercase)
+                                    .foregroundStyle(.white.opacity(0.46))
+                                    .padding(.horizontal, 10)
+                                    .padding(.bottom, 2)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
+                            ForEach(group.items) { item in
+                                sidebarRow(item)
+                            }
+                        }
+                    }
                 }
             }
             .focusable()
@@ -299,7 +371,7 @@ struct SettingsView: View {
             Spacer(minLength: 0)
         }
         .padding(isNarrow ? 6 : 10)
-        .frame(width: isNarrow ? 52 : 204)
+        .frame(width: isNarrow ? 52 : 208)
         .rustGlassMaterial(
             .regular,
             in: RoundedRectangle(cornerRadius: 20, style: .continuous),
@@ -364,8 +436,9 @@ struct SettingsView: View {
     }
 
     private func move(by step: Int) {
-        guard let index = pages.firstIndex(of: page), pages.indices.contains(index + step) else { return }
-        show(pages[index + step])
+        let ordered = groupedPages.flatMap(\.items)
+        guard let index = ordered.firstIndex(of: page), ordered.indices.contains(index + step) else { return }
+        show(ordered[index + step])
     }
 
     private func isInUse(_ item: SettingsPage) -> Bool {
