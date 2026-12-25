@@ -15,6 +15,8 @@
   &nbsp;&nbsp;&nbsp;
   <a href="https://github.com/PhxpL/KresMusic/releases/latest">What's new</a>
   &nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/PhxpL/KresMusic/releases/download/v1.0.3/KresMusic-promo.mp4">Watch the video</a>
+  &nbsp;&nbsp;&nbsp;
   <a href="https://github.com/PhxpL/KresMusic/issues/new/choose">Report a bug</a>
 </p>
 
