@@ -32,7 +32,7 @@ jobs:
         timeout-minutes: 10
         run: |
           platform="$(xcrun --sdk macosx --show-sdk-platform-path)/Developer"
-          tests="$(find -L .build/debug/RushPackageTests.xctest/Contents/MacOS -type f -name RushPackageTests)"
+          tests="$PWD/.build/debug/RushPackageTests.xctest/Contents/MacOS/RushPackageTests"
           helper="$(dirname "$(xcrun --find swift)")/../libexec/swift/pm/swiftpm-testing-helper"
           xcrun lldb --batch \
             -o "settings set target.env-vars DYLD_FRAMEWORK_PATH=$platform/Library/Frameworks DYLD_LIBRARY_PATH=$platform/usr/lib" \
