@@ -6,6 +6,11 @@ struct ProPage: View {
     @Environment(\.openURL) private var openURL
     @State private var key = ""
     @State private var isWrong = false
+    @State private var agreedToTerms = false
+
+    private static let termsURL = URL(string: "https://github.com/PhxpL/KresMusic/blob/main/docs/TERMS.md")!
+    private static let refundURL = URL(string: "https://github.com/PhxpL/KresMusic/blob/main/docs/REFUND_POLICY.md")!
+    private static let privacyURL = URL(string: "https://github.com/PhxpL/KresMusic/blob/main/docs/PRIVACY.md")!
 
     private static let features: [(symbol: String, name: LocalizedStringKey, note: LocalizedStringKey?)] = [
         ("pawprint", "Desktop Pet", "Dances to your music over the other windows. Click it to play or pause, drag it to move it."),
@@ -32,7 +37,24 @@ struct ProPage: View {
             if access.license == nil {
                 if let shop = access.shop {
                     SettingsRow("Pay once, keep it", subtitle: "Opens a Stripe page in your browser. Your key comes by email.") {
-                        Button("Buy KresMusic Pro…") { openURL(shop) }.buttonStyle(.rushProminent)
+                        Button("Buy KresMusic Pro…") { openURL(shop) }
+                            .buttonStyle(.rushProminent)
+                            .disabled(!agreedToTerms)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle(isOn: $agreedToTerms) {
+                            Text("I agree to the Terms, Privacy Policy, and 48-hour Refund Policy. I request immediate delivery of this digital key and acknowledge the loss of any statutory withdrawal right once delivered (where allowed by law). Unofficial app, not affiliated with Google, YouTube, Apple, or Spotify.")
+                                .font(.kres(11))
+                                .foregroundStyle(.white.opacity(0.78))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .toggleStyle(.checkbox)
+                        HStack(spacing: 12) {
+                            Link("Terms of Use", destination: Self.termsURL)
+                            Link("48-Hour Refund Policy", destination: Self.refundURL)
+                            Link("Privacy Policy", destination: Self.privacyURL)
+                        }
+                        .font(.kres(11, weight: .medium))
                     }
                 }
                 SettingsRow("License key", subtitle: "Paste your KresMusic Pro key to unlock on this Mac.") {

@@ -61,6 +61,12 @@ To the extent permitted by applicable law, you agree to indemnify and hold harml
 
 All purchases of KresMusic Pro are processed via **Stripe**. Refunds are strictly governed by our [48-Hour Refund Policy](REFUND_POLICY.md).
 
+Before completing checkout, buyers must confirm:
+1. Acceptance of these Terms of Use, our [Privacy Policy](PRIVACY.md), and the [48-Hour Refund Policy](REFUND_POLICY.md);
+2. Express consent to immediate delivery of the digital license key and acknowledgment that any statutory withdrawal right is waived upon immediate delivery (where permitted by law, including for EU/EEA digital content purchases).
+
+> **Operator setup checklist (Stripe Payment Link):** Enable **"Require customers to accept your terms of service"** and link your public `TERMS.md` and `REFUND_POLICY.md` URLs inside the Stripe Dashboard before accepting live payments.
+
 ## 10. Governing Law, Severability & Changes
 
 - **Governing law:** These Terms are governed by the laws of **Thailand**, without limiting any mandatory consumer protections that apply in your country of residence.

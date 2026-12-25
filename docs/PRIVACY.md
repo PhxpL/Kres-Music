@@ -35,6 +35,12 @@ When you purchase **KresMusic Pro**:
 
 ## 3. Your Data Rights (PDPA / GDPR)
 
-Depending on where you live (including under Thailand's Personal Data Protection Act B.E. 2562 and the EU GDPR), you may request access to, correction of, or deletion of personal data we hold in connection with a Pro purchase email. Local app data can be deleted directly on your Mac at any time.
+| Data | Purpose | Legal Basis | Retention |
+| --- | --- | --- | --- |
+| Checkout email & order reference (via Stripe & Gmail delivery script) | Issue & resend your KresMusic Pro license key; handle 48-hour refund requests | Contract performance | As long as needed for support, accounting, and tax law |
+| Local app data (queue, Replay, sign-in, cached translations) | Play music and remember your settings on your Mac | Stored locally on your device | Until you clear it or delete the app |
+
+- **Data Controller:** PhxpL (independent developer, Thailand).
+- Depending on where you live (including under Thailand's Personal Data Protection Act B.E. 2562 and the EU GDPR), you may request access to, correction of, export of, or deletion of personal data we hold in connection with a Pro purchase email. Local app data can be deleted directly on your Mac at any time.
 
 To make a privacy request or report a security issue, please follow [SECURITY.md](../SECURITY.md) or contact us via `https://github.com/PhxpL/KresMusic`.
