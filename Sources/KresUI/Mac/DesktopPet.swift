@@ -98,44 +98,26 @@ final class PetLife {
         return drawn
     }
 
-    @ObservationIgnored private var hidingDock = HidingDock()
-    @ObservationIgnored private let dockSettings = UserDefaults(suiteName: "com.apple.dock")
-
-    /// The height its feet belong at. A Dock that hides leaves no trace in the screen's measures, so its
-    /// height is worked out from the size of its icons.
-    private func floor(of screen: NSScreen) -> Double {
-        guard let dockSettings, dockSettings.bool(forKey: "autohide"),
-              (dockSettings.string(forKey: "orientation") ?? "bottom") == "bottom" else { return screen.visibleFrame.minY }
-        let mouse = NSEvent.mouseLocation
-        let tile = dockSettings.object(forKey: "tilesize") as? Double ?? 48
-        let pointer = screen.frame.minX...screen.frame.maxX ~= mouse.x ? mouse.y - screen.frame.minY : .infinity
-        return screen.frame.minY + hidingDock.reach(pointer: pointer, height: tile + 20)
-    }
-
-    /// Its feet belong on the Dock, and on the edge of the screen while the Dock hides. Dragged elsewhere,
-    /// it drops back once it is let go.
+    /// It lives in the two lower corners of the screen. Dragged elsewhere, it goes to the nearer one once
+    /// it is let go.
     private func land(_ panel: NSPanel, footRoom: Double, elapsed: TimeInterval) {
-        guard NSEvent.pressedMouseButtons & 1 == 0, let screen = panel.screen ?? NSScreen.main else { return }
-        let floor = floor(of: screen) - footRoom
-        let above = panel.frame.minY - floor
-        guard abs(above) > 0.5 else { return }
-        let next = abs(above) < 2 ? floor : floor + above * max(0, 1 - elapsed * 12)
-        panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: next))
+        guard NSEvent.pressedMouseButtons & 1 == 0, let screen = (panel.screen ?? NSScreen.main)?.frame else { return }
+        let now = panel.frame
+        let x = now.midX < screen.midX ? screen.minX : screen.maxX - now.width
+        let dx = x - now.minX, dy = screen.minY - footRoom - now.minY
+        let away = hypot(dx, dy)
+        guard away > 0.5 else { return }
+        let share = away < 2 ? 1 : min(1, elapsed * 12)
+        panel.setFrameOrigin(NSPoint(x: now.minX + dx * share, y: now.minY + dy * share))
     }
 
-    func tick(now: TimeInterval, isPlaying: Bool, staysPut: Bool, side: Double) {
+    func tick(now: TimeInterval, isPlaying: Bool, side: Double) {
         let elapsed = min(now - (lastTick ?? now), 0.1)
         lastTick = now
         guard let panel else { return }
         land(panel, footRoom: side * Self.footRoom, elapsed: elapsed)
-        let screen = panel.screen?.visibleFrame ?? panel.frame
-        let room = staysPut ? (left: 0, right: 0) : (
-            left: Double(panel.frame.minX - screen.minX), right: Double(screen.maxX - panel.frame.maxX)
-        )
-        brain.think(now: now, isPlaying: isPlaying, room: room, using: &random)
-        if case .walking(let direction) = brain.mood {
-            panel.setFrameOrigin(NSPoint(x: panel.frame.minX + direction * 34 * elapsed, y: panel.frame.minY))
-        }
+        // No room to walk: it stays in its corner.
+        brain.think(now: now, isPlaying: isPlaying, room: (left: 0, right: 0), using: &random)
         if mood != brain.mood { mood = brain.mood }
     }
 
@@ -181,7 +163,7 @@ private struct DesktopPetView: View {
                 )
                 PetPicture(skin: appState.pro.petSkin, pose: pose, accent: appState.accent)
                     .overlay(alignment: .topTrailing) { if let sleep = pose.sleep { dream(sleep, side: side) } }
-                    .onChange(of: now) { life.tick(now: now, isPlaying: isPlaying, staysPut: reduceMotion || isHovering, side: side) }
+                    .onChange(of: now) { life.tick(now: now, isPlaying: isPlaying, side: side) }
             }
             .frame(width: side * 1.4, height: side * 1.15)
             // A lean or a squash reaches under its feet, and the window ends where its content does.

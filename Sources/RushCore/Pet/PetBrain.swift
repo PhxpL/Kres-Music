@@ -74,19 +74,6 @@ public struct PetBrain: Sendable {
     }
 }
 
-/// Whether a Dock that hides itself is out, which only the pointer tells.
-public struct HidingDock: Sendable {
-    private var isOut = false
-
-    public init() {}
-
-    /// How far the Dock reaches up from the edge of the screen now. `pointer` is measured from that edge too.
-    public mutating func reach(pointer: Double, height: Double) -> Double {
-        if pointer <= 2 { isOut = true } else if pointer > height + 8 { isOut = false }
-        return isOut ? height : 0
-    }
-}
-
 /// How the pet is drawn at one moment. Lengths are shares of its height.
 public struct PetPose: Equatable, Sendable {
     /// Off the ground.
