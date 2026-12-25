@@ -1,4 +1,4 @@
-# 🎵 PushGithub.md — Release, Assets & DMG Guide
+# Release, Assets & DMG Guide
 
 A quick reference for publishing KresMusic updates, writing **What's New** notes, and keeping our GitHub assets and DMG installer consistent.
 
@@ -102,5 +102,5 @@ gh release create vX.Y.Z build/KresMusic.dmg \
 
 ### Shadow update (replace DMG without changing release notes)
 ```bash
-gh release upload v1.2.0-hotfix build/KresMusic.dmg --clobber -R PhxpL/KresMusic
+gh release upload vX.Y.Z build/KresMusic.dmg --clobber -R PhxpL/KresMusic
 ```

@@ -52,7 +52,7 @@ Lyrics light up word by word when a timed version exists, and line by line when 
 
 ![The Home page, with quick picks and albums tinted by the song that is playing](docs/images/home.webp)
 
-**Playback.** Gapless playback, crossfade up to 12 seconds, even volume between songs, AirPlay, and a sleep timer.
+**Playback.** A queue that is still there after you quit, gapless playback, crossfade up to 12 seconds, even volume between songs, AirPlay, and a sleep timer.
 
 **Sound.** A 10-band equalizer, bass boost, spatial presets, and playback from 0.5× to 2×.
 
@@ -116,6 +116,7 @@ KresMusic has no servers, no analytics and no ads.
 
 - **Sign-in** happens on Google's own page. The session stays on your Mac, in a file only your user account can read, and signing out deletes it.
 - **Listening history** for Replay stays on your Mac. You can clear it at any time.
+- **Your queue** is kept on your Mac, so the next launch goes on where you stopped. Nothing is saved during a Private Session.
 - **Lyrics sites** get the title, artist, album and length of a song, or its YouTube ID, to find its lyrics. To stop that, turn on both **Private Session** and **Strict Private Session** in **Settings › Privacy**.
 - **Translating lyrics** sends the text of the lyrics to Google Translate.
 - **Importing a playlist** opens the link you paste on Apple's or Spotify's site.
@@ -130,7 +131,6 @@ Found a security problem? Please follow [SECURITY.md](SECURITY.md) instead of op
 ## Known limitations
 
 - Songs can't be downloaded for offline listening.
-- Skip Silence is visible in Audio Labs but not finished.
 - Quieter Vocals turns down whatever sits in the middle of a mix. On some songs that is more than the voice.
 
 ## Build it yourself
