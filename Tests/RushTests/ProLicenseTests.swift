@@ -25,4 +25,13 @@ struct ProLicenseTests {
             #expect(ProLicense(key: text, publicKey: mine.publicKey) == nil)
         }
     }
+
+    @Test("A key made by the delivery script opens")
+    func opensDeliveredKey() throws {
+        // Signed with a throwaway key pair, so it opens nothing real.
+        let data = try #require(Data(base64Encoded: "t+kcCEEYR4V7B1MXYJfsxm8zPiGT9fwgEEzzaaIiBTo="))
+        let publicKey = try Curve25519.Signing.PublicKey(rawRepresentation: data)
+        let key = "KRES-iTYRPcxqVFw26A00SwqCjomZJTVzgnCWi2jU1mBC6iTKQu5ZdkXKnk6g9zzBA--_0-NTsGRANYk69LVaGLJ5tGguRZ9wTcIO"
+        #expect(ProLicense(key: key, publicKey: publicKey) != nil)
+    }
 }

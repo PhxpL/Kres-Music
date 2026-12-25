@@ -164,7 +164,11 @@ private struct Bars: View {
         let shown = pointed ?? values.indices.max { values[$0] < values[$1] }
         VStack(alignment: .leading, spacing: 8) {
             if let shown, values.indices.contains(shown) {
-                (names[shown] + Text(verbatim: " · ") + Text("\(Int(values[shown].rounded())) min"))
+                HStack(spacing: 0) {
+                    names[shown]
+                    Text(verbatim: " · ")
+                    Text("\(Int(values[shown].rounded())) min")
+                }
                     .font(.kres(11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(RushTheme.secondaryText)

@@ -201,6 +201,8 @@ struct ScreenshotTests {
         state.currentLyrics = Self.lyrics
         state.nowPlayingPane = .cover
         pro.coverStyle = .turntable
+        // With Reduce Motion on, the pictures show no visualizer, as they should.
+        print("Reduce Motion: \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
         for (style, record) in [(VisualizerStyle.bars, RecordStyle.black), (.waves, .song), (.glow, .clear)] {
             pro.visualizer = style
             pro.record = record
@@ -209,6 +211,8 @@ struct ScreenshotTests {
             )
         }
         pro.karaokeDuet = true
+        // By now the app has looked for this made-up song's lyrics and found none.
+        state.currentLyrics = Self.lyrics
         try await take("karaoke-stage", PartyStage(), size: NSSize(width: 1440, height: 810), state: state, into: folder)
 
         func page(_ content: some View) -> some View {

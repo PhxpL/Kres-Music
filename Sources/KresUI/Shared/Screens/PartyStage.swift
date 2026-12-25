@@ -19,7 +19,7 @@ struct PartyStage: View {
                     .clipped()
                 side(unit)
                     .frame(width: 290 * unit)
-                    .frame(maxHeight: .infinity)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
                     .background(RushTheme.baseBackground)
             }
         }
@@ -58,6 +58,7 @@ struct PartyStage: View {
             if !appState.singing.board.isEmpty { board(unit) }
             Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(24 * unit)
         .animation(RushMotion.ui(reduceMotion: reduceMotion), value: appState.singing.board)
     }
