@@ -23,8 +23,6 @@ The first build creates the Rust framework that `swift build` and `swift test` l
    (cd rust && cargo test --workspace && cargo clippy --workspace)
    ./Scripts/bundle-app.sh
    ```
-   For the iPhone and iPad app, which needs `brew install xcodegen`, also run `./Scripts/build-ios.sh`.
-   `./Scripts/build-ios.sh simulator` builds one for the simulator, and `Apps/iOS/KresMusic.xcodeproj` opens in Xcode after that.
 4. Open a pull request saying what changed, why, and what you checked.
 
 ## Rules
