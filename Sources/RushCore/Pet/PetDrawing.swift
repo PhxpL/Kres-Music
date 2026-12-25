@@ -121,8 +121,8 @@ public enum PetDrawing {
             }
         case .bunny:
             for side in [-1.0, 1.0] {
-                fill(skin.fur, ellipse(0.5 + side * 0.13, 0.16, 0.13, 0.36))
-                fill(0xF4AFC2, ellipse(0.5 + side * 0.13, 0.17, 0.062, 0.24), opacity: 0.8)
+                fill(skin.fur, ellipse(0.5 + side * 0.13, 0.185, 0.13, 0.34))
+                fill(0xF4AFC2, ellipse(0.5 + side * 0.13, 0.19, 0.062, 0.24), opacity: 0.8)
             }
         case .bear:
             for side in [-1.0, 1.0] {

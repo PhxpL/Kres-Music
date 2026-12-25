@@ -58,6 +58,8 @@ struct TurntableCover: View {
                     .fill(RadialGradient(colors: [Color(white: 0.20), Color(white: 0.10)], center: .center, startRadius: 0, endRadius: size * 0.46))
                     .frame(width: size * 0.9, height: size * 0.9)
                     .position(x: size * 0.46, y: size * 0.5)
+                    // Seen through a transparent record it would turn it dark.
+                    .opacity(style == .clear ? 0.2 : 1)
             }
             .rushHairlineBorder(shape, color: RushTheme.strongHairline)
     }
@@ -151,6 +153,7 @@ private struct Record: View, Equatable {
     var body: some View {
         ZStack {
             Circle().fill(vinyl)
+            if style == .clear { Circle().strokeBorder(.white.opacity(0.32), lineWidth: 1.5) }
             Canvas { canvas, area in
                 let center = CGPoint(x: area.width / 2, y: area.height / 2)
                 var radius = area.width * 0.21
@@ -175,14 +178,14 @@ private struct Record: View, Equatable {
         .frame(width: size, height: size)
         .drawingGroup()
         .contentShape(Circle())
-        .shadow(color: .black.opacity(0.4), radius: 10, y: 5)
+        .shadow(color: .black.opacity(style == .clear ? 0.1 : 0.4), radius: 10, y: 5)
     }
 
     private var vinyl: AnyShapeStyle {
         switch style {
         case .black: AnyShapeStyle(Color(white: 0.055))
         case .song: AnyShapeStyle(palette.accentFill.mix(with: .black, by: 0.25))
-        case .clear: AnyShapeStyle(palette.secondaryAccent.opacity(0.34))
+        case .clear: AnyShapeStyle(palette.accent.mix(with: .white, by: 0.55).opacity(0.17))
         }
     }
 }

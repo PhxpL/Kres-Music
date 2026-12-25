@@ -139,16 +139,16 @@ struct LockScreenScene: View {
         .frame(width: size.width, height: size.height)
     }
 
-    /// The time large in the middle, and the song small in the corner below.
+    /// The time large in the middle, the song small in one corner below and the buttons in the other.
     private func corner(size: CGSize) -> some View {
         VStack(spacing: 0) {
             clock(size: size, scale: 1.5)
             Spacer(minLength: 0)
-            controls
             HStack(alignment: .bottom, spacing: size.height * 0.025) {
                 cover(size: size.height * 0.2)
                 names(size: size, alignment: .leading)
                 Spacer(minLength: 0)
+                controls
             }
         }
         .foregroundStyle(.white)

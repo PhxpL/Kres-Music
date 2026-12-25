@@ -1,15 +1,28 @@
 import RushCore
 import SwiftUI
 
-/// The pet in one pose, filling a box that is as wide as it is high.
+/// The pet in one pose, filling a box that is as wide as it is high. A jump goes over the top of the box.
 struct PetPicture: View {
     let skin: PetSkin
     var pose = PetPose()
     let accent: Color
 
+    /// What a Canvas draws outside of itself is cut off, so it gets this share more around the box.
+    private static let room = 0.35
+
     var body: some View {
+        GeometryReader { box in
+            let scale = min(box.size.width, box.size.height)
+            let room = scale * Self.room
+            picture(scale: scale)
+                .frame(width: box.size.width + room * 2, height: box.size.height + room)
+                .offset(x: -room, y: -room)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func picture(scale: CGFloat) -> some View {
         Canvas { canvas, size in
-            let scale = min(size.width, size.height)
             var pet = canvas
             // It moves around its feet.
             pet.translateBy(x: size.width / 2, y: size.height - pose.hop * scale)
@@ -91,6 +104,7 @@ struct PetChooser: View {
                             isChosen ? AnyShapeStyle(appState.accent.opacity(0.28)) : AnyShapeStyle(.white.opacity(0.05)),
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .rushHairlineBorder(
                             RoundedRectangle(cornerRadius: 12, style: .continuous),
                             color: isChosen ? appState.accent : RushTheme.strongHairline
