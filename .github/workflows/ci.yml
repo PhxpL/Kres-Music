@@ -23,10 +23,9 @@ jobs:
         run: ./Scripts/build-rust.sh
       - name: Run Swift Tests
         run: swift test
-      - name: Build Release
-        run: swift build -c release --arch arm64
-      - name: Assemble the App
-        run: ./Scripts/assemble-app.sh "$(swift build -c release --arch arm64 --show-bin-path)" Release build/KresMusic.app
+      # The command from the README, so it cannot stop working unnoticed.
+      - name: Build the App
+        run: ./Scripts/bundle-app.sh
       - name: Check the Siri Actions
         run: ./Scripts/check-intents.sh build/KresMusic.app
 

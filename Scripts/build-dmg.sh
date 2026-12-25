@@ -22,10 +22,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ ! -d "$APP_PATH" ]]; then
-  echo "Building KresMusic.app first..."
-  bash "$ROOT_DIR/Scripts/bundle-app.sh"
-fi
+# Always built again, so an old app never ends up in a new DMG.
+echo "Building KresMusic.app first..."
+bash "$ROOT_DIR/Scripts/bundle-app.sh"
 
 echo "Verifying code signature..."
 codesign --verify --deep --strict "$APP_PATH"
