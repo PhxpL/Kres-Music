@@ -9,7 +9,7 @@ import Testing
 /// Takes the README's pictures of the main window, with songs, covers and lyrics that were made up.
 /// It opens a window and plays silence, so it only runs when asked:
 /// `KRES_SCREENSHOTS=<folder> swift test --filter ScreenshotTests`
-@Suite("README pictures", .serialized, .enabled(if: ProcessInfo.processInfo.environment["KRES_SCREENSHOTS"] != nil))
+@Suite("README pictures", .enabled(if: ProcessInfo.processInfo.environment["KRES_SCREENSHOTS"] != nil))
 @MainActor
 struct ScreenshotTests {
     private static let songs: [(title: String, artist: String)] = [
@@ -145,56 +145,6 @@ struct ScreenshotTests {
         state.isNowPlayingExpanded = false
 
         try await takeLockScreen(state: state, into: folder)
-    }
-
-    @Test("PROBE", .enabled(if: ProcessInfo.processInfo.environment["KRES_LOCK_PROBE"] != nil))
-    func probe() async throws {
-        let folder = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["KRES_LOCK_PROBE"]), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        func shot(_ name: String) throws {
-            let capture = Process()
-            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", folder.appendingPathComponent("\(name).png").path]
-            try capture.run(); capture.waitUntilExit()
-            let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-            print("PROBE \(name) locked=\(String(describing: session?["CGSSessionScreenIsLocked"])) windows=" + NSApp.windows.map {
-                "\(type(of: $0)) a=\($0.alphaValue) v=\($0.isVisible) o=\($0.occlusionState.contains(.visible)) f=\($0.frame) m=\($0.ignoresMouseEvents)"
-            }.joined(separator: "; ") + " key=\(CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown))")
-        }
-        let file = try silence(seconds: 171)
-        LocalFiles.register(Dictionary(uniqueKeysWithValues: Self.tracks.map { ($0.id, file) }))
-        NSApplication.shared.setActivationPolicy(.regular)
-        NSApplication.shared.finishLaunching()
-        let state = AppState.shared
-        state.movingCoversEnabled = false
-        state.lockScreenWallpaper = true
-        LockScreenWallpaper.shared.start(appState: state)
-        state.engine.play(track: Self.tracks[0], inQueue: Self.tracks)
-        for _ in 0..<300 where !state.engine.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
-        LockScreenWallpaper.shared.preview(appState: state)
-        try await Task.sleep(for: .seconds(4))
-        try shot("1-preview")
-        func key() {
-            for down in [true, false] {
-                CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: 49, keyDown: down)?.post(tap: .cghidEventTap)
-            }
-        }
-        key()
-        try await Task.sleep(for: .seconds(2))
-        try shot("2-preview-closed")
-        let login = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY)
-        typealias Lock = @convention(c) () -> Int32
-        if let lock = dlsym(login, "SACLockScreenImmediate") {
-            print("PROBE lock result", unsafeBitCast(lock, to: Lock.self)())
-        } else { print("PROBE no lock call") }
-        try await Task.sleep(for: .seconds(6))
-        try shot("3-locked")
-        key()
-        try await Task.sleep(for: .seconds(2))
-        try shot("4-key")
-        try await Task.sleep(for: .seconds(12))
-        try shot("5-back")
-        state.engine.stop()
     }
 
     /// The wallpaper as it covers a 14-inch MacBook, and its page in Settings.

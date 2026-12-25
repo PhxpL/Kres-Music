@@ -132,9 +132,9 @@ struct LockScreenScene: View {
             VStack(spacing: 0) {
                 Text(context.date, format: .dateTime.weekday(.wide).day().month(.wide))
                     .font(.system(size: max(17, size.height * 0.024), weight: .semibold))
-                Text(context.date, format: .dateTime.hour().minute())
-                    .font(.system(size: size.height * 0.11, weight: .bold))
-                    .monospacedDigit()
+                // Without AM or PM, as macOS shows it here.
+                Text(context.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+                    .font(.system(size: size.height * 0.12, weight: .bold))
             }
             .lineLimit(1)
             .shadow(color: .black.opacity(0.35), radius: 8, y: 1)

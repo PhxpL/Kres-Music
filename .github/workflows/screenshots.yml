@@ -21,10 +21,7 @@ jobs:
       - name: Build Rust Core
         run: ./Scripts/build-rust.sh
       - name: Take the pictures
-        run: |
-          swift test --filter ScreenshotTests/mainWindow
-          swift test --filter LockScreen
-          KRES_LOCK_PROBE="$KRES_SCREENSHOTS/probe" swift test --filter ScreenshotTests/probe || true
+        run: swift test --filter ScreenshotTests
         env:
           KRES_SCREENSHOTS: ${{ github.workspace }}/build/screenshots
       - uses: actions/upload-artifact@v4
