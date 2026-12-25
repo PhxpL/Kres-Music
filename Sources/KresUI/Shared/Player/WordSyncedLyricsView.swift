@@ -602,7 +602,7 @@ extension View {
     func trackingActiveLine(of doc: LyricDocument, appState: AppState, index: Binding<Int?>) -> some View {
         background {
             TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !appState.engine.isPlaying)) { context in
-                let position = appState.engine.interpolatedPosition(at: context.date) + appState.lyricsOffsetSeconds
+                let position = appState.engine.interpolatedPosition(at: context.date) + appState.sungOffsetSeconds
                 let active = WordSyncedLyricsView.activeLineIndex(in: doc.lines, atMs: Int((position * 1000.0).rounded()))
                 Color.clear
                     .onChange(of: active, initial: true) { _, new in index.wrappedValue = new }

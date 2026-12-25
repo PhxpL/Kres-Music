@@ -80,6 +80,8 @@ PLIST
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>KresMusic listens while you sing in karaoke, to give points and to record your voice when you ask for it. The sound stays on this Mac.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>KresMusic uses your local network when phones are allowed to control playback.</string>
     <key>NSAppTransportSecurity</key>

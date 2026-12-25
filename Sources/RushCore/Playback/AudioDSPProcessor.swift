@@ -68,6 +68,7 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     /// Keeps the last seconds of sound for the visualizer, the turntable and the like. Not saved: what
     /// needs it asks for it.
     public var keepsSound: Bool = false
+    public static let maxKeyShift = PitchShifter.maxSemitones
     /// The name of a `HeadphoneCorrection`.
     public var headphones: String?
 

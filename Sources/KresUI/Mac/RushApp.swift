@@ -147,6 +147,10 @@ public struct RushApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
+                Button(appState.pro.isPetVisible ? "Hide Desktop Pet" : "Show Desktop Pet") {
+                    appState.pro.isPetVisible.toggle()
+                }
+
                 Button(appState.isKaraokeActive ? "Leave Karaoke" : "Start Karaoke") {
                     appState.isKaraokeActive ? appState.stopKaraoke() : appState.startKaraoke()
                 }
@@ -263,6 +267,10 @@ private struct MenuBarControllerView: View {
                 .controlSize(.small)
 
             Toggle("Desktop Lyrics", isOn: Bindable(appState).isDesktopLyricsVisible)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+            Toggle("Desktop Pet", isOn: Bindable(appState.pro).isPetVisible)
                 .toggleStyle(.switch)
                 .controlSize(.small)
 

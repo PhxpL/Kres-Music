@@ -7,4 +7,6 @@ protocol AppSurfaces: AnyObject {
     func toggleMiniPlayer(appState: AppState)
     var canCoverLockScreen: Bool { get }
     func previewLockScreen(appState: AppState)
+    /// One tap of the trackpad, as strong as chosen.
+    func tryTrackpadBass(strength: Double)
 }

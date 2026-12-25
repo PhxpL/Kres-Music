@@ -29,13 +29,22 @@ struct KaraokeView: View {
             VStack {
                 heading(isShown: isShown)
                 Spacer()
-                controls(engine: engine)
-                    .opacity(isShown ? 1 : 0)
+                VStack(spacing: 16) {
+                    if AppFeature.karaokeScore.isAvailable() { SingingControls() }
+                    controls(engine: engine)
+                }
+                .opacity(isShown ? 1 : 0)
             }
             .padding(.horizontal, 32)
             .padding(.top, 44)
             .padding(.bottom, 32)
             .animation(RushMotion.ui(reduceMotion: reduceMotion), value: isShown)
+        }
+        .overlay(alignment: .top) {
+            if AppFeature.karaokeScore.isAvailable() {
+                SingingScoreView(activeIndex: activeIndex)
+                    .padding(.top, 44)
+            }
         }
         // A touch screen has no pointer to move, so a tap brings the controls back.
         .contentShape(Rectangle())
@@ -59,6 +68,9 @@ struct KaraokeView: View {
         if let doc = appState.currentLyrics, doc.isSynced {
             let fontSize = min(84, max(34, width / 17))
             VStack(spacing: fontSize * 0.5) {
+                if AppFeature.karaokeScore.isAvailable(), appState.pro.karaokeDuet {
+                    SingerName(singer: appState.singing.singer(of: activeIndex ?? 0))
+                }
                 ForEach(shownLines(in: doc), id: \.self) { index in
                     line(doc.lines[index], isActive: index == activeIndex, fontSize: fontSize)
                 }
@@ -90,7 +102,7 @@ struct KaraokeView: View {
             LiveLyricLine(
                 line: line,
                 engine: appState.engine,
-                offsetSeconds: appState.lyricsOffsetSeconds,
+                offsetSeconds: appState.sungOffsetSeconds,
                 isPlaying: appState.engine.isPlaying,
                 fontSize: fontSize,
                 alignment: .center,

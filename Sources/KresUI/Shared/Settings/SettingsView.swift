@@ -49,8 +49,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .appearance:
             ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
-                + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"])
-        case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Audio Labs"]
+                + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"]) + only(.desktopPet, ["Desktop Pet"])
+        case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Audio Labs"] + only(.trackpadBass, ["Feel the Bass"])
         case .lyrics: ["Lyrics Timing"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
         case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
@@ -67,7 +67,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
         case .general: ["update", "translation"]
         case .appearance: ["theme", "background", "accessibility"]
-        case .playback: ["audio", "bitrate", "gapless", "loudness", "equalizer", "eq", "speed"]
+        case .playback: ["audio", "bitrate", "gapless", "loudness", "equalizer", "eq", "speed", "headphones", "haptic"]
         case .lyrics: ["offset", "source", "karaoke"]
         case .lockScreen: ["live wallpaper", "background", "unlock", "clock"]
         case .privacy: ["clear", "replay"]

@@ -317,6 +317,25 @@ struct AppearanceSettings: View {
             }
         }
 
+        if AppFeature.desktopPet.isAvailable() {
+            SettingsGroup("Desktop Pet") {
+                SettingsToggle(
+                    "Show Desktop Pet",
+                    subtitle: "Dances to your music over the other windows. Click it to play or pause, drag it to move it.",
+                    isOn: $pro.isPetVisible
+                )
+                if pro.isPetVisible {
+                    PetChooser()
+                    SettingsRow("Name") {
+                        SettingsField("Name", text: $pro.petName).frame(width: 180)
+                    }
+                    SettingsSlider(
+                        title: "Size", value: Text(verbatim: percent(pro.petSize)), position: $pro.petSize, range: 0.6...1.8, step: 0.1
+                    )
+                }
+            }
+        }
+
         SettingsGroup("Glass") {
             VStack(alignment: .leading, spacing: 12) {
                 SettingsSlider(
@@ -395,6 +414,7 @@ struct PlaybackSettings: View {
 
     var body: some View {
         @Bindable var engine = appState.engine
+        @Bindable var pro = appState.pro
 
         SettingsGroup {
             SettingsRow("Streaming Quality") {
@@ -419,6 +439,24 @@ struct PlaybackSettings: View {
         SettingsGroup {
             SettingsRow("Audio Labs", subtitle: "Equalizer, bass, spatial sound, speed and sleep timer") {
                 Button("Open…", action: onOpenAudioLabs)
+            }
+        }
+
+        if AppFeature.trackpadBass.isAvailable() {
+            SettingsGroup("Trackpad") {
+                SettingsToggle(
+                    "Feel the Bass", subtitle: "The trackpad taps with the drums. Rest a finger on it.", isOn: $pro.trackpadBass
+                )
+                if pro.trackpadBass {
+                    SettingsSlider(
+                        title: "Strength",
+                        value: Text(verbatim: pro.trackpadBassStrength.formatted(.percent.precision(.fractionLength(0)))),
+                        position: $pro.trackpadBassStrength, range: 0.1...1, step: 0.1
+                    )
+                    .onChange(of: pro.trackpadBassStrength) { _, strength in
+                        AppState.surfaces?.tryTrackpadBass(strength: strength)
+                    }
+                }
             }
         }
     }

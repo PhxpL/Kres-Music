@@ -65,6 +65,7 @@ final class AppState {
 
     let engine = DualDeckAudioEngine.shared
     let pro = ProSettings()
+    let singing = SingingSession()
 
     // Navigation & Chrome
     var selectedDestination: SidebarDestination = .home {
@@ -175,6 +176,8 @@ final class AppState {
     var currentLyrics: LyricDocument?
     var isLoadingLyrics: Bool = false
     var lyricsOffsetSeconds: Double = 0.0
+    /// The same, with the time it takes to move the song to another key.
+    var sungOffsetSeconds: Double { lyricsOffsetSeconds - (engine.dspSettings.keyShift == 0 ? 0 : 0.12) }
     var defaultLyricsOffsetSeconds: Double {
         didSet {
             guard defaultLyricsOffsetSeconds != oldValue else { return }
@@ -1463,6 +1466,8 @@ final class AppState {
         isKaraokeActive = false
         Self.surfaces?.lyricsChanged(appState: self)
         engine.dspSettings.reducesVocals = false
+        engine.dspSettings.keyShift = 0
+        singing.end()
     }
 
     // MARK: - The queue of the last launch
