@@ -28,7 +28,11 @@ public final class DualDeckAudioEngine {
 
     public private(set) var currentTrack: Track?
     public private(set) var currentAsset: StreamAsset?
-    public private(set) var queue: [Track] = []
+    public private(set) var queue: [Track] = [] {
+        didSet { queueRevision &+= 1 }
+    }
+    /// Goes up whenever the queue may have changed, so it is saved only then.
+    @ObservationIgnored public private(set) var queueRevision: UInt64 = 0
     public private(set) var currentIndex: Int = 0
     public private(set) var isPlaying: Bool = false
     public private(set) var isLoading: Bool = false
@@ -131,9 +135,11 @@ public final class DualDeckAudioEngine {
     public var heldTrackIds: Set<String> = []
     /// Guest songs the host dragged further down.
     private var movedHeldIds: Set<String> = []
-    /// Guest songs in a row that would not play. Without a connection none would.
-    private var heldFailures = 0
-    private static let maxHeldFailures = 3
+    /// Songs in a row that would not play. Without a connection none would.
+    private var failuresInARow = 0
+    private static let maxFailuresInARow = 3
+    /// How long the error stays on screen before the next song starts.
+    var failedSongPause: Duration = .milliseconds(1500)
 
     private var originalQueue: [Track] = []
     /// Playback stopped because nothing was left or a song would not play, not because someone paused it.
@@ -273,6 +279,7 @@ public final class DualDeckAudioEngine {
     }
 
     public func play(track: Track, inQueue newQueue: [Track]? = nil) {
+        failuresInARow = 0
         let waiting = waitingHeld(except: track)
         releaseCurrent(for: track)
         if let newQueue, !newQueue.isEmpty {
@@ -307,6 +314,7 @@ public final class DualDeckAudioEngine {
     /// Jumps to an entry already in the queue without rebuilding or reshuffling it.
     public func playQueueItem(at index: Int) {
         guard queue.indices.contains(index) else { return }
+        failuresInARow = 0
         let target = queue[index]
         let waiting = waitingHeld(except: target)
         releaseCurrent(for: target)
@@ -315,6 +323,45 @@ public final class DualDeckAudioEngine {
         startActiveLoad { [weak self] generation in
             await self?.loadAndPlay(track: target, generation: generation)
         }
+    }
+
+    // MARK: - The last launch
+
+    /// What to keep for the next launch.
+    public var savedQueue: SavedQueue {
+        SavedQueue(tracks: queue, unshuffled: isShuffleEnabled ? originalQueue : nil)
+    }
+
+    public var savedSpot: SavedSpot {
+        SavedSpot(
+            trackId: queue.indices.contains(currentIndex) ? queue[currentIndex].id : nil,
+            index: currentIndex,
+            position: position,
+            isShuffled: isShuffleEnabled,
+            repeatMode: repeatMode
+        )
+    }
+
+    /// Brings back the queue of the last launch, paused. Nothing is fetched until someone presses play.
+    /// False when a song was started in the meantime, which wins.
+    @discardableResult
+    public func restore(_ saved: SavedQueue, at spot: SavedSpot) -> Bool {
+        guard queue.isEmpty, currentTrack == nil else { return false }
+        isShuffleEnabled = spot.isShuffled
+        repeatMode = spot.repeatMode
+        guard let place = spot.place(in: saved.tracks) else { return true }
+        queue = saved.tracks
+        originalQueue = saved.unshuffled ?? saved.tracks
+        currentIndex = place.index
+        let track = queue[place.index]
+        currentTrack = track
+        duration = track.durationSeconds ?? 0
+        position = place.position
+        lastAnchorPosition = place.position
+        lastAnchorTimestamp = Date()
+        playWhenReady = false
+        notifyObservers(force: true)
+        return true
     }
 
     // MARK: - Party guests' songs
@@ -386,13 +433,36 @@ public final class DualDeckAudioEngine {
         heldTrackIds.remove(queue[currentIndex].id)
     }
 
-    /// A guest's song that will not play is passed over, since guests cannot press Next.
-    private func songFailed(_ track: Track) {
+    /// A song that will not play is passed over, so one of them never ends the music. A guest's song
+    /// goes at once, since guests cannot press Next; any other shows its error for a moment first.
+    private func songFailed(_ track: Track, canSkip: Bool = true) {
         guard playWhenReady else { return }
         hasRunOut = true
-        guard heldTrackIds.contains(track.id) else { return }
-        heldFailures += 1
-        if heldFailures < Self.maxHeldFailures { next() }
+        failuresInARow += 1
+        guard failuresInARow < Self.maxFailuresInARow else { return }
+        if heldTrackIds.contains(track.id) {
+            next()
+            return
+        }
+        guard canSkip, hasSongAfterCurrent else { return }
+        let generation = loadGeneration
+        let pause = failedSongPause
+        Task { [weak self] in
+            try? await Task.sleep(for: pause)
+            // Anything the listener did meanwhile wins.
+            guard let self, generation == self.loadGeneration, self.playWhenReady, self.hasRunOut else { return }
+            self.next()
+        }
+    }
+
+    private var hasSongAfterCurrent: Bool {
+        currentIndex + 1 < queue.count || isAutoPlayEnabled || (repeatMode == .all && queue.count > 1)
+    }
+
+    /// Without a connection the next song would fail too, and the listener would lose their place.
+    nonisolated static func isConnectionLoss(_ error: any Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .dnsLookupFailed, .dataNotAllowed].contains(code)
     }
 
     private func placeHeld(_ waiting: [Track]) {
@@ -587,8 +657,11 @@ public final class DualDeckAudioEngine {
             return
         }
         if activeDeck.currentItem == nil || activeDeck.currentItem?.status == .failed {
+            failuresInARow = 0
+            // A queue from the last launch, or a song that broke off, goes on where it was.
+            let startAt = position
             startActiveLoad { [weak self] generation in
-                await self?.loadAndPlay(track: track, generation: generation)
+                await self?.loadAndPlay(track: track, generation: generation, startAt: startAt)
             }
             return
         }
@@ -746,7 +819,7 @@ public final class DualDeckAudioEngine {
         }
     }
 
-    private func loadAndPlay(track: Track, generation: UInt64) async {
+    private func loadAndPlay(track: Track, generation: UInt64, startAt: TimeInterval = 0) async {
         guard generation == loadGeneration, !Task.isCancelled else { return }
         cancelCrossfade()
         invalidateStandby()
@@ -762,15 +835,15 @@ public final class DualDeckAudioEngine {
         currentTrack = track
         isLoading = true
         errorMessage = nil
-        position = 0
+        position = startAt
         duration = track.durationSeconds ?? 0
-        lastAnchorPosition = 0
+        lastAnchorPosition = startAt
         lastAnchorTimestamp = Date()
         onTrackChanged?(track)
         NowPlayingBridge.shared.update(
             track: track,
             isPlaying: false,
-            position: 0,
+            position: startAt,
             duration: duration,
             playbackRate: playbackRate
         )
@@ -805,6 +878,12 @@ public final class DualDeckAudioEngine {
             let fadeIn = wasPlayingPrevious && playWhenReady
             activeDeck.volume = fadeIn ? 0 : targetVol
             activeDeck.defaultRate = playbackRate
+            if startAt > 0.5 {
+                await activeDeck.seek(
+                    to: CMTime(seconds: startAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero
+                )
+                guard generation == loadGeneration, !Task.isCancelled else { return }
+            }
             if playWhenReady {
                 activeDeck.playImmediately(atRate: playbackRate)
             }
@@ -829,7 +908,7 @@ public final class DualDeckAudioEngine {
             isPlaying = false
             errorMessage = error.localizedDescription
             notifyObservers(force: true)
-            songFailed(track)
+            songFailed(track, canSkip: !Self.isConnectionLoss(error))
         }
     }
 
@@ -1077,7 +1156,7 @@ public final class DualDeckAudioEngine {
     private func promoteStandbyToActive(track: Track, asset: StreamAsset) {
         loadGeneration &+= 1
         hasRunOut = false
-        heldFailures = 0
+        failuresInARow = 0
         playWhenReady = true
         standbyFailedTrackId = nil
         activeLoadTask?.cancel()
@@ -1286,7 +1365,7 @@ public final class DualDeckAudioEngine {
 
     private func attachObservers(to player: AVPlayer, item: AVPlayerItem) {
         let observedItemId = ObjectIdentifier(item)
-        activeStatusObserver = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
+        activeStatusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
             guard let engine = self else { return }
             let status = observedItem.status
             let errMsg = observedItem.error?.localizedDescription
@@ -1304,9 +1383,10 @@ public final class DualDeckAudioEngine {
                     // AVPlayer's own words ("unknown error") help nobody; the log has them.
                     engine.errorMessage = String(localized: "Couldn't play this song")
                     engine.notifyObservers(force: true)
-                    if let track = engine.currentTrack { engine.songFailed(track) }
+                    // One that breaks off halfway has most likely lost its connection.
+                    if let track = engine.currentTrack { engine.songFailed(track, canSkip: engine.position < 1) }
                 } else if status == .readyToPlay {
-                    engine.heldFailures = 0
+                    engine.failuresInARow = 0
                     let dur = current.playableSeconds
                     playbackLog.notice("AVPlayerItem readyToPlay dur=\(dur, privacy: .public)")
                     if dur.isFinite && dur > 0 {
