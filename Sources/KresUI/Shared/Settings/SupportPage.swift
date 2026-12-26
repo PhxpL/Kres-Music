@@ -14,17 +14,18 @@ struct SupportPage: View {
     private static let licenseURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/LICENSE")!
 
     private static let features: [(symbol: String, name: LocalizedStringKey, note: LocalizedStringKey)] = [
-        ("pawprint", "Desktop Pet", "Dances to your music over other windows"),
-        ("record.circle", "Turntable", "Spinning vinyl cover in full-screen"),
-        ("waveform", "Visualizer", "Beat-reactive bars, waves, and glow"),
-        ("music.microphone", "Karaoke & Key Change", "Live pitch shift, vocal reduction & scoring"),
-        ("tv", "Party Karaoke", "Big-screen lyrics with phone guest queue"),
-        ("clock.arrow.circlepath", "Time Machine", "Revisit your listening history by month"),
-        ("rectangle.portrait.on.rectangle.portrait", "Artist Cards", "Shareable cards of your top artists"),
-        ("chart.bar", "Habits", "Discover when and how you listen"),
-        ("headphones", "Headphones EQ", "AutoEq profiles for your headphones"),
-        ("hand.tap", "Feel the Bass", "Trackpad haptics synced to the drums"),
-        ("lock.display", "Lock Screen", "Live album wallpaper & playback buttons")
+        ("dot.radiowaves.left.and.right", "Dolby Atmos", "Native Spatial Audio passthrough"),
+        ("party.popper.fill", "Party Mode", "QR queue & live cheers on Wi-Fi"),
+        ("hand.tap", "Feel the Bass", "Trackpad haptics synced to drums"),
+        ("music.microphone", "Karaoke Studio", "Vocal cut, key shift & live score"),
+        ("pawprint", "Desktop Pet", "Dances to every beat on screen"),
+        ("lock.display", "Music Lock Screen", "Live album art & glass controls"),
+        ("quote.bubble", "Word-Synced Lyrics", "Live translation & pronunciation"),
+        ("headphones", "Headphones AutoEq", "Tuned for your exact model"),
+        ("record.circle", "Vinyl Turntable", "Interactive spinning record cover"),
+        ("iphone", "Phone Remote", "Control playback from any phone"),
+        ("waveform", "Audio Visualizer", "Beat-reactive bars, waves & glow"),
+        ("clock.arrow.circlepath", "Replay & Time Machine", "Habits, history & artist cards")
     ]
 
     var body: some View {
@@ -33,8 +34,9 @@ struct SupportPage: View {
         SettingsGroup("Voluntary Support") {
             if let supportURL = appState.proAccess.supportURL {
                 SettingsRow(
-                    "Support KresMusic Pro (฿99+ / $3+)",
-                    subtitle: "Optional donation via Card, Link, or PromptPay · Every feature stays free forever"
+                    "Support KresMusic",
+                    subtitle: "Optional tip via Card, Link, or PromptPay · Every feature stays free forever",
+                    icon: "heart.fill"
                 ) {
                     Button {
                         openURL(supportURL)
@@ -46,7 +48,8 @@ struct SupportPage: View {
             }
             SettingsRow(
                 "Star on GitHub",
-                subtitle: "Open-source under the MIT License"
+                icon: "star.fill",
+                help: "Open-source under the MIT License"
             ) {
                 Button {
                     openURL(ProAccess.githubRepoURL)
@@ -57,7 +60,8 @@ struct SupportPage: View {
             }
             SettingsRow(
                 "Feedback & Bug Reports",
-                subtitle: "Suggest ideas or report issues on GitHub"
+                icon: "bubble.left.and.exclamationmark.bubble.right",
+                help: "Suggest ideas or report issues on GitHub"
             ) {
                 Button("Report Issue…") {
                     openURL(ProAccess.issuesURL)
@@ -65,7 +69,7 @@ struct SupportPage: View {
             }
         }
 
-        SettingsGroup("Included Free for Everyone") {
+        SettingsGroup("Crafted for Music Lovers") {
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 220), spacing: 10)],
                 alignment: .leading,
@@ -75,11 +79,11 @@ struct SupportPage: View {
                     Button {
                         openFeature(symbol: feature.symbol)
                     } label: {
-                        HStack(spacing: 10) {
+                        HStack(alignment: .center, spacing: 10) {
                             Image(systemName: feature.symbol)
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(appState.accent)
-                                .frame(width: 26, height: 26)
+                                .frame(width: 28, height: 28)
                                 .background(appState.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 1) {
@@ -89,10 +93,11 @@ struct SupportPage: View {
                                     .lineLimit(1)
                                 Text(feature.note)
                                     .font(.kres(11))
-                                    .foregroundStyle(.white.opacity(0.56))
-                                    .lineLimit(1)
+                                    .foregroundStyle(.white.opacity(0.58))
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            Spacer(minLength: 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.32))
@@ -170,19 +175,22 @@ struct SupportPage: View {
         switch symbol {
         case "pawprint", "record.circle", "waveform":
             onNavigate(.appearance)
-        case "hand.tap":
+        case "hand.tap", "dot.radiowaves.left.and.right":
             onNavigate(.playback)
         case "headphones":
             onOpenAudioLabs()
         case "lock.display":
             onNavigate(.lockScreen)
-        case "clock.arrow.circlepath", "rectangle.portrait.on.rectangle.portrait", "chart.bar":
+        case "clock.arrow.circlepath":
             appState.navigate(to: .replay)
             MainWindow.show()
-        case "tv":
-            PartyWindow.show()
-        case "music.microphone":
+        case "party.popper.fill":
+            appState.navigate(to: .party)
+            MainWindow.show()
+        case "music.microphone", "quote.bubble":
             onNavigate(.lyrics)
+        case "iphone":
+            onNavigate(.remote)
         default:
             break
         }

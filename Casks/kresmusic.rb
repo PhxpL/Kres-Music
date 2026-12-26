@@ -1,6 +1,6 @@
 cask "kresmusic" do
   version "1.3.0"
-  sha256 "aa18866e1f63aa8348616a34d72dbef4227e2abf3f07dc060e573683ece6ad9e"
+  sha256 "a205086f0eb4825ed42c468161b59ccb922538a4f7c553ab85b595adfefa3ea1"
 
   url "https://github.com/PhxpL/Kres-Music/releases/download/v#{version}/KresMusic.dmg"
   name "KresMusic"
