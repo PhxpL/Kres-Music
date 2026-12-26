@@ -35,6 +35,16 @@ struct ProPage: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             if access.license == nil {
+                if access.canStartTrial {
+                    SettingsRow("7-Day Free Trial", subtitle: "Try all 11 Pro features free for 7 days. No card required.") {
+                        Button("Start Free Trial") {
+                            if access.startTrial() {
+                                appState.pro.reload(isOpen: appState.proAccess.isOpen)
+                            }
+                        }
+                        .buttonStyle(.rushProminent)
+                    }
+                }
                 if let shop = access.shop {
                     SettingsRow("Pay once, keep it", subtitle: "Opens a Stripe page in your browser. Your key comes by email.") {
                         Button("Buy KresMusic Pro…") { openURL(shop) }
@@ -116,6 +126,7 @@ struct ProPage: View {
     private func status(_ access: ProAccess) -> LocalizedStringKey {
         if access.license != nil { return "KresMusic Pro is unlocked" }
         if access.trialDaysLeft > 0 { return "Trial days left: \(access.trialDaysLeft)" }
+        if access.hasUsedTrial { return "Your 7-day trial has ended" }
         return access.isPreview ? "Try everything for free" : "KresMusic Pro is locked"
     }
 

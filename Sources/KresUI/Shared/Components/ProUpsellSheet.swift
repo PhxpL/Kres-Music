@@ -215,6 +215,16 @@ struct ProUpsellSheet: View {
 
             Spacer()
 
+            if appState.proAccess.canStartTrial {
+                Button("Start 7-Day Free Trial") {
+                    if appState.proAccess.startTrial() {
+                        appState.pro.reload(isOpen: appState.proAccess.isOpen)
+                        onDismiss()
+                    }
+                }
+                .buttonStyle(.rush)
+            }
+
             if let shop = appState.proAccess.shop {
                 Button {
                     openURL(shop)

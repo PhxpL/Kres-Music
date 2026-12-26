@@ -5,12 +5,12 @@ import RushCore
 
 /// Whether the features of KresMusic Pro are open.
 ///
-/// Pro is locked strictly behind a valid license key (`isSaleOpen = true`, `isTrialEnabled = false`).
+/// Pro is locked strictly behind a valid license key or an opt-in 7-day free trial (`isSaleOpen = true`, `isTrialEnabled = true`).
 @MainActor
 @Observable
 final class ProAccess {
     nonisolated static let isSaleOpen = true
-    nonisolated static let isTrialEnabled = false
+    nonisolated static let isTrialEnabled = true
     /// Paste the deployed Google Apps Script Web App `/exec` URL here to record online activations (`?activate=<orderNumber>`).
     nonisolated static let activationEndpoint: URL? = nil
     /// Live Stripe Payment Link for KresMusic Pro.
@@ -19,15 +19,18 @@ final class ProAccess {
     nonisolated static let publicKey = "7ZXltfosUsoB/yyYKRFsdBvvdqs7oKIyy42xiXBl+dg="
 
     private(set) var license: ProLicense?
-    /// 0 once the trial is over, and before there is a sale. Counted when the app starts, so nothing closes
-    /// in the middle of a song.
-    let trialDaysLeft: Int
+    /// 0 before the trial starts, after it ends, and when trials are off.
+    private(set) var trialDaysLeft: Int
+    private(set) var hasUsedTrial: Bool
 
     @ObservationIgnored private let store: UserDefaults
     @ObservationIgnored private let isSaleOpen: Bool
+    @ObservationIgnored private let isTrialEnabled: Bool
     @ObservationIgnored private let publicKey: Curve25519.Signing.PublicKey?
 
     private static let keyName = "rush.proKey"
+    private static let trialStartKey = "rush.proTrialStart"
+    private static let trialLatestKey = "rush.proTrialLatest"
 
     init(
         store: UserDefaults = .standard,
@@ -38,13 +41,17 @@ final class ProAccess {
     ) {
         self.store = store
         self.isSaleOpen = isSaleOpen
-        if isSaleOpen && isTrialEnabled {
+        self.isTrialEnabled = isTrialEnabled
+        let savedStart = store.object(forKey: Self.trialStartKey) as? Date
+        self.hasUsedTrial = savedStart != nil
+        if isSaleOpen && isTrialEnabled, let savedStart {
             let trial = ProTrial(
-                start: store.object(forKey: "rush.proTrialStart") as? Date,
-                latest: store.object(forKey: "rush.proTrialLatest") as? Date, now: now
+                start: savedStart,
+                latest: store.object(forKey: Self.trialLatestKey) as? Date,
+                now: now
             )
-            store.set(trial.start, forKey: "rush.proTrialStart")
-            store.set(trial.latest, forKey: "rush.proTrialLatest")
+            store.set(trial.start, forKey: Self.trialStartKey)
+            store.set(trial.latest, forKey: Self.trialLatestKey)
             trialDaysLeft = trial.daysLeft
         } else {
             trialDaysLeft = 0
@@ -55,6 +62,19 @@ final class ProAccess {
 
     var isOpen: Bool { !isSaleOpen || license != nil || trialDaysLeft > 0 }
     var isPreview: Bool { !isSaleOpen }
+    var canStartTrial: Bool { isSaleOpen && isTrialEnabled && license == nil && !hasUsedTrial }
+
+    /// Starts the opt-in 7-day free trial once per Mac.
+    @discardableResult
+    func startTrial(now: Date = Date()) -> Bool {
+        guard canStartTrial else { return false }
+        let trial = ProTrial(start: nil, latest: nil, now: now)
+        store.set(trial.start, forKey: Self.trialStartKey)
+        store.set(trial.latest, forKey: Self.trialLatestKey)
+        hasUsedTrial = true
+        trialDaysLeft = trial.daysLeft
+        return true
+    }
 
     /// The way to the shop. While the sale is closed only someone who tests it sees it:
     /// `defaults write com.kresmusic.player rush.proShopTest -bool YES`.
