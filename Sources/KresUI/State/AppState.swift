@@ -640,8 +640,8 @@ final class AppState {
             // One at a time, so the newest settings are always the ones that stay.
             await previous?.value
             guard let self else { return }
-            let htmlData = await Task.detached(priority: .utility) {
-                RemotePage.load()
+            let (htmlData, tvHTMLData) = await Task.detached(priority: .utility) {
+                (RemotePage.load(), RemotePage.loadTV())
             }.value
             let lanIP = await RemoteControlServer.shared.localLANIPAddress()
             if remoteLANIP != lanIP { remoteLANIP = lanIP }
@@ -654,7 +654,7 @@ final class AppState {
             await RemoteControlServer.shared.setPairing(pin: remotePairingToken, phones: pairedPhones) { [weak self] phones in
                 await self?.phonesChanged(phones)
             }
-            await RemoteControlServer.shared.configure(config: cfg, webRemoteHTML: htmlData) { [weak self] cmd in
+            await RemoteControlServer.shared.configure(config: cfg, webRemoteHTML: htmlData, tvStageHTML: tvHTMLData) { [weak self] cmd in
                 await MainActor.run { self?.handleRemoteCommand(cmd) }
             }
             pushRemoteState(includeQueueAndLyrics: true)

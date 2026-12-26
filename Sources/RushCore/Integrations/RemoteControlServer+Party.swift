@@ -45,6 +45,8 @@ extension RemoteControlServer {
             partyActions.contains(action)
                 || readActions.contains(action)
                 || (guestCanControl && djActions.contains(action))
+        case .tvStage:
+            readActions.contains(action)
         case .phone, .pin, .thisMac: !partyActions.contains(action)
         }
     }
@@ -73,10 +75,11 @@ extension RemoteControlServer {
         _ tracks: [Track],
         currentIndex: Int,
         owners: [String: PartyGuest],
-        viewer: UUID?
+        viewer: UUID?,
+        forTV: Bool = false
     ) -> [[String: Any]] {
         var rows = Array(zip(tracks.indices, tracks))
-        if viewer != nil { rows = Array(rows.dropFirst(max(0, currentIndex)).prefix(maxQueueForGuests)) }
+        if viewer != nil || forTV { rows = Array(rows.dropFirst(max(0, currentIndex)).prefix(maxQueueForGuests)) }
         return rows.map { index, track in
             var row = songPayload(track)
             row["index"] = index
@@ -138,7 +141,13 @@ extension RemoteControlServer {
 
     public func endParty() {
         party = nil
-        dismissGuests(message: "party-over") { if case .guest = $0 { true } else { false } }
+        tvPartyInfo = (nil, 0, nil)
+        dismissGuests(message: "party-over") {
+            switch $0 {
+            case .guest, .tvStage: true
+            case .phone, .pin, .thisMac: false
+            }
+        }
     }
 
     /// Access ends at once. The connection stays only until the goodbye is on its way.

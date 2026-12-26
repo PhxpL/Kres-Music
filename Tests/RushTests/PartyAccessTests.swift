@@ -23,6 +23,17 @@ struct PartyAccessTests {
         #expect(!RemoteControlServer.isAllowed("get-queue", for: nil))
     }
 
+    @Test("TV stage is strictly read-only")
+    func tvStageAllowlist() {
+        let allowed = ["get-queue", "get-lyrics", "get-status", "get-currentmediaitem"]
+        let refused = [
+            "play", "pause", "playpause", "next", "previous", "seek", "volume",
+            "party-search", "party-add", "party-remove", "party-cheer", "queue-move", "queue-remove"
+        ]
+        #expect(allowed.allSatisfy { RemoteControlServer.isAllowed($0, for: .tvStage) })
+        #expect(!refused.contains { RemoteControlServer.isAllowed($0, for: .tvStage) })
+    }
+
     @Test("Paired phones, the PIN and this Mac control the player but are not guests")
     func controllers() {
         for access in [RemotePairing.Access.pin, .phone(UUID()), .thisMac] {
@@ -277,6 +288,22 @@ struct PartyServerTests {
         let code = await startParty()
         for number in 1...10 { _ = try await join("guess-\(number)", "Mia") }
         #expect(try await join(code, "Mia").status == 401)
+        await server.stop()
+    }
+
+    @Test("TV stage page and QR PNG endpoints follow party state")
+    func tvStageEndpoints() async throws {
+        await configure(isEnabled: true, isParty: false)
+        #expect(try await call("/tv").status == 200)
+        #expect(try await call("/api/party/qr.png").status == 404)
+
+        await configure(isEnabled: true, isParty: true)
+        _ = await startParty()
+        await server.updatePartyTVInfo(joinLink: "http://127.0.0.1/party", guestCount: 2, qrPNG: Data([0x89, 0x50, 0x4E, 0x47]))
+        #expect(try await call("/tv").status == 200)
+        #expect(try await call("/api/party/qr.png").status == 200)
+        await server.endParty()
+        #expect(try await call("/api/party/qr.png").status == 404)
         await server.stop()
     }
 }

@@ -158,6 +158,8 @@ public actor RemoteControlServer {
     private var latestLyricsJSON: [String: Any] = [:]
     private var commandHandler: (@Sendable (RemoteCommand) async -> Void)?
     private var webRemoteHTML: Data?
+    private var tvStageHTML: Data?
+    var tvPartyInfo: (joinLink: String?, guestCount: Int, qrPNG: Data?) = (nil, 0, nil)
 
     public static func generateToken() -> String {
         let digits = (0..<6).map { _ in String(Int.random(in: 0...9)) }.joined()
@@ -167,9 +169,11 @@ public actor RemoteControlServer {
     public func configure(
         config: RemoteControlConfig,
         webRemoteHTML: Data?,
+        tvStageHTML: Data? = nil,
         onCommand: @escaping @Sendable (RemoteCommand) async -> Void
     ) {
         self.webRemoteHTML = webRemoteHTML
+        if let tvStageHTML { self.tvStageHTML = tvStageHTML }
         self.commandHandler = onCommand
         let needsRestart = (self.config.listens != config.listens)
             || (self.config.opensLAN != config.opensLAN)
@@ -190,7 +194,7 @@ public actor RemoteControlServer {
         switch access {
         case .phone, .pin: config.acceptsPhones
         case .thisMac: config.acceptsThisMac
-        case .guest: config.isParty
+        case .guest, .tvStage: config.isParty
         }
     }
 
@@ -242,25 +246,68 @@ public actor RemoteControlServer {
         guard !webSockets.isEmpty else { return }
         let full = try? jsonEncoder.encode(StateEnvelope(data: snapshot))
         let reduced = try? jsonEncoder.encode(GuestStateEnvelope(snapshot))
-        broadcast { access in if case .guest = access { reduced } else { full } }
+        broadcast { access in
+            switch access {
+            case .guest, .tvStage: reduced
+            case .phone, .pin, .thisMac: full
+            }
+        }
     }
 
     public func updateQueue(_ tracks: [Track], currentIndex: Int, owners: [String: PartyGuest] = [:]) {
         latestQueue = (tracks, currentIndex, owners)
         guard !webSockets.isEmpty else { return }
         let full = Self.message(type: "queue", data: queueJSON(for: nil))
+        let tv = Self.message(type: "queue", data: queueJSON(for: .tvStage))
         broadcast { access in
-            guard case .guest = access else { return full }
-            return Self.message(type: "queue", data: queueJSON(for: access))
+            switch access {
+            case .guest: Self.message(type: "queue", data: queueJSON(for: access))
+            case .tvStage: tv
+            case .phone, .pin, .thisMac: full
+            }
+        }
+    }
+
+    public func updatePartyTVInfo(joinLink: String?, guestCount: Int, qrPNG: Data?) {
+        tvPartyInfo = (joinLink, guestCount, qrPNG)
+        let payload = Self.message(
+            type: "tv-party-info",
+            data: [
+                "joinLink": joinLink ?? "",
+                "guestCount": guestCount,
+                "hasQR": qrPNG != nil
+            ]
+        )
+        broadcast { access in
+            if case .tvStage = access { payload } else { nil }
+        }
+    }
+
+    public func broadcastPartyCheer(cheer: String, name: String, place: Double) {
+        let payload = Self.message(
+            type: "party-cheer",
+            data: ["cheer": cheer, "name": name, "place": place]
+        )
+        broadcast { access in
+            if case .tvStage = access { payload } else { nil }
         }
     }
 
     private func queueJSON(for access: RemotePairing.Access?) -> [[String: Any]] {
-        var viewer: UUID?
-        if case .guest(let id) = access { viewer = id }
-        return Self.queuePayload(
-            latestQueue.tracks, currentIndex: latestQueue.currentIndex, owners: latestQueue.owners, viewer: viewer
-        )
+        switch access {
+        case .guest(let id):
+            return Self.queuePayload(
+                latestQueue.tracks, currentIndex: latestQueue.currentIndex, owners: latestQueue.owners, viewer: id
+            )
+        case .tvStage:
+            return Self.queuePayload(
+                latestQueue.tracks, currentIndex: latestQueue.currentIndex, owners: latestQueue.owners, viewer: nil, forTV: true
+            )
+        default:
+            return Self.queuePayload(
+                latestQueue.tracks, currentIndex: latestQueue.currentIndex, owners: latestQueue.owners, viewer: nil
+            )
+        }
     }
 
     public func updateLyrics(_ doc: LyricDocument?) {
@@ -445,12 +492,37 @@ public actor RemoteControlServer {
 
         // Check WebSocket upgrade
         if headers["upgrade"]?.lowercased() == "websocket", let wsKey = headers["sec-websocket-key"] {
+            if rawPath == "/ws/tv" || rawPath.hasPrefix("/ws/tv?") {
+                guard config.isParty else {
+                    sendUnauthorized(conn)
+                    return
+                }
+                webSocketAccess[ObjectIdentifier(conn)] = .tvStage
+                completeWebSocketHandshake(conn: conn, wsKey: wsKey, initialBuffer: leftover)
+                return
+            }
             guard let access = access(rawPath: rawPath, headers: headers, conn: conn) else {
                 sendUnauthorized(conn)
                 return
             }
             webSocketAccess[ObjectIdentifier(conn)] = access
             completeWebSocketHandshake(conn: conn, wsKey: wsKey, initialBuffer: leftover)
+            return
+        }
+
+        // Serve Smart TV Karaoke Stage UI
+        if rawPath == "/tv" || rawPath == "/tv/" || rawPath.hasPrefix("/tv?") {
+            let body = tvStageHTML ?? Data(Self.fallbackTVHTML.utf8)
+            sendHTTP(conn: conn, status: "200 OK", contentType: "text/html; charset=utf-8", body: body)
+            return
+        }
+
+        if rawPath == "/api/party/qr.png" || rawPath.hasPrefix("/api/party/qr.png?") {
+            guard config.isParty, let png = tvPartyInfo.qrPNG else {
+                sendHTTP(conn: conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+                return
+            }
+            sendHTTP(conn: conn, status: "200 OK", contentType: "image/png", body: png)
             return
         }
 
@@ -480,7 +552,7 @@ public actor RemoteControlServer {
             // Everything about the player, so only for those who control it.
             switch access(rawPath: rawPath, headers: headers, conn: conn) {
             case .phone, .pin, .thisMac: break
-            case .guest, nil:
+            case .guest, .tvStage, nil:
                 sendUnauthorized(conn)
                 return
             }
@@ -607,10 +679,24 @@ public actor RemoteControlServer {
             let allowed = party?.guests.canControl(id) ?? false
             sendJSON(to: conn, object: ["status": 0, "type": "party-remote-access", "data": ["allowed": allowed]])
         }
+        if case .tvStage = access {
+            sendJSON(
+                to: conn,
+                object: Self.object(
+                    type: "tv-party-info",
+                    data: [
+                        "joinLink": tvPartyInfo.joinLink ?? "",
+                        "guestCount": tvPartyInfo.guestCount,
+                        "hasQR": tvPartyInfo.qrPNG != nil
+                    ]
+                )
+            )
+        }
         if let snap = latestSnapshot {
-            let state = if case .guest = access {
+            let state = switch access {
+            case .guest, .tvStage:
                 try? jsonEncoder.encode(GuestStateEnvelope(snap))
-            } else {
+            case .phone, .pin, .thisMac:
                 try? jsonEncoder.encode(StateEnvelope(data: snap))
             }
             if let state { sendTextPayload(state, to: conn) }
@@ -839,5 +925,10 @@ public actor RemoteControlServer {
     private static let fallbackRemoteHTML = """
     <!doctype html><html><body style="background:#0b0b0e;color:#fff;font-family:-apple-system,sans-serif;padding:24px;">
     <h2>KresMusic Web Remote</h2><p>WebRemote/index.html resource not found in bundle.</p></body></html>
+    """
+
+    private static let fallbackTVHTML = """
+    <!doctype html><html><body style="background:#0b0b0e;color:#fff;font-family:-apple-system,sans-serif;padding:24px;">
+    <h2>KresMusic TV Stage</h2><p>WebRemote/tv.html resource not found in bundle.</p></body></html>
     """
 }

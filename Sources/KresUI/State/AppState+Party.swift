@@ -15,6 +15,20 @@ extension AppState {
         return "http://\(remoteLANIP):\(Self.remotePort)/#party=\(partyCode)"
     }
 
+    var partyTVLink: String? {
+        guard let remoteLANIP else { return nil }
+        return "http://\(remoteLANIP):\(Self.remotePort)/tv"
+    }
+
+    func syncPartyTVInfo() {
+        let link = partyLink
+        let count = partyGuests.count
+        let png = link.flatMap { QRCodeView.pngData(for: $0) }
+        Task {
+            await RemoteControlServer.shared.updatePartyTVInfo(joinLink: link, guestCount: count, qrPNG: png)
+        }
+    }
+
     func partyOwner(of track: Track) -> String? {
         party?.owners[track.id]?.name
     }
@@ -36,6 +50,7 @@ extension AppState {
         )
         remoteLANIP = await RemoteControlServer.shared.localLANIPAddress()
         syncRemoteServer()
+        syncPartyTVInfo()
         followNetworkDuringParty()
     }
 
@@ -96,6 +111,7 @@ extension AppState {
         guard isPartyActive else { return }
         if let code = await RemoteControlServer.shared.rotatePartyCode() {
             partyCode = code
+            syncPartyTVInfo()
         }
     }
 
@@ -112,7 +128,10 @@ extension AppState {
         if let ids = party?.forget(guest) { engine.removeHeld(Set(ids)) }
         pushRemoteState()
         let code = await RemoteControlServer.shared.removeGuest(guest.id)
-        if isPartyActive, let code { partyCode = code }
+        if isPartyActive, let code {
+            partyCode = code
+            syncPartyTVInfo()
+        }
     }
 
     /// Follows what happened in the queue: songs that played or were taken out lose their name.
@@ -126,6 +145,7 @@ extension AppState {
     private func partyGuestsChanged(_ guests: [PartyGuest]) {
         guard isPartyActive else { return }
         partyGuests = guests.filter { !removedPartyGuests.contains($0.id) }
+        syncPartyTVInfo()
     }
 
     /// The Mac's address changes with the network, and the code on screen must change with it.
@@ -136,7 +156,10 @@ extension AppState {
                 try? await Task.sleep(for: .seconds(5))
                 let address = await RemoteControlServer.shared.localLANIPAddress()
                 guard let self, !Task.isCancelled else { return }
-                if remoteLANIP != address { remoteLANIP = address }
+                if remoteLANIP != address {
+                    remoteLANIP = address
+                    syncPartyTVInfo()
+                }
             }
         }
     }
@@ -179,12 +202,18 @@ extension AppState {
     }
 
     private func show(_ cheer: PartyCheer, from guest: PartyGuest) -> GuestReply {
-        guard isPartyStageOpen, partyCheers.count < Self.maxCheers, party?.cheer(by: guest, at: .now) == true else { return .nothing }
-        let shown = ShownCheer(cheer: cheer, name: guest.name, place: .random(in: 0.08...0.92))
-        partyCheers.append(shown)
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(ShownCheer.seconds))
-            self?.partyCheers.removeAll { $0.id == shown.id }
+        guard isPartyActive, party?.cheer(by: guest, at: .now) == true else { return .nothing }
+        let place = Double.random(in: 0.08...0.92)
+        Task {
+            await RemoteControlServer.shared.broadcastPartyCheer(cheer: cheer.rawValue, name: guest.name, place: place)
+        }
+        if isPartyStageOpen, partyCheers.count < Self.maxCheers {
+            let shown = ShownCheer(cheer: cheer, name: guest.name, place: place)
+            partyCheers.append(shown)
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(ShownCheer.seconds))
+                self?.partyCheers.removeAll { $0.id == shown.id }
+            }
         }
         return .nothing
     }

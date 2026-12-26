@@ -50,6 +50,7 @@ private struct RunningParty: View {
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var didCopy = false
+    @State private var showTVGuide = false
 
     var body: some View {
         // A phone on its side has no room for the guests below the code.
@@ -74,8 +75,23 @@ private struct RunningParty: View {
         }
         guestList
         if AppFeature.partyScreen.isAvailable() {
-            Button("Show Karaoke on a TV", systemImage: "tv") { appState.openPartyStage() }
-                .buttonStyle(.rushProminent)
+            HStack(spacing: 8) {
+                Button("Show Karaoke on a TV", systemImage: "tv") { appState.openPartyStage() }
+                    .buttonStyle(.rushProminent)
+                Button {
+                    showTVGuide = true
+                } label: {
+                    Image(systemName: "questionmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.rush)
+                .help("How to show Karaoke on TV")
+                .accessibilityLabel("How to show Karaoke on TV")
+            }
+            .sheet(isPresented: $showTVGuide) {
+                TVKaraokeGuideView(tvLink: appState.partyTVLink)
+            }
         }
         HStack(spacing: 10) {
             Button(didCopy ? "Copied" : "Copy Link") {
@@ -201,6 +217,8 @@ struct PartyPageView: View {
     @Environment(\.openURL) private var openURL
     @State private var didCopy = false
     @State private var didCopyCode = false
+    @State private var didCopyTV = false
+    @State private var showTVGuide = false
     @State private var isRotating = false
     @State private var joinInput = ""
     @State private var joinCode = ""
@@ -583,22 +601,72 @@ struct PartyPageView: View {
     }
 
     private var hostControlsCard: some View {
-        HStack(spacing: 10) {
-            if AppFeature.partyScreen.isAvailable() {
-                Button {
-                    appState.openPartyStage()
-                } label: {
-                    Label("Show Karaoke on TV", systemImage: "tv")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                if AppFeature.partyScreen.isAvailable() {
+                    Button {
+                        appState.openPartyStage()
+                    } label: {
+                        Label("Show Karaoke on TV", systemImage: "tv")
+                    }
+                    .buttonStyle(.rushProminent)
+
+                    Button {
+                        showTVGuide = true
+                    } label: {
+                        Image(systemName: "questionmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.rush)
+                    .help("How to show Karaoke on TV")
+                    .accessibilityLabel("How to show Karaoke on TV")
                 }
-                .buttonStyle(.rushProminent)
+                Spacer(minLength: 0)
+                Button(role: .destructive) {
+                    Task { await appState.endParty() }
+                } label: {
+                    Label("End Party", systemImage: "xmark.circle")
+                }
+                .buttonStyle(.rush)
             }
-            Spacer(minLength: 0)
-            Button(role: .destructive) {
-                Task { await appState.endParty() }
-            } label: {
-                Label("End Party", systemImage: "xmark.circle")
+
+            if let tvLink = appState.partyTVLink {
+                HStack(spacing: 8) {
+                    Image(systemName: "tv.badge.wifi")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(appState.accent)
+                    Text("Smart TV")
+                        .font(.kres(12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.84))
+                        .fixedSize()
+                    Text(verbatim: tvLink)
+                        .font(.kres(11.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.76))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(didCopyTV ? "Copied" : "Copy") {
+                        Clipboard.copy(tvLink)
+                        didCopyTV = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            didCopyTV = false
+                        }
+                    }
+                    .buttonStyle(.rush)
+                    .controlSize(.small)
+                    if let url = URL(string: tvLink) {
+                        Button("Open") { openURL(url) }
+                            .buttonStyle(.rush)
+                            .controlSize(.small)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
-            .buttonStyle(.rush)
         }
         .padding(16)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -606,6 +674,9 @@ struct PartyPageView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(RushTheme.hairline, lineWidth: 0.75)
         )
+        .sheet(isPresented: $showTVGuide) {
+            TVKaraokeGuideView(tvLink: appState.partyTVLink)
+        }
     }
 
     private var partyQueueCard: some View {

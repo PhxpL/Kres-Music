@@ -1,6 +1,9 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// Keeps the picture and shares one CIContext, so typing next to it never redraws the code.
 struct QRCodeView: View {
@@ -36,5 +39,19 @@ struct QRCodeView: View {
         guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 6, y: 6)),
               let pixels = context.createCGImage(output, from: output.extent) else { return nil }
         return PlatformImage.from(pixels)
+    }
+
+    static func pngData(for text: String) -> Data? {
+        #if os(macOS)
+        guard !text.isEmpty else { return nil }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+              let pixels = context.createCGImage(output, from: output.extent) else { return nil }
+        return NSBitmapImageRep(cgImage: pixels).representation(using: .png, properties: [:])
+        #else
+        return nil
+        #endif
     }
 }

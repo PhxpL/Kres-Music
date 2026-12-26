@@ -79,4 +79,12 @@ enum RemotePage {
             .replacing("<html lang=\"en\">", with: "<html lang=\"\(language.minimalIdentifier)\" dir=\"\(direction)\">")
             .utf8)
     }
+
+    static func loadTV() -> Data? {
+        let bundled = Bundle.main.url(forResource: "tv", withExtension: "html", subdirectory: "WebRemote")
+        let source = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("WebRemote/tv.html")
+        guard let data = try? Data(contentsOf: bundled ?? source) else { return nil }
+        return data
+    }
 }

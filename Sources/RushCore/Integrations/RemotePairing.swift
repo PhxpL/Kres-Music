@@ -19,6 +19,8 @@ public struct RemotePairing: Sendable {
         case pin
         /// Someone at a party. They never control the player.
         case guest(UUID)
+        /// A read-only Smart TV browser showing Party Karaoke while a party is live.
+        case tvStage
         /// A browser on the Mac itself, which needs no key.
         case thisMac
     }
