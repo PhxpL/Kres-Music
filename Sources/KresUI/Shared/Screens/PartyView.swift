@@ -121,12 +121,22 @@ private struct RunningParty: View {
                         .padding(.top, 24)
                 }
                 ForEach(appState.partyGuests) { guest in
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(verbatim: guest.name)
                             .font(.kres(14, weight: .medium))
                             .foregroundStyle(.white)
                             .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                         Spacer()
+                        Button {
+                            Task { await appState.setGuestRemoteAccess(guest, allowed: !guest.canControl) }
+                        } label: {
+                            Label(
+                                guest.canControl ? "Remote On" : "Allow Remote",
+                                systemImage: guest.canControl ? "iphone.radiowaves.left.and.right" : "iphone"
+                            )
+                        }
+                        .buttonStyle(.rush(isSelected: guest.canControl))
+                        .controlSize(.small)
                         Button("Remove", role: .destructive) {
                             Task { await appState.removeGuest(guest) }
                         }
@@ -659,7 +669,7 @@ struct PartyPageView: View {
             } else {
                 VStack(spacing: 6) {
                     ForEach(appState.partyGuests) { guest in
-                        HStack {
+                        HStack(spacing: 8) {
                             Image(systemName: "person.fill")
                                 .font(.system(size: 12))
                                 .foregroundStyle(appState.accent)
@@ -668,6 +678,16 @@ struct PartyPageView: View {
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             Spacer()
+                            Button {
+                                Task { await appState.setGuestRemoteAccess(guest, allowed: !guest.canControl) }
+                            } label: {
+                                Label(
+                                    guest.canControl ? "Remote On" : "Allow Remote",
+                                    systemImage: guest.canControl ? "iphone.radiowaves.left.and.right" : "iphone"
+                                )
+                            }
+                            .buttonStyle(.rush(isSelected: guest.canControl))
+                            .controlSize(.small)
                             Button("Remove", role: .destructive) {
                                 Task { await appState.removeGuest(guest) }
                             }

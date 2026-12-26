@@ -601,6 +601,10 @@ public actor RemoteControlServer {
 
     private func sendInitialState(to conn: NWConnection) {
         guard let access = webSocketAccess[ObjectIdentifier(conn)] else { return }
+        if case .guest(let id) = access {
+            let allowed = party?.guests.canControl(id) ?? false
+            sendJSON(to: conn, object: ["status": 0, "type": "party-remote-access", "data": ["allowed": allowed]])
+        }
         if let snap = latestSnapshot {
             let state = if case .guest = access {
                 try? jsonEncoder.encode(GuestStateEnvelope(snap))
@@ -706,7 +710,7 @@ public actor RemoteControlServer {
         }
         // Asked again for every message: the sender may have been removed since the last one.
         let access = webSocketAccess[ObjectIdentifier(conn)]
-        guard Self.isAllowed(action, for: access) else { return }
+        guard Self.isAllowed(action, for: access, guestCanControl: isGuestAllowedControl(access)) else { return }
         if case .guest(let id) = access, let request = Self.guestRequest(from: json) {
             await handleGuestRequest(request, from: id, conn: conn)
             return

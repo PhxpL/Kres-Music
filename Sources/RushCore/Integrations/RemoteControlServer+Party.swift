@@ -31,18 +31,27 @@ extension RemoteControlServer {
     }
 
     private static let partyActions: Set<String> = ["party-search", "party-add", "party-remove", "party-cheer"]
+    private static let djActions: Set<String> = ["play", "pause", "playpause", "next", "previous"]
     private static let readActions: Set<String> = ["get-queue", "get-lyrics", "get-status", "get-currentmediaitem"]
     private static let maxQueryLength = 100
     /// Guests see what comes next, not the whole library someone put in the queue.
     private static let maxQueueForGuests = 100
 
     /// Guests get a list of what they may do, so an action added to the remote later is not theirs.
-    nonisolated static func isAllowed(_ action: String, for access: RemotePairing.Access?) -> Bool {
+    nonisolated static func isAllowed(_ action: String, for access: RemotePairing.Access?, guestCanControl: Bool = false) -> Bool {
         switch access {
         case nil: false
-        case .guest: partyActions.contains(action) || readActions.contains(action)
+        case .guest:
+            partyActions.contains(action)
+                || readActions.contains(action)
+                || (guestCanControl && djActions.contains(action))
         case .phone, .pin, .thisMac: !partyActions.contains(action)
         }
+    }
+
+    func isGuestAllowedControl(_ access: RemotePairing.Access?) -> Bool {
+        guard case .guest(let id) = access else { return false }
+        return party?.guests.canControl(id) ?? false
     }
 
     nonisolated static func guestRequest(from json: [String: Any]) -> GuestRequest? {
@@ -117,6 +126,16 @@ extension RemoteControlServer {
         party?.guests.rotateCode()
     }
 
+    /// Grants or revokes temporary playback remote controls for a single guest during this party.
+    public func setGuestRemoteAccess(_ id: UUID, allowed: Bool) {
+        guard party?.guests.setCanControl(allowed, for: id) == true else { return }
+        reportGuests()
+        for (wsId, access) in webSocketAccess where access == .guest(id) {
+            guard let conn = webSockets[wsId] else { continue }
+            sendJSON(to: conn, object: ["status": 0, "type": "party-remote-access", "data": ["allowed": allowed]])
+        }
+    }
+
     public func endParty() {
         party = nil
         dismissGuests(message: "party-over") { if case .guest = $0 { true } else { false } }
@@ -168,7 +187,8 @@ extension RemoteControlServer {
             sendUnauthorized(conn)
             return
         }
-        sendPartyReply(["name": guest.name], status: "200 OK", conn: conn)
+        let body = (try? JSONSerialization.data(withJSONObject: ["name": guest.name, "canControl": guest.canControl])) ?? Data("{}".utf8)
+        sendHTTP(conn: conn, status: "200 OK", contentType: "application/json", body: body)
     }
 
     private func sendPartyReply(_ object: [String: String], status: String, conn: NWConnection) {

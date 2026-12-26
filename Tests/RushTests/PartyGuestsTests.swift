@@ -65,6 +65,31 @@ struct PartyGuestsTests {
         #expect(party.guest(withKey: withNew.key)?.name == "Leo")
     }
 
+    @Test("Guests cannot control playback unless explicitly granted temporary DJ access")
+    func guestRemoteAccessDefaultOffAndToggleable() throws {
+        var party = PartyGuests()
+        let mia = try join(&party, "Mia")
+        let leo = try join(&party, "Leo")
+
+        #expect(!party.canControl(mia.guest.id))
+        #expect(!party.canControl(leo.guest.id))
+        #expect(!RemoteControlServer.isAllowed("next", for: .guest(mia.guest.id), guestCanControl: false))
+        #expect(!RemoteControlServer.isAllowed("playpause", for: .guest(mia.guest.id), guestCanControl: false))
+
+        let granted = party.setCanControl(true, for: mia.guest.id)
+        #expect(granted)
+        #expect(party.canControl(mia.guest.id))
+        #expect(!party.canControl(leo.guest.id))
+        #expect(RemoteControlServer.isAllowed("next", for: .guest(mia.guest.id), guestCanControl: true))
+        #expect(RemoteControlServer.isAllowed("playpause", for: .guest(mia.guest.id), guestCanControl: true))
+        // Sensitive host actions remain blocked even for DJ guests.
+        #expect(!RemoteControlServer.isAllowed("toggle-private-session", for: .guest(mia.guest.id), guestCanControl: true))
+
+        let revoked = party.setCanControl(false, for: mia.guest.id)
+        #expect(revoked)
+        #expect(!party.canControl(mia.guest.id))
+    }
+
     @Test("The 31st guest is told the party is full")
     func full() throws {
         var party = PartyGuests()

@@ -99,6 +99,12 @@ extension AppState {
         }
     }
 
+    /// Grants or revokes temporary playback remote controls for a single guest during this party.
+    func setGuestRemoteAccess(_ guest: PartyGuest, allowed: Bool) async {
+        guard isPartyActive else { return }
+        await RemoteControlServer.shared.setGuestRemoteAccess(guest.id, allowed: allowed)
+    }
+
     /// Also takes out the guest's waiting songs, and replaces the code so the old one is no way back.
     func removeGuest(_ guest: PartyGuest) async {
         removedPartyGuests.insert(guest.id)

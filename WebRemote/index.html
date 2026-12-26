@@ -319,6 +319,15 @@
         </div>
       </div>
 
+      <div class="glass-card" id="djBar" style="display:none;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;">
+        <span class="glass-badge" style="font-size:11px;padding:4px 9px;">DJ Remote</span>
+        <div style="display:flex;gap:8px;">
+          <button class="glass-btn row-btn" id="djPrev" type="button" aria-label="Previous">⏮</button>
+          <button class="glass-btn prominent row-btn" id="djPlayPause" type="button" aria-label="Play or Pause">⏯</button>
+          <button class="glass-btn row-btn" id="djNext" type="button" aria-label="Next">⏭</button>
+        </div>
+      </div>
+
       <div class="glass-tabs" role="tablist">
         <div class="glass-lens" id="tabLens"></div>
         <button class="glass-tab active" role="tab" aria-selected="true" data-tab="0">Add Songs</button>
@@ -606,7 +615,7 @@
       $('guestBadge').style.display = 'none';
       $('messageText').textContent = tr(text);
       $('asGuest').style.display = 'none';
-      $('asRemote').style.display = localStorage.getItem('kresmusic_token') ? 'inline-flex' : 'none';
+      $('asRemote').style.display = 'none';
       show('messageCard');
     }
 
@@ -649,7 +658,8 @@
           headers: { 'X-KresMusic-Token': key }, signal: AbortSignal.timeout(5000)
         });
         if (!reply.ok) return { state: 'out' };
-        return { state: 'in', name: (await reply.json()).name };
+        const info = await reply.json();
+        return { state: 'in', name: info.name, canControl: !!info.canControl };
       } catch { return { state: 'silent' }; }
     }
 
@@ -733,6 +743,7 @@
           pending.clear();
           say(tr(refusals[msg.data] || refusals.unknownSong));
           return renderResults();
+        case 'party-remote-access': return setDJAccess(!!msg.data?.allowed, true);
         case 'party-over': return finish('The party is over. Thanks for coming!');
         case 'party-kicked': return finish('The host removed you from the party.');
       }
@@ -822,9 +833,22 @@
       say('');
     };
 
+    function setDJAccess(allowed, announce) {
+      const bar = $('djBar');
+      const wasAllowed = bar.style.display === 'flex';
+      bar.style.display = allowed ? 'flex' : 'none';
+      if (announce && allowed !== wasAllowed) {
+        say(tr(allowed ? 'Host granted you DJ remote access' : 'Host removed DJ remote access'));
+      }
+    }
+    $('djPrev').onclick = () => send({ action: 'previous' });
+    $('djPlayPause').onclick = () => send({ action: 'playpause' });
+    $('djNext').onclick = () => send({ action: 'next' });
+
     function renderNow(song) {
       $('nowTitle').textContent = song.title || tr('Not Playing');
       $('nowArtist').textContent = song.artist || 'KresMusic';
+      $('djPlayPause').textContent = song.isPlaying ? '⏸' : '▶';
       const artUrl = safeArtURL(song.artworkURL);
       $('nowArt').style.display = artUrl ? 'block' : 'none';
       if (artUrl && $('nowArt').src !== artUrl) {
@@ -839,19 +863,17 @@
 
     (async () => {
       if (key) {
-        const { state, name } = await membership();
-        if (state !== 'out') return enter(name);
+        const { state, name, canControl } = await membership();
+        if (state !== 'out') {
+          enter(name);
+          setDJAccess(!!canControl, false);
+          return;
+        }
         localStorage.removeItem(keyName);
         key = null;
         if (!code) return finish('The party is over. Thanks for coming!');
       }
-      // The host may scan their own code. They keep control unless they want to be a guest.
-      if (localStorage.getItem('kresmusic_token')) {
-        $('messageText').textContent = tr('This phone already controls KresMusic.');
-        $('asGuest').style.display = $('asRemote').style.display = 'inline-flex';
-        $('asGuest').onclick = askName;
-        return show('messageCard');
-      }
+      // Scanning a Party QR code always joins as a guest; remote access is granted per-guest from the Mac.
       askName();
     })();
   }

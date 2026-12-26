@@ -4,6 +4,13 @@ import Foundation
 public struct PartyGuest: Sendable, Identifiable, Equatable {
     public let id: UUID
     public let name: String
+    public let canControl: Bool
+
+    public init(id: UUID, name: String, canControl: Bool = false) {
+        self.id = id
+        self.name = name
+        self.canControl = canControl
+    }
 }
 
 /// Why a guest's request was turned down. The phone page has a sentence for each.
@@ -58,6 +65,18 @@ struct PartyGuests: Sendable {
     mutating func rotateCode() -> String {
         code = RemotePairing.randomText(bytes: 16)
         return code
+    }
+
+    func canControl(_ id: UUID) -> Bool {
+        guests.first { $0.id == id }?.canControl ?? false
+    }
+
+    @discardableResult
+    mutating func setCanControl(_ allowed: Bool, for id: UUID) -> Bool {
+        guard let idx = guests.firstIndex(where: { $0.id == id }) else { return false }
+        let current = guests[idx]
+        guests[idx] = PartyGuest(id: current.id, name: current.name, canControl: allowed)
+        return true
     }
 
     /// Nil when nothing readable is left.
