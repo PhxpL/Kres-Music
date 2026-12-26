@@ -26,6 +26,7 @@ struct RootSplitView: View {
     /// The full-screen player is being dragged down, which shows the page behind it.
     @State private var isPlayerPulledDown = false
     @AppStorage(FirstLaunchTermsSheet.storageKey) private var acceptedTermsVersion = 0
+    @AppStorage(ProUpsellSheet.introStorageKey) private var seenProIntroVersion = 0
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -274,6 +275,23 @@ struct RootSplitView: View {
         )) {
             FirstLaunchTermsSheet {
                 acceptedTermsVersion = FirstLaunchTermsSheet.currentVersion
+            }
+            .environment(appState)
+            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        }
+        .sheet(isPresented: Binding(
+            get: {
+                acceptedTermsVersion >= FirstLaunchTermsSheet.currentVersion
+                    && seenProIntroVersion < ProUpsellSheet.currentIntroVersion
+                    && !appState.proAccess.isOpen
+            },
+            set: { isPresented in
+                if !isPresented { seenProIntroVersion = ProUpsellSheet.currentIntroVersion }
+            }
+        )) {
+            ProUpsellSheet(mode: .firstLaunch) {
+                seenProIntroVersion = ProUpsellSheet.currentIntroVersion
             }
             .environment(appState)
             .environment(\.rustGlassTintLevel, appState.glassTintLevel)

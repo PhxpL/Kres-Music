@@ -134,6 +134,7 @@ extension View {
 
 private struct NeedsPro: ViewModifier {
     @Environment(AppState.self) private var appState
+    @State private var showUpsell = false
 
     func body(content: Content) -> some View {
         let isOpen = appState.proAccess.isOpen
@@ -142,13 +143,24 @@ private struct NeedsPro: ViewModifier {
             .opacity(isOpen ? 1 : 0.45)
             .overlay {
                 if !isOpen {
-                    Label("Part of KresMusic Pro", systemImage: "lock.fill")
-                        .font(.kres(12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.black.opacity(0.7), in: Capsule())
+                    ZStack {
+                        Color.clear.contentShape(Rectangle())
+                        Label("Unlock with KresMusic Pro · $5.49", systemImage: "lock.fill")
+                            .font(.kres(12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.74), in: Capsule())
+                    }
+                    .onTapGesture { showUpsell = true }
+                    .accessibilityAddTraits(.isButton)
                 }
+            }
+            .sheet(isPresented: $showUpsell) {
+                ProUpsellSheet(mode: .featureLocked) { showUpsell = false }
+                    .environment(appState)
+                    .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                    .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
             }
     }
 }
