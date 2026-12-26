@@ -61,7 +61,7 @@ struct FirstLaunchTermsSheet: View {
             .foregroundStyle(appState.accent)
 
             Toggle(isOn: $hasAgreed) {
-                Text("I have read and agree to the Terms of Use and Privacy Policy, and understand that KresMusic is unofficial open-source beta software provided as-is.")
+                Text("I have read and agree to the Terms of Use and Privacy Policy, and understand that KresMusic is unofficial open-source software provided as-is.")
                     .font(.kres(12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.88))
                     .fixedSize(horizontal: false, vertical: true)

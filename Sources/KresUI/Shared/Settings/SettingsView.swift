@@ -17,12 +17,12 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case update, account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, support
+    case update, account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, support, howToUse
 
     static let sidebarOrder: [SettingsPage] = [
         .update,
         .account,
-        .support,
+        .support, .howToUse,
         .playback, .appearance, .lyrics, .lockScreen,
         .connections, .remote, .shortcuts,
         .general, .privacy, .network
@@ -36,7 +36,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .playback, .appearance, .lyrics, .lockScreen: .listening
         case .connections, .remote, .shortcuts: .connected
         case .general, .privacy, .network: .system
-        case .support, .account: .about
+        case .support, .howToUse, .account: .about
         }
     }
 
@@ -55,6 +55,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connections: "Scrobbling and Discord status"
         case .network: "Proxy settings"
         case .support: "Free open-source features and voluntary support"
+        case .howToUse: "Interactive animated guides for every KresMusic feature"
         }
     }
 
@@ -73,6 +74,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connections: "Connections"
         case .network: "Network"
         case .support: "Support KresMusic"
+        case .howToUse: "How to Use"
         }
     }
 
@@ -91,6 +93,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connections: "link"
         case .network: "network"
         case .support: "heart.fill"
+        case .howToUse: "sparkles.rectangle.stack"
         }
     }
 
@@ -130,6 +133,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connections: ["ListenBrainz", "Last.fm"] + only(.discord, ["Show My Music on Discord"])
         case .network: ["Proxy"]
         case .support: ["Desktop Pet", "Turntable", "Karaoke & Key Change", "Artist Cards", "Time Machine", "Star on GitHub"]
+        case .howToUse: ["Sign In & Import", "Shortcuts", "Party Mode & QR", "Smart TV & Apple TV", "Karaoke Studio", "Dolby Atmos", "AutoEq & Feel the Bass", "Lyrics & Translation", "Turntable & Desktop Pet", "Lock Screen & Replay", "Phone Remote", "Discord & Backup"]
         }
     }
 
@@ -149,6 +153,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connections: ["scrobble", "rich presence", "integrations"]
         case .network: ["http", "socks5"]
         case .support: ["donate", "sponsor", "support", "open source", "mit", "github", "free", "pro"]
+        case .howToUse: ["how to", "guide", "tutorial", "help", "manual", "infographic", "learn", "tv", "karaoke", "party"]
         }
     }
 
@@ -594,6 +599,12 @@ struct SettingsView: View {
         case .connections: ConnectionSettings()
         case .network: NetworkSettings()
         case .support: SupportPage(onNavigate: { page = $0 }, onOpenAudioLabs: { isAudioLabsShown = true })
+        case .howToUse:
+            HowToUsePage(
+                onNavigate: { page = $0 },
+                onOpenAudioLabs: { isAudioLabsShown = true },
+                onOpenImport: { isImportShown = true }
+            )
         }
     }
 }
