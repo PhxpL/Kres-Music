@@ -18,7 +18,10 @@ struct LockScreenSettings: View {
                 subtitle: isSupported
                     ? "Fill the locked screen with the cover of the song that is playing"
                     : "This version of macOS does not allow it.",
-                isOn: $state.lockScreenWallpaper
+                isOn: Binding(
+                    get: { appState.proAccess.isOpen && state.lockScreenWallpaper },
+                    set: { state.lockScreenWallpaper = $0 }
+                )
             )
             .disabled(!isSupported)
             SettingsChoice("Style", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
@@ -27,12 +30,18 @@ struct LockScreenSettings: View {
             SettingsToggle(
                 "Playback Buttons",
                 subtitle: "Move the pointer to pause or skip without unlocking",
-                isOn: $state.lockScreenButtons
+                isOn: Binding(
+                    get: { appState.proAccess.isOpen && state.lockScreenButtons },
+                    set: { state.lockScreenButtons = $0 }
+                )
             )
             SettingsToggle(
                 "Keep the Screen On",
                 subtitle: "While a song plays on the lock screen. Uses more battery.",
-                isOn: $state.lockScreenStaysOn
+                isOn: Binding(
+                    get: { appState.proAccess.isOpen && state.lockScreenStaysOn },
+                    set: { state.lockScreenStaysOn = $0 }
+                )
             )
         }
         .needsPro()
