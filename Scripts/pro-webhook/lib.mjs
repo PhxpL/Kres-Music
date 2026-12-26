@@ -1,4 +1,5 @@
 import { createHash, createHmac, createPrivateKey, sign, timingSafeEqual } from 'node:crypto';
+import { memoryStore } from './store.mjs';
 
 export const DEFAULT_PAYMENT_LINK = 'plink_1UqcWSIITYqE7zKpy16tTmOs';
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -97,12 +98,9 @@ export function createWebhookHandler({
   paymentLink = DEFAULT_PAYMENT_LINK,
   sendEmail = async () => {},
   recordEvent = async () => {},
-  nowSeconds = () => Math.floor(Date.now() / 1000)
+  nowSeconds = () => Math.floor(Date.now() / 1000),
+  store = memoryStore()
 }) {
-  const deliveredSessions = new Set();
-  const processedEvents = new Set();
-  const revokedOrders = new Set();
-  const orderByPaymentIntent = new Map();
 
   return async function handle(req, rawBody) {
     const url = new URL(req.url || '/', 'http://localhost');
@@ -112,7 +110,7 @@ export function createWebhookHandler({
     }
 
     if (req.method === 'GET' && url.pathname === '/revoked.json') {
-      return { status: 200, body: signRevokedList(signingKey, [...revokedOrders]) };
+      return { status: 200, body: signRevokedList(signingKey, await store.revokedOrders()) };
     }
 
     if (req.method !== 'POST' || url.pathname !== '/webhooks/stripe') {
@@ -135,24 +133,14 @@ export function createWebhookHandler({
       return { status: 400, body: { error: 'Malformed event' } };
     }
 
-    if (processedEvents.has(event.id)) {
-      return { status: 200, body: { ok: true, duplicate: true } };
-    }
-
     const obj = event.data.object;
 
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
       if (obj.payment_link && obj.payment_link !== paymentLink) {
-        processedEvents.add(event.id);
         return { status: 200, body: { ok: true, ignored: 'other_payment_link' } };
       }
-      if (obj.payment_status === 'unpaid') {
-        processedEvents.add(event.id);
+      if (obj.payment_status !== 'paid') {
         return { status: 200, body: { ok: true, ignored: 'unpaid' } };
-      }
-      if (deliveredSessions.has(obj.id)) {
-        processedEvents.add(event.id);
-        return { status: 200, body: { ok: true, duplicate: true } };
       }
       const email = obj.customer_details && obj.customer_details.email;
       if (!email) {
@@ -160,9 +148,19 @@ export function createWebhookHandler({
       }
       const { orderNumber, licenseKey } = licenseForSession(signingKey, obj.id);
       const lang = buyerLang(obj);
-      await sendEmail({ to: email, licenseKey, orderNumber, lang, sessionId: obj.id });
-      deliveredSessions.add(obj.id);
-      if (obj.payment_intent) orderByPaymentIntent.set(String(obj.payment_intent), orderNumber);
+      const claim = await store.claimDelivery(obj.id);
+      if (claim === 'sent') return { status: 200, body: { ok: true, duplicate: true } };
+      // Stripe tries again after an error answer.
+      if (claim === 'busy') return { status: 409, body: { error: 'Delivery in progress' } };
+      try {
+        // Saved before the email, so a refund can find the order even if a later step fails.
+        if (obj.payment_intent) await store.saveOrder(String(obj.payment_intent), orderNumber);
+        await sendEmail({ to: email, licenseKey, orderNumber, lang, sessionId: obj.id });
+      } catch (error) {
+        await store.releaseDelivery(obj.id);
+        throw error;
+      }
+      await store.markSent(obj.id);
       await recordEvent({
         type: 'paid',
         eventId: event.id,
@@ -173,15 +171,14 @@ export function createWebhookHandler({
         amountThb: typeof obj.amount_total === 'number' ? Math.round(obj.amount_total / 100) : null,
         at: new Date().toISOString()
       });
-      processedEvents.add(event.id);
       return { status: 200, body: { ok: true, orderNumber } };
     }
 
     if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
       const pi = obj.payment_intent ? String(obj.payment_intent) : '';
-      const ord = (obj.metadata && obj.metadata.orderNumber) || (pi && orderByPaymentIntent.get(pi)) || null;
+      const ord = (obj.metadata && obj.metadata.orderNumber) || (pi && await store.orderFor(pi)) || null;
       if (ord) {
-        revokedOrders.add(String(ord));
+        await store.revoke(String(ord));
       }
       await recordEvent({
         type: event.type === 'charge.refunded' ? 'refunded' : 'disputed',
@@ -190,11 +187,9 @@ export function createWebhookHandler({
         orderNumber: ord,
         at: new Date().toISOString()
       });
-      processedEvents.add(event.id);
       return { status: 200, body: { ok: true, revoked: Boolean(ord) } };
     }
 
-    processedEvents.add(event.id);
     return { status: 200, body: { ok: true, ignored: event.type } };
   };
 }

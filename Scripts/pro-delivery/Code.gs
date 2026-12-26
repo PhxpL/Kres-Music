@@ -68,7 +68,7 @@ function doGet(event) {
 // Sales
 
 function isPaid(session) {
-  return session.status === 'complete' && session.payment_status !== 'unpaid';
+  return session.status === 'complete' && session.payment_status === 'paid';
 }
 
 function paidSessions() {
@@ -122,6 +122,7 @@ function recordLogUnlocked(session, update) {
       orderNumber: ord,
       email: email,
       lang: buyerLang(session),
+      amountThb: typeof session.amount_total === 'number' ? Math.round(session.amount_total / 100) : prev.amountThb,
       updatedAt: Date.now()
     });
     store.setProperty(key, JSON.stringify(next));
@@ -149,7 +150,8 @@ function syncOrderToSheet(entry, session) {
       : (entry.amountThb || '');
     const status = entry.status || (session && session.payment_status === 'paid' ? 'paid' : 'paid');
     const rowValues = [
-      String(entry.orderNumber || ''),
+      // The apostrophe keeps the number as text. Sheets would round a 64-bit number.
+      entry.orderNumber ? "'" + entry.orderNumber : '',
       String(entry.sessionId || ''),
       String(entry.email || ''),
       String(entry.lang || 'en'),
@@ -161,14 +163,12 @@ function syncOrderToSheet(entry, session) {
       Number(entry.activations || 0)
     ];
     const lastRow = sheet.getLastRow();
-    if (lastRow >= 2) {
-      const orders = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-      for (let i = 0; i < orders.length; i++) {
-        if (String(orders[i][0]) === rowValues[0]) {
-          sheet.getRange(i + 2, 1, 1, header.length).setValues([rowValues]);
-          return;
-        }
-      }
+    // Sheets searches column B itself, so the whole column is not read into the script.
+    const found = lastRow >= 2 && entry.sessionId &&
+      sheet.getRange(2, 2, lastRow - 1, 1).createTextFinder(String(entry.sessionId)).matchEntireCell(true).findNext();
+    if (found) {
+      sheet.getRange(found.getRow(), 1, 1, header.length).setValues([rowValues]);
+      return;
     }
     sheet.appendRow(rowValues);
   } catch (error) {

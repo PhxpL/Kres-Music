@@ -262,16 +262,22 @@ test('forgetOldSales removes expired sent_, log_, and ord_ entries while keeping
 
 test('syncOrderToSheet writes and updates rows when LOG_SHEET_ID is configured', () => {
   const rows = [['orderNumber', 'sessionId', 'email', 'lang', 'amountThb', 'status', 'sentAt', 'viewedAt', 'firstActivatedAt', 'activations']];
+  // Like Sheets: digits become a number (long ones lose precision), a leading ' keeps text.
+  const typed = (v) => typeof v !== 'string' ? v : v.startsWith("'") ? v.slice(1) : /^\d+$/.test(v) ? Number(v) : v;
   const fakeSheet = {
     getLastRow: () => rows.length,
-    appendRow: (r) => rows.push(r.slice()),
+    appendRow: (r) => rows.push(r.map(typed)),
     getRange: (r, c, numRows, numCols) => ({
       getValues: () => rows.slice(r - 1, r - 1 + numRows).map((row) => row.slice(c - 1, c - 1 + numCols)),
       setValues: (vals) => {
         for (let i = 0; i < vals.length; i++) {
-          rows[r - 1 + i] = vals[i].slice();
+          rows[r - 1 + i] = vals[i].map(typed);
         }
-      }
+      },
+      createTextFinder: (wanted) => ({ matchEntireCell: () => ({ findNext: () => {
+        const i = rows.slice(r - 1, r - 1 + numRows).findIndex((row) => String(row[c - 1]) === wanted);
+        return i < 0 ? null : { getRow: () => r + i };
+      } }) })
     })
   };
   const spreadsheetApp = {
@@ -289,4 +295,16 @@ test('syncOrderToSheet writes and updates rows when LOG_SHEET_ID is configured',
   app.syncOrderToSheet({ orderNumber: '42', sessionId: 'cs_live_1', email: 'a@example.com', lang: 'th', sentAt: '2026-12-26T00:00:00Z', firstActivatedAt: '2026-12-26T01:00:00Z', activations: 1 }, null);
   assert.equal(rows.length, 2);
   assert.equal(rows[1][9], 1);
+  const long = { orderNumber: '12345678901234567890', sessionId: 'cs_live_2', amountThb: 179 };
+  app.syncOrderToSheet(long, null);
+  app.syncOrderToSheet(long, null);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[2][0], long.orderNumber);
+  assert.equal(rows[2][4], 179);
+});
+
+test('only a paid sale gets a key, not a free checkout', () => {
+  const { app, mails } = start({ sessions: [sale('free', { payment_status: 'no_payment_required' })] });
+  app.deliverAll();
+  assert.equal(mails.length, 0);
 });
