@@ -1,12 +1,13 @@
 import SwiftUI
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case about, listening, connected, system
+    case updates, about, listening, connected, system
 
     var id: String { rawValue }
 
     var title: LocalizedStringResource {
         switch self {
+        case .updates: "Software Update"
         case .about: "Support"
         case .listening: "Listening"
         case .connected: "Connected"
@@ -16,9 +17,10 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, support
+    case update, account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, support
 
     static let sidebarOrder: [SettingsPage] = [
+        .update,
         .account,
         .support,
         .playback, .appearance, .lyrics, .lockScreen,
@@ -30,6 +32,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var category: SettingsCategory {
         switch self {
+        case .update: .updates
         case .playback, .appearance, .lyrics, .lockScreen: .listening
         case .connections, .remote, .shortcuts: .connected
         case .general, .privacy, .network: .system
@@ -39,8 +42,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var subtitle: LocalizedStringResource {
         switch self {
+        case .update: "A newer version of KresMusic is ready on GitHub"
         case .account: "Sign in, channels, and playlist import"
-        case .general: "Language, notifications, and updates"
+        case .general: "Language, Now Playing, backup, and updates"
         case .appearance: "Glass, song colors, desktop pet, and visuals"
         case .playback: "Audio quality, crossfade, equalizer, and bass"
         case .lyrics: "Timing, translation, and desktop lyrics"
@@ -56,6 +60,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var title: LocalizedStringResource {
         switch self {
+        case .update: "Update Available"
         case .account: "Account"
         case .general: "General"
         case .appearance: "Appearance"
@@ -73,6 +78,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .update: "arrow.down.circle.fill"
         case .account: "person.crop.circle"
         case .general: "gearshape"
         case .appearance: "paintbrush"
@@ -107,19 +113,20 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             feature.isAvailable(on: platform) ? names : []
         }
         return switch self {
+        case .update: ["Update Available", "Download Update", "Tell Me About New Versions"]
         case .account: ["Import from Apple Music or Spotify", "Channels", "Sign In with Google", "Sign In with a Cookie"]
         case .general:
-            ["Language", "Tell Me About New Versions"]
+            ["Language", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio", "Export Settings", "Import Settings", "Tell Me About New Versions"]
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .appearance:
             ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
                 + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"]) + only(.desktopPet, ["Desktop Pet"])
-        case .playback: ["Streaming Quality", "Crossfade", "Even Out Volume", "Skip Silence", "Audio Labs"] + only(.trackpadBass, ["Feel the Bass"])
+        case .playback: ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing", "Don't Repeat in Session", "Audio Labs"] + only(.trackpadBass, ["Feel the Bass"])
         case .lyrics: ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
         case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Play/Pause", "Next Song", "Volume Up"]
-        case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN"]
+        case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN", "Party Mode"]
         case .connections: ["ListenBrainz", "Last.fm"] + only(.discord, ["Show My Music on Discord"])
         case .network: ["Proxy"]
         case .support: ["Desktop Pet", "Turntable", "Karaoke & Key Change", "Artist Cards", "Time Machine", "Star on GitHub"]
@@ -129,15 +136,16 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Other words people try, in English only.
     private var keywords: [String] {
         switch self {
+        case .update: ["update", "upgrade", "release", "new version", "github", "download"]
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
-        case .general: ["update", "translation"]
+        case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake"]
         case .appearance: ["theme", "background", "accessibility"]
-        case .playback: ["audio", "bitrate", "gapless", "loudness", "silence", "equalizer", "eq", "speed", "headphones", "haptic"]
+        case .playback: ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat", "equalizer", "eq", "speed", "headphones", "haptic"]
         case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation"]
         case .lockScreen: ["live wallpaper", "background", "unlock", "clock"]
         case .privacy: ["clear", "replay"]
         case .shortcuts: ["hotkey"]
-        case .remote: ["websocket", "qr", "stream deck", "raycast", "lan"]
+        case .remote: ["websocket", "qr", "stream deck", "raycast", "lan", "party", "join", "create"]
         case .connections: ["scrobble", "rich presence", "integrations"]
         case .network: ["http", "socks5"]
         case .support: ["donate", "sponsor", "support", "open source", "mit", "github", "free", "pro"]
@@ -157,9 +165,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         shown.last(where: passed.contains) ?? shown.first
     }
 
-    static func available(on platform: AppPlatform = .current) -> [SettingsPage] {
+    static func available(on platform: AppPlatform = .current, hasUpdate: Bool = false) -> [SettingsPage] {
         allCases.filter { page in
             switch page {
+            case .update: hasUpdate
             case .lockScreen: AppFeature.lockScreen.isAvailable(on: platform)
             case .shortcuts: AppFeature.globalShortcuts.isAvailable(on: platform)
             case .remote: AppFeature.phoneRemote.isAvailable(on: platform)
@@ -193,7 +202,8 @@ struct SettingsView: View {
 
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
     private var visiblePages: [SettingsPage] {
-        SettingsPage.available().filter { !$0.isLocked(signedIn: appState.isSignedIn, inUse: isInUse($0)) }
+        SettingsPage.available(hasUpdate: appState.availableUpdate != nil)
+            .filter { !$0.isLocked(signedIn: appState.isSignedIn, inUse: isInUse($0)) }
     }
     private var pages: [SettingsPage] { visiblePages.filter { $0.matches(query) } }
 
@@ -501,26 +511,45 @@ struct SettingsView: View {
     private func sidebarRow(_ item: SettingsPage) -> some View {
         let isSelected = item == page
         let isSupportItem = item == .support
+        let isUpdateItem = item == .update
         return Button {
             show(item)
             isSidebarFocused = true
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: item.symbol)
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(isSupportItem ? appState.accent : (isSelected ? .white : .white.opacity(0.56)))
+                    .font(.system(size: 14, weight: isUpdateItem ? .semibold : .regular))
+                    .foregroundStyle((isSupportItem || isUpdateItem) ? appState.accent : (isSelected ? .white : .white.opacity(0.56)))
                     .frame(width: 20)
                 if !isNarrow {
                     Text(item.title)
-                        .font(.kres(13.5, weight: isSelected ? .medium : .regular))
-                        .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
+                        .font(.kres(13.5, weight: (isSelected || isUpdateItem) ? .semibold : .regular))
+                        .foregroundStyle((isSelected || isUpdateItem) ? .white : .white.opacity(0.68))
                         .lineLimit(1)
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 4)
+                    if isUpdateItem, let update = appState.availableUpdate {
+                        Text(verbatim: "v\(update.version)")
+                            .font(.kres(10, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(appState.onAccent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(appState.accentFill, in: Capsule())
+                    }
                 }
             }
             .padding(.horizontal, 10)
             .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 36) : 32)
-            .background(isSelected ? Color.white.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                isSelected ? Color.white.opacity(0.11) : (isUpdateItem ? appState.accent.opacity(0.12) : .clear),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .overlay {
+                if isUpdateItem {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(appState.accent.opacity(0.35), lineWidth: 0.75)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))
@@ -552,6 +581,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func content(of item: SettingsPage) -> some View {
         switch item {
+        case .update: UpdateAvailableSettings()
         case .account: AccountSettings(onImport: { isImportShown = true })
         case .general: GeneralSettings()
         case .appearance: AppearanceSettings()

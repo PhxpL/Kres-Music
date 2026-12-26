@@ -16,24 +16,27 @@ struct LockScreenSettings: View {
             SettingsToggle(
                 "Music Wallpaper",
                 subtitle: isSupported ? nil : "Not supported on this macOS",
+                icon: "lock.display",
                 isOn: $state.lockScreenWallpaper
             )
             .disabled(!isSupported)
-            SettingsChoice("Style", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
-            SettingsChoice("Clock", options: ClockStyle.allCases, selection: $pro.lockScreenClock, name: \.name)
-            SettingsChoice("Visualizer", options: VisualizerStyle.allCases, selection: $pro.lockScreenVisualizer, name: \.name)
+            SettingsChoice("Style", icon: "rectangle.inset.filled", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
+            SettingsChoice("Clock", icon: "clock", options: ClockStyle.allCases, selection: $pro.lockScreenClock, name: \.name)
+            SettingsChoice("Visualizer", icon: "waveform", options: VisualizerStyle.allCases, selection: $pro.lockScreenVisualizer, name: \.name)
             SettingsToggle(
                 "Playback Buttons",
+                icon: "play.circle",
                 isOn: $state.lockScreenButtons
             )
             SettingsToggle(
                 "Keep the Screen On",
+                icon: "sun.max",
                 isOn: $state.lockScreenStaysOn
             )
         }
 
         SettingsGroup {
-            SettingsRow("Preview") {
+            SettingsRow("Preview", icon: "eye") {
                 Button("Show") { AppState.surfaces?.previewLockScreen(appState: state) }
                     .disabled(!canPreview)
             }

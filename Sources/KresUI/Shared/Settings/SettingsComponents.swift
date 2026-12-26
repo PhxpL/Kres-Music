@@ -44,15 +44,31 @@ struct SettingsGroup<Content: View>: View {
     }
 }
 
+private struct SettingsRowIcon: View {
+    let systemImage: String
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(appState.accent)
+            .frame(width: 28, height: 28)
+            .background(appState.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
 /// A name and an explanation on the left, a control on the right.
 struct SettingsRow<Control: View>: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
+    var icon: String?
     @ViewBuilder let control: Control
 
-    init(_ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, @ViewBuilder control: () -> Control) {
+    init(_ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, icon: String? = nil, @ViewBuilder control: () -> Control) {
         self.title = title
         self.subtitle = subtitle
+        self.icon = icon
         self.control = control()
     }
 
@@ -81,14 +97,19 @@ struct SettingsRow<Control: View>: View {
     }
 
     private var names: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.kres(13.5, weight: .semibold))
-                .foregroundStyle(.white)
-            if let subtitle {
-                Text(subtitle)
-                    .font(.kres(12.5))
-                    .foregroundStyle(.white.opacity(0.56))
+        HStack(alignment: .center, spacing: 11) {
+            if let icon {
+                SettingsRowIcon(systemImage: icon)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.kres(13.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.kres(12.5))
+                        .foregroundStyle(.white.opacity(0.56))
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -98,16 +119,18 @@ struct SettingsRow<Control: View>: View {
 struct SettingsToggle: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
+    var icon: String?
     @Binding var isOn: Bool
 
-    init(_ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, isOn: Binding<Bool>) {
+    init(_ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, icon: String? = nil, isOn: Binding<Bool>) {
         self.title = title
         self.subtitle = subtitle
+        self.icon = icon
         _isOn = isOn
     }
 
     var body: some View {
-        SettingsRow(title, subtitle: subtitle) {
+        SettingsRow(title, subtitle: subtitle, icon: icon) {
             Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .controlSize(.regular)
@@ -120,6 +143,7 @@ struct SettingsToggle: View {
 struct SettingsChoice<Option: Identifiable & Equatable>: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
+    var icon: String?
     let options: [Option]
     @Binding var selection: Option
     let name: (Option) -> LocalizedStringKey
@@ -128,18 +152,19 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
 
     init(
-        _ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, options: [Option],
+        _ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, icon: String? = nil, options: [Option],
         selection: Binding<Option>, name: @escaping (Option) -> LocalizedStringKey
     ) {
         self.title = title
         self.subtitle = subtitle
+        self.icon = icon
         self.options = options
         _selection = selection
         self.name = name
     }
 
     var body: some View {
-        SettingsRow(title, subtitle: subtitle) {
+        SettingsRow(title, subtitle: subtitle, icon: icon) {
             HStack(spacing: 8) {
                 ForEach(options) { option in
                     Button(name(option)) {
@@ -162,6 +187,7 @@ struct SettingsSlider<Accessory: View>: View {
     @Binding var position: Double
     let range: ClosedRange<Double>
     var step: Double?
+    var icon: String?
     @ViewBuilder let accessory: Accessory
 
     @Environment(AppState.self) private var appState
@@ -169,6 +195,9 @@ struct SettingsSlider<Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
+                if let icon {
+                    SettingsRowIcon(systemImage: icon)
+                }
                 Text(title)
                     .font(.kres(13, weight: .medium))
                     .foregroundStyle(.white)
@@ -195,8 +224,8 @@ struct SettingsSlider<Accessory: View>: View {
 }
 
 extension SettingsSlider where Accessory == EmptyView {
-    init(title: LocalizedStringKey, value: Text, position: Binding<Double>, range: ClosedRange<Double>, step: Double? = nil) {
-        self.init(title: title, value: value, position: position, range: range, step: step) { EmptyView() }
+    init(title: LocalizedStringKey, value: Text, position: Binding<Double>, range: ClosedRange<Double>, step: Double? = nil, icon: String? = nil) {
+        self.init(title: title, value: value, position: position, range: range, step: step, icon: icon) { EmptyView() }
     }
 }
 

@@ -28,7 +28,7 @@ struct FirstLaunchTermsSheet: View {
                 policyPoint(
                     symbol: "music.note.list",
                     title: "Unofficial Client & Third-Party Services",
-                    detail: "KresMusic is an independent open-source beta app and is not affiliated with Google, YouTube, Apple, or Spotify. Playback depends on third-party services that may change or stop working at any time."
+                    detail: "KresMusic is an independent open-source app and is not affiliated with Google, YouTube, Apple, or Spotify. Playback depends on third-party services that may change or stop working at any time."
                 )
                 RushHairline()
                 policyPoint(

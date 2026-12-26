@@ -32,6 +32,7 @@ struct SettingsLayoutTests {
     @Test("Settings sidebar places Support at the top followed by core features")
     func sidebarOrderAndSupportSearch() {
         #expect(SettingsPage.sidebarOrder == [
+            .update,
             .account,
             .support,
             .playback, .appearance, .lyrics, .lockScreen,
@@ -44,6 +45,18 @@ struct SettingsLayoutTests {
         #expect(SettingsPage.support.matches("free", on: .mac))
     }
 
+    @Test("Software Update section appears at the very top only when an update exists")
+    func updateSectionVisibility() {
+        let withoutUpdate = SettingsPage.sidebarSections(for: SettingsPage.available(on: .mac, hasUpdate: false))
+        #expect(!withoutUpdate.flatMap(\.items).contains(.update))
+        #expect(withoutUpdate.first?.category == .about)
+        #expect(withoutUpdate.first?.items == [.support])
+
+        let withUpdate = SettingsPage.sidebarSections(for: SettingsPage.available(on: .mac, hasUpdate: true))
+        #expect(withUpdate.first?.category == .updates)
+        #expect(withUpdate.first?.items == [.update])
+    }
+
     @Test("Account is never duplicated inside sidebar sections even when matched by search")
     func accountNotDuplicatedInSidebarSections() {
         let matched = SettingsPage.allCases.filter { $0.matches("Spotify", on: .mac) }
@@ -53,7 +66,7 @@ struct SettingsLayoutTests {
 
         let allSections = SettingsPage.sidebarSections(for: SettingsPage.allCases)
         #expect(!allSections.flatMap(\.items).contains(.account))
-        #expect(allSections.map(\.category) == [.about, .listening, .connected, .system])
-        #expect(allSections.first?.items == [.support])
+        #expect(allSections.map(\.category) == [.updates, .about, .listening, .connected, .system])
+        #expect(allSections.first?.items == [.update])
     }
 }

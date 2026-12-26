@@ -21,7 +21,7 @@ struct AppFeatureTests {
         #expect(SettingsPage.available(on: .mobile) == [
             .account, .general, .appearance, .playback, .lyrics, .privacy, .connections, .network
         ])
-        #expect(SettingsPage.available(on: .mac) == SettingsPage.allCases)
+        #expect(SettingsPage.available(on: .mac, hasUpdate: true) == SettingsPage.allCases)
     }
 
     @Test("A phone leaves out pages that would stay empty")

@@ -29,6 +29,10 @@ bash "$ROOT_DIR/Scripts/bundle-app.sh"
 echo "Verifying code signature..."
 codesign --verify --deep --strict "$APP_PATH"
 
+APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")"
+echo "Generating DMG installer background for v${APP_VERSION}..."
+swift "$ROOT_DIR/Scripts/generate-dmg-background.swift" "$APP_VERSION" "$BG_ASSET"
+
 echo "Staging KresMusic.app, Applications shortcut, and assets..."
 ditto "$APP_PATH" "$STAGE_DIR/KresMusic.app"
 ln -s /Applications "$STAGE_DIR/Applications"

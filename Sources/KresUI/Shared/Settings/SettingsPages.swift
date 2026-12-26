@@ -216,6 +216,78 @@ private struct CookieSignIn: View {
     }
 }
 
+// MARK: - Software Update
+
+struct UpdateAvailableSettings: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.openURL) private var openURL
+    @State private var isChecking = false
+    @State private var statusMessage: LocalizedStringKey?
+
+    var body: some View {
+        @Bindable var state = appState
+
+        if let update = appState.availableUpdate {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 32, weight: .semibold))
+                        .foregroundStyle(appState.accent)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: "KresMusic \(update.version) is Available")
+                            .font(.kres(18, weight: .bold))
+                            .foregroundStyle(.white)
+                        Text(verbatim: "You're currently on version \(AppState.version)")
+                            .font(.kres(12.5))
+                            .foregroundStyle(.white.opacity(0.68))
+                    }
+                    Spacer(minLength: 8)
+                    Button {
+                        openURL(update.page)
+                    } label: {
+                        Label("Download Update", systemImage: "arrow.down.to.line")
+                    }
+                    .buttonStyle(.rushProminent)
+                    .controlSize(.large)
+                }
+            }
+            .padding(18)
+            .background(appState.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(appState.accent.opacity(0.32), lineWidth: 0.75)
+            }
+        }
+
+        SettingsGroup("Preferences") {
+            SettingsToggle(
+                "Tell Me About New Versions",
+                icon: "arrow.down.circle",
+                isOn: $state.checksForUpdates
+            )
+            SettingsRow("Version \(AppState.version)", subtitle: statusMessage, icon: "arrow.clockwise") {
+                Button("Check Again") {
+                    isChecking = true
+                    statusMessage = "Checking…"
+                    Task {
+                        do {
+                            if let release = try await appState.checkForUpdatesNow() {
+                                statusMessage = "KresMusic \(release.version) is available"
+                            } else {
+                                statusMessage = "You have the latest version"
+                            }
+                        } catch {
+                            statusMessage = "Could not reach GitHub. Try again later."
+                        }
+                        isChecking = false
+                    }
+                }
+                .disabled(isChecking)
+            }
+        }
+    }
+}
+
 // MARK: - General
 
 struct GeneralSettings: View {
@@ -231,6 +303,19 @@ struct GeneralSettings: View {
     var body: some View {
         @Bindable var state = appState
 
+        if let update = appState.availableUpdate {
+            SettingsGroup("Update Available") {
+                SettingsRow(
+                    "KresMusic \(update.version) is available",
+                    subtitle: "You're currently on version \(AppState.version)",
+                    icon: "arrow.down.circle.fill"
+                ) {
+                    Button("Download") { openURL(update.page) }
+                        .buttonStyle(.rushProminent)
+                }
+            }
+        }
+
         SettingsGroup {
             SettingsRow(
                 "Language",
@@ -238,7 +323,8 @@ struct GeneralSettings: View {
                     ? nil
                     : (SystemDevice.isTouch
                         ? "The new language takes effect the next time KresMusic opens."
-                        : "Quit and reopen KresMusic to use the new language.")
+                        : "Quit and reopen KresMusic to use the new language."),
+                icon: "globe"
             ) {
                 Picker("Language", selection: $language) {
                     Text(SystemDevice.isTouch ? "Same as This Device" : "Same as This Mac").tag(String?.none)
@@ -257,10 +343,12 @@ struct GeneralSettings: View {
             SettingsGroup {
                 SettingsToggle(
                     "Song Notifications",
+                    icon: "bell.badge",
                     isOn: $state.trackNotificationsEnabled
                 )
                 SettingsToggle(
                     "Menu Bar Controls",
+                    icon: "menubar.rectangle",
                     isOn: $state.showMenuBarExtra
                 )
             }
@@ -270,21 +358,25 @@ struct GeneralSettings: View {
             SettingsToggle(
                 "Keep Screen Awake in Now Playing",
                 subtitle: "Prevents display sleep while the full-screen player is open",
+                icon: "sun.max",
                 isOn: $state.keepScreenOnInNowPlaying
             )
             SettingsToggle(
                 "Show Stats for Nerds",
                 subtitle: "Displays codec, bitrate, and sample rate on the player",
+                icon: "chart.bar.xaxis",
                 isOn: $state.showStatsForNerds
             )
             SettingsToggle(
                 "Show Queue History",
                 subtitle: "Shows up to 25 previously played songs in the queue",
+                icon: "clock.arrow.circlepath",
                 isOn: $state.showQueueHistory
             )
             SettingsToggle(
                 "Filter Non-Music Local Audio",
                 subtitle: "Hides clips under 30 seconds and voice recordings in Local Library",
+                icon: "line.3.horizontal.decrease.circle",
                 isOn: $state.filterNonMusicLocalAudio
             )
         }
@@ -292,13 +384,15 @@ struct GeneralSettings: View {
         SettingsGroup("Backup and Restore") {
             SettingsRow(
                 "Export Settings",
-                subtitle: "Saves non-secret preferences as a JSON file"
+                subtitle: "Saves non-secret preferences as a JSON file",
+                icon: "square.and.arrow.up"
             ) {
                 Button("Export…", action: exportBackup)
             }
             SettingsRow(
                 "Import Settings",
-                subtitle: backupMessage.map { LocalizedStringKey($0) } ?? "Restores preferences from a JSON backup"
+                subtitle: backupMessage.map { LocalizedStringKey($0) } ?? "Restores preferences from a JSON backup",
+                icon: "square.and.arrow.down"
             ) {
                 Button("Import…", action: importBackup)
             }
@@ -307,9 +401,10 @@ struct GeneralSettings: View {
         SettingsGroup("Updates") {
             SettingsToggle(
                 "Tell Me About New Versions",
+                icon: "arrow.down.circle",
                 isOn: $state.checksForUpdates
             )
-            SettingsRow("Version \(AppState.version + " Beta")", subtitle: updateMessage) {
+            SettingsRow("Version \(AppState.version)", subtitle: updateMessage, icon: "info.circle") {
                 Button("Check Now", action: checkForUpdates)
                     .disabled(isChecking)
             }
@@ -384,10 +479,10 @@ struct AppearanceSettings: View {
 
         if AppFeature.visualizer.isAvailable() {
             SettingsGroup("Full-Screen Player") {
-                SettingsChoice("Visualizer", options: VisualizerStyle.allCases, selection: $pro.visualizer, name: \.name)
-                SettingsChoice("Cover Style", options: CoverStyle.allCases, selection: $pro.coverStyle, name: \.name)
+                SettingsChoice("Visualizer", icon: "waveform.path", options: VisualizerStyle.allCases, selection: $pro.visualizer, name: \.name)
+                SettingsChoice("Cover Style", icon: "record.circle", options: CoverStyle.allCases, selection: $pro.coverStyle, name: \.name)
                 if pro.coverStyle == .turntable {
-                    SettingsChoice("Record", options: RecordStyle.allCases, selection: $pro.record, name: \.name)
+                    SettingsChoice("Record", icon: "opticaldisc", options: RecordStyle.allCases, selection: $pro.record, name: \.name)
                 }
             }
         }
@@ -396,6 +491,7 @@ struct AppearanceSettings: View {
             SettingsGroup("Desktop Pet") {
                 SettingsToggle(
                     "Show Desktop Pet",
+                    icon: "pawprint",
                     isOn: $pro.isPetVisible
                 )
                 if pro.isPetVisible {
@@ -416,7 +512,8 @@ struct AppearanceSettings: View {
                     title: "Glass Strength",
                     value: Text(verbatim: percent(state.glassTintLevel)),
                     position: $state.glassTintLevel,
-                    range: 0...1
+                    range: 0...1,
+                    icon: "sparkles"
                 )
                 HStack(spacing: 8) {
                     ForEach(Self.strengths, id: \.value) { strength in
@@ -439,6 +536,7 @@ struct AppearanceSettings: View {
             if AppFeature.seeThroughWindow.isAvailable() {
                 SettingsToggle(
                     "See-Through Window",
+                    icon: "macwindow",
                     isOn: $state.translucentWindowEnabled
                 )
                 if state.translucentWindowEnabled {
@@ -457,17 +555,19 @@ struct AppearanceSettings: View {
             }
             SettingsToggle(
                 "Follow the Song's Color",
+                icon: "paintpalette",
                 isOn: $state.songReactiveBackdropEnabled
             )
             SettingsToggle(
                 "Moving Covers",
+                icon: "film",
                 isOn: $state.movingCoversEnabled
             )
         }
 
         SettingsGroup("Accessibility") {
-            SettingsToggle("Reduce Transparency", isOn: $state.reduceTransparencyOverride)
-            SettingsToggle("Reduce Motion", isOn: $state.reduceMotionOverride)
+            SettingsToggle("Reduce Transparency", icon: "circle.lefthalf.filled", isOn: $state.reduceTransparencyOverride)
+            SettingsToggle("Reduce Motion", icon: "figure.walk.motion", isOn: $state.reduceMotionOverride)
         }
     }
 
@@ -488,7 +588,7 @@ struct PlaybackSettings: View {
         @Bindable var pro = appState.pro
 
         SettingsGroup {
-            SettingsRow("Streaming Quality") {
+            SettingsRow("Streaming Quality", icon: "waveform") {
                 Picker("Streaming Quality", selection: $engine.audioQuality) {
                     ForEach(AudioQuality.allCases, id: \.self) { quality in
                         Text(verbatim: quality.label).tag(quality)
@@ -502,9 +602,10 @@ struct PlaybackSettings: View {
                 value: engine.crossfadeSeconds < 1 ? Text("Gapless") : Text("\(Int(engine.crossfadeSeconds)) s"),
                 position: $engine.crossfadeSeconds,
                 range: 0...12,
-                step: 1
+                step: 1,
+                icon: "arrow.triangle.2.circlepath"
             )
-            SettingsRow("Dolby Atmos", subtitle: "Native Spatial Audio passthrough for Atmos & multichannel tracks") {
+            SettingsRow("Dolby Atmos", subtitle: "Native Spatial Audio passthrough for Atmos & multichannel tracks", icon: "dot.radiowaves.left.and.right") {
                 Picker("Dolby Atmos", selection: $engine.dolbyAtmosMode) {
                     ForEach(DolbyAtmosMode.allCases) { mode in
                         Text(LocalizedStringKey(mode.rawValue)).tag(mode)
@@ -513,14 +614,14 @@ struct PlaybackSettings: View {
                 .pickerStyle(.segmented)
                 .controlSize(.regular)
             }
-            SettingsToggle("Even Out Volume", isOn: $engine.loudnessNormalization)
-            SettingsToggle("Skip Silence", subtitle: "Speeds smoothly through quiet gaps", isOn: $engine.skipSilence)
-            SettingsToggle("Fade Out Before Pausing", subtitle: "Smoothly lowers volume when pausing", isOn: $engine.fadeOutOnPause)
-            SettingsToggle("Don't Repeat in Session", subtitle: "AutoPlay skips songs already played this session", isOn: $engine.noRepeatInSession)
+            SettingsToggle("Even Out Volume", icon: "speaker.wave.2", isOn: $engine.loudnessNormalization)
+            SettingsToggle("Skip Silence", subtitle: "Speeds smoothly through quiet gaps", icon: "forward.end", isOn: $engine.skipSilence)
+            SettingsToggle("Fade Out Before Pausing", subtitle: "Smoothly lowers volume when pausing", icon: "moon.zzz", isOn: $engine.fadeOutOnPause)
+            SettingsToggle("Don't Repeat in Session", subtitle: "AutoPlay skips songs already played this session", icon: "repeat.1", isOn: $engine.noRepeatInSession)
         }
 
         SettingsGroup {
-            SettingsRow("Audio Labs", subtitle: "EQ, bass, spatial, speed & timer") {
+            SettingsRow("Audio Labs", subtitle: "EQ, bass, spatial, speed & timer", icon: "slider.horizontal.3") {
                 Button("Open…", action: onOpenAudioLabs)
             }
         }
@@ -528,7 +629,7 @@ struct PlaybackSettings: View {
         if AppFeature.trackpadBass.isAvailable() {
             SettingsGroup("Trackpad") {
                 SettingsToggle(
-                    "Feel the Bass", isOn: $pro.trackpadBass
+                    "Feel the Bass", icon: "hand.tap", isOn: $pro.trackpadBass
                 )
                 if pro.trackpadBass {
                     SettingsSlider(
@@ -560,7 +661,8 @@ struct LyricsSettings: View {
                 value: Text(verbatim: String(format: "%+.1f s", state.defaultLyricsOffsetSeconds)),
                 position: $state.defaultLyricsOffsetSeconds,
                 range: -5...5,
-                step: 0.2
+                step: 0.2,
+                icon: "timer"
             ) {
                 if abs(state.defaultLyricsOffsetSeconds) >= 0.05 {
                     Button("Reset") {
@@ -569,7 +671,7 @@ struct LyricsSettings: View {
                     }
                 }
             }
-            SettingsRow("Where Lyrics Come From", subtitle: "BetterLyrics · lrc.red · LRCLIB · YouTube") {
+            SettingsRow("Where Lyrics Come From", subtitle: "BetterLyrics · lrc.red · LRCLIB · YouTube", icon: "text.quote") {
                 if let document = state.currentLyrics {
                     Text(verbatim: document.source.rawValue)
                         .font(.kres(12, weight: .semibold))
@@ -579,7 +681,7 @@ struct LyricsSettings: View {
         }
 
         SettingsGroup {
-            SettingsRow("Translate Lyrics Into") {
+            SettingsRow("Translate Lyrics Into", icon: "character.book.closed") {
                 Picker("Translate Lyrics Into", selection: $extras.chosenTarget) {
                     Text(SystemDevice.isTouch ? "Same as This Device" : "Same as This Mac").tag(String?.none)
                     Divider()
@@ -593,16 +695,18 @@ struct LyricsSettings: View {
             SettingsToggle(
                 "Translate Without Google",
                 subtitle: "On-device only",
+                icon: "cpu",
                 isOn: $extras.staysOnDevice
             )
         }
 
         if AppFeature.desktopLyrics.isAvailable() {
             SettingsGroup {
-                SettingsToggle("Desktop Lyrics", isOn: $state.isDesktopLyricsVisible)
+                SettingsToggle("Desktop Lyrics", icon: "captions.bubble", isOn: $state.isDesktopLyricsVisible)
                 if state.isDesktopLyricsVisible {
                     SettingsToggle(
                         "Let Clicks Through",
+                        icon: "cursorarrow.click",
                         isOn: $state.desktopLyricsIgnoreClicks
                     )
                 }
@@ -629,17 +733,19 @@ struct PrivacySettings: View {
             SettingsToggle(
                 "Private Session",
                 subtitle: "Pause history & scrobbling",
+                icon: "eye.slash",
                 isOn: $state.isPrivateSession
             )
             SettingsToggle(
                 "Strict Private Session",
                 subtitle: "No external lyrics lookups",
+                icon: "hand.raised",
                 isOn: $state.hidesLyricsLookups
             )
         }
 
         SettingsGroup {
-            SettingsRow("Listening History", subtitle: historyMessage) {
+            SettingsRow("Listening History", subtitle: historyMessage, icon: "clock.arrow.circlepath") {
                 Button("Clear…", role: .destructive, action: onClearHistory)
             }
         }
@@ -660,11 +766,13 @@ struct RemoteSettings: View {
             SettingsToggle(
                 "Remote Control",
                 subtitle: "Port 26369",
+                icon: "iphone",
                 isOn: $state.remoteServerEnabled
             )
             if state.remoteServerEnabled {
                 SettingsToggle(
                     "Allow Phones on My Wi-Fi",
+                    icon: "wifi",
                     isOn: $state.remoteServerAllowLAN
                 )
             }
@@ -675,7 +783,7 @@ struct RemoteSettings: View {
                 connectGroup
             } else {
                 SettingsGroup {
-                    SettingsRow("Open the Remote on This Mac", subtitle: "\(state.remoteAddress)") {
+                    SettingsRow("Open the Remote on This Mac", subtitle: "\(state.remoteAddress)", icon: "link") {
                         Button("Copy Link") { Clipboard.copy(state.remoteAddress) }
                     }
                 }
@@ -685,9 +793,25 @@ struct RemoteSettings: View {
         if !state.pairedPhones.isEmpty {
             SettingsGroup("Paired Phones") {
                 ForEach(state.pairedPhones) { phone in
-                    SettingsRow("\(phone.name)", subtitle: "Paired \(phone.pairedAt.formatted(date: .abbreviated, time: .shortened))") {
+                    SettingsRow("\(phone.name)", subtitle: "Paired \(phone.pairedAt.formatted(date: .abbreviated, time: .shortened))", icon: "iphone") {
                         Button("Remove", role: .destructive) { appState.removePhone(phone) }
                     }
+                }
+            }
+        }
+
+        if AppFeature.party.isAvailable() {
+            SettingsGroup("Party Mode") {
+                SettingsRow(
+                    "Create or Join a Party",
+                    subtitle: "Scan a QR code to queue songs together on the same Wi-Fi",
+                    icon: "party.popper.fill"
+                ) {
+                    Button("Open Party Mode") {
+                        appState.navigate(to: .party)
+                        AppWindow.show()
+                    }
+                    .buttonStyle(.rushProminent)
                 }
             }
         }
@@ -722,7 +846,7 @@ struct RemoteSettings: View {
                 if isCodeInSight { await appState.offerPairingCodes() }
             }
 
-            SettingsRow("No camera? Use the PIN", subtitle: "Open \(appState.remoteAddress) on your phone") {
+            SettingsRow("No camera? Use the PIN", subtitle: "Open \(appState.remoteAddress) on your phone", icon: "key") {
                 HStack(spacing: 10) {
                     Text(verbatim: appState.remotePairingToken)
                         .font(.kres(15, weight: .bold, design: .monospaced))
@@ -755,7 +879,7 @@ struct ConnectionSettings: View {
                 "Not detected"
             }
             SettingsGroup("Discord") {
-                SettingsToggle("Show My Music on Discord", subtitle: "Friends see the song you are playing", isOn: $state.discordEnabled)
+                SettingsToggle("Show My Music on Discord", subtitle: "Friends see the song you are playing", icon: "gamecontroller", isOn: $state.discordEnabled)
                 if state.discordEnabled {
                     SettingsRow("Discord on This Mac", subtitle: statusSubtitle) {
                         Button("Check") { Task { await state.refreshDiscordStatus() } }
@@ -784,7 +908,7 @@ struct ConnectionSettings: View {
         }
 
         SettingsGroup("ListenBrainz") {
-            SettingsToggle("Send What I Play to ListenBrainz", isOn: $state.listenBrainzEnabled)
+            SettingsToggle("Send What I Play to ListenBrainz", icon: "ear", isOn: $state.listenBrainzEnabled)
             if state.listenBrainzEnabled {
                 SettingsField("User Token", text: $state.listenBrainzToken, isSecret: true)
             }
@@ -805,7 +929,7 @@ private struct LastFmSettings: View {
         @Bindable var state = appState
 
         SettingsGroup("Last.fm") {
-            SettingsToggle("Send What I Play to Last.fm", isOn: $state.lastFmEnabled)
+            SettingsToggle("Send What I Play to Last.fm", icon: "radio", isOn: $state.lastFmEnabled)
             if !state.lastFmSessionKey.isEmpty {
                 SettingsRow("Signed in as \(state.lastFmUsername)") {
                     Button("Sign Out", role: .destructive) {
@@ -871,7 +995,7 @@ struct NetworkSettings: View {
 
     var body: some View {
         SettingsGroup {
-            SettingsRow("Proxy", subtitle: "Applies to the app's own traffic, including sign-in and playback") {
+            SettingsRow("Proxy", subtitle: "Applies to the app's own traffic, including sign-in and playback", icon: "network") {
                 Picker("Proxy", selection: $core.proxyProtocol) {
                     Text("Off").tag(FfiProxyProtocol.off)
                     Text(verbatim: "HTTP").tag(FfiProxyProtocol.http)
