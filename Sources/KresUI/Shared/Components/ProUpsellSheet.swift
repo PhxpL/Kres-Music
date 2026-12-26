@@ -1,5 +1,16 @@
 import SwiftUI
 
+/// Displays KresMusic Pro pricing in THB for Thailand and USD for everywhere else.
+enum ProPricing {
+    static var isThailand: Bool {
+        Locale.current.region?.identifier.uppercased() == "TH"
+            || Locale.current.currency?.identifier.uppercased() == "THB"
+    }
+
+    static var current: String { isThailand ? "฿179" : "$5.49" }
+    static var original: String { isThailand ? "฿259" : "$7.99" }
+}
+
 /// Friendly, theme-matched showcase & upsell sheet for KresMusic Pro.
 /// Used both once after first-launch Terms acceptance and whenever a free user clicks a locked Pro feature.
 struct ProUpsellSheet: View {
@@ -107,11 +118,11 @@ struct ProUpsellSheet: View {
     private var priceBanner: some View {
         HStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("$7.99")
+                Text(ProPricing.original)
                     .font(.kres(15, weight: .medium))
                     .strikethrough()
                     .foregroundStyle(.white.opacity(0.50))
-                Text("$5.49")
+                Text(ProPricing.current)
                     .font(.kres(26, weight: .bold))
                     .foregroundStyle(.white)
                 Text("Lifetime")
@@ -122,7 +133,7 @@ struct ProUpsellSheet: View {
             Spacer()
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text("Launch Offer · ฿179")
+                Text("Launch Offer · Save 31%")
                     .font(.kres(11, weight: .semibold))
                     .foregroundStyle(appState.onAccent)
                     .padding(.horizontal, 9)
@@ -208,7 +219,7 @@ struct ProUpsellSheet: View {
                 Button {
                     openURL(shop)
                 } label: {
-                    Text("Get Pro — $5.49")
+                    Text("Get Pro — \(ProPricing.current)")
                         .font(.kres(13, weight: .semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)

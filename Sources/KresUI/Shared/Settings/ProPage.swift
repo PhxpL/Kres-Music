@@ -145,7 +145,7 @@ private struct NeedsPro: ViewModifier {
                 if !isOpen {
                     ZStack {
                         Color.clear.contentShape(Rectangle())
-                        Label("Unlock with KresMusic Pro · $5.49", systemImage: "lock.fill")
+                        Label("Unlock with KresMusic Pro · \(ProPricing.current)", systemImage: "lock.fill")
                             .font(.kres(12, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
