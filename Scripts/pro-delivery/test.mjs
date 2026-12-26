@@ -23,10 +23,11 @@ function sale(id, changes = {}) {
   };
 }
 
-function start({ sessions = [], pageSize = 100, seed = randomBytes(32), stripeKey = 'rk_live_x' } = {}) {
+function start({ sessions = [], pageSize = 100, seed = randomBytes(32), stripeKey = 'rk_live_x', spreadsheetApp } = {}) {
   const properties = { STRIPE_KEY: stripeKey, ...(seed && { SIGNING_KEY: seed.toString('base64') }) };
   const mails = [], triggers = [], state = { mailFails: () => false };
   const context = vm.createContext({
+    ...(spreadsheetApp ? { SpreadsheetApp: spreadsheetApp } : {}),
     console: { log() {}, error() {} },
     PropertiesService: { getScriptProperties: () => ({
       getProperty: (name) => properties[name] ?? null, getProperties: () => ({ ...properties }),
@@ -257,4 +258,35 @@ test('forgetOldSales removes expired sent_, log_, and ord_ entries while keeping
   assert.ok(properties['sent_new']);
   assert.ok(properties['log_new']);
   assert.ok(properties['ord_222']);
+});
+
+test('syncOrderToSheet writes and updates rows when LOG_SHEET_ID is configured', () => {
+  const rows = [['orderNumber', 'sessionId', 'email', 'lang', 'amountThb', 'status', 'sentAt', 'viewedAt', 'firstActivatedAt', 'activations']];
+  const fakeSheet = {
+    getLastRow: () => rows.length,
+    appendRow: (r) => rows.push(r.slice()),
+    getRange: (r, c, numRows, numCols) => ({
+      getValues: () => rows.slice(r - 1, r - 1 + numRows).map((row) => row.slice(c - 1, c - 1 + numCols)),
+      setValues: (vals) => {
+        for (let i = 0; i < vals.length; i++) {
+          rows[r - 1 + i] = vals[i].slice();
+        }
+      }
+    })
+  };
+  const spreadsheetApp = {
+    openById: (id) => {
+      assert.equal(id, 'test-sheet-id');
+      return { getSheetByName: (name) => (name === 'Orders' ? fakeSheet : null), getSheets: () => [fakeSheet] };
+    }
+  };
+  const { app, properties } = start({ sessions: [], spreadsheetApp });
+  properties['LOG_SHEET_ID'] = 'test-sheet-id';
+  app.syncOrderToSheet({ orderNumber: '42', sessionId: 'cs_live_1', email: 'a@example.com', lang: 'th', sentAt: '2026-12-26T00:00:00Z', activations: 0 }, { amount_total: 17900, payment_status: 'paid' });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1][0], '42');
+  assert.equal(rows[1][4], 179);
+  app.syncOrderToSheet({ orderNumber: '42', sessionId: 'cs_live_1', email: 'a@example.com', lang: 'th', sentAt: '2026-12-26T00:00:00Z', firstActivatedAt: '2026-12-26T01:00:00Z', activations: 1 }, null);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1][9], 1);
 });

@@ -126,8 +126,53 @@ function recordLogUnlocked(session, update) {
     });
     store.setProperty(key, JSON.stringify(next));
     store.setProperty('ord_' + ord, session.id);
+    syncOrderToSheet(next, session);
   } catch (error) {
     console.error('log failed: ' + error.message);
+  }
+}
+
+/** Optional Google Sheet mirror (set LOG_SHEET_ID in Script Properties). Keeps full history beyond 500 KB PropertiesService cap. */
+function syncOrderToSheet(entry, session) {
+  if (typeof SpreadsheetApp === 'undefined') return;
+  try {
+    const sheetId = PropertiesService.getScriptProperties().getProperty('LOG_SHEET_ID');
+    if (!sheetId) return;
+    const ss = SpreadsheetApp.openById(sheetId);
+    const sheet = ss.getSheetByName('Orders') || ss.getSheets()[0];
+    const header = ['orderNumber', 'sessionId', 'email', 'lang', 'amountThb', 'status', 'sentAt', 'viewedAt', 'firstActivatedAt', 'activations'];
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(header);
+    }
+    const amount = session && typeof session.amount_total === 'number'
+      ? Math.round(session.amount_total / 100)
+      : (entry.amountThb || '');
+    const status = entry.status || (session && session.payment_status === 'paid' ? 'paid' : 'paid');
+    const rowValues = [
+      String(entry.orderNumber || ''),
+      String(entry.sessionId || ''),
+      String(entry.email || ''),
+      String(entry.lang || 'en'),
+      amount,
+      status,
+      String(entry.sentAt || ''),
+      String(entry.viewedAt || ''),
+      String(entry.firstActivatedAt || entry.activatedAt || ''),
+      Number(entry.activations || 0)
+    ];
+    const lastRow = sheet.getLastRow();
+    if (lastRow >= 2) {
+      const orders = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = 0; i < orders.length; i++) {
+        if (String(orders[i][0]) === rowValues[0]) {
+          sheet.getRange(i + 2, 1, 1, header.length).setValues([rowValues]);
+          return;
+        }
+      }
+    }
+    sheet.appendRow(rowValues);
+  } catch (error) {
+    console.error('sheet log failed: ' + error.message);
   }
 }
 
@@ -160,6 +205,7 @@ function recordActivation(ord) {
       updatedAt: Date.now()
     });
     store.setProperty(key, JSON.stringify(next));
+    syncOrderToSheet(next, null);
     return true;
   } catch (error) {
     console.error('activation log failed: ' + error.message);
