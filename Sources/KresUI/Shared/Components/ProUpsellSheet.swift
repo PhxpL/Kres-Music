@@ -155,21 +155,22 @@ struct ProUpsellSheet: View {
     }
 
     private var consentBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 6) {
             Toggle(isOn: $agreedToTerms) {
-                Text("I agree to the Terms, Privacy Policy, and 48-hour Refund Policy. I request immediate delivery of this digital key and acknowledge the loss of any statutory withdrawal right once delivered (where allowed by law). Unofficial app, not affiliated with Google, YouTube, Apple, or Spotify.")
+                Text("I agree to the")
                     .font(.kres(11))
-                    .foregroundStyle(.white.opacity(0.76))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.white.opacity(0.72))
             }
             .toggleStyle(.checkbox)
-
-            HStack(spacing: 14) {
-                Link("Terms of Use", destination: Self.termsURL)
-                Link("48-Hour Refund Policy", destination: Self.refundURL)
-                Link("Privacy Policy", destination: Self.privacyURL)
+            HStack(spacing: 6) {
+                Link("Terms", destination: Self.termsURL)
+                Text("·").foregroundStyle(.white.opacity(0.38))
+                Link("48-Hour Refund", destination: Self.refundURL)
+                Text("·").foregroundStyle(.white.opacity(0.38))
+                Link("Privacy", destination: Self.privacyURL)
             }
             .font(.kres(11, weight: .medium))
+            .buttonStyle(.plain)
             .foregroundStyle(appState.accent)
         }
     }
