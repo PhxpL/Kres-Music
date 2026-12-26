@@ -270,6 +270,50 @@ struct AudioLabsSheet: View {
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 12)
 
+                    // Native Dolby Atmos & Apple Spatial Audio
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(appState.accent)
+                                    Text("Dolby Atmos & Spatial Audio")
+                                        .font(.kres(13, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                }
+                                Text("Native AVFoundation passthrough for E-AC-3, AC-3, and multichannel tracks")
+                                    .font(.kres(11))
+                                    .foregroundStyle(RushTheme.secondaryText)
+                            }
+                            Spacer(minLength: 8)
+                            if let fmt = engine.liveAudioFormat, fmt.isSpatialPassthrough {
+                                Text(fmt.isDolbyAtmos ? "Atmos Active" : "Multichannel")
+                                    .font(.kres(10, weight: .bold))
+                                    .foregroundStyle(appState.accent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(appState.accent.opacity(0.18), in: Capsule())
+                            }
+                        }
+
+                        Picker("Dolby Atmos", selection: $engine.dolbyAtmosMode) {
+                            ForEach(DolbyAtmosMode.allCases) { mode in
+                                Text(LocalizedStringKey(mode.rawValue)).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+
+                        if let fmt = engine.liveAudioFormat, fmt.isSpatialPassthrough {
+                            Text("Stereo DSP tap is bypassed automatically to preserve genuine spatial channels.")
+                                .font(.kres(11))
+                                .foregroundStyle(appState.accent.opacity(0.9))
+                        }
+                    }
+                    .padding(14)
+                    .rushElevatedCard(cornerRadius: 12)
+
                     // Spatial Audio & Custom IR
                     VStack(alignment: .leading, spacing: 12) {
                         Toggle(isOn: $engine.dspSettings.isSpatialEnabled) {

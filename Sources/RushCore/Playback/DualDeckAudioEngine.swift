@@ -119,6 +119,26 @@ public final class DualDeckAudioEngine {
             }
         }
     }
+    public var dolbyAtmosMode: DolbyAtmosMode = .automatic {
+        didSet {
+            UserDefaults.standard.set(dolbyAtmosMode.rawValue, forKey: "rush.dolbyAtmosMode")
+            let formats = dolbyAtmosMode.spatializationFormats
+            activeDeck.currentItem?.allowedAudioSpatializationFormats = formats
+            standbyDeck.currentItem?.allowedAudioSpatializationFormats = formats
+            if let liveAudioFormat {
+                let passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: dolbyAtmosMode, format: liveAudioFormat)
+                self.liveAudioFormat = liveAudioFormat.withSpatialPassthrough(passthrough)
+            }
+        }
+    }
+    public private(set) var liveAudioFormat: LiveAudioFormat?
+    public var noRepeatInSession: Bool = false {
+        didSet { UserDefaults.standard.set(noRepeatInSession, forKey: "rush.noRepeatInSession") }
+    }
+    public var fadeOutOnPause: Bool = true {
+        didSet { UserDefaults.standard.set(fadeOutOnPause, forKey: "rush.fadeOutOnPause") }
+    }
+    @ObservationIgnored private var sessionPlayedIds: Set<String> = []
     public private(set) var isSkippingSilence: Bool = false
     public private(set) var liveSampleRateHz: Double = 0
     @ObservationIgnored private var silenceSkipper = SilenceSkipper()
@@ -213,6 +233,12 @@ public final class DualDeckAudioEngine {
         self.crossfadeSeconds = min(max(savedCrossfade, 0.0), 12.0)
         self.loudnessNormalization = UserDefaults.standard.object(forKey: "rush.loudnessNormalization") as? Bool ?? true
         self.skipSilence = UserDefaults.standard.bool(forKey: "rush.skipSilence")
+        if let rawAtmos = UserDefaults.standard.string(forKey: "rush.dolbyAtmosMode"),
+           let atmos = DolbyAtmosMode(rawValue: rawAtmos) {
+            self.dolbyAtmosMode = atmos
+        }
+        self.noRepeatInSession = UserDefaults.standard.bool(forKey: "rush.noRepeatInSession")
+        self.fadeOutOnPause = UserDefaults.standard.object(forKey: "rush.fadeOutOnPause") as? Bool ?? true
         let savedRate = UserDefaults.standard.float(forKey: "rush.playbackRate")
         self.playbackRate = savedRate >= 0.5 ? min(savedRate, 2.0) : 1.0
         if let rawQ = UserDefaults.standard.string(forKey: "rush.audioQuality"),
@@ -272,15 +298,29 @@ public final class DualDeckAudioEngine {
 
     private func makePlayerItem(playbackURL: URL, asset: StreamAsset) async -> AVPlayerItem {
         let item: AVPlayerItem
+        let inspected: LiveAudioFormat?
+        let passthrough: Bool
         if asset.isHLS && !asset.mediaHeaders.isEmpty {
             let avAsset = AVURLAsset(url: playbackURL, options: ["AVURLAssetHTTPHeaderFieldsKey": asset.mediaHeaders])
+            inspected = await LiveAudioFormat.inspect(asset: avAsset)
+            passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: dolbyAtmosMode, format: inspected)
             item = AVPlayerItem(asset: avAsset)
         } else {
             let avAsset = AVURLAsset(url: playbackURL)
+            inspected = await LiveAudioFormat.inspect(asset: avAsset)
+            passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: dolbyAtmosMode, format: inspected)
             item = AVPlayerItem(asset: avAsset)
-            if !asset.isHLS, let mix = await AudioDSPProcessor.shared.makeAudioMix(for: avAsset) {
+            // Preserve genuine multichannel / Dolby Atmos tracks untouched by the stereo DSP tap.
+            if !asset.isHLS && !passthrough, let mix = await AudioDSPProcessor.shared.makeAudioMix(for: avAsset) {
                 item.audioMix = mix
             }
+        }
+        item.allowedAudioSpatializationFormats = dolbyAtmosMode.spatializationFormats
+        if let inspected {
+            liveAudioFormat = inspected.withSpatialPassthrough(passthrough)
+            if inspected.sampleRateHz > 0 { liveSampleRateHz = inspected.sampleRateHz }
+        } else {
+            liveAudioFormat = nil
         }
         if asset.isHLS {
             item.preferredPeakBitRate = audioQuality.hlsPeakBitRate
@@ -646,7 +686,7 @@ public final class DualDeckAudioEngine {
 
     public func pause() {
         playWhenReady = false
-        activeDeck.pause()
+        isPlaying = false
         if isCrossfading {
             standbyDeck.pause()
             if let start = crossfadeStartDate {
@@ -656,7 +696,13 @@ public final class DualDeckAudioEngine {
             crossfadeTimer?.invalidate()
             crossfadeTimer = nil
         }
-        isPlaying = false
+        if fadeOutOnPause && activeDeck.timeControlStatus == .playing && activeDeck.volume > 0.005 {
+            let resumeVolume = activeDeck.volume
+            fadeOutActiveDeck(duration: 0.3, pauseOnComplete: true, restoreVolume: resumeVolume)
+        } else {
+            cancelMicroFades()
+            activeDeck.pause()
+        }
         lastAnchorPosition = position
         lastAnchorTimestamp = Date()
         notifyObservers(force: true)
@@ -896,6 +942,7 @@ public final class DualDeckAudioEngine {
 
         activeDeckIsRetired = true
         currentTrack = track
+        sessionPlayedIds.insert(track.id)
         isLoading = true
         errorMessage = nil
         position = startAt
@@ -983,7 +1030,11 @@ public final class DualDeckAudioEngine {
             autoPlayTask = Task { [weak self] in
                 if let (radioTracks, _) = try? await InnerTubeClient.shared.nextQueue(videoId: trackId) {
                     guard let self, !Task.isCancelled, self.currentTrack?.id == trackId else { return }
-                    let extras = radioTracks.filter { $0.id != trackId }
+                    let rawExtras = radioTracks.filter { $0.id != trackId }
+                    let filtered = self.noRepeatInSession
+                        ? rawExtras.filter { !self.sessionPlayedIds.contains($0.id) }
+                        : rawExtras
+                    let extras = filtered.isEmpty ? rawExtras : filtered
                     if !extras.isEmpty && self.queue.count <= 1 && self.isAutoPlayEnabled {
                         self.queue.append(contentsOf: extras)
                         self.originalQueue = self.queue
@@ -1355,11 +1406,14 @@ public final class DualDeckAudioEngine {
         fadeInTimer = nil
     }
 
-    private func fadeOutActiveDeck(duration: TimeInterval) {
+    private func fadeOutActiveDeck(duration: TimeInterval, pauseOnComplete: Bool = false, restoreVolume: Float? = nil) {
         fadeOutTimer?.invalidate()
         fadeInTimer?.invalidate()
         let startVol = activeDeck.volume
-        guard startVol > 0.005 else { return }
+        guard startVol > 0.005 else {
+            if pauseOnComplete { activeDeck.pause() }
+            return
+        }
         let start = Date()
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -1370,6 +1424,12 @@ public final class DualDeckAudioEngine {
                 if t >= 1.0 {
                     self.fadeOutTimer?.invalidate()
                     self.fadeOutTimer = nil
+                    if pauseOnComplete {
+                        self.activeDeck.pause()
+                        if let restoreVolume {
+                            self.activeDeck.volume = restoreVolume
+                        }
+                    }
                 }
             }
         }

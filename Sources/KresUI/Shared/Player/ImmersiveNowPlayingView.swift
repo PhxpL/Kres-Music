@@ -154,6 +154,11 @@ struct ImmersiveNowPlayingView: View {
         .geometryGroup()
         // The whole player follows the pointer, one point for one point.
         .offset(y: reduceMotion ? 0 : dismissDragOffset)
+        .background {
+            if appState.keepScreenOnInNowPlaying {
+                Color.clear.staysAwakeWhileShown()
+            }
+        }
         .onChange(of: appState.isNowPlayingExpanded) { _, isExpanded in
             // Opened again while it was still sliding away.
             if isExpanded { dismissDragOffset = 0 }
@@ -226,22 +231,29 @@ struct ImmersiveNowPlayingView: View {
                 // Understated audio quality indicator (tapping opens Stats for Nerds popover)
                 if !showsOnlyCover, !layout.compactChrome, let asset = engine.currentAsset {
                     let ext = asset.url.pathExtension.uppercased()
-                    let codecLabel = asset.isLocalFile ? (ext.isEmpty ? "LOCAL" : ext) : "AAC"
-                    let pillText = asset.bitrateKbps > 0 ? "\(codecLabel) · \(asset.bitrateKbps) kbps" : codecLabel
+                    let fallbackCodec = asset.isLocalFile ? (ext.isEmpty ? "LOCAL" : ext) : "AAC"
+                    let fmt = engine.liveAudioFormat
+                    let codecLabel = fmt?.codecName ?? fallbackCodec
+                    let isAtmos = fmt?.isDolbyAtmos == true
+                    let shortCodec = isAtmos ? "Dolby Atmos" : (fmt?.isLossless == true ? (fmt?.codecName ?? fallbackCodec) : fallbackCodec)
+                    let pillText = isAtmos
+                        ? "Dolby Atmos"
+                        : (asset.bitrateKbps > 0 ? "\(shortCodec) · \(asset.bitrateKbps) kbps" : shortCodec)
                     let sampleRateText = engine.liveSampleRateHz > 0
                         ? String(format: "%.1f kHz", engine.liveSampleRateHz / 1000)
                         : "–"
+                    if appState.showStatsForNerds || isAtmos {
                     Button {
                         showStatsPopover.toggle()
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "waveform")
+                            Image(systemName: isAtmos ? "dot.radiowaves.left.and.right" : "waveform")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(appState.accent)
                             Text(pillText)
-                                .font(.kres(11, weight: .medium))
+                                .font(.kres(11, weight: isAtmos ? .bold : .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.84))
+                                .foregroundStyle(.white.opacity(isAtmos ? 0.96 : 0.84))
                         }
                         .padding(.horizontal, 11)
                         .padding(.vertical, 7)
@@ -266,11 +278,18 @@ struct ImmersiveNowPlayingView: View {
                                 .foregroundStyle(.primary)
                             Divider()
                             statRow("Source", asset.isLocalFile ? String(localized: "Local File") : Self.displaySource(for: asset.clientName))
-                            statRow("Codec", asset.isLocalFile ? codecLabel : "AAC / MP4")
+                            statRow("Codec", codecLabel)
+                            statRow("Channels", fmt?.channelLabel ?? String(localized: "Stereo"))
                             if asset.bitrateKbps > 0 {
                                 statRow("Bitrate", "\(asset.bitrateKbps) kbps")
                             }
                             statRow("Sample rate", sampleRateText)
+                            statRow(
+                                "Spatial Audio",
+                                fmt?.isSpatialPassthrough == true
+                                    ? String(localized: "Atmos Passthrough")
+                                    : String(localized: String.LocalizationValue(engine.dolbyAtmosMode.rawValue))
+                            )
                             statRow("Speed", String(format: "%.2g×", engine.playbackRate))
                             statRow("Loudness", engine.loudnessNormalization ? String(localized: "Normalized") : String(localized: "Off"))
                             statRow(
@@ -279,16 +298,22 @@ struct ImmersiveNowPlayingView: View {
                                     ? String(localized: "Skipping 2.5×")
                                     : (engine.skipSilence ? String(localized: "On") : String(localized: "Off"))
                             )
-                            statRow("Audio DSP", engine.dspSettings.isAnyProcessingActive ? String(localized: "Active") : String(localized: "Bypass"))
+                            statRow(
+                                "Audio DSP",
+                                fmt?.isSpatialPassthrough == true
+                                    ? String(localized: "Bypassed (Atmos)")
+                                    : (engine.dspSettings.isAnyProcessingActive ? String(localized: "Active") : String(localized: "Bypass"))
+                            )
                             statRow("Proxy route", rustCore.proxyProtocol == .off ? String(localized: "Off") : "\(rustCore.proxyProtocol)")
                             if !reduceMotion {
                                 statRow("Canvas", movingCover == nil ? "–" : "✓")
                             }
                         }
                         .padding(14)
-                        .frame(width: 268)
+                        .frame(width: 280)
                     }
                     .help("Stats for nerds · \(asset.isLocalFile ? "Local File" : Self.displaySource(for: asset.clientName)) · \(pillText)")
+                    }
                 }
 
                 Spacer()

@@ -283,6 +283,18 @@ final class AppState {
     var showMenuBarExtra: Bool {
         didSet { UserDefaults.standard.set(showMenuBarExtra, forKey: "rush.showMenuBarExtra") }
     }
+    var keepScreenOnInNowPlaying: Bool {
+        didSet { UserDefaults.standard.set(keepScreenOnInNowPlaying, forKey: "rush.keepScreenOnInNowPlaying") }
+    }
+    var showStatsForNerds: Bool {
+        didSet { UserDefaults.standard.set(showStatsForNerds, forKey: "rush.showStatsForNerds") }
+    }
+    var showQueueHistory: Bool {
+        didSet { UserDefaults.standard.set(showQueueHistory, forKey: "rush.showQueueHistory") }
+    }
+    var filterNonMusicLocalAudio: Bool {
+        didSet { UserDefaults.standard.set(filterNonMusicLocalAudio, forKey: "rush.filterNonMusicLocalAudio") }
+    }
     var remoteServerEnabled: Bool {
         didSet {
             UserDefaults.standard.set(remoteServerEnabled, forKey: "rush.remoteEnabled")
@@ -512,6 +524,10 @@ final class AppState {
 
         self.trackNotificationsEnabled = UserDefaults.standard.bool(forKey: "rush.trackNotifications")
         self.showMenuBarExtra = UserDefaults.standard.object(forKey: "rush.showMenuBarExtra") as? Bool ?? true
+        self.keepScreenOnInNowPlaying = UserDefaults.standard.bool(forKey: "rush.keepScreenOnInNowPlaying")
+        self.showStatsForNerds = UserDefaults.standard.object(forKey: "rush.showStatsForNerds") as? Bool ?? true
+        self.showQueueHistory = UserDefaults.standard.object(forKey: "rush.showQueueHistory") as? Bool ?? true
+        self.filterNonMusicLocalAudio = UserDefaults.standard.bool(forKey: "rush.filterNonMusicLocalAudio")
         self.remoteServerEnabled = UserDefaults.standard.bool(forKey: "rush.remoteEnabled")
         self.remoteServerAllowLAN = UserDefaults.standard.bool(forKey: "rush.remoteAllowLAN")
         let savedToken = UserDefaults.standard.string(forKey: "rush.remoteToken")

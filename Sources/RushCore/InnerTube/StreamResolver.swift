@@ -401,12 +401,18 @@ public actor StreamResolver: StreamResolving {
         }
 
         let maxBps = quality.maxBitrateKbps == Int.max ? Int.max : quality.maxBitrateKbps * 1000
+        let preferAtmos = UserDefaults.standard.string(forKey: "rush.dolbyAtmosMode") != DolbyAtmosMode.off.rawValue
         let sorted = candidates.sorted { lhs, rhs in
             let lb = lhs["bitrate"] as? Int ?? 0
             let rb = rhs["bitrate"] as? Int ?? 0
             let lValid = lb <= maxBps
             let rValid = rb <= maxBps
             if lValid != rValid { return lValid }
+            if preferAtmos {
+                let lMulti = LiveAudioFormat.isMultichannelMime(lhs["mimeType"] as? String ?? "")
+                let rMulti = LiveAudioFormat.isMultichannelMime(rhs["mimeType"] as? String ?? "")
+                if lMulti != rMulti { return lMulti }
+            }
             return lb > rb
         }
 

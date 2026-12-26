@@ -921,10 +921,11 @@ struct QueuePanelView: View {
                             }
                         }
 
-                        if engine.currentIndex > 0 {
+                        if appState.showQueueHistory, engine.currentIndex > 0 {
+                            let historyStart = max(0, engine.currentIndex - 25)
                             sectionHeader("Previously Played")
                                 .padding(.top, 10)
-                            ForEach(entries.prefix(engine.currentIndex)) { entry in
+                            ForEach(entries[historyStart..<engine.currentIndex]) { entry in
                                 let idx = entry.index
                                 let track = entry.track
                                 RushSwipeActionRow(

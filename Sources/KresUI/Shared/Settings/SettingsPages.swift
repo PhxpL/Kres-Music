@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import KresCoreBindings
 import RushCore
 import SwiftUI
@@ -223,6 +224,7 @@ struct GeneralSettings: View {
     @State private var language = AppLanguage.chosen
     @State private var isChecking = false
     @State private var updateMessage: LocalizedStringKey?
+    @State private var backupMessage: String?
 
     private static let languageAtLaunch = AppLanguage.chosen
 
@@ -264,6 +266,44 @@ struct GeneralSettings: View {
             }
         }
 
+        SettingsGroup("Now Playing & Queue") {
+            SettingsToggle(
+                "Keep Screen Awake in Now Playing",
+                subtitle: "Prevents display sleep while the full-screen player is open",
+                isOn: $state.keepScreenOnInNowPlaying
+            )
+            SettingsToggle(
+                "Show Stats for Nerds",
+                subtitle: "Displays codec, bitrate, and sample rate on the player",
+                isOn: $state.showStatsForNerds
+            )
+            SettingsToggle(
+                "Show Queue History",
+                subtitle: "Shows up to 25 previously played songs in the queue",
+                isOn: $state.showQueueHistory
+            )
+            SettingsToggle(
+                "Filter Non-Music Local Audio",
+                subtitle: "Hides clips under 30 seconds and voice recordings in Local Library",
+                isOn: $state.filterNonMusicLocalAudio
+            )
+        }
+
+        SettingsGroup("Backup and Restore") {
+            SettingsRow(
+                "Export Settings",
+                subtitle: "Saves non-secret preferences as a JSON file"
+            ) {
+                Button("Export…", action: exportBackup)
+            }
+            SettingsRow(
+                "Import Settings",
+                subtitle: backupMessage.map { LocalizedStringKey($0) } ?? "Restores preferences from a JSON backup"
+            ) {
+                Button("Import…", action: importBackup)
+            }
+        }
+
         SettingsGroup("Updates") {
             SettingsToggle(
                 "Tell Me About New Versions",
@@ -292,6 +332,40 @@ struct GeneralSettings: View {
             }
             isChecking = false
         }
+    }
+
+    private func exportBackup() {
+        #if os(macOS)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "kresmusic-backup.json"
+        panel.prompt = String(localized: "Export")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try BackupManager.exportJSON()
+            try data.write(to: url, options: .atomic)
+            backupMessage = String(localized: "Exported settings to \(url.lastPathComponent)")
+        } catch {
+            backupMessage = String(localized: "Export failed: \(error.localizedDescription)")
+        }
+        #endif
+    }
+
+    private func importBackup() {
+        #if os(macOS)
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.prompt = String(localized: "Import")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let count = try BackupManager.importJSON(data)
+            backupMessage = String(localized: "Restored \(count) settings — reopen app to apply all")
+        } catch {
+            backupMessage = String(localized: "Import failed: \(error.localizedDescription)")
+        }
+        #endif
     }
 }
 
@@ -430,8 +504,19 @@ struct PlaybackSettings: View {
                 range: 0...12,
                 step: 1
             )
+            SettingsRow("Dolby Atmos", subtitle: "Native Spatial Audio passthrough for Atmos & multichannel tracks") {
+                Picker("Dolby Atmos", selection: $engine.dolbyAtmosMode) {
+                    ForEach(DolbyAtmosMode.allCases) { mode in
+                        Text(LocalizedStringKey(mode.rawValue)).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.regular)
+            }
             SettingsToggle("Even Out Volume", isOn: $engine.loudnessNormalization)
             SettingsToggle("Skip Silence", subtitle: "Speeds smoothly through quiet gaps", isOn: $engine.skipSilence)
+            SettingsToggle("Fade Out Before Pausing", subtitle: "Smoothly lowers volume when pausing", isOn: $engine.fadeOutOnPause)
+            SettingsToggle("Don't Repeat in Session", subtitle: "AutoPlay skips songs already played this session", isOn: $engine.noRepeatInSession)
         }
 
         SettingsGroup {

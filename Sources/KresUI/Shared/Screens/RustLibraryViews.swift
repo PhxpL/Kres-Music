@@ -193,6 +193,7 @@ struct LocalLibraryView: View {
                         .foregroundStyle(RushTheme.secondaryText)
                 }
 
+                let visibleTracks = filteredTracks
                 if tracks.isEmpty {
                     ContentUnavailableView(
                         "No Music Added Yet",
@@ -201,10 +202,18 @@ struct LocalLibraryView: View {
                     )
                     .readableNotice()
                     .frame(maxWidth: .infinity, minHeight: 280)
+                } else if visibleTracks.isEmpty {
+                    ContentUnavailableView(
+                        "All Local Files Filtered",
+                        systemImage: "line.3.horizontal.decrease.circle",
+                        description: Text("Turn off \"Filter Non-Music Local Audio\" in Settings to show short clips and recordings.")
+                    )
+                    .readableNotice()
+                    .frame(maxWidth: .infinity, minHeight: 280)
                 } else {
                     LazyOpaqueContentCard {
-                        ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, track in
-                            localTrackRow(track, showDivider: idx + 1 < tracks.count)
+                        ForEach(Array(visibleTracks.enumerated()), id: \.element.id) { idx, track in
+                            localTrackRow(track, showDivider: idx + 1 < visibleTracks.count)
                         }
                     }
                 }
@@ -216,6 +225,20 @@ struct LocalLibraryView: View {
         .shrinksPlayerBar()
         .task(id: appState.rustLibraryRefreshToken) {
             tracks = await rustCore.listLocalTracksAsync()
+        }
+    }
+
+    private var filteredTracks: [FfiLocalTrack] {
+        guard appState.filterNonMusicLocalAudio else { return tracks }
+        return tracks.filter { track in
+            if let ms = track.durationMs, ms > 0, ms < 30_000 {
+                return false
+            }
+            let lower = track.title.lowercased()
+            if lower.contains("voice memo") || lower.contains("new recording") || lower.hasPrefix("recording ") {
+                return false
+            }
+            return true
         }
     }
 
