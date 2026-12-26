@@ -101,7 +101,14 @@ struct RootSplitView: View {
                     collapsibleSidebar(isExpanded: showExpanded)
                         .chromeTextSize()
                         .frame(width: sidebarWidth)
-                        .background(Color.black.opacity(reduceTransparency ? 0.55 : 0.22))
+                        .background {
+                            ZStack {
+                                Color.black.opacity(reduceTransparency ? 0.55 : 0.24)
+                                if !reduceTransparency, appState.followsSongColor {
+                                    appState.palette.subtleGlassTint.opacity(0.18)
+                                }
+                            }
+                        }
                         .overlay(alignment: .trailing) {
                             Rectangle()
                                 .fill(RushTheme.hairline)
@@ -490,10 +497,10 @@ struct RootSplitView: View {
     private func collapsibleSidebar(isExpanded: Bool) -> some View {
         VStack(spacing: 0) {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 16 : 6) {
+                VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 18 : 6) {
                     sidebarSection(title: "Discover", isExpanded: isExpanded) {
-                        sidebarNavButton(title: "Home", systemImage: "house", destination: .home, isExpanded: isExpanded)
-                        sidebarNavButton(title: "Explore", systemImage: "safari", destination: .explore, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Home", systemImage: "house", selectedSystemImage: "house.fill", destination: .home, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Explore", systemImage: "safari", selectedSystemImage: "safari.fill", destination: .explore, isExpanded: isExpanded)
                         sidebarNavButton(title: "Search", systemImage: "magnifyingglass", destination: .search, isExpanded: isExpanded)
                     }
 
@@ -504,7 +511,7 @@ struct RootSplitView: View {
                                 .frame(width: 28, height: 0.5)
                                 .padding(.vertical, 4)
                         }
-                        sidebarSection(title: "Party Mode", isExpanded: isExpanded) {
+                        sidebarSection(title: "Social", isExpanded: isExpanded) {
                             partyNavButton(isExpanded: isExpanded)
                         }
                     }
@@ -532,24 +539,26 @@ struct RootSplitView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Text("Playlists")
-                                        .font(.kres(11, weight: .semibold))
-                                        .foregroundStyle(RushTheme.secondaryText)
+                                        .font(.kres(10, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.42))
+                                        .textCase(.uppercase)
+                                        .tracking(0.8)
                                     if !appState.userPlaylists.isEmpty {
                                         Text("\(appState.userPlaylists.count)")
-                                            .font(.kres(10, weight: .semibold))
+                                            .font(.kres(9.5, weight: .semibold))
                                             .monospacedDigit()
-                                            .foregroundStyle(.secondary)
-                                            .padding(.horizontal, 5)
+                                            .foregroundStyle(.white.opacity(0.62))
+                                            .padding(.horizontal, 5.5)
                                             .padding(.vertical, 1)
-                                            .background(Color.white.opacity(0.08), in: Capsule())
+                                            .background(Color.white.opacity(0.09), in: Capsule())
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.down")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(.secondary)
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.40))
                                         .rotationEffect(.degrees(isPlaylistsExpanded ? 0 : -90))
                                 }
-                                .padding(.horizontal, 10)
+                                .padding(.horizontal, 12)
                                 .padding(.vertical, 4)
                                 .contentShape(Rectangle())
                             }
@@ -560,42 +569,23 @@ struct RootSplitView: View {
                                 if appState.userPlaylists.isEmpty {
                                     Label(appState.isSignedIn ? "No playlists yet" : "Sign in to sync", systemImage: "music.note.list")
                                         .font(.kres(12))
-                                        .foregroundStyle(RushTheme.secondaryText)
-                                        .padding(.horizontal, 10)
+                                        .foregroundStyle(.white.opacity(0.48))
+                                        .padding(.horizontal, 12)
                                         .padding(.vertical, 6)
                                 } else {
                                     LazyVStack(alignment: .leading, spacing: 2) {
                                         ForEach(appState.orderedSidebarPlaylists) { playlist in
                                             let pinned = appState.isPlaylistPinned(playlist.id)
                                             let selected = appState.selectedDestination == .playlist(playlist)
-                                            Button {
+                                            SidebarPlaylistRow(
+                                                title: playlist.title,
+                                                isSelected: selected,
+                                                isPinned: pinned,
+                                                accent: appState.accent
+                                            ) {
                                                 appState.navigate(to: .playlist(playlist))
                                                 closeSidebarOverPage()
-                                            } label: {
-                                                HStack(spacing: 8) {
-                                                    Image(systemName: "music.note.list")
-                                                        .font(.system(size: 12, weight: .medium))
-                                                        .foregroundStyle(selected ? appState.accent : RushTheme.secondaryText)
-                                                        .frame(width: 18)
-                                                    Text(playlist.title)
-                                                        .font(.kres(13, weight: selected ? .semibold : .regular))
-                                                        .foregroundStyle(selected ? .white : .white.opacity(0.84))
-                                                        .lineLimit(1)
-                                                    Spacer(minLength: 4)
-                                                    if pinned {
-                                                        Image(systemName: "pin.fill")
-                                                            .font(.system(size: 9, weight: .semibold))
-                                                            .foregroundStyle(appState.accent)
-                                                    }
-                                                }
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 6)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                                .background(selected ? Color.white.opacity(0.11) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                                .contentShape(Rectangle())
                                             }
-                                            .buttonStyle(.plain)
-                                            .accessibilityAddTraits(selected ? .isSelected : [])
                                             .contextMenu {
                                                 Button(pinned ? "Unpin Playlist" : "Pin to Top", systemImage: pinned ? "pin.slash" : "pin") {
                                                     withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
@@ -614,8 +604,8 @@ struct RootSplitView: View {
                         }
                     }
                 }
-                .padding(.horizontal, isExpanded ? 10 : 8)
-                .padding(.vertical, 12)
+                .padding(.horizontal, isExpanded ? 12 : 8)
+                .padding(.vertical, 14)
             }
 
             sidebarFooter(isExpanded: isExpanded)
@@ -641,13 +631,15 @@ struct RootSplitView: View {
 
     @ViewBuilder
     private func sidebarSection<Content: View>(title: LocalizedStringKey, isExpanded: Bool, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 2 : 4) {
+        VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 3 : 4) {
             if isExpanded {
                 Text(title)
-                    .font(.kres(11, weight: .semibold))
-                    .foregroundStyle(RushTheme.secondaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 2)
+                    .font(.kres(10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.42))
+                    .textCase(.uppercase)
+                    .tracking(0.8)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 3)
                     .accessibilityAddTraits(.isHeader)
             }
             content()
@@ -658,129 +650,52 @@ struct RootSplitView: View {
     @ViewBuilder
     private func libraryNavButton(_ page: SidebarDestination, isExpanded: Bool) -> some View {
         switch page {
-        case .library: sidebarNavButton(title: "Library", systemImage: "square.stack", destination: page, isExpanded: isExpanded)
-        case .likedMusic: sidebarNavButton(title: "Liked Music", systemImage: "heart.fill", destination: page, isExpanded: isExpanded)
-        case .downloads: sidebarNavButton(title: "Downloads", systemImage: "arrow.down.circle", destination: page, isExpanded: isExpanded)
-        case .localLibrary: sidebarNavButton(title: "Local Library", systemImage: "folder", destination: page, isExpanded: isExpanded)
-        case .replay: sidebarNavButton(title: "Replay", systemImage: "chart.bar", destination: page, isExpanded: isExpanded)
+        case .library: sidebarNavButton(title: "Library", systemImage: "square.stack", selectedSystemImage: "square.stack.fill", destination: page, isExpanded: isExpanded)
+        case .likedMusic: sidebarNavButton(title: "Liked Music", systemImage: "heart", selectedSystemImage: "heart.fill", destination: page, isExpanded: isExpanded)
+        case .downloads: sidebarNavButton(title: "Downloads", systemImage: "arrow.down.circle", selectedSystemImage: "arrow.down.circle.fill", destination: page, isExpanded: isExpanded)
+        case .localLibrary: sidebarNavButton(title: "Local Library", systemImage: "folder", selectedSystemImage: "folder.fill", destination: page, isExpanded: isExpanded)
+        case .replay: sidebarNavButton(title: "Replay", systemImage: "chart.bar", selectedSystemImage: "chart.bar.fill", destination: page, isExpanded: isExpanded)
         default: EmptyView()
         }
     }
 
     @ViewBuilder
     private func partyNavButton(isExpanded: Bool) -> some View {
-        let isSelected = appState.selectedDestination == .party
-        let isActive = appState.isPartyActive
-        Button {
+        SidebarPartyButton(
+            isSelected: appState.selectedDestination == .party,
+            isActive: appState.isPartyActive,
+            guestCount: appState.partyGuests.count,
+            isExpanded: isExpanded,
+            accent: appState.accent,
+            iconSide: Self.iconSide,
+            collapsedShape: collapsedIconShape
+        ) {
             appState.navigate(to: .party)
             closeSidebarOverPage()
-        } label: {
-            if isExpanded {
-                HStack(spacing: 10) {
-                    Image(systemName: "party.popper.fill")
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected || isActive ? appState.accent : .white.opacity(0.76))
-                        .frame(width: 18)
-                    Text("Party Mode")
-                        .font(.kres(13, weight: isSelected || isActive ? .semibold : .medium))
-                        .foregroundStyle(isSelected || isActive ? .white : .white.opacity(0.9))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if isActive {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(appState.accent)
-                                .frame(width: 6, height: 6)
-                            Text(appState.partyGuests.isEmpty ? "Live" : "\(appState.partyGuests.count)")
-                                .font(.kres(10, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(appState.accent)
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(appState.accent.opacity(0.16), in: Capsule())
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    appState.accent.opacity(isSelected ? 0.22 : (isActive ? 0.12 : 0.06)),
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(appState.accent.opacity(isSelected || isActive ? 0.40 : 0.16), lineWidth: 0.75)
-                )
-                .contentShape(Rectangle())
-            } else {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "party.popper.fill")
-                        .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected || isActive ? appState.accent : .white.opacity(0.78))
-                        .frame(width: Self.iconSide, height: Self.iconSide)
-                        .background(isSelected ? appState.accent.opacity(0.20) : Color.clear, in: collapsedIconShape)
-                        .contentShape(collapsedIconShape)
-                    if isActive {
-                        Circle()
-                            .fill(appState.accent)
-                            .frame(width: 7, height: 7)
-                            .offset(x: -5, y: 5)
-                    }
-                }
-            }
         }
-        .buttonStyle(.plain)
-        .help(isActive ? "Party (Live)" : "Party")
-        .accessibilityLabel(isActive ? "Party, Live" : "Party")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     @ViewBuilder
     private func sidebarNavButton(
         title: LocalizedStringKey,
         systemImage: String,
+        selectedSystemImage: String? = nil,
         destination: SidebarDestination,
         isExpanded: Bool
     ) -> some View {
-        let isSelected = appState.selectedDestination == destination
-        Button {
+        SidebarNavButton(
+            title: title,
+            systemImage: systemImage,
+            selectedSystemImage: selectedSystemImage ?? systemImage,
+            isSelected: appState.selectedDestination == destination,
+            isExpanded: isExpanded,
+            accent: appState.accent,
+            iconSide: Self.iconSide,
+            collapsedShape: collapsedIconShape
+        ) {
             appState.navigate(to: destination)
             closeSidebarOverPage()
-        } label: {
-            if isExpanded {
-                HStack(spacing: 10) {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? appState.accent : .white.opacity(0.76))
-                        .frame(width: 18)
-                    Text(title)
-                        .font(.kres(13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? .white : .white.opacity(0.86))
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    isSelected ? appState.accent.opacity(0.18) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                )
-                .contentShape(Rectangle())
-            } else {
-                Image(systemName: systemImage)
-                    .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? appState.accent : .white.opacity(0.78))
-                    .frame(width: Self.iconSide, height: Self.iconSide)
-                    .background(isSelected ? appState.accent.opacity(0.20) : Color.clear, in: collapsedIconShape)
-                    .contentShape(collapsedIconShape)
-            }
         }
-        .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     /// Round on a touch screen, like the capsule the icons stand in.
@@ -1327,5 +1242,215 @@ struct AccountSwitcherPopover: View {
         .padding(16)
         .frame(width: 340)
         .background(RushTheme.elevatedSurface)
+    }
+}
+
+private struct SidebarNavButton: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let selectedSystemImage: String
+    let isSelected: Bool
+    let isExpanded: Bool
+    let accent: Color
+    let iconSide: CGFloat
+    let collapsedShape: AnyShape
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            if isExpanded {
+                HStack(spacing: 10) {
+                    Image(systemName: isSelected ? selectedSystemImage : systemImage)
+                        .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? accent : .white.opacity(isHovered ? 0.92 : 0.72))
+                        .frame(width: 18)
+                    Text(title)
+                        .font(.kres(13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.95 : 0.80))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7.5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [accent.opacity(0.24), accent.opacity(0.13)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                    } else if isHovered {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.white.opacity(0.065))
+                    }
+                }
+                .overlay {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(accent.opacity(0.36), lineWidth: 0.75)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else {
+                Image(systemName: isSelected ? selectedSystemImage : systemImage)
+                    .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(isSelected ? accent : .white.opacity(isHovered ? 0.95 : 0.76))
+                    .frame(width: iconSide, height: iconSide)
+                    .background(
+                        isSelected ? accent.opacity(0.22) : (isHovered ? Color.white.opacity(0.08) : Color.clear),
+                        in: collapsedShape
+                    )
+                    .contentShape(collapsedShape)
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.14), value: isHovered)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct SidebarPartyButton: View {
+    let isSelected: Bool
+    let isActive: Bool
+    let guestCount: Int
+    let isExpanded: Bool
+    let accent: Color
+    let iconSide: CGFloat
+    let collapsedShape: AnyShape
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            if isExpanded {
+                HStack(spacing: 10) {
+                    Image(systemName: "party.popper.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .frame(width: 24, height: 24)
+                        .background(accent.opacity(isSelected || isActive ? 0.24 : 0.15), in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+                        .accessibilityHidden(true)
+                    Text("Party Mode")
+                        .font(.kres(13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(isSelected || isActive || isHovered ? 1.0 : 0.92))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if isActive {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(accent)
+                                .frame(width: 6, height: 6)
+                            Text(guestCount == 0 ? "Live" : "\(guestCount)")
+                                .font(.kres(10, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(accent)
+                        }
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .background(accent.opacity(0.18), in: Capsule())
+                    } else {
+                        Image(systemName: "qrcode")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(isHovered ? 0.72 : 0.42))
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            accent.opacity(isSelected ? 0.26 : (isHovered ? 0.16 : 0.10)),
+                            accent.opacity(isSelected ? 0.14 : (isHovered ? 0.08 : 0.04))
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(accent.opacity(isSelected || isActive ? 0.45 : (isHovered ? 0.30 : 0.20)), lineWidth: 0.75)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "party.popper.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(isSelected || isActive ? accent : .white.opacity(isHovered ? 0.95 : 0.80))
+                        .frame(width: iconSide, height: iconSide)
+                        .background(
+                            isSelected ? accent.opacity(0.22) : (isHovered ? Color.white.opacity(0.08) : Color.clear),
+                            in: collapsedShape
+                        )
+                        .contentShape(collapsedShape)
+                    if isActive {
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 7, height: 7)
+                            .offset(x: -5, y: 5)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.14), value: isHovered)
+        .help(isActive ? "Party Mode (Live)" : "Party Mode")
+        .accessibilityLabel(isActive ? "Party Mode, Live" : "Party Mode")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct SidebarPlaylistRow: View {
+    let title: String
+    let isSelected: Bool
+    let isPinned: Bool
+    let accent: Color
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isSelected ? accent : .white.opacity(isHovered ? 0.82 : 0.56))
+                    .frame(width: 18)
+                Text(title)
+                    .font(.kres(13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.94 : 0.80))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected ? Color.white.opacity(0.11) : (isHovered ? Color.white.opacity(0.06) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.14), value: isHovered)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
