@@ -3,20 +3,22 @@ import SwiftUI
 /// A titled group of rows inside a subtle macOS-style card container with hairlines between rows.
 struct SettingsGroup<Content: View>: View {
     var title: LocalizedStringKey?
+    var footer: LocalizedStringKey?
     @ViewBuilder let content: Content
 
-    init(_ title: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content) {
+    init(_ title: LocalizedStringKey? = nil, footer: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.footer = footer
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             if let title {
                 Text(title)
                     .font(.kres(11.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.54))
-                    .padding(.leading, 4)
+                    .foregroundStyle(.white.opacity(0.52))
+                    .padding(.leading, 6)
                     .padding(.top, 4)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -27,18 +29,26 @@ struct SettingsGroup<Content: View>: View {
                             RushHairline()
                         }
                         row
-                            .padding(.vertical, 11)
+                            .padding(.vertical, 9.5)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 2)
-            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.vertical, 1)
+            .background(Color.white.opacity(0.048), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(.white.opacity(0.08), lineWidth: 0.75)
+                    .stroke(.white.opacity(0.085), lineWidth: 0.6)
                     .allowsHitTesting(false)
+            }
+            if let footer {
+                Text(footer)
+                    .font(.kres(11.5))
+                    .foregroundStyle(.white.opacity(0.48))
+                    .padding(.horizontal, 6)
+                    .padding(.top, 2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -50,10 +60,14 @@ private struct SettingsRowIcon: View {
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 12.5, weight: .semibold))
             .foregroundStyle(appState.accent)
-            .frame(width: 28, height: 28)
-            .background(appState.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(width: 26, height: 26)
+            .background(appState.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    .stroke(appState.accent.opacity(0.20), lineWidth: 0.5)
+            }
             .accessibilityHidden(true)
     }
 }
@@ -63,16 +77,30 @@ struct SettingsRow<Control: View>: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
     var icon: String?
+    var help: LocalizedStringKey?
     @ViewBuilder let control: Control
 
-    init(_ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, icon: String? = nil, @ViewBuilder control: () -> Control) {
+    init(
+        _ title: LocalizedStringKey,
+        subtitle: LocalizedStringKey? = nil,
+        icon: String? = nil,
+        help: LocalizedStringKey? = nil,
+        @ViewBuilder control: () -> Control
+    ) {
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
+        self.help = help
         self.control = control()
     }
 
     var body: some View {
+        rowContent
+            .modifier(OptionalHelpModifier(help: help))
+    }
+
+    @ViewBuilder
+    private var rowContent: some View {
         if SystemDevice.isTouch {
             SideOrBelow {
                 names
@@ -97,18 +125,18 @@ struct SettingsRow<Control: View>: View {
     }
 
     private var names: some View {
-        HStack(alignment: .center, spacing: 11) {
+        HStack(alignment: .center, spacing: 10) {
             if let icon {
                 SettingsRowIcon(systemImage: icon)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.kres(13.5, weight: .semibold))
+                    .font(.kres(13, weight: .medium))
                     .foregroundStyle(.white)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.kres(12.5))
-                        .foregroundStyle(.white.opacity(0.56))
+                        .font(.kres(11.5))
+                        .foregroundStyle(.white.opacity(0.52))
                 }
             }
         }
@@ -116,21 +144,41 @@ struct SettingsRow<Control: View>: View {
     }
 }
 
+private struct OptionalHelpModifier: ViewModifier {
+    let help: LocalizedStringKey?
+
+    func body(content: Content) -> some View {
+        if let help {
+            content.help(help)
+        } else {
+            content
+        }
+    }
+}
+
 struct SettingsToggle: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
     var icon: String?
+    var help: LocalizedStringKey?
     @Binding var isOn: Bool
 
-    init(_ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, icon: String? = nil, isOn: Binding<Bool>) {
+    init(
+        _ title: LocalizedStringKey,
+        subtitle: LocalizedStringKey? = nil,
+        icon: String? = nil,
+        help: LocalizedStringKey? = nil,
+        isOn: Binding<Bool>
+    ) {
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
+        self.help = help
         _isOn = isOn
     }
 
     var body: some View {
-        SettingsRow(title, subtitle: subtitle, icon: icon) {
+        SettingsRow(title, subtitle: subtitle, icon: icon, help: help) {
             Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .controlSize(.regular)
@@ -144,6 +192,7 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
     var icon: String?
+    var help: LocalizedStringKey?
     let options: [Option]
     @Binding var selection: Option
     let name: (Option) -> LocalizedStringKey
@@ -152,19 +201,25 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
 
     init(
-        _ title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, icon: String? = nil, options: [Option],
-        selection: Binding<Option>, name: @escaping (Option) -> LocalizedStringKey
+        _ title: LocalizedStringKey,
+        subtitle: LocalizedStringKey? = nil,
+        icon: String? = nil,
+        help: LocalizedStringKey? = nil,
+        options: [Option],
+        selection: Binding<Option>,
+        name: @escaping (Option) -> LocalizedStringKey
     ) {
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
+        self.help = help
         self.options = options
         _selection = selection
         self.name = name
     }
 
     var body: some View {
-        SettingsRow(title, subtitle: subtitle, icon: icon) {
+        SettingsRow(title, subtitle: subtitle, icon: icon, help: help) {
             HStack(spacing: 8) {
                 ForEach(options) { option in
                     Button(name(option)) {

@@ -354,45 +354,52 @@ struct GeneralSettings: View {
             }
         }
 
-        SettingsGroup("Now Playing & Queue") {
+        SettingsGroup(
+            "Now Playing & Queue",
+            footer: "Filter Non-Music hides clips under 30 seconds and voice recordings in Local Library."
+        ) {
             SettingsToggle(
                 "Keep Screen Awake in Now Playing",
-                subtitle: "Prevents display sleep while the full-screen player is open",
                 icon: "sun.max",
+                help: "Prevents display sleep while the full-screen player is open",
                 isOn: $state.keepScreenOnInNowPlaying
             )
             SettingsToggle(
                 "Show Stats for Nerds",
-                subtitle: "Displays codec, bitrate, and sample rate on the player",
                 icon: "chart.bar.xaxis",
+                help: "Displays codec, bitrate, and sample rate on the player",
                 isOn: $state.showStatsForNerds
             )
             SettingsToggle(
                 "Show Queue History",
-                subtitle: "Shows up to 25 previously played songs in the queue",
                 icon: "clock.arrow.circlepath",
+                help: "Shows up to 25 previously played songs in the queue",
                 isOn: $state.showQueueHistory
             )
             SettingsToggle(
                 "Filter Non-Music Local Audio",
-                subtitle: "Hides clips under 30 seconds and voice recordings in Local Library",
                 icon: "line.3.horizontal.decrease.circle",
+                help: "Hides clips under 30 seconds and voice recordings in Local Library",
                 isOn: $state.filterNonMusicLocalAudio
             )
         }
 
-        SettingsGroup("Backup and Restore") {
+        SettingsGroup(
+            "Backup and Restore",
+            footer: "Exports and restores preferences as JSON. Passwords, cookies, and tokens are never included."
+        ) {
             SettingsRow(
                 "Export Settings",
-                subtitle: "Saves non-secret preferences as a JSON file",
-                icon: "square.and.arrow.up"
+                icon: "square.and.arrow.up",
+                help: "Saves non-secret preferences as a JSON file"
             ) {
                 Button("Export…", action: exportBackup)
             }
             SettingsRow(
                 "Import Settings",
-                subtitle: backupMessage.map { LocalizedStringKey($0) } ?? "Restores preferences from a JSON backup",
-                icon: "square.and.arrow.down"
+                subtitle: backupMessage.map { LocalizedStringKey($0) },
+                icon: "square.and.arrow.down",
+                help: "Restores preferences from a JSON backup"
             ) {
                 Button("Import…", action: importBackup)
             }
@@ -587,7 +594,7 @@ struct PlaybackSettings: View {
         @Bindable var engine = appState.engine
         @Bindable var pro = appState.pro
 
-        SettingsGroup {
+        SettingsGroup(footer: "Dolby Atmos uses native Spatial Audio passthrough for multichannel tracks.") {
             SettingsRow("Streaming Quality", icon: "waveform") {
                 Picker("Streaming Quality", selection: $engine.audioQuality) {
                     ForEach(AudioQuality.allCases, id: \.self) { quality in
@@ -605,7 +612,11 @@ struct PlaybackSettings: View {
                 step: 1,
                 icon: "arrow.triangle.2.circlepath"
             )
-            SettingsRow("Dolby Atmos", subtitle: "Native Spatial Audio passthrough for Atmos & multichannel tracks", icon: "dot.radiowaves.left.and.right") {
+            SettingsRow(
+                "Dolby Atmos",
+                icon: "dot.radiowaves.left.and.right",
+                help: "Native Spatial Audio passthrough for Atmos & multichannel tracks"
+            ) {
                 Picker("Dolby Atmos", selection: $engine.dolbyAtmosMode) {
                     ForEach(DolbyAtmosMode.allCases) { mode in
                         Text(LocalizedStringKey(mode.rawValue)).tag(mode)
@@ -615,13 +626,13 @@ struct PlaybackSettings: View {
                 .controlSize(.regular)
             }
             SettingsToggle("Even Out Volume", icon: "speaker.wave.2", isOn: $engine.loudnessNormalization)
-            SettingsToggle("Skip Silence", subtitle: "Speeds smoothly through quiet gaps", icon: "forward.end", isOn: $engine.skipSilence)
-            SettingsToggle("Fade Out Before Pausing", subtitle: "Smoothly lowers volume when pausing", icon: "moon.zzz", isOn: $engine.fadeOutOnPause)
-            SettingsToggle("Don't Repeat in Session", subtitle: "AutoPlay skips songs already played this session", icon: "repeat.1", isOn: $engine.noRepeatInSession)
+            SettingsToggle("Skip Silence", icon: "forward.end", help: "Speeds smoothly through quiet gaps", isOn: $engine.skipSilence)
+            SettingsToggle("Fade Out Before Pausing", icon: "moon.zzz", help: "Smoothly lowers volume when pausing", isOn: $engine.fadeOutOnPause)
+            SettingsToggle("Don't Repeat in Session", icon: "repeat.1", help: "AutoPlay skips songs already played this session", isOn: $engine.noRepeatInSession)
         }
 
         SettingsGroup {
-            SettingsRow("Audio Labs", subtitle: "EQ, bass, spatial, speed & timer", icon: "slider.horizontal.3") {
+            SettingsRow("Audio Labs", icon: "slider.horizontal.3", help: "EQ, bass, spatial sound, speed, and sleep timer") {
                 Button("Open…", action: onOpenAudioLabs)
             }
         }
@@ -671,7 +682,7 @@ struct LyricsSettings: View {
                     }
                 }
             }
-            SettingsRow("Where Lyrics Come From", subtitle: "BetterLyrics · lrc.red · LRCLIB · YouTube", icon: "text.quote") {
+            SettingsRow("Where Lyrics Come From", icon: "text.quote", help: "BetterLyrics · lrc.red · LRCLIB · YouTube") {
                 if let document = state.currentLyrics {
                     Text(verbatim: document.source.rawValue)
                         .font(.kres(12, weight: .semibold))
@@ -694,8 +705,8 @@ struct LyricsSettings: View {
             }
             SettingsToggle(
                 "Translate Without Google",
-                subtitle: "On-device only",
                 icon: "cpu",
+                help: "On-device translation only",
                 isOn: $extras.staysOnDevice
             )
         }
@@ -729,17 +740,17 @@ struct PrivacySettings: View {
     var body: some View {
         @Bindable var state = appState
 
-        SettingsGroup {
+        SettingsGroup(footer: "Private Session pauses listening history and scrobbling on this Mac.") {
             SettingsToggle(
                 "Private Session",
-                subtitle: "Pause history & scrobbling",
                 icon: "eye.slash",
+                help: "Pause listening history and scrobbling",
                 isOn: $state.isPrivateSession
             )
             SettingsToggle(
                 "Strict Private Session",
-                subtitle: "No external lyrics lookups",
                 icon: "hand.raised",
+                help: "Block external lyrics lookups during Private Session",
                 isOn: $state.hidesLyricsLookups
             )
         }
@@ -765,8 +776,8 @@ struct RemoteSettings: View {
         SettingsGroup {
             SettingsToggle(
                 "Remote Control",
-                subtitle: "Port 26369",
                 icon: "iphone",
+                help: "Local server on port 26369",
                 isOn: $state.remoteServerEnabled
             )
             if state.remoteServerEnabled {
@@ -801,10 +812,12 @@ struct RemoteSettings: View {
         }
 
         if AppFeature.party.isAvailable() {
-            SettingsGroup("Party Mode") {
+            SettingsGroup(
+                "Party Mode",
+                footer: "Guests scan a QR code on the same Wi-Fi to queue songs without controlling playback."
+            ) {
                 SettingsRow(
                     "Create or Join a Party",
-                    subtitle: "Scan a QR code to queue songs together on the same Wi-Fi",
                     icon: "party.popper.fill"
                 ) {
                     Button("Open Party Mode") {
@@ -879,7 +892,7 @@ struct ConnectionSettings: View {
                 "Not detected"
             }
             SettingsGroup("Discord") {
-                SettingsToggle("Show My Music on Discord", subtitle: "Friends see the song you are playing", icon: "gamecontroller", isOn: $state.discordEnabled)
+                SettingsToggle("Show My Music on Discord", icon: "gamecontroller", help: "Share your currently playing track on Discord", isOn: $state.discordEnabled)
                 if state.discordEnabled {
                     SettingsRow("Discord on This Mac", subtitle: statusSubtitle) {
                         Button("Check") { Task { await state.refreshDiscordStatus() } }
@@ -994,8 +1007,8 @@ struct NetworkSettings: View {
     @State private var password = ""
 
     var body: some View {
-        SettingsGroup {
-            SettingsRow("Proxy", subtitle: "Applies to the app's own traffic, including sign-in and playback", icon: "network") {
+        SettingsGroup(footer: "Applies to sign-in and playback traffic. HLS-only streams bypass the proxy.") {
+            SettingsRow("Proxy", icon: "network") {
                 Picker("Proxy", selection: $core.proxyProtocol) {
                     Text("Off").tag(FfiProxyProtocol.off)
                     Text(verbatim: "HTTP").tag(FfiProxyProtocol.http)
