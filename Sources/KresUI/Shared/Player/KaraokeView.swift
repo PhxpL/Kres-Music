@@ -7,6 +7,8 @@ struct KaraokeView: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.colorSchemeContrast) private var contrast
+    /// Renders its own full-bleed backdrop when shown outside `PartyStage`.
+    var showsBackdrop: Bool = true
     /// Set on the big screen of a party, which has its own window.
     var onLeaveStage: (() -> Void)?
     @State private var activeIndex: Int?
@@ -18,8 +20,10 @@ struct KaraokeView: View {
     var body: some View {
         let engine = appState.engine
         ZStack {
-            ArtworkMeshBackdrop(palette: appState.palette, isPlaying: engine.isPlaying)
-            Color.black.opacity(0.35).ignoresSafeArea()
+            if showsBackdrop {
+                ArtworkMeshBackdrop(palette: appState.palette, isPlaying: engine.isPlaying)
+                Color.black.opacity(0.35).ignoresSafeArea()
+            }
 
             GeometryReader { proxy in
                 lyrics(width: proxy.size.width)
@@ -31,15 +35,12 @@ struct KaraokeView: View {
             VStack {
                 heading(isShown: isShown)
                 Spacer()
-                VStack(spacing: 16) {
-                    if AppFeature.karaokeScore.isAvailable() { SingingControls() }
-                    controls(engine: engine)
-                }
-                .opacity(isShown ? 1 : 0)
+                controlDock(engine: engine)
+                    .opacity(isShown ? 1 : 0)
             }
             .padding(.horizontal, 32)
             .padding(.top, 44)
-            .padding(.bottom, 32)
+            .padding(.bottom, 26)
             .animation(RushMotion.ui(reduceMotion: reduceMotion), value: isShown)
         }
         .overlay(alignment: .top) {
@@ -115,66 +116,122 @@ struct KaraokeView: View {
         } else {
             Text(verbatim: line.text)
                 .font(.system(size: fontSize * 0.62, weight: .bold))
-                .foregroundStyle(.white.opacity(contrast == .increased ? 0.7 : 0.5))
+                .foregroundStyle(.white.opacity(contrast == .increased ? 0.75 : 0.56))
+                .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
                 .multilineTextAlignment(.center)
         }
     }
 
     private func heading(isShown: Bool) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: appState.engine.currentTrack?.title ?? "")
-                    .font(.kres(17, weight: .bold))
-                Text(verbatim: appState.engine.currentTrack?.artistDisplay ?? "")
-                    .font(.kres(13, weight: .medium))
-                    .opacity(0.72)
+            HStack(spacing: 12) {
+                ArtworkImage(url: appState.engine.currentTrack?.mediumArtworkURL, cornerRadius: 10, targetSize: 44)
+                    .frame(width: 44, height: 44)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(.white.opacity(0.14), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: appState.engine.currentTrack?.title ?? "")
+                        .font(.kres(17, weight: .bold))
+                    Text(verbatim: appState.engine.currentTrack?.artistDisplay ?? "")
+                        .font(.kres(13, weight: .medium))
+                        .opacity(0.72)
+                }
             }
             .foregroundStyle(.white)
             .lineLimit(SystemDevice.isTouch ? 2 : 1)
             .opacity(isShown ? 1 : 0)
             Spacer()
-            Button("Leave Karaoke", systemImage: "xmark") {
+            Button {
                 if let onLeaveStage { return onLeaveStage() }
                 withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
+            } label: {
+                Label("Leave Karaoke", systemImage: "xmark")
+                    .font(.kres(13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.white.opacity(0.12), in: Capsule())
+                    .overlay {
+                        Capsule().stroke(.white.opacity(0.16), lineWidth: 1)
+                    }
             }
-            .buttonStyle(.rush)
+            .buttonStyle(.plain)
             .help("Leave Karaoke")
             // The way out is always there on a touch screen.
             .opacity(isShown || SystemDevice.isTouch ? 1 : 0)
         }
     }
 
+    private func controlDock(engine: DualDeckAudioEngine) -> some View {
+        VStack(spacing: 12) {
+            if AppFeature.karaokeScore.isAvailable() {
+                SingingControls()
+                Divider().overlay(.white.opacity(0.12))
+            }
+            controls(engine: engine)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 14)
+        .fixedSize(horizontal: true, vertical: true)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(.white.opacity(0.14), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+    }
+
     private func controls(engine: DualDeckAudioEngine) -> some View {
         @Bindable var engine = engine
-        let buttons = Group {
+        let buttons = HStack(spacing: 12) {
             Button("Previous", systemImage: "backward.fill") { engine.previous() }
-            Button(engine.isPlaying ? "Pause" : "Play", systemImage: engine.isPlaying ? "pause.fill" : "play.fill") {
+                .labelStyle(.iconOnly)
+                .buttonStyle(.rushIcon)
+                .controlSize(.large)
+            Button {
                 engine.togglePlayPause()
+            } label: {
+                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 42, height: 42)
+                    .background(.white, in: Circle())
+                    .shadow(color: .black.opacity(0.24), radius: 8, y: 2)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(engine.isPlaying ? "Pause" : "Play")
             Button("Next", systemImage: "forward.fill") { engine.next() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.rushIcon)
+                .controlSize(.large)
             Button("Start Over", systemImage: "arrow.counterclockwise") { engine.seek(to: 0) }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.rushIcon)
+                .controlSize(.large)
         }
         let vocals = Toggle("Quieter Vocals", isOn: $engine.dspSettings.reducesVocals)
             .toggleStyle(.switch)
             .labelStyle(.titleAndIcon)
             .fixedSize()
+            .font(.kres(13, weight: .medium))
             .foregroundStyle(.white)
             .accessibilityLabel("Quieter Vocals")
             .help("Turns down what is in the middle of the mix. How well it works depends on the song.")
         // One row where it fits, and the switch on its own row on a phone.
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 buttons
-                vocals.padding(.leading, 10)
+                vocals.padding(.leading, 8)
             }
-            VStack(spacing: 14) {
-                HStack(spacing: 14) { buttons }
+            VStack(spacing: 12) {
+                buttons
                 vocals
             }
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.rushIcon)
-        .controlSize(.large)
         .environment(\.layoutDirection, .leftToRight)
     }
 }

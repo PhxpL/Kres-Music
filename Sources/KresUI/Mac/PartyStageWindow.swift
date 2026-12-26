@@ -28,6 +28,7 @@ final class PartyStageWindow: NSObject, NSWindowDelegate {
         window.title = String(localized: "Party Karaoke")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
         window.collectionBehavior = [.fullScreenPrimary]
         window.minSize = NSSize(width: 800, height: 450)
         window.delegate = self

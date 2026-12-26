@@ -9,21 +9,44 @@ struct PartyStage: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
 
     var body: some View {
-        GeometryReader { screen in
-            // Sizes follow the screen, since a TV is seen from across the room.
-            let unit = max(0.7, min(screen.size.width / 1440, screen.size.height / 810))
-            HStack(spacing: 0) {
-                KaraokeView(onLeaveStage: { appState.closePartyStage() })
-                    .overlay(alignment: .topLeading) { nowSinging(unit).padding(28 * unit) }
-                    .overlay { cheers(unit) }
-                    .clipped()
-                side(unit)
-                    .frame(width: 290 * unit)
-                    .frame(maxHeight: .infinity, alignment: .topLeading)
-                    .background(RushTheme.baseBackground)
+        ZStack {
+            ArtworkMeshBackdrop(palette: appState.palette, isPlaying: appState.engine.isPlaying)
+            Color.black.opacity(0.32).ignoresSafeArea()
+
+            GeometryReader { screen in
+                // Sizes follow the screen, since a TV is seen from across the room.
+                let unit = max(0.7, min(screen.size.width / 1440, screen.size.height / 810))
+                HStack(spacing: 0) {
+                    KaraokeView(showsBackdrop: false, onLeaveStage: { appState.closePartyStage() })
+                        .overlay(alignment: .top) { nowSinging(unit).padding(.top, 42 * unit) }
+                        .overlay { cheers(unit) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+
+                    side(unit)
+                        .frame(width: 300 * unit)
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                        .background {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .fill(Color.black.opacity(0.28))
+                                }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                        .stroke(.white.opacity(0.14), lineWidth: 1)
+                                }
+                                .shadow(color: .black.opacity(0.3), radius: 20, y: 8)
+                        }
+                        .padding(.top, 20 * unit)
+                        .padding(.bottom, 20 * unit)
+                        .padding(.trailing, 20 * unit)
+                        .padding(.leading, 4 * unit)
+                }
             }
+            .ignoresSafeArea()
         }
-        .background(RushTheme.baseBackground)
         .foregroundStyle(.white)
         .tint(appState.accent)
     }
@@ -35,50 +58,112 @@ struct PartyStage: View {
                 Image(systemName: "music.microphone")
                 Text(verbatim: name).lineLimit(1)
             }
-            .font(.kres(22 * unit, weight: .bold))
+            .font(.kres(20 * unit, weight: .bold))
             .foregroundStyle(appState.onAccent)
             .padding(.horizontal, 18 * unit)
-            .padding(.vertical, 9 * unit)
+            .padding(.vertical, 8 * unit)
             .background(appState.accentFill, in: Capsule())
+            .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Singing now: \(name)")
         }
     }
 
     private func side(_ unit: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 22 * unit) {
+        let guestCount = appState.partyGuests.count
+        return VStack(alignment: .leading, spacing: 18 * unit) {
+            HStack(spacing: 8 * unit) {
+                Circle()
+                    .fill(appState.accent)
+                    .frame(width: 8 * unit, height: 8 * unit)
+                Text("PARTY MODE")
+                    .font(.kres(11 * unit, weight: .bold))
+                    .tracking(1.2)
+                    .foregroundStyle(.white.opacity(0.7))
+                Spacer(minLength: 0)
+                Text(guestCount == 1 ? "1 guest" : "\(guestCount) guests")
+                    .font(.kres(11 * unit, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .padding(.horizontal, 9 * unit)
+                    .padding(.vertical, 4 * unit)
+                    .background(.white.opacity(0.10), in: Capsule())
+            }
+
             if let link = appState.partyLink {
                 VStack(spacing: 10 * unit) {
-                    QRCodeView(text: link, size: 200 * unit)
-                    Text("Scan to add songs").font(.kres(16 * unit, weight: .bold))
+                    QRCodeView(text: link, size: 164 * unit)
+                        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+                    VStack(spacing: 2 * unit) {
+                        Text("Scan to add songs")
+                            .font(.kres(15 * unit, weight: .bold))
+                        Text("Same Wi-Fi · No app required")
+                            .font(.kres(12 * unit))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
                 }
                 .frame(maxWidth: .infinity)
             }
+
+            Divider().overlay(.white.opacity(0.10))
+
             nextSongs(unit)
-            if !appState.singing.board.isEmpty { board(unit) }
+
+            if !appState.singing.board.isEmpty {
+                Divider().overlay(.white.opacity(0.10))
+                board(unit)
+            }
+
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(24 * unit)
+        .padding(20 * unit)
         .animation(RushMotion.ui(reduceMotion: reduceMotion), value: appState.singing.board)
     }
 
     @ViewBuilder
     private func nextSongs(_ unit: CGFloat) -> some View {
         let next = appState.engine.upcomingHeld.prefix(5)
-        VStack(alignment: .leading, spacing: 12 * unit) {
-            heading("Next Singers", unit)
+        VStack(alignment: .leading, spacing: 10 * unit) {
+            Label("Next Singers", systemImage: "music.note.list")
+                .font(.kres(13 * unit, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.75))
+                .accessibilityAddTraits(.isHeader)
             if next.isEmpty {
-                Text("No one yet. Add a song!").font(.kres(14 * unit)).foregroundStyle(RushTheme.secondaryText)
-            }
-            ForEach(next) { track in
-                VStack(alignment: .leading, spacing: 1) {
-                    if let name = appState.partyOwner(of: track) {
-                        Text(verbatim: name).font(.kres(16 * unit, weight: .bold))
-                    }
-                    Text(verbatim: track.title).font(.kres(13 * unit)).foregroundStyle(RushTheme.secondaryText)
+                VStack(spacing: 6 * unit) {
+                    Image(systemName: "music.microphone")
+                        .font(.system(size: 18 * unit, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.45))
+                    Text("No one yet. Add a song!")
+                        .font(.kres(13 * unit))
+                        .foregroundStyle(.white.opacity(0.65))
                 }
-                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18 * unit)
+                .padding(.horizontal, 12 * unit)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                ForEach(next) { track in
+                    HStack(spacing: 10 * unit) {
+                        ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 7, targetSize: 36 * unit)
+                            .frame(width: 36 * unit, height: 36 * unit)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: track.title)
+                                .font(.kres(13 * unit, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            if let name = appState.partyOwner(of: track) {
+                                Text(verbatim: name)
+                                    .font(.kres(12 * unit, weight: .medium))
+                                    .foregroundStyle(appState.accent)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10 * unit)
+                    .padding(.vertical, 8 * unit)
+                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
             }
         }
     }
@@ -88,12 +173,16 @@ struct PartyStage: View {
             heading("Best Scores", unit)
             ForEach(Array(appState.singing.board.enumerated()), id: \.offset) { index, result in
                 HStack(spacing: 10 * unit) {
-                    Text(index + 1, format: .number).foregroundStyle(RushTheme.secondaryText)
+                    Text(index + 1, format: .number)
+                        .font(.kres(12 * unit, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(width: 22 * unit, height: 22 * unit)
+                        .background(.white.opacity(0.10), in: Circle())
                     Text(verbatim: result.guest ?? result.title).lineLimit(1)
                     Spacer(minLength: 0)
                     Text(result.points, format: .number).monospacedDigit().foregroundStyle(appState.accent)
                 }
-                .font(.kres(15 * unit, weight: .bold))
+                .font(.kres(14 * unit, weight: .bold))
             }
         }
     }
