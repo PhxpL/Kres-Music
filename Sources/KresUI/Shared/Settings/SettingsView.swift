@@ -193,7 +193,10 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .padding(10)
+                .padding(.top, SystemDevice.isTouch ? 10 : 8)
+                .padding(.leading, SystemDevice.isTouch ? 10 : 8)
+                .padding(.bottom, SystemDevice.isTouch ? 10 : 8)
+                .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
             VStack(spacing: 0) {
                 // A sheet on a touch screen has no window button to close it with.
                 if SystemDevice.isTouch {
@@ -369,11 +372,13 @@ struct SettingsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(isNarrow ? 6 : 10)
+        .padding(.top, isNarrow ? 6 : (SystemDevice.isTouch ? 10 : 36))
+        .padding(.horizontal, isNarrow ? 6 : 10)
+        .padding(.bottom, isNarrow ? 6 : 10)
         .frame(width: isNarrow ? 52 : 208)
         .rustGlassMaterial(
             .regular,
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
             tint: appState.followsSongColor ? appState.palette.subtleGlassTint : nil,
             reduceTransparency: reduceTransparency,
             castsShadow: false
