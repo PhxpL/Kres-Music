@@ -207,3 +207,15 @@ test('emails and post-payment pages follow the buyer locale with safe fallbacks'
   assert.match(page.html, /lang="ja"/);
   assert.match(page.html, /ご購入/);
 });
+
+test('listIssuedKeys records buyer email, language, sentAt, and viewedAt without storing the raw key', () => {
+  const sessions = [sale('tracked')];
+  const { app, properties } = start({ sessions });
+  app.deliverAll();
+  app.doGet({ parameter: { session: sessions[0].id } });
+  const rows = app.listIssuedKeys();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].email, 'tracked@example.com');
+  assert.ok(rows[0].sentAt && rows[0].viewedAt);
+  assert.ok(!properties['log_' + sessions[0].id].includes('KRES-'));
+});

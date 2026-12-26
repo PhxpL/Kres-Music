@@ -58,6 +58,7 @@ function doGet(event) {
     // The key is on the page all the same, and the timer tries the email again.
     console.error(error.message);
   }
+  recordLog(session, { viewedAt: new Date().toISOString() });
   return page(keyHTML(keyFor(session.id), buyerLang(session)), buyerLang(session));
 }
 
@@ -93,9 +94,44 @@ function deliver(session) {
     if (!email) throw new Error('The sale has no email address.');
     sendKey(email, keyFor(session.id), buyerLang(session));
     sales.setProperty(name, String(Date.now()));
+    recordLog(session, { sentAt: new Date().toISOString() });
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Saves a minimal delivery/view record (never stores the raw license key). */
+function recordLog(session, update) {
+  try {
+    const store = PropertiesService.getScriptProperties();
+    const key = 'log_' + session.id;
+    const prev = JSON.parse(store.getProperty(key) || '{}');
+    const email = (session.customer_details && session.customer_details.email) || prev.email || '';
+    const next = Object.assign({}, prev, update, {
+      sessionId: session.id,
+      email: email,
+      lang: buyerLang(session)
+    });
+    store.setProperty(key, JSON.stringify(next));
+  } catch (error) {
+    console.error('log failed: ' + error.message);
+  }
+}
+
+/** Run from the Apps Script editor to inspect which emails received or opened a key. */
+function listIssuedKeys() {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const rows = Object.keys(all)
+    .filter((k) => k.startsWith('log_'))
+    .map((k) => {
+      try { return JSON.parse(all[k]); } catch (_) { return null; }
+    })
+    .filter(Boolean)
+    .sort((a, b) => String(b.sentAt || b.viewedAt || '').localeCompare(String(a.sentAt || a.viewedAt || '')));
+  rows.forEach((r) => {
+    console.log([r.email || '-', r.lang || 'en', 'sent=' + (r.sentAt || '-'), 'viewed=' + (r.viewedAt || '-'), r.sessionId].join(' | '));
+  });
+  return rows;
 }
 
 function forgetOldSales() {
