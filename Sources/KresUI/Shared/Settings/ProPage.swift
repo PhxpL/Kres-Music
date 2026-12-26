@@ -125,7 +125,11 @@ struct ProPage: View {
 
     private func status(_ access: ProAccess) -> LocalizedStringKey {
         if access.license != nil { return "KresMusic Pro is unlocked" }
-        if access.trialDaysLeft > 0 { return "Trial days left: \(access.trialDaysLeft)" }
+        if access.trialHoursLeft > 0 {
+            return access.trialHoursLeft == 1
+                ? "Trial time left: 1 hour"
+                : "Trial time left: \(access.trialHoursLeft) hours"
+        }
         if access.hasUsedTrial { return "Your 7-day trial has ended" }
         return access.isPreview ? "Try everything for free" : "KresMusic Pro is locked"
     }

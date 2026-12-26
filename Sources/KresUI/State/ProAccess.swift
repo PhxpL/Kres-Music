@@ -21,6 +21,7 @@ final class ProAccess {
     private(set) var license: ProLicense?
     /// 0 before the trial starts, after it ends, and when trials are off.
     private(set) var trialDaysLeft: Int
+    private(set) var trialHoursLeft: Int
     private(set) var hasUsedTrial: Bool
 
     @ObservationIgnored private let store: UserDefaults
@@ -53,8 +54,10 @@ final class ProAccess {
             store.set(trial.start, forKey: Self.trialStartKey)
             store.set(trial.latest, forKey: Self.trialLatestKey)
             trialDaysLeft = trial.daysLeft
+            trialHoursLeft = trial.hoursLeft
         } else {
             trialDaysLeft = 0
+            trialHoursLeft = 0
         }
         self.publicKey = Data(base64Encoded: publicKey).flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }
         license = store.string(forKey: Self.keyName).flatMap(read)
@@ -73,6 +76,7 @@ final class ProAccess {
         store.set(trial.latest, forKey: Self.trialLatestKey)
         hasUsedTrial = true
         trialDaysLeft = trial.daysLeft
+        trialHoursLeft = trial.hoursLeft
         return true
     }
 
