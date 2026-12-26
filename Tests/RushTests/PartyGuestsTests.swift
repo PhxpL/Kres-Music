@@ -51,6 +51,20 @@ struct PartyGuestsTests {
         #expect(party.guest(withKey: leo.key)?.name == "Leo")
     }
 
+    @Test("Rotating the code invalidates old QR scans while keeping current guests connected")
+    func rotateCodeKeepsGuests() throws {
+        var party = PartyGuests()
+        let mia = try join(&party, "Mia")
+        let oldCode = party.code
+        let newCode = party.rotateCode()
+        #expect(newCode != oldCode)
+        #expect(party.guest(withKey: mia.key)?.name == "Mia")
+        let withOld = party.join(code: oldCode, name: "Leo")
+        #expect(refusal(withOld) == .wrongCode)
+        let withNew = try party.join(code: newCode, name: "Leo").get()
+        #expect(party.guest(withKey: withNew.key)?.name == "Leo")
+    }
+
     @Test("The 31st guest is told the party is full")
     func full() throws {
         var party = PartyGuests()

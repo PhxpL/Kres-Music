@@ -85,6 +85,20 @@ extension AppState {
         Task { await RemoteControlServer.shared.reopen() }
     }
 
+    /// Refreshes the local Wi-Fi IP so the Party screen can show network readiness before starting.
+    func refreshPartyNetwork() async {
+        let address = await RemoteControlServer.shared.localLANIPAddress()
+        if remoteLANIP != address { remoteLANIP = address }
+    }
+
+    /// Generates a fresh QR code for new guests without kicking anyone already in the party.
+    func rotatePartyCode() async {
+        guard isPartyActive else { return }
+        if let code = await RemoteControlServer.shared.rotatePartyCode() {
+            partyCode = code
+        }
+    }
+
     /// Also takes out the guest's waiting songs, and replaces the code so the old one is no way back.
     func removeGuest(_ guest: PartyGuest) async {
         removedPartyGuests.insert(guest.id)

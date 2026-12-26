@@ -12,6 +12,7 @@ enum SidebarDestination: Hashable {
     case downloads
     case localLibrary
     case replay
+    case party
     case playlist(PlaylistSummary)
     case album(PlaylistSummary)
     case artist(PlaylistSummary)
@@ -1253,6 +1254,8 @@ final class AppState {
             Task { await loadUserLibrary() }
         case .downloads, .localLibrary, .replay:
             rustLibraryRefreshToken &+= 1
+        case .party:
+            Task { await refreshPartyNetwork() }
         case .playlist(let summary), .album(let summary):
             loadCollectionDetail(summary)
         case .artist(let summary):

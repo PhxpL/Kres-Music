@@ -54,6 +54,12 @@ struct PartyGuests: Sendable {
         code = RemotePairing.randomText(bytes: 16)
     }
 
+    /// Replaces the join code without removing existing guests (they keep their keys).
+    mutating func rotateCode() -> String {
+        code = RemotePairing.randomText(bytes: 16)
+        return code
+    }
+
     /// Nil when nothing readable is left.
     static func cleanName(_ raw: String) -> String? {
         let kept = raw.unicodeScalars.filter { !isUnwanted($0) }.drop { !isVisible($0) }

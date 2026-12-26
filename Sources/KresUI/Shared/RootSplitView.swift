@@ -495,6 +495,9 @@ struct RootSplitView: View {
                         sidebarNavButton(title: "Home", systemImage: "house", destination: .home, isExpanded: isExpanded)
                         sidebarNavButton(title: "Explore", systemImage: "safari", destination: .explore, isExpanded: isExpanded)
                         sidebarNavButton(title: "Search", systemImage: "magnifyingglass", destination: .search, isExpanded: isExpanded)
+                        if AppFeature.party.isAvailable() {
+                            partyNavButton(isExpanded: isExpanded)
+                        }
                     }
 
                     if !isExpanded {
@@ -656,6 +659,71 @@ struct RootSplitView: View {
     }
 
     @ViewBuilder
+    private func partyNavButton(isExpanded: Bool) -> some View {
+        let isSelected = appState.selectedDestination == .party
+        let isActive = appState.isPartyActive
+        Button {
+            appState.navigate(to: .party)
+            closeSidebarOverPage()
+        } label: {
+            if isExpanded {
+                HStack(spacing: 10) {
+                    Image(systemName: "party.popper.fill")
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected || isActive ? appState.accent : .white.opacity(0.76))
+                        .frame(width: 18)
+                    Text("Party")
+                        .font(.kres(13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(0.86))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if isActive {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(appState.accent)
+                                .frame(width: 6, height: 6)
+                            Text(appState.partyGuests.isEmpty ? "Live" : "\(appState.partyGuests.count)")
+                                .font(.kres(10, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(appState.accent)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(appState.accent.opacity(0.16), in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    isSelected ? appState.accent.opacity(0.18) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .contentShape(Rectangle())
+            } else {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "party.popper.fill")
+                        .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected || isActive ? appState.accent : .white.opacity(0.78))
+                        .frame(width: Self.iconSide, height: Self.iconSide)
+                        .background(isSelected ? appState.accent.opacity(0.20) : Color.clear, in: collapsedIconShape)
+                        .contentShape(collapsedIconShape)
+                    if isActive {
+                        Circle()
+                            .fill(appState.accent)
+                            .frame(width: 7, height: 7)
+                            .offset(x: -5, y: 5)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .help(isActive ? "Party (Live)" : "Party")
+        .accessibilityLabel(isActive ? "Party, Live" : "Party")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
     private func sidebarNavButton(
         title: LocalizedStringKey,
         systemImage: String,
@@ -772,6 +840,8 @@ struct RootSplitView: View {
             LocalLibraryView()
         case .replay:
             ReplayView()
+        case .party:
+            PartyPageView()
         case .playlist(let summary):
             PlaylistDetailView(
                 detail: appState.activePlaylistDetail,

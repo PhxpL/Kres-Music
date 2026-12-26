@@ -112,6 +112,11 @@ extension RemoteControlServer {
         return party?.guests.code
     }
 
+    /// Rotates the join code so old QR screenshots stop working, while current guests stay connected.
+    public func rotatePartyCode() -> String? {
+        party?.guests.rotateCode()
+    }
+
     public func endParty() {
         party = nil
         dismissGuests(message: "party-over") { if case .guest = $0 { true } else { false } }

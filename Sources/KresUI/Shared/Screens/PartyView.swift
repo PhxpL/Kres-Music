@@ -144,3 +144,394 @@ private struct RunningParty: View {
         .frame(maxHeight: .infinity)
     }
 }
+
+/// Dedicated full-page Party Mode hub shown from the main sidebar.
+struct PartyPageView: View {
+    @Environment(AppState.self) private var appState
+    @State private var didCopy = false
+    @State private var isRotating = false
+
+    private var shortAddress: String? {
+        guard let ip = appState.remoteLANIP else { return nil }
+        return "http://\(ip):\(AppState.remotePort)"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                header
+                if appState.isPartyActive {
+                    activeHub
+                } else {
+                    idleHub
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
+            .frame(maxWidth: 1080, alignment: .leading)
+        }
+        .task { await appState.refreshPartyNetwork() }
+        .tint(appState.accent)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(appState.accent.opacity(0.18))
+                    .frame(width: 48, height: 48)
+                Image(systemName: "party.popper.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(appState.accent)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Party Mode")
+                    .font(.kres(28, weight: .bold))
+                    .foregroundStyle(.white)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Let friends scan a QR code to add songs and cheer from their phones")
+                    .font(.kres(13))
+                    .foregroundStyle(.white.opacity(0.68))
+            }
+            Spacer(minLength: 8)
+            if appState.isPartyActive {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(appState.accent)
+                        .frame(width: 8, height: 8)
+                    Text(
+                        appState.partyGuests.count == 1
+                            ? "Live · 1 guest"
+                            : "Live · \(appState.partyGuests.count) guests"
+                    )
+                    .font(.kres(12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(appState.accent.opacity(0.20), in: Capsule())
+                .overlay(Capsule().strokeBorder(appState.accent.opacity(0.45), lineWidth: 0.75))
+            }
+        }
+    }
+
+    private var idleHub: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
+                partyFeatureRow(
+                    icon: "qrcode",
+                    title: "Instant QR Join",
+                    detail: "Guests scan with their phone camera on the same Wi-Fi — no app needed."
+                )
+                partyFeatureRow(
+                    icon: "music.note.list",
+                    title: "Collaborative Queue & Cheers",
+                    detail: "Friends search YouTube Music, queue songs, and send live emoji cheers."
+                )
+                partyFeatureRow(
+                    icon: "lock.shield",
+                    title: "Host Stays in Control",
+                    detail: "Powered by KresMusic's Phone Remote engine — guests can't pause, skip, or change volume."
+                )
+            }
+
+            HStack(spacing: 14) {
+                Button {
+                    Task { await appState.startParty() }
+                } label: {
+                    Label("Start Party", systemImage: "party.popper.fill")
+                }
+                .buttonStyle(.rushProminent)
+                .controlSize(.large)
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(shortAddress != nil ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    if let shortAddress {
+                        Text(verbatim: shortAddress)
+                            .font(.kres(12, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.76))
+                    } else {
+                        Text("Connect to Wi-Fi to let guests join")
+                            .font(.kres(12))
+                            .foregroundStyle(.white.opacity(0.68))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.white.opacity(0.06), in: Capsule())
+            }
+            .padding(.top, 4)
+        }
+        .padding(24)
+        .frame(maxWidth: 680, alignment: .leading)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(RushTheme.hairline, lineWidth: 0.75)
+        )
+    }
+
+    private func partyFeatureRow(icon: String, title: LocalizedStringKey, detail: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(appState.accent)
+                .frame(width: 34, height: 34)
+                .background(appState.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.kres(14, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(detail)
+                    .font(.kres(13))
+                    .foregroundStyle(.white.opacity(0.68))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var activeHub: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 20) {
+                qrCard
+                    .frame(width: 320)
+                rightColumn
+                    .frame(minWidth: 360, maxWidth: .infinity)
+            }
+            VStack(alignment: .leading, spacing: 18) {
+                qrCard
+                    .frame(maxWidth: .infinity)
+                rightColumn
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .staysAwakeWhileShown()
+    }
+
+    private var qrCard: some View {
+        VStack(spacing: 14) {
+            Group {
+                if let link = appState.partyLink {
+                    QRCodeView(text: link, size: 240)
+                } else if appState.partyCode == nil {
+                    ProgressView()
+                } else {
+                    Text("Connect to Wi-Fi first")
+                        .font(.kres(14, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .frame(width: 240, height: 240)
+
+            VStack(spacing: 3) {
+                Text("Scan to join & add songs")
+                    .font(.kres(16, weight: .bold))
+                    .foregroundStyle(.white)
+                Text("Same Wi-Fi • No app required")
+                    .font(.kres(12))
+                    .foregroundStyle(.white.opacity(0.62))
+            }
+
+            if let shortAddress {
+                HStack(spacing: 8) {
+                    Text(verbatim: shortAddress)
+                        .font(.kres(12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.84))
+                        .lineLimit(1)
+                        .textSelection(.enabled)
+                    Button(didCopy ? "Copied" : "Copy Link") {
+                        guard let link = appState.partyLink else { return }
+                        Clipboard.copy(link)
+                        didCopy = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            didCopy = false
+                        }
+                    }
+                    .buttonStyle(.rush)
+                    .controlSize(.small)
+                    .disabled(appState.partyLink == nil)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    isRotating = true
+                    Task {
+                        await appState.rotatePartyCode()
+                        isRotating = false
+                    }
+                } label: {
+                    Label("New QR", systemImage: "arrow.clockwise")
+                }
+                .disabled(isRotating)
+
+                Button {
+                    PartyWindow.show()
+                } label: {
+                    Label("Pop Out QR", systemImage: "macwindow.on.rectangle")
+                }
+            }
+            .buttonStyle(.rush)
+            .controlSize(.small)
+        }
+        .padding(20)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(RushTheme.hairline, lineWidth: 0.75)
+        )
+    }
+
+    private var rightColumn: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            hostControlsCard
+            partyQueueCard
+            guestsCard
+        }
+    }
+
+    private var hostControlsCard: some View {
+        HStack(spacing: 10) {
+            if AppFeature.partyScreen.isAvailable() {
+                Button {
+                    appState.openPartyStage()
+                } label: {
+                    Label("Show Karaoke on TV", systemImage: "tv")
+                }
+                .buttonStyle(.rushProminent)
+            }
+            Spacer(minLength: 0)
+            Button(role: .destructive) {
+                Task { await appState.endParty() }
+            } label: {
+                Label("End Party", systemImage: "xmark.circle")
+            }
+            .buttonStyle(.rush)
+        }
+        .padding(16)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(RushTheme.hairline, lineWidth: 0.75)
+        )
+    }
+
+    private var partyQueueCard: some View {
+        let upcoming = appState.engine.upcomingHeld
+        return VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Party Queue", count: upcoming.count)
+            if upcoming.isEmpty {
+                Text("No guest songs queued yet — scan the QR code to add one.")
+                    .font(.kres(13))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .padding(.vertical, 6)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(upcoming) { track in
+                        HStack(spacing: 10) {
+                            ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 6, targetSize: 36)
+                                .frame(width: 36, height: 36)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: track.title)
+                                    .font(.kres(13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Text(verbatim: track.artistDisplay)
+                                    .font(.kres(11))
+                                    .foregroundStyle(.white.opacity(0.62))
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 6)
+                            if let owner = appState.partyOwner(of: track) {
+                                Text(verbatim: owner)
+                                    .font(.kres(11, weight: .semibold))
+                                    .foregroundStyle(appState.accent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(appState.accent.opacity(0.14), in: Capsule())
+                            }
+                        }
+                        .padding(8)
+                        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(RushTheme.hairline, lineWidth: 0.75)
+        )
+    }
+
+    private var guestsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Guests", count: appState.partyGuests.count)
+            if appState.partyGuests.isEmpty {
+                Text("No guests yet. Share the QR code on the left.")
+                    .font(.kres(13))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .padding(.vertical, 6)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(appState.partyGuests) { guest in
+                        HStack {
+                            Image(systemName: "person.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(appState.accent)
+                            Text(verbatim: guest.name)
+                                .font(.kres(13, weight: .medium))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Spacer()
+                            Button("Remove", role: .destructive) {
+                                Task { await appState.removeGuest(guest) }
+                            }
+                            .buttonStyle(.rush)
+                            .controlSize(.small)
+                            .accessibilityLabel("Remove \(guest.name)")
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(RushTheme.hairline, lineWidth: 0.75)
+        )
+    }
+
+    private func sectionHeader(_ title: LocalizedStringKey, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.kres(13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.86))
+                .accessibilityAddTraits(.isHeader)
+            Text("\(count)")
+                .font(.kres(11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.7))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.white.opacity(0.10), in: Capsule())
+        }
+    }
+}
