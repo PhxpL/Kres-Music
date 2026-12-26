@@ -1,0 +1,11 @@
+[package]
+name = "kres-library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kres-domain = { path = "../kres-domain" }
+kres-net = { path = "../kres-net" }
+kres-store = { path = "../kres-store" }
+tokio.workspace = true

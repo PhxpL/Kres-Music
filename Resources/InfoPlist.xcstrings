@@ -1,0 +1,432 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم KresMusic شبكتك المحلية عند السماح للهواتف بالتحكم في التشغيل."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic používá místní síť, když mají telefony povoleno ovládat přehrávání."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic nutzt dein lokales Netzwerk, wenn Telefone die Wiedergabe steuern dürfen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic uses your local network when phones are allowed to control playback."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic usa tu red local cuando permites que los teléfonos controlen la reproducción."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic utilise votre réseau local lorsque des téléphones sont autorisés à contrôler la lecture."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जब फ़ोन को प्लेबैक नियंत्रित करने की अनुमति हो, तब KresMusic आपके लोकल नेटवर्क का उपयोग करता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic memakai jaringan lokal Anda saat ponsel diizinkan mengontrol pemutaran."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic usa la tua rete locale quando i telefoni possono controllare la riproduzione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマートフォンからの操作を許可している場合に、KresMusicはローカルネットワークを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "휴대폰으로 재생을 제어하도록 허용하면 KresMusic이 로컬 네트워크를 사용합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic menggunakan rangkaian setempat anda apabila telefon dibenarkan mengawal main balik."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic gebruikt je lokale netwerk als telefoons het afspelen mogen bedienen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic używa sieci lokalnej, gdy telefony mogą sterować odtwarzaniem."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O KresMusic usa sua rede local quando celulares têm permissão para controlar a reprodução."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic использует локальную сеть, когда телефонам разрешено управлять воспроизведением."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic använder ditt lokala nätverk när telefoner får styra uppspelningen."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic ใช้เครือข่ายภายในของคุณเมื่ออนุญาตให้โทรศัพท์ควบคุมการเล่น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic, telefonların çalmayı denetlemesine izin verildiğinde yerel ağınızı kullanır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic використовує локальну мережу, коли телефонам дозволено керувати відтворенням."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic dùng mạng cục bộ của bạn khi điện thoại được phép điều khiển phát nhạc."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许手机控制播放时，KresMusic 会使用你的本地网络。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許手機控制播放時，KresMusic 會使用你的區域網路。"
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحفظ KresMusic البطاقات التي تشاركها في صورك."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic ukládá sdílené karty do vašich fotek."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic sichert die Karten, die du teilst, in deinen Fotos."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic guarda en tus fotos las tarjetas que compartes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic enregistre dans vos photos les cartes que vous partagez."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic आपके साझा किए कार्ड आपकी फ़ोटो में सहेजता है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic menyimpan kartu yang Anda bagikan ke foto Anda."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic salva nelle tue foto le schede che condividi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusicは共有するカードを写真に保存します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic은 공유하는 카드를 사진에 저장합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic menyimpan kad yang anda kongsi ke foto anda."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic bewaart de kaarten die je deelt in je foto’s."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic zapisuje udostępniane karty w Twoich zdjęciach."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O KresMusic salva nas suas fotos os cartões que você compartilha."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic сохраняет карточки, которыми вы делитесь, в ваши фото."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic sparar korten du delar bland dina bilder."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic จะบันทึกการ์ดที่คุณแชร์ลงในรูปภาพของคุณ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic paylaştığınız kartları fotoğraflarınıza kaydeder."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic зберігає картки, якими ви ділитеся, у ваші фото."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic lưu các thẻ bạn chia sẻ vào ảnh của bạn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic 会将你分享的卡片存储到照片中。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic 會將你分享的卡片儲存到照片中。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic saves the cards you share to your photos."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic listens while you sing in karaoke, to give points and to record your voice when you ask for it. The sound stays on this Mac."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستمع KresMusic أثناء غنائك في الكاريوكي لمنح النقاط ولتسجيل صوتك عندما تطلب ذلك. يبقى الصوت على جهاز Mac هذا."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic poslouchá, když zpíváte karaoke, aby dával body a nahrál váš hlas, když o to požádáte. Zvuk zůstává v tomto Macu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic hört beim Karaoke zu, um Punkte zu geben und deine Stimme aufzunehmen, wenn du es möchtest. Der Ton bleibt auf diesem Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic escucha mientras cantas en el karaoke para dar puntos y grabar tu voz cuando lo pidas. El sonido se queda en este Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic écoute pendant que vous chantez au karaoké pour donner des points et enregistrer votre voix si vous le demandez. Le son reste sur ce Mac."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कराओके में अंक देने और आपके कहने पर आवाज़ रिकॉर्ड करने के लिए KresMusic आपका गाना सुनता है। आवाज़ इसी Mac पर रहती है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic mendengarkan saat Anda berkaraoke untuk memberi poin dan merekam suara Anda bila diminta. Suaranya tetap di Mac ini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic ascolta mentre canti al karaoke per dare punti e registrare la tua voce quando lo chiedi. Il suono resta su questo Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カラオケで採点するため、また希望したときに声を録音するために、KresMusicが歌声を聴きます。音はこのMacの外に出ません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "노래방에서 점수를 주고 원할 때 목소리를 녹음하려고 KresMusic이 노래를 들어요. 소리는 이 Mac에만 머물러요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic mendengar semasa anda berkaraoke untuk memberi mata dan merakam suara anda apabila diminta. Bunyinya kekal pada Mac ini."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic luistert terwijl je karaoke zingt om punten te geven en je stem op te nemen als je dat vraagt. Het geluid blijft op deze Mac."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic słucha, gdy śpiewasz karaoke, aby przyznawać punkty i nagrywać twój głos, gdy o to poprosisz. Dźwięk zostaje na tym Macu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O KresMusic ouve enquanto você canta no karaokê para dar pontos e gravar sua voz quando você pedir. O som fica neste Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic слушает, пока вы поёте в караоке, чтобы начислять очки и записывать ваш голос, когда вы попросите. Звук остаётся на этом Mac."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic lyssnar när du sjunger karaoke för att ge poäng och spela in din röst när du ber om det. Ljudet stannar på den här datorn."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic ฟังเสียงขณะคุณร้องคาราโอเกะ เพื่อให้คะแนนและอัดเสียงคุณเมื่อคุณสั่ง เสียงอยู่บน Mac เครื่องนี้เท่านั้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic, karaokede puan vermek ve istediğinde sesini kaydetmek için sen söylerken dinler. Ses bu Mac'te kalır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic слухає, поки ви співаєте в караоке, щоб давати бали й записувати ваш голос, коли ви попросите. Звук лишається на цьому Mac."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "KresMusic lắng nghe khi bạn hát karaoke để cho điểm và thu giọng bạn khi bạn yêu cầu. Âm thanh chỉ ở trên máy Mac này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你唱卡拉 OK 时，KresMusic 会聆听以便打分，并在你要求时录下你的声音。声音只留在这台 Mac 上。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你唱卡拉 OK 時，KresMusic 會聆聽以便評分，並在你要求時錄下你的聲音。聲音只留在這部 Mac 上。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

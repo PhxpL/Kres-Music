@@ -1,0 +1,20 @@
+.build/
+build/
+.DS_Store
+*.xcuserstate
+*.swp
+.swiftpm/
+.claude/
+Cider-main/
+Cider-main.zip
+trailerkit/
+rust/target/
+
+# AI tools and editor settings
+.agents/
+/agent/
+skills-lock.json
+.vscode/
+
+# Launch drafts
+/launch/

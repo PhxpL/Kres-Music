@@ -1,0 +1,38 @@
+name: CI
+
+# A change to the texts alone needs no Mac.
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ '**.md', 'docs/**' ]
+  pull_request:
+    branches: [ main ]
+    paths-ignore: [ '**.md', 'docs/**' ]
+
+# GitHub has few Macs to lend: a newer push takes the place of the run before it.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build Rust Core (KresCoreFFI.xcframework)
+        run: ./Scripts/build-rust.sh
+      - name: Run Swift Tests
+        run: swift test
+      # The command from the README, so it cannot stop working unnoticed.
+      - name: Build the App
+        run: ./Scripts/bundle-app.sh
+      - name: Check the Siri Actions
+        run: ./Scripts/check-intents.sh build/KresMusic.app

@@ -1,0 +1,324 @@
+import Foundation
+
+public actor LyricsRepository {
+    public static let shared = LyricsRepository()
+
+    private static let maxCacheEntries = 128
+    private static let titleCleanupRegexes: [NSRegularExpression] = [
+        #"\s*\(Official[^)]*\)"#,
+        #"\s*\[Official[^\]]*\]"#,
+        #"\s*\(Lyrics?\)"#,
+        #"\s*\(Audio\)"#
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+
+    private struct InFlightEntry {
+        let token: UUID
+        let task: Task<LyricDocument?, Never>
+    }
+
+    private let session: ProxiedSession
+    private var cache: [String: LyricDocument] = [:]
+    private var cacheOrder: [String] = []
+    private var inFlight: [String: InFlightEntry] = [:]
+
+    public typealias NativeLyrics = @Sendable (_ videoId: String) async -> String?
+
+    private let nativeLyrics: NativeLyrics?
+
+    /// Without `nativeLyrics`, YouTube Music is asked. That is a direct call and not a default closure:
+    /// debug builds from Xcode 26.5 and 26.6 gave such a closure too little memory, and it crashed.
+    public init(session: URLSession? = nil, nativeLyrics: NativeLyrics? = nil) {
+        self.session = session.map(ProxiedSession.init(fixed:)) ?? .shared
+        self.nativeLyrics = nativeLyrics
+    }
+
+    /// Lyrics as YouTube Music has them, which are not timed.
+    private func untimedLyrics(videoId: String) async -> LyricDocument? {
+        let text: String?
+        if let nativeLyrics {
+            text = await nativeLyrics(videoId)
+        } else {
+            text = try? await InnerTubeClient.shared.lyrics(videoId: videoId)
+        }
+        let lines = LRCParser.parsePlain(text ?? "")
+        return lines.isEmpty ? nil : LyricDocument(source: .youtubeMusic, lines: lines, isSynced: false)
+    }
+
+    /// The lyrics sites are run by other people and get the title and artist. Without them,
+    /// only YouTube Music is asked, which knows the song anyway.
+    public func fetchLyrics(for track: Track, asksLyricsSites: Bool = true) async -> LyricDocument? {
+        if let cached = cache[track.id] {
+            touchCacheKey(track.id)
+            return cached
+        }
+        guard asksLyricsSites else {
+            // Not cached, so the timed version is still looked for next time.
+            return await untimedLyrics(videoId: track.id)
+        }
+        if let existing = inFlight[track.id], !existing.task.isCancelled {
+            return await existing.task.value
+        }
+
+        let trackId = track.id
+        let title = Self.cleanTitle(track.title)
+        // Never search for the "Unknown Artist" placeholder.
+        let artist = track.artists.first?.name ?? ""
+        let artistNames = track.artists.map(\.name)
+        let durationSec = Int((track.durationSeconds ?? 0).rounded())
+        let album = track.album?.name
+        let session = self.session
+
+        let task = Task<LyricDocument?, Never> {
+            guard !Task.isCancelled else { return nil }
+
+            // Fetch top 3 providers concurrently, returning in strict priority order so
+            // structured concurrency cancels remaining lower-priority requests on hit.
+            async let betterDoc = Self.fetchBetterLyrics(
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                album: album,
+                session: session
+            )
+            async let lrcRedDoc = Self.fetchLrcRed(
+                title: title,
+                artists: artistNames,
+                durationSec: durationSec,
+                session: session
+            )
+            async let lrclibDoc = Self.fetchLRCLib(
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                album: album,
+                session: session
+            )
+
+            if let doc = await betterDoc {
+                return doc
+            }
+            guard !Task.isCancelled else { return nil }
+            if let doc = await lrcRedDoc {
+                return doc
+            }
+            guard !Task.isCancelled else { return nil }
+            if let doc = await lrclibDoc {
+                return doc
+            }
+            guard !Task.isCancelled else { return nil }
+
+            // 4. YouTube Music native lyrics fallback
+            return await self.untimedLyrics(videoId: trackId)
+        }
+
+        let token = UUID()
+        inFlight[trackId] = InFlightEntry(token: token, task: task)
+        let doc = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if inFlight[trackId]?.token == token {
+            inFlight.removeValue(forKey: trackId)
+        }
+        if let doc {
+            storeCache(doc, forKey: trackId)
+        }
+        return doc
+    }
+
+    private func touchCacheKey(_ key: String) {
+        if let idx = cacheOrder.firstIndex(of: key), idx != cacheOrder.count - 1 {
+            cacheOrder.remove(at: idx)
+            cacheOrder.append(key)
+        }
+    }
+
+    private func storeCache(_ doc: LyricDocument, forKey key: String) {
+        if let idx = cacheOrder.firstIndex(of: key) {
+            cacheOrder.remove(at: idx)
+        }
+        cacheOrder.append(key)
+        cache[key] = doc
+        while cacheOrder.count > Self.maxCacheEntries {
+            let evicted = cacheOrder.removeFirst()
+            cache.removeValue(forKey: evicted)
+        }
+    }
+
+    // MARK: - Providers
+
+    private nonisolated static func fetchBetterLyrics(
+        title: String,
+        artist: String,
+        durationSec: Int,
+        album: String?,
+        session: ProxiedSession
+    ) async -> LyricDocument? {
+        var comps = URLComponents(string: "https://lyrics-api.boidu.dev/getLyrics")
+        var items = [
+            URLQueryItem(name: "s", value: title),
+            URLQueryItem(name: "a", value: artist)
+        ]
+        if durationSec > 0 { items.append(URLQueryItem(name: "d", value: "\(durationSec)")) }
+        if let album, !album.isEmpty { items.append(URLQueryItem(name: "al", value: album)) }
+        comps?.queryItems = items
+
+        guard let url = comps?.url, let body = await getText(url, session: session) else { return nil }
+        if let ttml = extractTTMLPayload(from: body) {
+            let lines = TTMLParser.parse(ttml)
+            if !lines.isEmpty {
+                return LyricDocument(source: .betterLyrics, lines: lines, isSynced: true)
+            }
+        }
+        let lrcLines = LRCParser.parse(body)
+        if !lrcLines.isEmpty {
+            return LyricDocument(source: .betterLyrics, lines: lrcLines, isSynced: true)
+        }
+        return nil
+    }
+
+    private nonisolated static func fetchLrcRed(
+        title: String,
+        artists: [String],
+        durationSec: Int,
+        session: ProxiedSession
+    ) async -> LyricDocument? {
+        var comps = URLComponents(string: "https://lrc.red/search.json")
+        comps?.queryItems = [URLQueryItem(name: "q", value: "\(title) \(artists.first ?? "")".trimmingCharacters(in: .whitespaces))]
+        guard let url = comps?.url,
+              let data = await getData(url, session: session),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hits = json["hits"] as? [[String: Any]] else {
+            return nil
+        }
+
+        guard let hit = bestLrcRedHit(hits, title: title, artists: artists, durationSec: durationSec),
+              let rawIsrc = hit["isrc"] as? String else { return nil }
+        let safeIsrc = rawIsrc.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        guard !safeIsrc.isEmpty,
+              let ttmlURL = URL(string: "https://lrc.red/s/\(safeIsrc).ttml"),
+              let ttml = await getText(ttmlURL, session: session) else {
+            return nil
+        }
+        let lines = TTMLParser.parse(ttml)
+        guard !lines.isEmpty else { return nil }
+        return LyricDocument(source: .lrcRed, lines: lines, isSynced: true)
+    }
+
+    /// Picks the hit for this song, or nil: no lyrics beat another song's lyrics.
+    private nonisolated static func bestLrcRedHit(
+        _ hits: [[String: Any]],
+        title: String,
+        artists: [String],
+        durationSec: Int
+    ) -> [String: Any]? {
+        let wantedTitle = matchKey(title)
+        let wantedArtists = artists.map(matchKey).filter { !$0.isEmpty }
+
+        func overlaps(_ lhs: String, _ rhs: String) -> Bool {
+            !lhs.isEmpty && !rhs.isEmpty && (lhs.contains(rhs) || rhs.contains(lhs))
+        }
+        func hitTitle(_ hit: [String: Any]) -> String {
+            matchKey(hit["title"] as? String ?? hit["name"] as? String ?? "")
+        }
+        func durationGap(_ hit: [String: Any]) -> Double? {
+            let hitDuration = (hit["duration"] as? Double) ?? Double(hit["durationMs"] as? Int ?? 0) / 1000.0
+            return durationSec > 0 && hitDuration > 0 ? abs(hitDuration - Double(durationSec)) : nil
+        }
+
+        let sameArtist = hits.first { hit in
+            let hitArtist = matchKey(hit["artist"] as? String ?? "")
+            return overlaps(hitTitle(hit), wantedTitle)
+                && (durationGap(hit) ?? 0) <= 4
+                && wantedArtists.contains { overlaps(hitArtist, $0) }
+        }
+        // Artist names can differ by script or spelling, so an exact title and length also count.
+        return sameArtist ?? hits.first { hit in
+            guard let gap = durationGap(hit) else { return false }
+            return !wantedTitle.isEmpty && hitTitle(hit) == wantedTitle && gap <= 2
+        }
+    }
+
+    /// Case-, accent- and punctuation-insensitive form used to compare names.
+    private nonisolated static func matchKey(_ text: String) -> String {
+        String(text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .filter { $0.isLetter || $0.isNumber })
+    }
+
+    private nonisolated static func fetchLRCLib(
+        title: String,
+        artist: String,
+        durationSec: Int,
+        album: String?,
+        session: ProxiedSession
+    ) async -> LyricDocument? {
+        var comps = URLComponents(string: "https://lrclib.net/api/get")
+        var items = [
+            URLQueryItem(name: "track_name", value: title),
+            URLQueryItem(name: "artist_name", value: artist)
+        ]
+        if durationSec > 0 { items.append(URLQueryItem(name: "duration", value: "\(durationSec)")) }
+        if let album, !album.isEmpty { items.append(URLQueryItem(name: "album_name", value: album)) }
+        comps?.queryItems = items
+
+        guard let url = comps?.url,
+              let data = await getData(url, session: session),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+
+        if let synced = json["syncedLyrics"] as? String {
+            let lines = LRCParser.parse(synced)
+            if !lines.isEmpty {
+                return LyricDocument(source: .lrclib, lines: lines, isSynced: true)
+            }
+        }
+        if let plain = json["plainLyrics"] as? String {
+            let lines = LRCParser.parsePlain(plain)
+            if !lines.isEmpty {
+                return LyricDocument(source: .lrclib, lines: lines, isSynced: false)
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func getData(_ url: URL, session: ProxiedSession) async -> Data? {
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("Rush/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await session.data(for: req),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else {
+            return nil
+        }
+        return data
+    }
+
+    private nonisolated static func getText(_ url: URL, session: ProxiedSession) async -> String? {
+        guard let data = await getData(url, session: session) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private nonisolated static func extractTTMLPayload(from body: String) -> String? {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("<tt") || trimmed.hasPrefix("<?xml") {
+            return trimmed
+        }
+        if let data = trimmed.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let ttml = json["ttml"] as? String {
+            return ttml
+        }
+        return nil
+    }
+
+    private nonisolated static func cleanTitle(_ title: String) -> String {
+        var result = title
+        for regex in titleCleanupRegexes {
+            let range = NSRange(result.startIndex..., in: result)
+            result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: "")
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

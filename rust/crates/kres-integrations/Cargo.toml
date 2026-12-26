@@ -1,0 +1,10 @@
+[package]
+name = "kres-integrations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kres-domain = { path = "../kres-domain" }
+kres-net = { path = "../kres-net" }
+serde.workspace = true

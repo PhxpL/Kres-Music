@@ -1,0 +1,190 @@
+import Foundation
+import RushCore
+
+/// Party Mode: guests add songs from their phones, without control over the player.
+extension AppState {
+    private static let maxPartyResults = 25
+    private static let maxCheers = 30
+
+    var isPartyActive: Bool { party != nil }
+
+    /// What the QR picture holds. Nil without Wi-Fi. The code sits behind the #, which browsers
+    /// never send along.
+    var partyLink: String? {
+        guard let partyCode, let remoteLANIP else { return nil }
+        return "http://\(remoteLANIP):\(Self.remotePort)/#party=\(partyCode)"
+    }
+
+    func partyOwner(of track: Track) -> String? {
+        party?.owners[track.id]?.name
+    }
+
+    func startParty() async {
+        guard AppFeature.party.isAvailable(), !isPartyActive else { return }
+        // Guest songs would wait forever behind a song that repeats.
+        if engine.repeatMode == .one { engine.repeatMode = .off }
+        party = PartyQueue()
+        partyGuests = []
+        removedPartyGuests = []
+        syncIntegrations()
+
+        partyCode = await RemoteControlServer.shared.startParty(
+            onGuestsChanged: { [weak self] guests in await self?.partyGuestsChanged(guests) },
+            onRequest: { [weak self] guest, request in
+                await self?.answer(request, from: guest) ?? .refused(.unknownSong)
+            }
+        )
+        remoteLANIP = await RemoteControlServer.shared.localLANIPAddress()
+        syncRemoteServer()
+        followNetworkDuringParty()
+    }
+
+    /// Songs that are still waiting stay in the queue.
+    func endParty() async {
+        guard isPartyActive else { return }
+        closePartyStage()
+        await RemoteControlServer.shared.endParty()
+        // Marks the song playing now as a party song while there still is a party.
+        syncIntegrations()
+        partyNetworkTask?.cancel()
+        partyNetworkTask = nil
+        party = nil
+        partyGuests = []
+        partyCode = nil
+        engine.heldTrackIds = []
+        syncRemoteServer()
+    }
+
+    // MARK: - The big screen
+
+    /// Karaoke for the room, on a TV or another display.
+    func openPartyStage() {
+        guard AppFeature.partyScreen.isAvailable(), isPartyActive else { return }
+        if !isPartyStageOpen {
+            stopKaraoke()
+            isPartyStageOpen = true
+            singing.clearBoard()
+            engine.dspSettings.reducesVocals = true
+        }
+        Self.surfaces?.partyStageChanged(appState: self)
+    }
+
+    func closePartyStage() {
+        guard isPartyStageOpen else { return }
+        isPartyStageOpen = false
+        partyCheers = []
+        engine.dspSettings.reducesVocals = false
+        engine.dspSettings.keyShift = 0
+        singing.end()
+        Self.surfaces?.partyStageChanged(appState: self)
+    }
+
+    /// iOS closes the connections of an app it puts to sleep. Guests' pages come back by themselves.
+    func reopenParty() {
+        guard isPartyActive else { return }
+        Task { await RemoteControlServer.shared.reopen() }
+    }
+
+    /// Also takes out the guest's waiting songs, and replaces the code so the old one is no way back.
+    func removeGuest(_ guest: PartyGuest) async {
+        removedPartyGuests.insert(guest.id)
+        partyGuests.removeAll { $0.id == guest.id }
+        if let ids = party?.forget(guest) { engine.removeHeld(Set(ids)) }
+        pushRemoteState()
+        let code = await RemoteControlServer.shared.removeGuest(guest.id)
+        if isPartyActive, let code { partyCode = code }
+    }
+
+    /// Follows what happened in the queue: songs that played or were taken out lose their name.
+    func syncPartyQueue() {
+        guard isPartyActive else { return }
+        party?.sync(upcoming: engine.upcomingHeld.map(\.id), lead: engine.leadTrack?.id)
+        let held = Set((party?.owners ?? [:]).keys)
+        if engine.heldTrackIds != held { engine.heldTrackIds = held }
+    }
+
+    private func partyGuestsChanged(_ guests: [PartyGuest]) {
+        guard isPartyActive else { return }
+        partyGuests = guests.filter { !removedPartyGuests.contains($0.id) }
+    }
+
+    /// The Mac's address changes with the network, and the code on screen must change with it.
+    private func followNetworkDuringParty() {
+        partyNetworkTask?.cancel()
+        partyNetworkTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                let address = await RemoteControlServer.shared.localLANIPAddress()
+                guard let self, !Task.isCancelled else { return }
+                if remoteLANIP != address { remoteLANIP = address }
+            }
+        }
+    }
+
+    // MARK: - Guest requests
+
+    private func answer(_ request: GuestRequest, from guest: PartyGuest) async -> GuestReply {
+        switch request {
+        case .search(let query): await search(query, for: guest)
+        case .add(let id): add(id, for: guest)
+        case .remove(let id): takeBack(id, for: guest)
+        case .cheer(let cheer): show(cheer, from: guest)
+        }
+    }
+
+    private func search(_ query: String, for guest: PartyGuest) async -> GuestReply {
+        guard party?.startSearch(by: guest, at: .now) == true else { return .refused(.searchingTooFast) }
+        // Signed out, so guests' searches never reach the host's account.
+        let language = InnerTubeClient.interfaceLanguage(for: Locale.current.language)
+        guard let found = try? await InnerTubeClient.shared.searchSongs(query: query, language: language) else {
+            return .refused(.searchFailed)
+        }
+        let results = Array(found.prefix(Self.maxPartyResults))
+        if !removedPartyGuests.contains(guest.id) { party?.offer(results, to: guest) }
+        return .results(results)
+    }
+
+    private func add(_ id: String, for guest: PartyGuest) -> GuestReply {
+        guard !removedPartyGuests.contains(guest.id),
+              let result = party?.add(
+                  id, by: guest, upcoming: engine.upcomingHeld.map(\.id), lead: engine.leadTrack?.id
+              ) else { return .refused(.unknownSong) }
+        switch result {
+        case .success(let (track, offset)):
+            engine.insertHeld(track, at: offset)
+            return .added(id)
+        case .failure(let refusal):
+            return .refused(refusal)
+        }
+    }
+
+    private func show(_ cheer: PartyCheer, from guest: PartyGuest) -> GuestReply {
+        guard isPartyStageOpen, partyCheers.count < Self.maxCheers, party?.cheer(by: guest, at: .now) == true else { return .nothing }
+        let shown = ShownCheer(cheer: cheer, name: guest.name, place: .random(in: 0.08...0.92))
+        partyCheers.append(shown)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ShownCheer.seconds))
+            self?.partyCheers.removeAll { $0.id == shown.id }
+        }
+        return .nothing
+    }
+
+    private func takeBack(_ id: String, for guest: PartyGuest) -> GuestReply {
+        guard party?.canRemove(id, by: guest, upcoming: engine.upcomingHeld.map(\.id)) == true else {
+            return .refused(.unknownSong)
+        }
+        engine.removeHeld([id])
+        return .removed(id)
+    }
+}
+
+/// A cheer on its way up the big screen.
+struct ShownCheer: Identifiable, Equatable {
+    static let seconds = 3.2
+
+    let id = UUID()
+    let cheer: PartyCheer
+    let name: String
+    /// 0 at the left and 1 at the right.
+    let place: Double
+}

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KresMusic — Free &amp; Open-Source YouTube Music Player for Mac</title>
+  <meta name="description" content="100% free &amp; open-source native macOS 26 player for YouTube Music with word-synced lyrics, Liquid Glass design, Karaoke, Lock Screen wallpaper, free Discord status, and a phone remote." />
+  <meta property="og:title" content="KresMusic for Mac — 100% Free &amp; Open Source" />
+  <meta property="og:description" content="YouTube Music, in a native Mac app. Every Pro feature unlocked free forever under MIT License." />
+  <meta property="og:image" content="images/social-preview.png" />
+  <link rel="icon" href="images/app-icon.png" />
+  <style>
+    :root {
+      --bg: #0c0d10;
+      --surface: rgba(255, 255, 255, 0.055);
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #f5f5f7;
+      --muted: rgba(245, 245, 247, 0.64);
+      --accent: #f5f5f7;
+      --pink: #db61a2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+      background:
+        radial-gradient(900px 500px at 50% -120px, rgba(255, 255, 255, 0.12), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 56px 20px 64px; }
+    .hero { text-align: center; }
+    .icon { width: 92px; height: 92px; border-radius: 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.55); }
+    h1 { font-size: clamp(36px, 6vw, 56px); margin: 20px 0 10px; letter-spacing: -0.03em; }
+    .subtitle { font-size: clamp(17px, 2.4vw, 21px); color: var(--muted); max-width: 600px; margin: 0 auto 22px; }
+    .badges { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 24px; }
+    .badges img { height: 26px; border-radius: 4px; }
+    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 24px; border-radius: 999px; font-weight: 600; font-size: 15px;
+      text-decoration: none; transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); opacity: 0.92; }
+    .btn-primary { background: #ffffff; color: #0c0d10; }
+    .btn-support { background: rgba(219, 97, 162, 0.18); color: #ffd6ec; border: 1px solid rgba(219, 97, 162, 0.42); }
+    .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .meta { margin-top: 14px; font-size: 13px; color: var(--muted); }
+    .hero-img {
+      width: 100%; border-radius: 18px; margin-top: 40px;
+      border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(0,0,0,0.55);
+    }
+    h2 { font-size: 26px; letter-spacing: -0.02em; margin: 56px 0 18px; text-align: center; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      overflow: hidden; backdrop-filter: blur(18px);
+    }
+    .card img { width: 100%; display: block; border-bottom: 1px solid var(--border); }
+    .card-body { padding: 14px 16px; }
+    .card-body b { display: block; margin-bottom: 4px; font-size: 15px; }
+    .card-body span { font-size: 13.5px; color: var(--muted); }
+    .feature-list {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px;
+    }
+    .feature-item {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+      font-size: 14px; color: var(--muted);
+    }
+    .feature-item b { color: var(--text); display: block; margin-bottom: 4px; font-size: 15px; }
+    .support-box {
+      margin-top: 48px; padding: 28px 24px; text-align: center;
+      background: linear-gradient(135deg, rgba(219, 97, 162, 0.14), rgba(88, 166, 255, 0.10));
+      border: 1px solid rgba(219, 97, 162, 0.30); border-radius: 18px;
+    }
+    .support-box h2 { margin: 0 0 8px; }
+    .support-box p { color: var(--muted); max-width: 580px; margin: 0 auto 20px; font-size: 15px; }
+    .steps {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;
+    }
+    .step {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+      font-size: 14px; color: var(--muted);
+    }
+    .step b { color: var(--text); display: block; margin-bottom: 4px; }
+    footer {
+      margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border);
+      text-align: center; font-size: 13px; color: var(--muted);
+    }
+    footer a { color: var(--text); text-decoration: none; margin: 0 8px; opacity: 0.8; }
+    footer a:hover { opacity: 1; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <img class="icon" src="images/app-icon.png" alt="KresMusic icon" />
+      <h1>KresMusic</h1>
+      <p class="subtitle">YouTube Music, in a native Mac app — 100% free &amp; open source. Word-synced lyrics, Liquid Glass design, Karaoke, Lock Screen wallpaper, and a phone remote.</p>
+      <div class="badges">
+        <img src="https://img.shields.io/github/v/release/PhxpL/Kres-Music?style=for-the-badge&amp;logo=github&amp;label=RELEASE&amp;color=1f6feb&amp;labelColor=0d1117" alt="Latest release" />
+        <img src="https://img.shields.io/github/downloads/PhxpL/Kres-Music/total?style=for-the-badge&amp;logo=apple&amp;label=DOWNLOADS&amp;color=2ea043&amp;labelColor=0d1117" alt="Downloads" />
+        <img src="https://img.shields.io/badge/LICENSE-MIT-8957e5?style=for-the-badge&amp;labelColor=0d1117" alt="MIT License" />
+        <img src="https://img.shields.io/github/stars/PhxpL/Kres-Music?style=for-the-badge&amp;logo=github&amp;label=STARS&amp;color=e3b341&amp;labelColor=0d1117" alt="GitHub Stars" />
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/PhxpL/Kres-Music/releases/latest/download/KresMusic.dmg">Download for Mac (.dmg)</a>
+        <a class="btn btn-support" href="https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04">Support KresMusic (฿99+ / $3+)</a>
+        <a class="btn btn-secondary" href="https://github.com/PhxpL/Kres-Music">Source Code (MIT)</a>
+      </div>
+      <p class="meta">Apple Silicon (M1+) · macOS 26+ · MIT Open Source · No trials, no license keys, no paywalls</p>
+      <img class="hero-img" src="images/hero.webp" alt="KresMusic player preview" />
+    </section>
+
+    <h2>Made for listening</h2>
+    <section class="grid">
+      <div class="card">
+        <img src="images/karaoke.webp" alt="Karaoke mode" />
+        <div class="card-body"><b>Karaoke night</b><span>Big lyrics, quieter vocals, key change &amp; singing scores.</span></div>
+      </div>
+      <div class="card">
+        <img src="images/lyric-cards.webp" alt="Lyric cards" />
+        <div class="card-body"><b>Lyric cards</b><span>Turn your favorite line into a story image or clip.</span></div>
+      </div>
+      <div class="card">
+        <img src="images/import.webp" alt="Playlist import" />
+        <div class="card-body"><b>Playlist import</b><span>Paste an Apple Music or Spotify link.</span></div>
+      </div>
+      <div class="card">
+        <img src="images/phone.webp" alt="Phone remote" />
+        <div class="card-body"><b>Phone remote</b><span>Scan a QR code. No app needed on your phone.</span></div>
+      </div>
+    </section>
+
+    <h2>Every Feature, Free for Everyone</h2>
+    <section class="feature-list">
+      <div class="feature-item"><b>Visuals &amp; Desktop Pet</b>Beat-reactive Visualizer, spinning Turntable vinyl cover, and a dancing Desktop Pet over other windows.</div>
+      <div class="feature-item"><b>Karaoke &amp; Party Mode</b>Live vocal reduction, pitch/key change, scoring, and big-screen Party Karaoke with phone guest queues.</div>
+      <div class="feature-item"><b>Audio Labs</b>10-band EQ, AutoEq headphone correction profiles, Skip Silence, Crossfade, and Trackpad Bass haptics.</div>
+      <div class="feature-item"><b>Lock Screen &amp; Replay</b>Live album Lock Screen wallpaper with controls, plus Time Machine, Habits, and Artist Cards.</div>
+      <div class="feature-item"><b>Zero-Setup Integrations</b>Free Discord Rich Presence, Last.fm, ListenBrainz, Phone Remote via QR code, and Siri/Shortcuts.</div>
+      <div class="feature-item"><b>Private &amp; Local-First</b>No analytics, no telemetry, no trial or license servers. Your sign-in, queue, and history stay on your Mac.</div>
+    </section>
+
+    <section class="support-box">
+      <h2>Support KresMusic (Optional)</h2>
+      <p>Every Pro feature is unlocked and free forever under the MIT License. If KresMusic makes your day better, you can optionally chip in <b>฿99+ (or $3+)</b> to support KresMusic Pro development via Card, Link, or PromptPay.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04">Donate ฿99+ / $3+ via Stripe</a>
+        <a class="btn btn-secondary" href="https://github.com/PhxpL/Kres-Music">Star on GitHub</a>
+      </div>
+    </section>
+
+    <h2>Install in 3 steps</h2>
+    <section class="steps">
+      <div class="step"><b>1. Download</b>Grab <code>KresMusic.dmg</code> from the button above.</div>
+      <div class="step"><b>2. Drag to Applications</b>Open the DMG and move KresMusic into Applications.</div>
+      <div class="step"><b>3. First launch</b>Go to System Settings › Privacy &amp; Security › Open Anyway once.</div>
+    </section>
+
+    <footer>
+      <p>
+        <a href="https://github.com/PhxpL/Kres-Music">Source Code</a>
+        <a href="https://github.com/PhxpL/Kres-Music/releases/latest">Changelog</a>
+        <a href="https://github.com/PhxpL/Kres-Music/issues/new/choose">Report a bug</a>
+        <a href="https://github.com/PhxpL/Kres-Music/blob/main/docs/TERMS.md">Terms</a>
+        <a href="https://github.com/PhxpL/Kres-Music/blob/main/docs/REFUND_POLICY.md">Support &amp; Refunds</a>
+        <a href="https://github.com/PhxpL/Kres-Music/blob/main/docs/PRIVACY.md">Privacy</a>
+      </p>
+      <p style="margin-top:10px;opacity:0.7">MIT Open Source · Unofficial app, not affiliated with Google, YouTube, Apple, or Spotify.</p>
+    </footer>
+  </main>
+</body>
+</html>

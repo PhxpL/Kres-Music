@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/kres-domain",
+    "crates/kres-net",
+    "crates/kres-store",
+    "crates/kres-lyrics",
+    "crates/kres-canvas",
+    "crates/kres-library",
+    "crates/kres-stats",
+    "crates/kres-innertube",
+    "crates/kres-audio",
+    "crates/kres-integrations",
+    "crates/kres-ffi",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+criterion = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls", "socks", "stream"] }
+rusqlite = { version = "0.35", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "io-util"] }
+uniffi = "0.29"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+strip = "debuginfo"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = "none"

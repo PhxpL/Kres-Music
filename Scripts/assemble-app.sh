@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Puts a finished `swift build` together as a signed .app with its widget, languages and Siri actions.
+# Usage: assemble-app.sh <folder with the binaries> <Debug|Release> <path of the .app>
+# KRES_BUNDLE_ID and KRES_APP_NAME make a test copy that can live next to the real app.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BIN_DIR="$1"
+CONFIGURATION="$2"
+APP_DIR="$3"
+
+VERSION="1.3.0"
+BUILD="12"
+BUNDLE_ID="${KRES_BUNDLE_ID:-com.kresmusic.player}"
+APP_NAME="${KRES_APP_NAME:-KresMusic}"
+
+CONTENTS_DIR="$APP_DIR/Contents"
+RESOURCES_DIR="$CONTENTS_DIR/Resources"
+WIDGET_DIR="$CONTENTS_DIR/PlugIns/KresWidget.appex"
+WIDGET_RESOURCES_DIR="$WIDGET_DIR/Contents/Resources"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+rm -rf "$APP_DIR"
+mkdir -p "$CONTENTS_DIR/MacOS" "$RESOURCES_DIR" "$WIDGET_DIR/Contents/MacOS" "$WIDGET_RESOURCES_DIR"
+cp "$BIN_DIR/Rush" "$CONTENTS_DIR/MacOS/Rush"
+cp "$BIN_DIR/KresWidget" "$WIDGET_DIR/Contents/MacOS/KresWidget"
+cp -R "$ROOT_DIR/WebRemote" "$RESOURCES_DIR/WebRemote"
+cp "$ROOT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/"
+
+# Languages. The widget is a program of its own and needs them too.
+for catalog in "$ROOT_DIR"/Resources/*.xcstrings; do
+    [ -e "$catalog" ] || continue
+    xcrun xcstringstool compile "$catalog" --output-directory "$RESOURCES_DIR"
+done
+for language in "$RESOURCES_DIR"/*.lproj; do
+    [ -e "$language/Localizable.strings" ] || continue
+    mkdir -p "$WIDGET_RESOURCES_DIR/$(basename "$language")"
+    cp "$language/Localizable.strings" "$WIDGET_RESOURCES_DIR/$(basename "$language")/"
+done
+
+shared_info() {
+    cat << PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>$APP_NAME</string>
+    <key>CFBundleDisplayName</key>
+    <string>$APP_NAME</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>$BUILD</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+PLIST
+}
+
+{
+    shared_info
+    cat << PLIST
+    <key>CFBundleExecutable</key>
+    <string>Rush</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>$BUNDLE_ID</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>KresMusic listens while you sing in karaoke, to give points and to record your voice when you ask for it. The sound stays on this Mac.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>KresMusic uses your local network when phones are allowed to control playback.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+</dict>
+</plist>
+PLIST
+} > "$CONTENTS_DIR/Info.plist"
+
+{
+    shared_info
+    cat << PLIST
+    <key>CFBundleExecutable</key>
+    <string>KresWidget</string>
+    <key>CFBundleIdentifier</key>
+    <string>$BUNDLE_ID.widget</string>
+    <key>CFBundlePackageType</key>
+    <string>XPC!</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.widgetkit-extension</string>
+    </dict>
+</dict>
+</plist>
+PLIST
+} > "$WIDGET_DIR/Contents/Info.plist"
+plutil -lint -s "$CONTENTS_DIR/Info.plist" "$WIDGET_DIR/Contents/Info.plist"
+
+# Siri, Shortcuts and the widget's buttons find their actions through this description,
+# which Xcode would write and `swift build` does not.
+describe_intents() {
+    local module="$1" output="$2"
+    # Swift's build folder for a module ends in -p for a program and in -t for a library, and some
+    # versions of Swift leave the ending out.
+    local builds="$BIN_DIR/../../Intermediates.noindex/Rush.build/$CONFIGURATION"
+    local objects="" name
+    for name in "$module-p" "$module-t" "$module"; do
+        [ -d "$builds/$name.build/Objects-normal/arm64" ] || continue
+        objects="$builds/$name.build/Objects-normal/arm64"
+        break
+    done
+    if [ -z "$objects" ]; then
+        echo "error: no build folder for $module in $builds. Found instead:" >&2
+        find "$BIN_DIR/../.." -maxdepth 5 -name "$module*" >&2 || true
+        find "$BIN_DIR/../.." -name '*.swiftconstvalues' >&2 || true
+        return 1
+    fi
+    find "$ROOT_DIR/Sources/$module" -name '*.swift' > "$WORK_DIR/$module.sources"
+    # A release build has one file for the whole module, a debug build one for each source file.
+    if [ -e "$objects/$module-primary.swiftconstvalues" ]; then
+        echo "$objects/$module-primary.swiftconstvalues"
+    else
+        find "$objects" -name '*.swiftconstvalues'
+    fi > "$WORK_DIR/$module.values"
+    xcrun appintentsmetadataprocessor \
+        --output "$output" \
+        --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")" \
+        --module-name "$module" \
+        --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+        --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
+        --platform-family macOS \
+        --deployment-target 26.0 \
+        --target-triple arm64-apple-macos26.0 \
+        --source-file-list "$WORK_DIR/$module.sources" \
+        --swift-const-vals-list "$WORK_DIR/$module.values" \
+        --force > "$WORK_DIR/$module.log" 2>&1 || { cat "$WORK_DIR/$module.log"; return 1; }
+    [ -d "$output/Metadata.appintents" ] || { cat "$WORK_DIR/$module.log"; echo "No actions found in $module"; return 1; }
+}
+describe_intents KresUI "$RESOURCES_DIR"
+describe_intents KresWidget "$WIDGET_RESOURCES_DIR"
+
+# From the inside out: signing the app with --deep would drop the widget's entitlements.
+codesign --force --sign - --entitlements "$ROOT_DIR/Scripts/widget.entitlements" "$WIDGET_DIR"
+codesign --force --sign - "$APP_DIR"
+codesign --verify --deep --strict "$APP_DIR"
