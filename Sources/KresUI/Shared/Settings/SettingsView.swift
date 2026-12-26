@@ -193,10 +193,10 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .padding(.top, SystemDevice.isTouch ? 10 : 8)
-                .padding(.leading, SystemDevice.isTouch ? 10 : 8)
-                .padding(.bottom, SystemDevice.isTouch ? 10 : 8)
                 .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
+            Color.white.opacity(0.08)
+                .frame(width: 1)
+                .ignoresSafeArea()
             VStack(spacing: 0) {
                 // A sheet on a touch screen has no window button to close it with.
                 if SystemDevice.isTouch {
@@ -263,11 +263,17 @@ struct SettingsView: View {
             return items.isEmpty ? nil : (category, items)
         }
     }
+    private var sidebarGroups: [(category: SettingsCategory, items: [SettingsPage])] {
+        SettingsCategory.allCases.compactMap { category in
+            let items = pages.filter { $0.category == category && (isSearching || $0 != .account) }
+            return items.isEmpty ? nil : (category, items)
+        }
+    }
 
     /// Shows the selected category cleanly; when searching, lists every matching page together.
     private var sections: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: 24) {
                 if isSearching && pages.isEmpty {
                     ContentUnavailableView(
                         "No Results",
@@ -283,10 +289,9 @@ struct SettingsView: View {
                     }
                 }
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 22)
-            .padding(.top, SystemDevice.isTouch ? 8 : 22)
-            .padding(.bottom, 20)
+            .padding(.horizontal, SystemDevice.isTouch ? 18 : 32)
+            .padding(.top, SystemDevice.isTouch ? 12 : 34)
+            .padding(.bottom, 28)
         }
         // A number pad has no key that closes it.
         .scrollDismissesKeyboard(.immediately)
@@ -299,23 +304,17 @@ struct SettingsView: View {
     }
 
     private func section(_ item: SettingsPage) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: item.symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(appState.onAccent)
-                    .frame(width: 30, height: 30)
-                    .background(appState.accentFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
                 Text(item.title)
-                    .font(RushTheme.pageTitle(21))
+                    .font(RushTheme.pageTitle(24))
                     .foregroundStyle(.white)
                 Spacer(minLength: 0)
                 if item == .pro {
                     ProStatusBadge()
                 }
             }
-            .padding(.leading, 4)
+            .padding(.bottom, 4)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             if item.isLocked(signedIn: appState.isSignedIn, inUse: isInUse(item)) {
@@ -337,21 +336,19 @@ struct SettingsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 10) {
+            sidebarProfileHeader
             if !isNarrow { searchField }
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(groupedPages, id: \.category) { group in
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(sidebarGroups.enumerated()), id: \.element.category) { index, group in
+                        if index > 0 {
+                            Color.white.opacity(0.08)
+                                .frame(height: 1)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 6)
+                        }
                         VStack(alignment: .leading, spacing: 2) {
-                            if !isNarrow {
-                                Text(group.category.title)
-                                    .font(.kres(11, weight: .semibold))
-                                    .textCase(.uppercase)
-                                    .foregroundStyle(.white.opacity(0.46))
-                                    .padding(.horizontal, 10)
-                                    .padding(.bottom, 2)
-                                    .accessibilityAddTraits(.isHeader)
-                            }
                             ForEach(group.items) { item in
                                 sidebarRow(item)
                             }
@@ -372,33 +369,95 @@ struct SettingsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, isNarrow ? 6 : (SystemDevice.isTouch ? 10 : 36))
-        .padding(.horizontal, isNarrow ? 6 : 10)
-        .padding(.bottom, isNarrow ? 6 : 10)
-        .frame(width: isNarrow ? 52 : 208)
-        .rustGlassMaterial(
-            .regular,
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-            tint: appState.followsSongColor ? appState.palette.subtleGlassTint : nil,
-            reduceTransparency: reduceTransparency,
-            castsShadow: false
-        )
+        .padding(.top, SystemDevice.isTouch ? 12 : 42)
+        .padding(.horizontal, isNarrow ? 6 : 12)
+        .padding(.bottom, 12)
+        .frame(width: isNarrow ? 56 : 224)
+        .background {
+            ZStack {
+                Color.black.opacity(reduceTransparency ? 0.36 : 0.18)
+                if appState.followsSongColor {
+                    appState.palette.subtleGlassTint.opacity(0.28)
+                }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private var sidebarProfileHeader: some View {
+        let isSelected = page == .account
+        let avatarURL = appState.activeChannel?.avatarURL ?? appState.accountInfo?.avatarURL
+        let initial = appState.accountInfo?.name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() }
+        return Button {
+            show(.account)
+            isSidebarFocused = true
+        } label: {
+            HStack(spacing: 10) {
+                Group {
+                    if let url = avatarURL {
+                        ArtworkImage(url: url, cornerRadius: 10, targetSize: 36)
+                            .frame(width: 36, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(appState.accentFill)
+                            .frame(width: 36, height: 36)
+                            .overlay {
+                                if let initial {
+                                    Text(verbatim: initial)
+                                        .font(.kres(15, weight: .semibold))
+                                        .foregroundStyle(appState.onAccent)
+                                } else {
+                                    Image(systemName: "person.fill")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(appState.onAccent)
+                                }
+                            }
+                    }
+                }
+                .accessibilityHidden(true)
+                if !isNarrow {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: appState.accountInfo?.name ?? String(localized: "Guest"))
+                            .font(.kres(13.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(verbatim: appState.accountInfo?.email ?? appState.accountInfo?.handle ?? String(localized: "Sign in to sync"))
+                            .font(.kres(11.5))
+                            .foregroundStyle(.white.opacity(0.56))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, isNarrow ? 2 : 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: isNarrow ? .center : .leading)
+            .background(
+                isSelected ? Color.white.opacity(0.10) : .clear,
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RushPressStyle(pressedScale: 0.98))
+        .accessibilityLabel(Text(SettingsPage.account.title))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var searchField: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.62))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.48))
             TextField("Search", text: $query)
                 .textFieldStyle(.plain)
-                .font(.kres(13))
+                .font(.kres(12.5))
                 .foregroundStyle(.white)
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.white.opacity(0.62))
-                        .frame(width: 24, height: 24)
+                        .foregroundStyle(.white.opacity(0.56))
+                        .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                         .fingerSized()
                 }
@@ -406,9 +465,10 @@ struct SettingsView: View {
                 .iconHelp("Clear Search")
             }
         }
-        .padding(.horizontal, 11)
-        .frame(height: 32)
-        .background(.white.opacity(0.10), in: Capsule())
+        .padding(.horizontal, 9)
+        .frame(height: 28)
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .rushHairlineBorder(RoundedRectangle(cornerRadius: 8, style: .continuous), color: .white.opacity(0.07))
     }
 
     private func sidebarRow(_ item: SettingsPage) -> some View {
@@ -419,19 +479,20 @@ struct SettingsView: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: item.symbol)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(isSelected ? .white : .white.opacity(0.56))
                     .frame(width: 20)
                 if !isNarrow {
                     Text(item.title)
-                        .font(.kres(13, weight: isSelected ? .semibold : .medium))
+                        .font(.kres(13.5, weight: isSelected ? .medium : .regular))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(0.68))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
             }
-            .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.86))
             .padding(.horizontal, 10)
-            .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 36) : 28)
-            .background(isSelected ? appState.accentFill : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 36) : 32)
+            .background(isSelected ? Color.white.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))
@@ -440,7 +501,11 @@ struct SettingsView: View {
     }
 
     private func move(by step: Int) {
-        let ordered = groupedPages.flatMap(\.items)
+        var ordered: [SettingsPage] = []
+        if pages.contains(.account) { ordered.append(.account) }
+        for item in sidebarGroups.flatMap(\.items) where !ordered.contains(item) {
+            ordered.append(item)
+        }
         guard let index = ordered.firstIndex(of: page), ordered.indices.contains(index + step) else { return }
         show(ordered[index + step])
     }
