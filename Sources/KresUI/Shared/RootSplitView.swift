@@ -108,11 +108,13 @@ struct RootSplitView: View {
                                     appState.palette.subtleGlassTint.opacity(0.18)
                                 }
                             }
+                            .ignoresSafeArea(edges: .top)
                         }
                         .overlay(alignment: .trailing) {
                             Rectangle()
                                 .fill(RushTheme.hairline)
                                 .frame(width: 0.5)
+                                .ignoresSafeArea(edges: .top)
                         }
                         .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: showExpanded)
                         .zIndex(1)
@@ -499,8 +501,8 @@ struct RootSplitView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 18 : 6) {
                     sidebarSection(title: "Discover", isExpanded: isExpanded) {
-                        sidebarNavButton(title: "Home", systemImage: "house", selectedSystemImage: "house.fill", destination: .home, isExpanded: isExpanded)
-                        sidebarNavButton(title: "Explore", systemImage: "safari", selectedSystemImage: "safari.fill", destination: .explore, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Home", systemImage: "house", destination: .home, isExpanded: isExpanded)
+                        sidebarNavButton(title: "Explore", systemImage: "safari", destination: .explore, isExpanded: isExpanded)
                         sidebarNavButton(title: "Search", systemImage: "magnifyingglass", destination: .search, isExpanded: isExpanded)
                     }
 
@@ -650,11 +652,11 @@ struct RootSplitView: View {
     @ViewBuilder
     private func libraryNavButton(_ page: SidebarDestination, isExpanded: Bool) -> some View {
         switch page {
-        case .library: sidebarNavButton(title: "Library", systemImage: "square.stack", selectedSystemImage: "square.stack.fill", destination: page, isExpanded: isExpanded)
-        case .likedMusic: sidebarNavButton(title: "Liked Music", systemImage: "heart", selectedSystemImage: "heart.fill", destination: page, isExpanded: isExpanded)
-        case .downloads: sidebarNavButton(title: "Downloads", systemImage: "arrow.down.circle", selectedSystemImage: "arrow.down.circle.fill", destination: page, isExpanded: isExpanded)
-        case .localLibrary: sidebarNavButton(title: "Local Library", systemImage: "folder", selectedSystemImage: "folder.fill", destination: page, isExpanded: isExpanded)
-        case .replay: sidebarNavButton(title: "Replay", systemImage: "chart.bar", selectedSystemImage: "chart.bar.fill", destination: page, isExpanded: isExpanded)
+        case .library: sidebarNavButton(title: "Library", systemImage: "square.stack", destination: page, isExpanded: isExpanded)
+        case .likedMusic: sidebarNavButton(title: "Liked Music", systemImage: "heart.fill", destination: page, isExpanded: isExpanded)
+        case .downloads: sidebarNavButton(title: "Downloads", systemImage: "arrow.down.circle", destination: page, isExpanded: isExpanded)
+        case .localLibrary: sidebarNavButton(title: "Local Library", systemImage: "folder", destination: page, isExpanded: isExpanded)
+        case .replay: sidebarNavButton(title: "Replay", systemImage: "chart.bar", destination: page, isExpanded: isExpanded)
         default: EmptyView()
         }
     }
@@ -1256,62 +1258,38 @@ private struct SidebarNavButton: View {
     let collapsedShape: AnyShape
     let action: () -> Void
 
-    @State private var isHovered = false
-
     var body: some View {
         Button(action: action) {
             if isExpanded {
                 HStack(spacing: 10) {
-                    Image(systemName: isSelected ? selectedSystemImage : systemImage)
-                        .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? accent : .white.opacity(isHovered ? 0.92 : 0.72))
+                    Image(systemName: systemImage)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? accent : .white.opacity(0.76))
                         .frame(width: 18)
                     Text(title)
                         .font(.kres(13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.95 : 0.80))
+                        .foregroundStyle(isSelected ? .white : .white.opacity(0.86))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 7.5)
+                .padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [accent.opacity(0.24), accent.opacity(0.13)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                    } else if isHovered {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.white.opacity(0.065))
-                    }
-                }
-                .overlay {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(accent.opacity(0.36), lineWidth: 0.75)
-                    }
-                }
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(
+                    isSelected ? accent.opacity(0.18) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .contentShape(Rectangle())
             } else {
-                Image(systemName: isSelected ? selectedSystemImage : systemImage)
+                Image(systemName: systemImage)
                     .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? accent : .white.opacity(isHovered ? 0.95 : 0.76))
+                    .foregroundStyle(isSelected ? accent : .white.opacity(0.78))
                     .frame(width: iconSide, height: iconSide)
-                    .background(
-                        isSelected ? accent.opacity(0.22) : (isHovered ? Color.white.opacity(0.08) : Color.clear),
-                        in: collapsedShape
-                    )
+                    .background(isSelected ? accent.opacity(0.20) : Color.clear, in: collapsedShape)
                     .contentShape(collapsedShape)
             }
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.14), value: isHovered)
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1328,21 +1306,17 @@ private struct SidebarPartyButton: View {
     let collapsedShape: AnyShape
     let action: () -> Void
 
-    @State private var isHovered = false
-
     var body: some View {
         Button(action: action) {
             if isExpanded {
                 HStack(spacing: 10) {
                     Image(systemName: "party.popper.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(accent)
-                        .frame(width: 24, height: 24)
-                        .background(accent.opacity(isSelected || isActive ? 0.24 : 0.15), in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                        .accessibilityHidden(true)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected || isActive ? accent : .white.opacity(0.76))
+                        .frame(width: 18)
                     Text("Party Mode")
-                        .font(.kres(13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(isSelected || isActive || isHovered ? 1.0 : 0.92))
+                        .font(.kres(13, weight: isSelected || isActive ? .semibold : .medium))
+                        .foregroundStyle(isSelected || isActive ? .white : .white.opacity(0.86))
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     if isActive {
@@ -1351,48 +1325,30 @@ private struct SidebarPartyButton: View {
                                 .fill(accent)
                                 .frame(width: 6, height: 6)
                             Text(guestCount == 0 ? "Live" : "\(guestCount)")
-                                .font(.kres(10, weight: .bold))
+                                .font(.kres(10, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(accent)
                         }
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2.5)
-                        .background(accent.opacity(0.18), in: Capsule())
-                    } else {
-                        Image(systemName: "qrcode")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(isHovered ? 0.72 : 0.42))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(accent.opacity(0.16), in: Capsule())
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    LinearGradient(
-                        colors: [
-                            accent.opacity(isSelected ? 0.26 : (isHovered ? 0.16 : 0.10)),
-                            accent.opacity(isSelected ? 0.14 : (isHovered ? 0.08 : 0.04))
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    accent.opacity(isSelected ? 0.18 : (isActive ? 0.10 : 0.0)),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(accent.opacity(isSelected || isActive ? 0.45 : (isHovered ? 0.30 : 0.20)), lineWidth: 0.75)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
             } else {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: "party.popper.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(isSelected || isActive ? accent : .white.opacity(isHovered ? 0.95 : 0.80))
+                        .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected || isActive ? accent : .white.opacity(0.78))
                         .frame(width: iconSide, height: iconSide)
-                        .background(
-                            isSelected ? accent.opacity(0.22) : (isHovered ? Color.white.opacity(0.08) : Color.clear),
-                            in: collapsedShape
-                        )
+                        .background(isSelected ? accent.opacity(0.20) : Color.clear, in: collapsedShape)
                         .contentShape(collapsedShape)
                     if isActive {
                         Circle()
@@ -1404,8 +1360,6 @@ private struct SidebarPartyButton: View {
             }
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.14), value: isHovered)
         .help(isActive ? "Party Mode (Live)" : "Party Mode")
         .accessibilityLabel(isActive ? "Party Mode, Live" : "Party Mode")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1419,18 +1373,16 @@ private struct SidebarPlaylistRow: View {
     let accent: Color
     let action: () -> Void
 
-    @State private var isHovered = false
-
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: "music.note.list")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(isSelected ? accent : .white.opacity(isHovered ? 0.82 : 0.56))
+                    .foregroundStyle(isSelected ? accent : RushTheme.secondaryText)
                     .frame(width: 18)
                 Text(title)
                     .font(.kres(13, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.94 : 0.80))
+                    .foregroundStyle(isSelected ? .white : .white.opacity(0.84))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if isPinned {
@@ -1443,14 +1395,12 @@ private struct SidebarPlaylistRow: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                isSelected ? Color.white.opacity(0.11) : (isHovered ? Color.white.opacity(0.06) : Color.clear),
-                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                isSelected ? Color.white.opacity(0.11) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: 0.14), value: isHovered)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
