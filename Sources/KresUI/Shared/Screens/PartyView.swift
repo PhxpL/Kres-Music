@@ -145,11 +145,56 @@ private struct RunningParty: View {
     }
 }
 
+enum PartyJoinLink {
+    /// Resolves a pasted party URL (`http://192.168.1.10:26538/#party=...`) or host IP + optional code.
+    /// Only allows `http` and `https` URLs with a non-empty host.
+    static func resolve(linkOrAddress: String, code: String = "", defaultPort: Int = 26538) -> URL? {
+        let raw = linkOrAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, !raw.contains(where: \.isWhitespace) else { return nil }
+
+        let candidate: String
+        let hadExplicitScheme: Bool
+        if raw.contains("://") {
+            hadExplicitScheme = true
+            candidate = raw
+        } else if raw.contains(":") && !raw.contains(".") && !raw.hasPrefix("localhost") {
+            // Reject schemes like `javascript:alert(1)` or `mailto:...`
+            return nil
+        } else {
+            hadExplicitScheme = false
+            candidate = "http://\(raw)"
+        }
+
+        guard var components = URLComponents(string: candidate),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host, !host.isEmpty
+        else { return nil }
+
+        if !hadExplicitScheme, components.port == nil {
+            components.port = defaultPort
+        }
+        if components.path.isEmpty {
+            components.path = "/"
+        }
+        if (components.fragment?.isEmpty ?? true), !cleanCode.isEmpty {
+            components.fragment = "party=\(cleanCode)"
+        }
+        return components.url
+    }
+}
+
 /// Dedicated full-page Party Mode hub shown from the main sidebar.
 struct PartyPageView: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.openURL) private var openURL
     @State private var didCopy = false
+    @State private var didCopyCode = false
     @State private var isRotating = false
+    @State private var joinInput = ""
+    @State private var joinCode = ""
+    @State private var joinError: String?
 
     private var shortAddress: String? {
         guard let ip = appState.remoteLANIP else { return nil }
@@ -217,8 +262,41 @@ struct PartyPageView: View {
     }
 
     private var idleHub: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 16) {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 20) {
+                createPartyCard
+                    .frame(minWidth: 340, maxWidth: .infinity, alignment: .topLeading)
+                joinExistingCard
+                    .frame(minWidth: 320, maxWidth: 420, alignment: .topLeading)
+            }
+            VStack(alignment: .leading, spacing: 18) {
+                createPartyCard
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                joinExistingCard
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var createPartyCard: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                Image(systemName: "party.popper.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(appState.accent)
+                    .frame(width: 40, height: 40)
+                    .background(appState.accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Create Party")
+                        .font(.kres(18, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("Host a live queue on this Mac")
+                        .font(.kres(12))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
                 partyFeatureRow(
                     icon: "qrcode",
                     title: "Instant QR Join",
@@ -236,39 +314,110 @@ struct PartyPageView: View {
                 )
             }
 
-            HStack(spacing: 14) {
-                Button {
-                    Task { await appState.startParty() }
-                } label: {
-                    Label("Start Party", systemImage: "party.popper.fill")
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(shortAddress != nil ? Color.green : Color.orange)
+                    .frame(width: 7, height: 7)
+                if let shortAddress {
+                    Text(verbatim: shortAddress)
+                        .font(.kres(12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.76))
+                } else {
+                    Text("Connect to Wi-Fi to let guests join")
+                        .font(.kres(12))
+                        .foregroundStyle(.white.opacity(0.68))
                 }
-                .buttonStyle(.rushProminent)
-                .controlSize(.large)
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 7) {
-                    Circle()
-                        .fill(shortAddress != nil ? Color.green : Color.orange)
-                        .frame(width: 7, height: 7)
-                    if let shortAddress {
-                        Text(verbatim: shortAddress)
-                            .font(.kres(12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.76))
-                    } else {
-                        Text("Connect to Wi-Fi to let guests join")
-                            .font(.kres(12))
-                            .foregroundStyle(.white.opacity(0.68))
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.white.opacity(0.06), in: Capsule())
             }
-            .padding(.top, 4)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.white.opacity(0.06), in: Capsule())
+
+            Button {
+                Task { await appState.startParty() }
+            } label: {
+                Label("Create Party", systemImage: "party.popper.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.rushProminent)
+            .controlSize(.large)
         }
         .padding(24)
-        .frame(maxWidth: 680, alignment: .leading)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(RushTheme.hairline, lineWidth: 0.75)
+        )
+    }
+
+    private var joinExistingCard: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                Image(systemName: "qrcode.viewfinder")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(appState.accent)
+                    .frame(width: 40, height: 40)
+                    .background(appState.accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Join Existing")
+                        .font(.kres(18, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text("Join a friend's party on the same Wi-Fi")
+                        .font(.kres(12))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Party link or host IP")
+                    .font(.kres(12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                HStack(spacing: 8) {
+                    TextField("http://192.168.1.10:26538/#party=…", text: $joinInput)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: joinInput) { _, _ in joinError = nil }
+                    Button("Paste") {
+                        if let pasted = Clipboard.text?.trimmingCharacters(in: .whitespacesAndNewlines), !pasted.isEmpty {
+                            joinInput = pasted
+                            joinError = nil
+                        }
+                    }
+                    .buttonStyle(.rush)
+                    .controlSize(.small)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Party code (optional if included in link)")
+                    .font(.kres(12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+                TextField("Enter code", text: $joinCode)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: joinCode) { _, _ in joinError = nil }
+            }
+
+            if let joinError {
+                Text(joinError)
+                    .font(.kres(12))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button {
+                if let url = PartyJoinLink.resolve(linkOrAddress: joinInput, code: joinCode) {
+                    joinError = nil
+                    openURL(url)
+                } else {
+                    joinError = "Enter a valid party link or host IP address (e.g. 192.168.1.10)."
+                }
+            } label: {
+                Label("Join Party", systemImage: "arrow.up.right.square")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.rushProminent)
+            .controlSize(.large)
+            .disabled(joinInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(24)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -357,6 +506,29 @@ struct PartyPageView: View {
                     .buttonStyle(.rush)
                     .controlSize(.small)
                     .disabled(appState.partyLink == nil)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if let code = appState.partyCode {
+                HStack(spacing: 8) {
+                    Text(verbatim: code)
+                        .font(.kres(11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(1)
+                        .textSelection(.enabled)
+                    Button(didCopyCode ? "Copied" : "Copy Code") {
+                        Clipboard.copy(code)
+                        didCopyCode = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            didCopyCode = false
+                        }
+                    }
+                    .buttonStyle(.rush)
+                    .controlSize(.small)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)

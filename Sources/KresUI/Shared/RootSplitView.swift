@@ -495,7 +495,16 @@ struct RootSplitView: View {
                         sidebarNavButton(title: "Home", systemImage: "house", destination: .home, isExpanded: isExpanded)
                         sidebarNavButton(title: "Explore", systemImage: "safari", destination: .explore, isExpanded: isExpanded)
                         sidebarNavButton(title: "Search", systemImage: "magnifyingglass", destination: .search, isExpanded: isExpanded)
-                        if AppFeature.party.isAvailable() {
+                    }
+
+                    if AppFeature.party.isAvailable() {
+                        if !isExpanded {
+                            Rectangle()
+                                .fill(RushTheme.hairline)
+                                .frame(width: 28, height: 0.5)
+                                .padding(.vertical, 4)
+                        }
+                        sidebarSection(title: "Party Mode", isExpanded: isExpanded) {
                             partyNavButton(isExpanded: isExpanded)
                         }
                     }
@@ -672,9 +681,9 @@ struct RootSplitView: View {
                         .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected || isActive ? appState.accent : .white.opacity(0.76))
                         .frame(width: 18)
-                    Text("Party")
-                        .font(.kres(13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? .white : .white.opacity(0.86))
+                    Text("Party Mode")
+                        .font(.kres(13, weight: isSelected || isActive ? .semibold : .medium))
+                        .foregroundStyle(isSelected || isActive ? .white : .white.opacity(0.9))
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     if isActive {
@@ -696,8 +705,12 @@ struct RootSplitView: View {
                 .padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    isSelected ? appState.accent.opacity(0.18) : Color.clear,
+                    appState.accent.opacity(isSelected ? 0.22 : (isActive ? 0.12 : 0.06)),
                     in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(appState.accent.opacity(isSelected || isActive ? 0.40 : 0.16), lineWidth: 0.75)
                 )
                 .contentShape(Rectangle())
             } else {
