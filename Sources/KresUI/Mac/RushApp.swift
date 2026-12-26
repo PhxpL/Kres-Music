@@ -133,6 +133,7 @@ public struct RushApp: App {
                 Button(appState.isPartyActive ? "Show Party" : "Start Party…") {
                     PartyWindow.show()
                 }
+                .keyboardShortcut("y", modifiers: [.command, .shift])
 
                 Button("Full-Screen Player") {
                     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
@@ -147,9 +148,14 @@ public struct RushApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
-                Button(appState.pro.isPetVisible ? "Hide Desktop Pet" : "Show Desktop Pet") {
-                    appState.pro.isPetVisible.toggle()
+                Button(appState.pro.isPetVisible && appState.proAccess.isOpen ? "Hide Desktop Pet" : "Show Desktop Pet") {
+                    if appState.proAccess.isOpen {
+                        appState.pro.isPetVisible.toggle()
+                    } else {
+                        MainWindow.show()
+                    }
                 }
+                .disabled(!appState.proAccess.isOpen)
 
                 Button(appState.isKaraokeActive ? "Leave Karaoke" : "Start Karaoke") {
                     appState.isKaraokeActive ? appState.stopKaraoke() : appState.startKaraoke()
@@ -290,9 +296,16 @@ private struct MenuBarControllerView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
-            Toggle("Desktop Pet", isOn: Bindable(appState.pro).isPetVisible)
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            Toggle("Desktop Pet", isOn: Binding(
+                get: { appState.proAccess.isOpen && appState.pro.isPetVisible },
+                set: { newValue in
+                    guard appState.proAccess.isOpen else { return }
+                    appState.pro.isPetVisible = newValue
+                }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .disabled(!appState.proAccess.isOpen)
 
             HStack {
                 Button(appState.isMiniPlayerVisible ? "Hide Mini Player" : "Mini Player") {

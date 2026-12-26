@@ -73,4 +73,4 @@ Before completing checkout, buyers must confirm:
 
 ## 11. Contact
 
-For support, legal inquiries, copyright/takedown notices, or refund requests, email **`psph268@gmail.com`** or open an issue via the official repository at `https://github.com/PhxpL/Kres-Music`.
+For support, legal inquiries, copyright/takedown notices, or refund requests, email **`psph268@gmail.com`** or open an issue via the official repository at `https://github.com/PhxpL/KresMusic`.

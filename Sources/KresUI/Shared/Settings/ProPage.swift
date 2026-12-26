@@ -2,6 +2,7 @@ import RushCore
 import SwiftUI
 
 struct ProPage: View {
+    var onNavigate: (SettingsPage) -> Void = { _ in }
     @Environment(AppState.self) private var appState
     @Environment(\.openURL) private var openURL
     @State private var key = ""
@@ -46,11 +47,12 @@ struct ProPage: View {
                             .buttonStyle(.rushProminent)
                             .disabled(!agreedToTerms)
                     }
-                    HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Toggle(isOn: $agreedToTerms) {
-                            Text("I agree to the")
+                            Text("I agree to immediate digital delivery (waiving the 14-day withdrawal right where allowed),")
                                 .font(.kres(11))
                                 .foregroundStyle(.white.opacity(0.72))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .toggleStyle(.checkbox)
                         HStack(spacing: 6) {
@@ -63,6 +65,7 @@ struct ProPage: View {
                         .font(.kres(11, weight: .medium))
                         .buttonStyle(.plain)
                         .foregroundStyle(appState.accent)
+                        .padding(.leading, 22)
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -98,20 +101,54 @@ struct ProPage: View {
         SettingsGroup("What Is in Pro") {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .leading, spacing: 10) {
                 ForEach(Self.features, id: \.symbol) { feature in
-                    HStack(spacing: 8) {
-                        Image(systemName: feature.symbol)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(appState.accent)
-                            .frame(width: 20)
-                            .accessibilityHidden(true)
-                        Text(feature.name)
-                            .font(.kres(12.5, weight: .medium))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
+                    Button {
+                        openFeature(symbol: feature.symbol)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: feature.symbol)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(appState.accent)
+                                .frame(width: 20)
+                                .accessibilityHidden(true)
+                            Text(feature.name)
+                                .font(.kres(12.5, weight: .medium))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.35))
+                        }
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
                 }
             }
+        }
+    }
+
+    private func openFeature(symbol: String) {
+        switch symbol {
+        case "pawprint", "record.circle", "waveform":
+            onNavigate(.appearance)
+        case "hand.tap":
+            onNavigate(.playback)
+        case "headphones":
+            appState.showAudioLabsSheet = true
+            MainWindow.show()
+        case "lock.display":
+            onNavigate(.lockScreen)
+        case "clock.arrow.circlepath", "rectangle.portrait.on.rectangle.portrait", "chart.bar":
+            appState.navigate(to: .replay)
+            MainWindow.show()
+        case "tv":
+            PartyWindow.show()
+        case "music.microphone":
+            onNavigate(.lyrics)
+        default:
+            break
         }
     }
 

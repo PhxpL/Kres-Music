@@ -33,12 +33,24 @@ public enum KeychainStore {
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: NSNumber(value: 0o700)]
             )
-            let url = fileURL(forAccount: account)
-            try data.write(to: url, options: .atomic)
-            try fm.setAttributes(
-                [.posixPermissions: NSNumber(value: 0o600)],
-                ofItemAtPath: url.path
+            try? fm.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o700)],
+                ofItemAtPath: directoryURL.path
             )
+            let url = fileURL(forAccount: account)
+            let tmp = directoryURL.appendingPathComponent(".\(account).tmp-\(UUID().uuidString)")
+            guard fm.createFile(
+                atPath: tmp.path,
+                contents: data,
+                attributes: [.posixPermissions: NSNumber(value: 0o600)]
+            ) else {
+                return false
+            }
+            if fm.fileExists(atPath: url.path) {
+                _ = try fm.replaceItemAt(url, withItemAt: tmp)
+            } else {
+                try fm.moveItem(at: tmp, to: url)
+            }
             return true
         } catch {
             return false

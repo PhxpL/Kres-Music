@@ -64,6 +64,7 @@ final class AppState {
     static var surfaces: (any AppSurfaces)?
 
     let engine = DualDeckAudioEngine.shared
+    private var integrationsTask: Task<Void, Never>?
     let proAccess: ProAccess
     let pro: ProSettings
     let singing = SingingSession()
@@ -469,6 +470,7 @@ final class AppState {
         let proAccess = ProAccess()
         self.proAccess = proAccess
         pro = ProSettings(isOpen: proAccess.isOpen)
+        AudioDSPProcessor.shared.setProOpen(proAccess.isOpen)
         MusicPulse.shared.follow(pro)
         // Created first: it holds network traffic until the saved proxy is loaded.
         _ = RustCoreBridge.shared
@@ -513,6 +515,13 @@ final class AppState {
         self.lastFmApiSecret = ""
         self.lastFmSessionKey = ""
         self.lastFmUsername = UserDefaults.standard.string(forKey: "rush.lastfmUser") ?? ""
+
+        proAccess.onStatusChange = { [weak self] in
+            guard let self else { return }
+            let open = self.proAccess.isOpen
+            self.pro.reload(isOpen: open)
+            AudioDSPProcessor.shared.setProOpen(open)
+        }
 
         engine.onTrackChanged = { [weak self] track in
             self?.handleTrackChanged(track)
@@ -1404,6 +1413,7 @@ final class AppState {
     }
 
     func addRecentSearch(_ query: String) {
+        guard !isPrivateSession else { return }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         recentSearches.removeAll { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
@@ -1523,6 +1533,7 @@ final class AppState {
         // The song playing now would otherwise be written right after.
         playTracker.restartCounting(isPlaying: engine.isPlaying)
         let isCleared = await RustCoreBridge.shared.clearHistoryAsync()
+        clearRecentSearches()
         songIndex = SongIndex()
         myMatches = []
         searchCache = [:]
@@ -1620,7 +1631,7 @@ final class AppState {
 
         beginTrackedPlay(track)
 
-        let notifEnabled = trackNotificationsEnabled && AppFeature.songNotifications.isAvailable()
+        let notifEnabled = trackNotificationsEnabled && !isPrivateSession && AppFeature.songNotifications.isAvailable()
         Task {
             await PlaybackNotificationService.shared.notifyTrackChanged(track, enabled: notifEnabled)
         }
@@ -1662,7 +1673,9 @@ final class AppState {
         guard anyIntegrationActive || hadActiveIntegrations else { return }
         hadActiveIntegrations = anyIntegrationActive
 
-        Task.detached(priority: .utility) {
+        let previous = integrationsTask
+        integrationsTask = Task.detached(priority: .utility) {
+            _ = await previous?.value
             await DiscordIPCClient.shared.updatePresence(
                 track: track,
                 isPlaying: isPlaying,

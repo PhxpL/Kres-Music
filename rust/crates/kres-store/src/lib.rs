@@ -44,9 +44,19 @@ impl KresStore {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)
                 .map_err(|e| CoreError::Storage(format!("Failed to create DB directory: {e}")))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+            }
         }
         let conn = Connection::open(path)
             .map_err(|e| CoreError::Storage(format!("Failed to open SQLite DB: {e}")))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
         let mut store = Self::init(conn)?;
 
         // Open a dedicated read-only connection so WAL readers never block behind write transactions.

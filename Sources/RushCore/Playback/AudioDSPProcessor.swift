@@ -195,6 +195,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
 
     private struct SharedState: Sendable {
         var settings: AudioDSPSettings = AudioDSPSettings.load()
+        var isProOpen: Bool = false
         var customIRLeft: [Float] = []
         var customIRRight: [Float] = []
         var version: UInt64 = 1
@@ -204,6 +205,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
 
     private struct ConfigSnapshot: Sendable {
         let settings: AudioDSPSettings
+        let isProOpen: Bool
         let customIRLeft: [Float]
         let customIRRight: [Float]
         let version: UInt64
@@ -219,6 +221,19 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             configQueue.async { [weak self] in
                 self?.loadCustomIRInternal(fromPath: path, expectedPath: path)
             }
+        }
+    }
+
+    public func setProOpen(_ open: Bool) {
+        let changed = stateLock.withLock { state -> Bool in
+            guard state.isProOpen != open else { return false }
+            state.isProOpen = open
+            state.version &+= 1
+            return true
+        }
+        guard changed else { return }
+        configQueue.async { [weak self] in
+            self?.compileAndPublishToActiveTaps()
         }
     }
 
@@ -322,6 +337,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             state.activeTaps.append(WeakTap(tap))
             return ConfigSnapshot(
                 settings: state.settings,
+                isProOpen: state.isProOpen,
                 customIRLeft: state.customIRLeft,
                 customIRRight: state.customIRRight,
                 version: state.version,
@@ -342,6 +358,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             let live = state.activeTaps.compactMap(\.tap)
             let snap = ConfigSnapshot(
                 settings: state.settings,
+                isProOpen: state.isProOpen,
                 customIRLeft: state.customIRLeft,
                 customIRRight: state.customIRRight,
                 version: state.version,
@@ -360,7 +377,11 @@ public final class AudioDSPProcessor: @unchecked Sendable {
     private static func compileConfig(snapshot: ConfigSnapshot, sampleRate: Double, tap: TapContext) -> CompiledTapConfig {
         let settings = snapshot.settings
         let safeRate = sampleRate > 0 ? sampleRate : 48_000
-        let (sections, sectionMask) = buildBiquadCoefficientsWithMask(settings: settings, sampleRate: safeRate)
+        let (sections, sectionMask) = buildBiquadCoefficientsWithMask(
+            settings: settings,
+            sampleRate: safeRate,
+            isProOpen: snapshot.isProOpen
+        )
 
         var setup: vDSP_biquad_Setup?
         if !sections.isEmpty {
@@ -425,13 +446,18 @@ public final class AudioDSPProcessor: @unchecked Sendable {
 
     // MARK: - Biquad Coefficient Design (Audio EQ Cookbook)
 
-    public static func buildBiquadCoefficients(settings: AudioDSPSettings, sampleRate: Double) -> [BiquadSection] {
-        buildBiquadCoefficientsWithMask(settings: settings, sampleRate: sampleRate).sections
+    public static func buildBiquadCoefficients(
+        settings: AudioDSPSettings,
+        sampleRate: Double,
+        isProOpen: Bool = true
+    ) -> [BiquadSection] {
+        buildBiquadCoefficientsWithMask(settings: settings, sampleRate: sampleRate, isProOpen: isProOpen).sections
     }
 
     private static func buildBiquadCoefficientsWithMask(
         settings: AudioDSPSettings,
-        sampleRate: Double
+        sampleRate: Double,
+        isProOpen: Bool = true
     ) -> (sections: [BiquadSection], mask: UInt32) {
         guard sampleRate > 0 else { return ([], 0) }
         var sections: [BiquadSection] = []
@@ -456,7 +482,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             }
         }
 
-        if let correction = HeadphoneCorrection.named(settings.headphones) {
+        if isProOpen, let correction = HeadphoneCorrection.named(settings.headphones) {
             for (idx, freq) in HeadphoneCorrection.frequencies.enumerated() where freq < sampleRate * 0.45 {
                 sections.append(peakingEQ(frequency: freq, q: HeadphoneCorrection.q, gainDb: correction.gains[idx], sampleRate: sampleRate))
                 mask |= 1 << (12 + idx)

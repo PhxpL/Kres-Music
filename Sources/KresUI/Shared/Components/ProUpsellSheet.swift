@@ -155,11 +155,12 @@ struct ProUpsellSheet: View {
     }
 
     private var consentBlock: some View {
-        HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
             Toggle(isOn: $agreedToTerms) {
-                Text("I agree to the")
+                Text("I agree to immediate digital delivery (waiving the 14-day withdrawal right where allowed),")
                     .font(.kres(11))
                     .foregroundStyle(.white.opacity(0.72))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .toggleStyle(.checkbox)
             HStack(spacing: 6) {
@@ -172,6 +173,7 @@ struct ProUpsellSheet: View {
             .font(.kres(11, weight: .medium))
             .buttonStyle(.plain)
             .foregroundStyle(appState.accent)
+            .padding(.leading, 22)
         }
     }
 

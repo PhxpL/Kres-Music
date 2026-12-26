@@ -31,7 +31,7 @@ When you purchase **KresMusic Pro**:
 
 - **Stripe** processes your payment and collects billing details (such as your email address and payment method) under Stripe's own privacy policy. KresMusic never sees or stores your card number.
 - **Key delivery** uses an automated script running via Gmail / Google Apps Script to read paid Stripe Checkout Sessions and email your signed license key to the checkout email address.
-- **License verification & activation:** The KresMusic app verifies your license key locally on your Mac using Ed25519 cryptography (so it works offline). When online and configured, clicking **Unlock** sends only the anonymous numeric order ID (never your raw license key or music activity) to the KresMusic license delivery script to record activation status for support and refund verification.
+- **License verification & activation:** The KresMusic app verifies your license key locally on your Mac using Ed25519 cryptography (so it works offline). When online and configured, clicking **Unlock** sends only the pseudonymous numeric order ID (linked to your purchase record) (never your raw license key or music activity) to the KresMusic license delivery script to record activation status for support and refund verification.
 
 ## 3. Your Data Rights (PDPA / GDPR)
 
@@ -43,4 +43,4 @@ When you purchase **KresMusic Pro**:
 - **Data Controller:** PhxpL (independent developer, Thailand).
 - Depending on where you live (including under Thailand's Personal Data Protection Act B.E. 2562 and the EU GDPR), you may request access to, correction of, export of, or deletion of personal data we hold in connection with a Pro purchase email. Local app data can be deleted directly on your Mac at any time.
 
-To make a privacy request or report a security issue, email **`psph268@gmail.com`**, follow [SECURITY.md](../SECURITY.md), or contact us via `https://github.com/PhxpL/Kres-Music`.
+To make a privacy request or report a security issue, email **`psph268@gmail.com`**, follow [SECURITY.md](../SECURITY.md), or contact us via `https://github.com/PhxpL/KresMusic`.

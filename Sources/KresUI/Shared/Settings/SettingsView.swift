@@ -83,7 +83,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// The extras a guest cannot turn on. Playing, looks, privacy, the network and buying Pro stay open.
     var needsSignIn: Bool {
         switch self {
-        case .lockScreen, .remote, .connections: true
+        case .remote, .connections: true
         default: false
         }
     }
@@ -535,7 +535,7 @@ struct SettingsView: View {
         case .remote: RemoteSettings()
         case .connections: ConnectionSettings()
         case .network: NetworkSettings()
-        case .pro: ProPage()
+        case .pro: ProPage { page = $0 }
         }
     }
 }

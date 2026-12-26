@@ -2,6 +2,9 @@ import CryptoKit
 import Foundation
 import Observation
 import RushCore
+#if os(macOS)
+import AppKit
+#endif
 
 /// Whether the features of KresMusic Pro are open.
 ///
@@ -30,6 +33,9 @@ final class ProAccess {
     @ObservationIgnored private let isTrialEnabled: Bool
     @ObservationIgnored private let publicKey: Curve25519.Signing.PublicKey?
     @ObservationIgnored private var trialLatestDate: Date?
+    @ObservationIgnored private var trialExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored var onStatusChange: (() -> Void)?
 
     private static let keyName = "rush.proKey"
     private static let trialStartKey = "rush.proTrialStart"
@@ -67,6 +73,7 @@ final class ProAccess {
         }
         self.publicKey = Data(base64Encoded: publicKey).flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }
         license = store.string(forKey: Self.keyName).flatMap(read)
+        scheduleTrialExpiry()
     }
 
     var isOpen: Bool { !isSaleOpen || license != nil || trialDaysLeft > 0 }
@@ -85,7 +92,53 @@ final class ProAccess {
         trialHoursLeft = trial.hoursLeft
         trialEndDate = trial.start.addingTimeInterval(Double(ProTrial.days * 86_400))
         trialLatestDate = trial.latest
+        scheduleTrialExpiry()
+        onStatusChange?()
         return true
+    }
+
+    @discardableResult
+    func refreshTrial(now: Date = Date()) -> Bool {
+        guard trialDaysLeft > 0 else { return false }
+        let remaining = remainingTrialSeconds(at: now)
+        if remaining == 0 {
+            trialDaysLeft = 0
+            trialHoursLeft = 0
+            trialExpiryTask?.cancel()
+            trialExpiryTask = nil
+            onStatusChange?()
+            return true
+        }
+        return false
+    }
+
+    private func scheduleTrialExpiry() {
+        trialExpiryTask?.cancel()
+        trialExpiryTask = nil
+        #if os(macOS)
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
+        #endif
+        guard trialDaysLeft > 0, let end = trialEndDate else { return }
+        let delay = max(1, end.timeIntervalSince(max(Date(), trialLatestDate ?? Date())))
+        trialExpiryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self?.refreshTrial()
+        }
+        #if os(macOS)
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            _ = MainActor.assumeIsolated {
+                self?.refreshTrial()
+            }
+        }
+        #endif
     }
 
     func remainingTrialSeconds(at now: Date = Date()) -> Int {
@@ -112,23 +165,26 @@ final class ProAccess {
         self.license = license
         store.set(key.filter { !$0.isWhitespace }, forKey: Self.keyName)
         reportActivation(orderNumber: license.number)
+        onStatusChange?()
         return true
     }
 
     private func reportActivation(orderNumber: UInt64) {
         guard let endpoint = Self.activationEndpoint,
+              endpoint.scheme?.lowercased() == "https",
               var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
         else { return }
         components.queryItems = [URLQueryItem(name: "activate", value: String(orderNumber))]
         guard let url = components.url else { return }
         Task.detached(priority: .utility) {
-            _ = try? await URLSession.shared.data(from: url)
+            _ = try? await ProxiedSession.shared.data(from: url)
         }
     }
 
     func removeKey() {
         license = nil
         store.removeObject(forKey: Self.keyName)
+        onStatusChange?()
     }
 
     private func read(_ key: String) -> ProLicense? {

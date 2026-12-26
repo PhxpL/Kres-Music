@@ -97,7 +97,7 @@ function deliver(session) {
     if (!email) throw new Error('The sale has no email address.');
     sendKey(email, keyFor(session.id), buyerLang(session));
     sales.setProperty(name, String(Date.now()));
-    recordLog(session, { sentAt: new Date().toISOString() });
+    recordLogUnlocked(session, { sentAt: new Date().toISOString() });
   } finally {
     lock.releaseLock();
   }
@@ -109,8 +109,8 @@ function orderNumber(sessionID) {
   return bytes8.reduce((n, b) => (n << BigInt(8)) | BigInt(b), ZERO).toString();
 }
 
-/** Saves a minimal delivery/view/activation record (never stores the raw license key). */
-function recordLog(session, update) {
+/** Saves a minimal delivery/view/activation record (never stores the raw license key). Caller must hold script lock. */
+function recordLogUnlocked(session, update) {
   try {
     const store = PropertiesService.getScriptProperties();
     const key = 'log_' + session.id;
@@ -121,7 +121,8 @@ function recordLog(session, update) {
       sessionId: session.id,
       orderNumber: ord,
       email: email,
-      lang: buyerLang(session)
+      lang: buyerLang(session),
+      updatedAt: Date.now()
     });
     store.setProperty(key, JSON.stringify(next));
     store.setProperty('ord_' + ord, session.id);
@@ -130,23 +131,41 @@ function recordLog(session, update) {
   }
 }
 
+/** Saves a minimal delivery/view/activation record under the script lock. */
+function recordLog(session, update) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    recordLogUnlocked(session, update);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /** Marks an order as activated when the app sends its numeric order ID after Unlock succeeds. */
 function recordActivation(ord) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
   try {
     const store = PropertiesService.getScriptProperties();
     const sessionId = store.getProperty('ord_' + ord);
     if (!sessionId) return false;
     const key = 'log_' + sessionId;
     const prev = JSON.parse(store.getProperty(key) || '{}');
+    const nowIso = new Date().toISOString();
     const next = Object.assign({}, prev, {
-      activatedAt: new Date().toISOString(),
-      activations: (prev.activations || 0) + 1
+      firstActivatedAt: prev.firstActivatedAt || prev.activatedAt || nowIso,
+      activatedAt: nowIso,
+      activations: (prev.activations || 0) + 1,
+      updatedAt: Date.now()
     });
     store.setProperty(key, JSON.stringify(next));
     return true;
   } catch (error) {
     console.error('activation log failed: ' + error.message);
     return false;
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -185,9 +204,20 @@ function forgetOldSales() {
   const sales = PropertiesService.getScriptProperties();
   const all = sales.getProperties();
   const oldest = Date.now() - DAYS_TO_REMEMBER * 86400000;
-  Object.keys(all)
-    .filter((name) => name.startsWith('sent_') && Number(all[name]) < oldest)
-    .forEach((name) => sales.deleteProperty(name));
+  Object.keys(all).forEach((name) => {
+    if (name.startsWith('sent_') && Number(all[name]) < oldest) {
+      sales.deleteProperty(name);
+    } else if (name.startsWith('log_')) {
+      try {
+        const entry = JSON.parse(all[name] || '{}');
+        const ts = entry.updatedAt || Date.parse(entry.activatedAt || entry.sentAt || entry.viewedAt || '') || 0;
+        if (ts > 0 && ts < oldest) {
+          if (entry.orderNumber) sales.deleteProperty('ord_' + entry.orderNumber);
+          sales.deleteProperty(name);
+        }
+      } catch (_) {}
+    }
+  });
 }
 
 function stripe(path) {

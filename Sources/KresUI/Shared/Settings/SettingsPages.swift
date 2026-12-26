@@ -781,7 +781,7 @@ struct NetworkSettings: View {
                     }
                     FieldRow {
                         SettingsField("Username (optional)", text: $core.proxyUsername)
-                        SettingsField(core.proxyHasPassword ? "Password saved in Keychain" : "Password (optional)", text: $password, isSecret: true)
+                        SettingsField(core.proxyHasPassword ? "Password saved locally" : "Password (optional)", text: $password, isSecret: true)
                     }
                     Text("Songs that are only offered as HLS won't play through a proxy.")
                         .font(.kres(12))

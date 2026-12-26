@@ -239,3 +239,22 @@ test('activation ping (?activate=<orderNumber>) marks the matching email as acti
   const unknown = app.doGet({ parameter: { activate: '999999999' } });
   assert.deepEqual(JSON.parse(unknown.text), { ok: false });
 });
+
+test('forgetOldSales removes expired sent_, log_, and ord_ entries while keeping recent ones', () => {
+  const { app, properties } = start({ sessions: [] });
+  const oldTs = Date.now() - 60 * 86400000;
+  const recentTs = Date.now() - 5 * 86400000;
+  properties['sent_old'] = String(oldTs);
+  properties['log_old'] = JSON.stringify({ sessionId: 'old', orderNumber: '111', updatedAt: oldTs });
+  properties['ord_111'] = 'old';
+  properties['sent_new'] = String(recentTs);
+  properties['log_new'] = JSON.stringify({ sessionId: 'new', orderNumber: '222', updatedAt: recentTs });
+  properties['ord_222'] = 'new';
+  app.forgetOldSales();
+  assert.equal(properties['sent_old'], undefined);
+  assert.equal(properties['log_old'], undefined);
+  assert.equal(properties['ord_111'], undefined);
+  assert.ok(properties['sent_new']);
+  assert.ok(properties['log_new']);
+  assert.ok(properties['ord_222']);
+});
