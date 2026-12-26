@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>KresMusic Karaoke TV</title>
+<title>KresMusic Karaoke</title>
 <style>
   :root {
-    --accent: #7aa7e8;
-    --accent-soft: rgba(122, 167, 232, 0.22);
-    --glass: rgba(18, 22, 28, 0.62);
+    --accent: #d9a192;
+    --accent-soft: rgba(217, 161, 146, 0.22);
+    --glass: rgba(18, 17, 16, 0.56);
+    --dock-bg: rgba(20, 19, 18, 0.62);
     --glass-line: rgba(255, 255, 255, 0.14);
-    --text: #f7f9fc;
-    --muted: rgba(247, 249, 252, 0.66);
-    --dim: rgba(247, 249, 252, 0.34);
-    --bg: #0c0f14;
+    --text: #f8f6f4;
+    --muted: rgba(248, 246, 244, 0.66);
+    --dim: rgba(248, 246, 244, 0.34);
+    --bg: #12100d;
   }
 
   * { box-sizing: border-box; }
@@ -31,20 +32,20 @@
     user-select: none;
   }
 
-  /* Blurred artwork backdrop */
+  /* Warm blurred artwork backdrop matching Mac PartyStage */
   .backdrop {
     position: fixed;
-    inset: -8%;
+    inset: -10%;
     z-index: 0;
-    background: radial-gradient(circle at 22% 20%, #24344d 0%, #10151e 48%, #07090d 100%);
+    background: radial-gradient(circle at 28% 24%, #3c2e24 0%, #1d1813 48%, #0e0c0a 100%);
     overflow: hidden;
   }
   .backdrop img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    filter: blur(68px) saturate(1.45) brightness(0.46);
-    transform: scale(1.12);
+    filter: blur(74px) saturate(1.35) brightness(0.42);
+    transform: scale(1.14);
     opacity: 0;
     transition: opacity 0.8s ease;
   }
@@ -53,7 +54,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, rgba(6, 9, 14, 0.44) 0%, rgba(6, 9, 14, 0.30) 45%, rgba(6, 9, 14, 0.66) 100%);
+    background: linear-gradient(180deg, rgba(12, 10, 8, 0.38) 0%, rgba(12, 10, 8, 0.28) 45%, rgba(12, 10, 8, 0.56) 100%);
   }
 
   /* Main layout */
@@ -63,15 +64,15 @@
     display: flex;
     width: 100%;
     height: 100%;
-    padding: clamp(14px, 2vw, 28px);
-    gap: clamp(14px, 1.8vw, 24px);
-    transition: gap 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    padding: clamp(14px, 1.8vw, 22px);
+    gap: clamp(12px, 1.4vw, 20px);
+    transition: gap 0.32s cubic-bezier(0.22, 1, 0.36, 1), padding 0.32s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .shell.sidebar-collapsed {
+  .shell.menu-hidden {
     gap: 0;
   }
 
-  /* Left main stage */
+  /* Left Karaoke Stage */
   .stage {
     flex: 1;
     min-width: 0;
@@ -84,26 +85,36 @@
   .stage-header {
     display: flex;
     align-items: center;
-    gap: 16px;
-    padding-bottom: 12px;
+    gap: 12px;
+    padding: 4px 12px 10px;
     min-width: 0;
     flex-shrink: 0;
+    transition: opacity 0.28s ease, transform 0.28s ease;
+  }
+  .shell.menu-hidden .stage-header {
+    opacity: 0;
+    transform: translateY(-10px);
+    pointer-events: none;
+  }
+  .shell.is-host .stage-header {
+    padding-top: 22px;
   }
 
   .track-thumb {
-    width: clamp(48px, 4.2vw, 66px);
-    height: clamp(48px, 4.2vw, 66px);
-    border-radius: 12px;
+    width: clamp(40px, 3.4vw, 48px);
+    height: clamp(40px, 3.4vw, 48px);
+    border-radius: 10px;
     object-fit: cover;
     background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
     flex-shrink: 0;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34);
   }
   .track-thumb.placeholder {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 24px;
+    font-size: 20px;
     color: var(--muted);
   }
 
@@ -112,206 +123,333 @@
     min-width: 0;
   }
   .track-title {
-    font-size: clamp(18px, 2vw, 30px);
+    font-size: clamp(16px, 1.5vw, 20px);
     font-weight: 700;
-    line-height: 1.32;
+    line-height: 1.3;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .track-artist {
-    font-size: clamp(13px, 1.25vw, 19px);
+    font-size: clamp(12px, 1.05vw, 15px);
     color: var(--muted);
-    line-height: 1.35;
+    line-height: 1.3;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .singer-pill {
+  .leave-btn {
     display: none;
     align-items: center;
-    gap: 8px;
-    max-width: 42%;
-    padding: 8px 16px;
+    gap: 6px;
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
     border-radius: 999px;
-    background: var(--accent);
-    color: #0b111a;
-    font-size: clamp(13px, 1.15vw, 18px);
-    font-weight: 700;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     flex-shrink: 0;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+    transition: background 0.2s ease;
   }
-  .singer-pill.visible { display: inline-flex; }
-  .singer-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
-  }
+  .leave-btn:hover { background: rgba(255, 255, 255, 0.22); }
+  .shell.is-host .leave-btn { display: inline-flex; }
 
-  /* Center karaoke viewport */
+  /* Center Lyrics Area */
   .stage-body {
     flex: 1;
     min-height: 0;
     position: relative;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    padding: 0 clamp(12px, 3vw, 48px);
+    cursor: pointer;
   }
 
-  .lyrics-scroll {
-    width: 100%;
-    height: 100%;
-    overflow-y: auto;
-    padding: 28vh 4% 34vh;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
-    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  .singer-pill {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    max-width: 60%;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid rgba(217, 161, 146, 0.35);
+    color: var(--accent);
+    font-size: clamp(12px, 1.1vw, 16px);
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: clamp(14px, 1.8vw, 24px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   }
-  .lyrics-scroll::-webkit-scrollbar { display: none; }
+  .singer-pill.visible { display: inline-flex; }
+
+  .lyrics-window {
+    width: 100%;
+    max-width: 980px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(12px, 1.8vw, 24px);
+    text-align: center;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .shell.menu-hidden .lyrics-window {
+    transform: scale(1.06);
+  }
 
   .lyric-line {
-    font-size: clamp(22px, 3.2vw, 50px);
     font-weight: 700;
-    line-height: 1.48;
+    line-height: 1.44;
     letter-spacing: -0.015em;
-    color: rgba(255, 255, 255, 0.30);
-    margin: 0 0 clamp(14px, 1.8vw, 28px);
-    transform-origin: left center;
-    transform: scale(0.96);
-    transition: color 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    color: rgba(255, 255, 255, 0.36);
+    font-size: clamp(20px, 2.5vw, 38px);
+    transition: color 0.28s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
     overflow-wrap: anywhere;
-    text-align: center;
-    transform-origin: center center;
-  }
-  .lyric-line.past {
-    color: rgba(255, 255, 255, 0.22);
-    transform: scale(0.94);
+    max-width: 100%;
   }
   .lyric-line.active {
     color: #ffffff;
-    transform: scale(1.04);
-    text-shadow: 0 0 28px rgba(122, 167, 232, 0.55), 0 4px 18px rgba(0, 0, 0, 0.48);
+    font-size: clamp(26px, 3.6vw, 56px);
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.48);
   }
-  .lyric-line.near {
-    color: rgba(255, 255, 255, 0.56);
-    transform: scale(0.98);
+  .lyric-line.past {
+    color: rgba(255, 255, 255, 0.32);
+    font-size: clamp(18px, 2.2vw, 32px);
   }
   .lyric-line.plain {
-    color: rgba(255, 255, 255, 0.88);
-    font-size: clamp(19px, 2.3vw, 34px);
-    transform: none;
+    color: rgba(255, 255, 255, 0.86);
+    font-size: clamp(20px, 2.4vw, 34px);
   }
 
-  /* Instrumental / No lyrics hero */
+  /* Instrumental / empty fallback */
   .hero-fallback {
     display: none;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
-    gap: 18px;
-    padding: 24px;
-    max-width: 720px;
+    gap: 14px;
+    padding: 20px;
+    max-width: 680px;
   }
   .hero-fallback.visible { display: flex; }
 
   .hero-art {
-    width: clamp(160px, 24vw, 300px);
-    height: clamp(160px, 24vw, 300px);
-    border-radius: 24px;
+    width: clamp(130px, 18vw, 240px);
+    height: clamp(130px, 18vw, 240px);
+    border-radius: 22px;
     object-fit: cover;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.50);
     background: rgba(255, 255, 255, 0.08);
     flex-shrink: 0;
   }
   .hero-title {
-    font-size: clamp(24px, 3vw, 44px);
+    font-size: clamp(22px, 2.6vw, 36px);
     font-weight: 800;
     line-height: 1.3;
-    overflow-wrap: anywhere;
   }
   .hero-subtitle {
-    font-size: clamp(15px, 1.5vw, 24px);
+    font-size: clamp(14px, 1.3vw, 20px);
     color: var(--muted);
     line-height: 1.4;
   }
 
-  .eq-bars {
-    display: inline-flex;
-    align-items: flex-end;
-    gap: 5px;
-    height: 22px;
-  }
-  .eq-bars span {
-    width: 5px;
-    border-radius: 999px;
-    background: var(--accent);
-    height: 6px;
-    animation: eq 1.1s ease-in-out infinite;
-  }
-  .eq-bars span:nth-child(2) { animation-delay: 0.18s; }
-  .eq-bars span:nth-child(3) { animation-delay: 0.36s; }
-  .eq-bars span:nth-child(4) { animation-delay: 0.54s; }
-  .eq-bars.paused span { animation-play-state: paused; height: 6px !important; opacity: 0.45; }
-  @keyframes eq {
-    0%, 100% { height: 6px; }
-    50% { height: 22px; }
-  }
-
-  /* Bottom progress & controls */
-  .stage-footer {
+  /* Bottom 2-row frosted glass Karaoke Control Dock (matches Mac screenshot!) */
+  .dock-wrap {
     flex-shrink: 0;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 14px;
-    padding-top: 12px;
+    gap: 8px;
+    padding: 6px 0 4px;
+    transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), max-height 0.32s ease, padding 0.32s ease;
+    max-height: 160px;
   }
-  .time-label {
-    font-size: clamp(12px, 1vw, 16px);
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    flex-shrink: 0;
-    min-width: 46px;
-  }
-  .time-label.end { text-align: right; }
-  .progress-track {
-    flex: 1;
-    height: 6px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.18);
+  .shell.menu-hidden .dock-wrap {
+    opacity: 0;
+    transform: translateY(18px);
+    max-height: 0;
+    padding: 0;
+    pointer-events: none;
     overflow: hidden;
   }
-  .progress-fill {
-    height: 100%;
-    width: 0%;
-    border-radius: 999px;
-    background: linear-gradient(90deg, var(--accent), #a7cbff);
-    transition: width 0.18s linear;
+
+  .control-dock {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 13px 20px;
+    border-radius: 22px;
+    background: var(--dock-bg);
+    backdrop-filter: blur(28px) saturate(1.25);
+    -webkit-backdrop-filter: blur(28px) saturate(1.25);
+    border: 1px solid var(--glass-line);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+    max-width: 100%;
   }
 
-  .fs-btn {
+  .dock-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .dock-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.12);
+    width: 100%;
+  }
+
+  .key-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .key-value {
+    min-width: 24px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .round-mini-btn {
     appearance: none;
-    border: 1px solid var(--glass-line);
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.10);
-    color: var(--text);
-    border-radius: 999px;
-    padding: 8px 14px;
+    color: #fff;
+    font-size: 14px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+  }
+  .round-mini-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.22); }
+
+  .switch-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
+    color: var(--text);
     white-space: nowrap;
-    flex-shrink: 0;
-    transition: opacity 0.3s ease, background 0.2s ease;
   }
-  .fs-btn:hover { background: rgba(255, 255, 255, 0.20); }
-  .fs-btn.hidden { opacity: 0; pointer-events: none; }
+  .switch-track {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    transition: background 0.2s ease;
+    flex-shrink: 0;
+  }
+  .switch-track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .switch-control[data-on="true"] .switch-track {
+    background: var(--accent);
+  }
+  .switch-control[data-on="true"] .switch-track::after {
+    transform: translateX(16px);
+  }
+
+  .transport-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .icon-btn {
+    appearance: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.18s ease, transform 0.12s ease;
+  }
+  .icon-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.20); }
+  .icon-btn:active:not(:disabled) { transform: scale(0.94); }
+  .icon-btn svg { width: 15px; height: 15px; }
+
+  .play-btn {
+    appearance: none;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: none;
+    background: #ffffff;
+    color: #111111;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
+    transition: transform 0.12s ease;
+  }
+  .play-btn:active:not(:disabled) { transform: scale(0.94); }
+  .play-btn svg { width: 17px; height: 17px; }
+
+  .shell:not(.is-host) .control-dock button,
+  .shell:not(.is-host) .switch-control {
+    cursor: default;
+    opacity: 0.92;
+  }
+
+  /* Brief hint toast for TV remote OK button */
+  .remote-hint {
+    position: fixed;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    z-index: 9;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgba(18, 17, 16, 0.80);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.86);
+    font-size: 12px;
+    font-weight: 600;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    white-space: nowrap;
+  }
+  .remote-hint.visible { opacity: 1; }
 
   /* Right sidebar wrapper + collapse handle */
   .sidebar-wrap {
@@ -324,15 +462,15 @@
 
   .sidebar-toggle {
     position: absolute;
-    left: -16px;
+    left: -15px;
     top: 50%;
     transform: translateY(-50%);
     width: 24px;
-    height: 68px;
+    height: 64px;
     padding: 0;
     border-radius: 999px;
     border: 1px solid var(--glass-line);
-    background: rgba(24, 29, 38, 0.86);
+    background: rgba(24, 22, 20, 0.86);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     color: var(--muted);
@@ -341,12 +479,12 @@
     justify-content: center;
     cursor: pointer;
     z-index: 6;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-    transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease, left 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+    transition: background 0.2s ease, color 0.2s ease, left 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
   }
   .sidebar-toggle:hover,
   .sidebar-toggle:focus-visible {
-    background: rgba(44, 54, 70, 0.96);
+    background: rgba(46, 42, 38, 0.96);
     color: #fff;
     outline: none;
   }
@@ -355,32 +493,32 @@
     height: 14px;
     transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .shell.sidebar-collapsed .sidebar-toggle {
-    left: -20px;
+  .shell.menu-hidden .sidebar-toggle {
+    left: -18px;
   }
-  .shell.sidebar-collapsed .sidebar-toggle svg {
+  .shell.menu-hidden .sidebar-toggle svg {
     transform: rotate(180deg);
   }
 
-  /* Right sidebar */
+  /* Right Party Sidebar matching Mac screenshot */
   .sidebar {
-    width: clamp(250px, 23vw, 340px);
+    width: clamp(250px, 22vw, 310px);
     height: 100%;
     flex-shrink: 0;
     background: var(--glass);
-    backdrop-filter: blur(28px) saturate(1.3);
-    -webkit-backdrop-filter: blur(28px) saturate(1.3);
+    backdrop-filter: blur(28px) saturate(1.25);
+    -webkit-backdrop-filter: blur(28px) saturate(1.25);
     border: 1px solid var(--glass-line);
-    border-radius: 26px;
-    padding: clamp(16px, 1.6vw, 24px);
+    border-radius: 24px;
+    padding: 18px;
     display: flex;
     flex-direction: column;
     gap: 16px;
     overflow: hidden;
-    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.36);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.32);
     transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), padding 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, border-color 0.24s ease;
   }
-  .shell.sidebar-collapsed .sidebar {
+  .shell.menu-hidden .sidebar {
     width: 0;
     padding-left: 0;
     padding-right: 0;
@@ -396,21 +534,15 @@
     flex-shrink: 0;
   }
   .live-dot {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: var(--accent);
     flex-shrink: 0;
-    box-shadow: 0 0 12px var(--accent);
-    animation: pulse 2s ease-in-out infinite;
   }
-  .live-dot.offline { background: #f59e0b; box-shadow: none; animation: none; }
-  @keyframes pulse {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.45; transform: scale(0.85); }
-  }
+  .live-dot.offline { background: #f59e0b; }
   .party-label {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 800;
     letter-spacing: 0.12em;
     color: var(--muted);
@@ -418,11 +550,11 @@
   }
   .guest-badge {
     margin-left: auto;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--text);
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.10);
     padding: 4px 10px;
     border-radius: 999px;
     white-space: nowrap;
@@ -437,16 +569,16 @@
     flex-shrink: 0;
   }
   .qr-frame {
-    width: clamp(140px, 13vw, 196px);
-    height: clamp(140px, 13vw, 196px);
+    width: clamp(138px, 12vw, 174px);
+    height: clamp(138px, 12vw, 174px);
     background: #fff;
-    border-radius: 16px;
-    padding: 10px;
+    border-radius: 14px;
+    padding: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.30);
   }
   .qr-frame img {
     width: 100%;
@@ -456,17 +588,17 @@
   }
   .qr-placeholder {
     color: #222;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
     text-align: center;
   }
   .qr-title {
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 700;
     text-align: center;
   }
   .qr-sub {
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--muted);
     text-align: center;
   }
@@ -485,9 +617,12 @@
     gap: 10px;
   }
   .queue-heading {
+    display: flex;
+    align-items: center;
+    gap: 7px;
     font-size: 13px;
-    font-weight: 700;
-    color: var(--muted);
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.80);
     flex-shrink: 0;
   }
   .queue-list {
@@ -501,14 +636,14 @@
     align-items: center;
     gap: 10px;
     padding: 8px 10px;
-    border-radius: 14px;
+    border-radius: 12px;
     background: rgba(255, 255, 255, 0.06);
     min-width: 0;
   }
   .q-art {
-    width: 40px;
-    height: 40px;
-    border-radius: 8px;
+    width: 36px;
+    height: 36px;
+    border-radius: 7px;
     object-fit: cover;
     background: rgba(255, 255, 255, 0.10);
     flex-shrink: 0;
@@ -518,7 +653,7 @@
     min-width: 0;
   }
   .q-title {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
     line-height: 1.3;
     white-space: nowrap;
@@ -526,7 +661,7 @@
     text-overflow: ellipsis;
   }
   .q-owner {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     color: var(--accent);
     line-height: 1.3;
@@ -535,12 +670,16 @@
     text-overflow: ellipsis;
   }
   .q-empty {
-    font-size: 13px;
+    font-size: 12.5px;
     color: var(--muted);
     text-align: center;
     padding: 18px 12px;
     border-radius: 14px;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.06);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
   }
 
   /* Rising emoji cheers */
@@ -563,7 +702,7 @@
     will-change: transform, opacity;
   }
   .cheer-emoji {
-    font-size: clamp(34px, 4.2vw, 60px);
+    font-size: clamp(34px, 4.2vw, 56px);
     line-height: 1;
   }
   .cheer-name {
@@ -582,7 +721,7 @@
     100% { opacity: 0; transform: translate(-50%, -62vh) scale(0.95); }
   }
 
-  /* Waiting / Offline Overlay */
+  /* Waiting overlay (TV only when party isn't live) */
   .waiting-overlay {
     position: fixed;
     inset: 0;
@@ -594,28 +733,16 @@
     text-align: center;
     padding: 32px;
     gap: 14px;
-    background: radial-gradient(circle at 50% 30%, #1d2a3f 0%, #090c12 72%);
-    transition: opacity 0.45s ease;
+    background: radial-gradient(circle at 50% 30%, #2a211b 0%, #0d0b09 72%);
+    transition: opacity 0.4s ease;
   }
   .waiting-overlay.hidden {
     opacity: 0;
     pointer-events: none;
   }
-  .waiting-icon {
-    font-size: 56px;
-    line-height: 1;
-  }
-  .waiting-title {
-    font-size: clamp(24px, 3vw, 40px);
-    font-weight: 800;
-    line-height: 1.3;
-  }
-  .waiting-sub {
-    font-size: clamp(14px, 1.4vw, 20px);
-    color: var(--muted);
-    max-width: 560px;
-    line-height: 1.5;
-  }
+  .waiting-icon { font-size: 54px; line-height: 1; }
+  .waiting-title { font-size: clamp(24px, 3vw, 38px); font-weight: 800; line-height: 1.3; }
+  .waiting-sub { font-size: clamp(14px, 1.4vw, 19px); color: var(--muted); max-width: 560px; line-height: 1.5; }
   .waiting-pill {
     margin-top: 8px;
     padding: 8px 16px;
@@ -627,9 +754,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  @media (max-width: 820px) {
+  @media (max-width: 780px) {
     .sidebar-wrap { display: none; }
-    .lyrics-scroll { padding: 20vh 4% 26vh; }
   }
 </style>
 </head>
@@ -640,77 +766,124 @@
 
   <div class="shell" id="shell">
     <main class="stage">
-      <header class="stage-header" id="stageHeader">
+      <header class="stage-header">
         <img id="trackThumb" class="track-thumb" alt="" style="display:none">
         <div id="trackThumbFallback" class="track-thumb placeholder">♪</div>
         <div class="track-meta">
           <div id="trackTitle" class="track-title">Ready for Karaoke</div>
           <div id="trackArtist" class="track-artist">Scan the QR code to add the first song</div>
         </div>
-        <div id="singerPill" class="singer-pill">
-          <span aria-hidden="true">🎤</span>
-          <span id="singerName" class="singer-name"></span>
-        </div>
+        <button id="leaveBtn" class="leave-btn" type="button">
+          <span aria-hidden="true">✕</span>
+          <span>Leave Karaoke</span>
+        </button>
       </header>
 
-      <section class="stage-body">
-        <div id="lyricsScroll" class="lyrics-scroll" style="display:none"></div>
+      <section class="stage-body" id="stageBody">
+        <div id="singerPill" class="singer-pill">
+          <span id="singerName"></span>
+        </div>
+
+        <div id="lyricsWindow" class="lyrics-window" style="display:none"></div>
 
         <div id="heroFallback" class="hero-fallback visible">
           <img id="heroArt" class="hero-art" alt="" style="display:none">
-          <div id="eqBars" class="eq-bars paused" aria-hidden="true">
-            <span></span><span></span><span></span><span></span>
-          </div>
           <div id="heroTitle" class="hero-title">Ready for Karaoke</div>
-          <div id="heroSubtitle" class="hero-subtitle">Scan the QR code on the right to add songs from your phone</div>
+          <div id="heroSubtitle" class="hero-subtitle">Scan the QR code on the right to add songs</div>
         </div>
 
         <div id="cheersLayer" class="cheers-layer" aria-hidden="true"></div>
       </section>
 
-      <footer class="stage-footer">
-        <div id="elapsedText" class="time-label">0:00</div>
-        <div class="progress-track">
-          <div id="progressFill" class="progress-fill"></div>
+      <div class="dock-wrap" id="dockWrap">
+        <div class="control-dock">
+          <div class="dock-row">
+            <div class="key-group">
+              <span>Key</span>
+              <button class="round-mini-btn" id="keyDownBtn" type="button" aria-label="Lower key">−</button>
+              <span class="key-value" id="keyValue">0</span>
+              <button class="round-mini-btn" id="keyUpBtn" type="button" aria-label="Higher key">+</button>
+            </div>
+
+            <div class="switch-control" id="scoreSwitch" data-on="false" role="switch" aria-checked="false">
+              <span>Score</span>
+              <span class="switch-track"></span>
+            </div>
+
+            <div class="switch-control" id="duetSwitch" data-on="false" role="switch" aria-checked="false">
+              <span>Two Singers</span>
+              <span class="switch-track"></span>
+            </div>
+          </div>
+
+          <div class="dock-divider"></div>
+
+          <div class="dock-row">
+            <div class="transport-group">
+              <button class="icon-btn" id="prevBtn" type="button" aria-label="Previous">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>
+              </button>
+              <button class="play-btn" id="playPauseBtn" type="button" aria-label="Play or Pause">
+                <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              </button>
+              <button class="icon-btn" id="nextBtn" type="button" aria-label="Next">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
+              </button>
+              <button class="icon-btn" id="restartBtn" type="button" aria-label="Start Over">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              </button>
+            </div>
+
+            <div class="switch-control" id="vocalsSwitch" data-on="true" role="switch" aria-checked="true">
+              <span>Quieter Vocals</span>
+              <span class="switch-track"></span>
+            </div>
+          </div>
         </div>
-        <div id="durationText" class="time-label end">0:00</div>
-        <button id="fsBtn" class="fs-btn" type="button">Full Screen</button>
-      </footer>
+      </div>
     </main>
 
     <div class="sidebar-wrap">
-      <button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar">
+      <button id="sidebarToggle" class="sidebar-toggle" type="button" aria-label="Hide menu" title="Hide menu (OK / Enter)">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 3.5L10.5 8L6 12.5"/>
         </svg>
       </button>
       <aside class="sidebar" id="sidebar">
-      <div class="side-top">
-        <span id="liveDot" class="live-dot offline"></span>
-        <span class="party-label">PARTY MODE</span>
-        <span id="guestBadge" class="guest-badge">0 guests</span>
-      </div>
-
-      <div class="qr-box">
-        <div class="qr-frame">
-          <img id="qrImg" alt="QR code to join the party" style="display:none">
-          <div id="qrPlaceholder" class="qr-placeholder">Waiting for<br>Party QR…</div>
+        <div class="side-top">
+          <span id="liveDot" class="live-dot offline"></span>
+          <span class="party-label">PARTY MODE</span>
+          <span id="guestBadge" class="guest-badge">0 guests</span>
         </div>
-        <div class="qr-title">Scan to add songs</div>
-        <div class="qr-sub">Same Wi-Fi · No app required</div>
-      </div>
 
-      <div class="divider"></div>
-
-      <div class="queue-section">
-        <div class="queue-heading">Next Singers</div>
-        <div id="queueList" class="queue-list">
-          <div class="q-empty">No songs queued yet</div>
+        <div class="qr-box">
+          <div class="qr-frame">
+            <img id="qrImg" alt="QR code to join the party" style="display:none">
+            <div id="qrPlaceholder" class="qr-placeholder">Waiting for<br>Party QR…</div>
+          </div>
+          <div class="qr-title">Scan to add songs</div>
+          <div class="qr-sub">Same Wi-Fi · No app required</div>
         </div>
-      </div>
+
+        <div class="divider"></div>
+
+        <div class="queue-section">
+          <div class="queue-heading">
+            <span aria-hidden="true">≡♪</span>
+            <span>Next Singers</span>
+          </div>
+          <div id="queueList" class="queue-list">
+            <div class="q-empty">
+              <span style="font-size:18px;opacity:0.65" aria-hidden="true">🎤</span>
+              <span>No one yet. Add a song!</span>
+            </div>
+          </div>
+        </div>
       </aside>
     </div>
   </div>
+
+  <div id="remoteHint" class="remote-hint">Press OK / Enter to hide or show menu</div>
 
   <div id="waitingOverlay" class="waiting-overlay">
     <div class="waiting-icon">🎤</div>
@@ -722,39 +895,53 @@
 <script>
 (() => {
   const el = (id) => document.getElementById(id);
+  const shell = el("shell");
   const backdropImg = el("backdropImg");
   const trackThumb = el("trackThumb");
   const trackThumbFallback = el("trackThumbFallback");
   const trackTitle = el("trackTitle");
   const trackArtist = el("trackArtist");
+  const leaveBtn = el("leaveBtn");
+  const stageBody = el("stageBody");
   const singerPill = el("singerPill");
   const singerName = el("singerName");
-  const lyricsScroll = el("lyricsScroll");
+  const lyricsWindow = el("lyricsWindow");
   const heroFallback = el("heroFallback");
   const heroArt = el("heroArt");
   const heroTitle = el("heroTitle");
   const heroSubtitle = el("heroSubtitle");
-  const eqBars = el("eqBars");
-  const elapsedText = el("elapsedText");
-  const durationText = el("durationText");
-  const progressFill = el("progressFill");
-  const fsBtn = el("fsBtn");
-  const shell = el("shell");
+  const cheersLayer = el("cheersLayer");
+  const keyValue = el("keyValue");
+  const scoreSwitch = el("scoreSwitch");
+  const duetSwitch = el("duetSwitch");
+  const vocalsSwitch = el("vocalsSwitch");
+  const playIcon = el("playIcon");
   const sidebarToggle = el("sidebarToggle");
   const liveDot = el("liveDot");
   const guestBadge = el("guestBadge");
   const qrImg = el("qrImg");
   const qrPlaceholder = el("qrPlaceholder");
   const queueList = el("queueList");
-  const cheersLayer = el("cheersLayer");
+  const remoteHint = el("remoteHint");
   const waitingOverlay = el("waitingOverlay");
   const waitingTitle = el("waitingTitle");
   const waitingSub = el("waitingSub");
   const waitingPill = el("waitingPill");
 
+  const isHost = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.kresHost);
+  if (isHost) {
+    shell.classList.add("is-host");
+    waitingOverlay.classList.add("hidden");
+    liveDot.classList.remove("offline");
+  }
+
   let ws = null;
   let retryTimer = null;
-  let hideBtnTimer = null;
+  let hintTimer = null;
+  let currentArtwork = "";
+  let lastQRVersion = "";
+  let lastActiveIndex = -999;
+
   let state = {
     title: "",
     artist: "",
@@ -762,20 +949,88 @@
     isPlaying: false,
     position: 0,
     duration: 0,
-    syncedAt: Date.now()
+    syncedAt: Date.now(),
+    keyShift: 0,
+    reducesVocals: true,
+    scoreEnabled: false,
+    twoSingers: false,
+    singerLabel: ""
   };
   let lyrics = { isSynced: false, lines: [] };
-  let activeLineIndex = -1;
   let queue = [];
-  let lastQRVersion = "";
-  let currentArtwork = "";
 
-  function formatTime(sec) {
-    const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${m}:${r < 10 ? "0" : ""}${r}`;
+  function sendHost(action, value) {
+    if (!isHost) return;
+    try {
+      window.webkit.messageHandlers.kresHost.postMessage({ action, value: value ?? null });
+    } catch {}
   }
+
+  function showHint(text) {
+    remoteHint.textContent = text;
+    remoteHint.classList.add("visible");
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => remoteHint.classList.remove("visible"), 2600);
+  }
+
+  function setMenuHidden(hidden, notify) {
+    shell.classList.toggle("menu-hidden", hidden);
+    const label = hidden ? "Show menu" : "Hide menu";
+    sidebarToggle.setAttribute("aria-label", label);
+    sidebarToggle.setAttribute("title", `${label} (OK / Enter)`);
+    sidebarToggle.setAttribute("aria-expanded", String(!hidden));
+    try { localStorage.setItem("kres_tv_menu_hidden", hidden ? "1" : "0"); } catch {}
+    if (notify) {
+      showHint(hidden ? "Press OK / Enter to show menu" : "Press OK / Enter to hide menu");
+    }
+  }
+
+  function toggleMenu() {
+    setMenuHidden(!shell.classList.contains("menu-hidden"), true);
+  }
+
+  // Restore last menu state
+  try {
+    if (localStorage.getItem("kres_tv_menu_hidden") === "1") {
+      setMenuHidden(true, false);
+    }
+  } catch {}
+  setTimeout(() => showHint(shell.classList.contains("menu-hidden") ? "Press OK / Enter to show menu" : "Press OK / Enter to hide menu"), 900);
+
+  // Universal TV remote & keyboard handler: OK / Enter / Space / M toggle BOTH sidebar & controls together
+  document.addEventListener("keydown", (e) => {
+    const key = e.key;
+    if (key === "Enter" || key === " " || key === "OK" || key === "Select" || key === "m" || key === "M") {
+      e.preventDefault();
+      toggleMenu();
+    } else if (key === "Escape" || key === "Backspace") {
+      if (!shell.classList.contains("menu-hidden")) {
+        e.preventDefault();
+        setMenuHidden(true, true);
+      }
+    }
+  });
+
+  sidebarToggle.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMenu();
+  });
+
+  stageBody.addEventListener("click", () => {
+    toggleMenu();
+  });
+
+  // Host controls (wired on Mac WKWebView)
+  leaveBtn.addEventListener("click", (e) => { e.stopPropagation(); sendHost("leave"); });
+  el("keyDownBtn").addEventListener("click", (e) => { e.stopPropagation(); sendHost("keyDown"); });
+  el("keyUpBtn").addEventListener("click", (e) => { e.stopPropagation(); sendHost("keyUp"); });
+  el("prevBtn").addEventListener("click", (e) => { e.stopPropagation(); sendHost("previous"); });
+  el("playPauseBtn").addEventListener("click", (e) => { e.stopPropagation(); sendHost("playPause"); });
+  el("nextBtn").addEventListener("click", (e) => { e.stopPropagation(); sendHost("next"); });
+  el("restartBtn").addEventListener("click", (e) => { e.stopPropagation(); sendHost("restart"); });
+  scoreSwitch.addEventListener("click", (e) => { e.stopPropagation(); sendHost("toggleScore"); });
+  duetSwitch.addEventListener("click", (e) => { e.stopPropagation(); sendHost("toggleTwoSingers"); });
+  vocalsSwitch.addEventListener("click", (e) => { e.stopPropagation(); sendHost("toggleVocals"); });
 
   function currentPosition() {
     if (!state.isPlaying) return state.position;
@@ -816,78 +1071,82 @@
     heroArt.src = clean;
   }
 
+  function renderControls() {
+    keyValue.textContent = state.keyShift > 0 ? `+${state.keyShift}` : String(state.keyShift || 0);
+    scoreSwitch.setAttribute("data-on", String(!!state.scoreEnabled));
+    scoreSwitch.setAttribute("aria-checked", String(!!state.scoreEnabled));
+    duetSwitch.setAttribute("data-on", String(!!state.twoSingers));
+    duetSwitch.setAttribute("aria-checked", String(!!state.twoSingers));
+    vocalsSwitch.setAttribute("data-on", String(!!state.reducesVocals));
+    vocalsSwitch.setAttribute("aria-checked", String(!!state.reducesVocals));
+    playIcon.innerHTML = state.isPlaying
+      ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>'
+      : '<path d="M8 5v14l11-7z"/>';
+  }
+
   function renderHeaderAndHero() {
     const hasTrack = !!(state.title && state.title.trim());
     trackTitle.textContent = hasTrack ? state.title : "Ready for Karaoke";
     trackArtist.textContent = hasTrack ? (state.artist || "") : "Scan the QR code to add the first song";
     heroTitle.textContent = hasTrack ? state.title : "Ready for Karaoke";
-    heroSubtitle.textContent = hasTrack
-      ? (state.artist || "Instrumental")
-      : "Scan the QR code on the right to add songs from your phone";
-
-    eqBars.classList.toggle("paused", !state.isPlaying);
+    heroSubtitle.textContent = hasTrack ? (state.artist || "Instrumental") : "Scan the QR code on the right to add songs";
     applyArtwork(hasTrack ? state.artworkURL : "");
 
     const currentItem = queue.find((q) => q.isCurrent);
-    if (currentItem && currentItem.addedBy) {
-      singerName.textContent = currentItem.addedBy;
+    const label = state.singerLabel || (currentItem && currentItem.addedBy) || "";
+    if (label) {
+      singerName.textContent = label;
       singerPill.classList.add("visible");
     } else {
       singerPill.classList.remove("visible");
     }
-
-    updateLyricVisibility();
+    renderControls();
+    renderLyricsWindow(true);
   }
 
-  function updateLyricVisibility() {
-    const hasLines = Array.isArray(lyrics.lines) && lyrics.lines.length > 0;
-    const hasTrack = !!(state.title && state.title.trim());
-    if (hasTrack && hasLines) {
-      lyricsScroll.style.display = "block";
-      heroFallback.classList.remove("visible");
-    } else {
-      lyricsScroll.style.display = "none";
-      heroFallback.classList.add("visible");
-    }
-  }
-
-  function renderLyrics() {
-    lyricsScroll.replaceChildren();
-    activeLineIndex = -1;
+  // Focused 4-line window matching Mac KaraokeView (previous, active, next 2)
+  function renderLyricsWindow(force) {
     const lines = Array.isArray(lyrics.lines) ? lyrics.lines : [];
-    const frag = document.createDocumentFragment();
-    lines.forEach((line) => {
+    const hasTrack = !!(state.title && state.title.trim());
+    if (!hasTrack || !lines.length) {
+      lyricsWindow.style.display = "none";
+      heroFallback.classList.add("visible");
+      return;
+    }
+
+    lyricsWindow.style.display = "flex";
+    heroFallback.classList.remove("visible");
+
+    let activeIdx = -1;
+    if (lyrics.isSynced) {
+      const pos = currentPosition();
+      for (let i = 0; i < lines.length; i++) {
+        if ((lines[i].time || 0) <= pos + 0.18) activeIdx = i;
+        else break;
+      }
+    } else {
+      activeIdx = 0;
+    }
+
+    if (activeIdx === lastActiveIndex && !force) return;
+    lastActiveIndex = activeIdx;
+
+    const start = Math.max(0, activeIdx - 1);
+    const end = Math.min(lines.length - 1, activeIdx + 2);
+    lyricsWindow.replaceChildren();
+    for (let i = start; i <= end; i++) {
       const div = document.createElement("div");
-      div.className = lyrics.isSynced ? "lyric-line" : "lyric-line plain";
-      div.textContent = line.text || "";
-      frag.appendChild(div);
-    });
-    lyricsScroll.appendChild(frag);
-    updateLyricVisibility();
-    syncLyricHighlight(true);
-  }
-
-  function syncLyricHighlight(force) {
-    if (!lyrics.isSynced || !lyrics.lines.length) return;
-    const pos = currentPosition();
-    let idx = -1;
-    for (let i = 0; i < lyrics.lines.length; i++) {
-      if ((lyrics.lines[i].time || 0) <= pos + 0.18) idx = i;
-      else break;
-    }
-    if (idx === activeLineIndex && !force) return;
-    activeLineIndex = idx;
-
-    const children = lyricsScroll.children;
-    for (let i = 0; i < children.length; i++) {
-      const node = children[i];
-      node.classList.remove("past", "active", "near");
-      if (i === idx) node.classList.add("active");
-      else if (i < idx) node.classList.add("past");
-      else if (i === idx + 1) node.classList.add("near");
-    }
-    if (idx >= 0 && children[idx]) {
-      children[idx].scrollIntoView({ behavior: force ? "auto" : "smooth", block: "center" });
+      if (!lyrics.isSynced) {
+        div.className = "lyric-line plain";
+      } else if (i === activeIdx) {
+        div.className = "lyric-line active";
+      } else if (i < activeIdx) {
+        div.className = "lyric-line past";
+      } else {
+        div.className = "lyric-line";
+      }
+      div.textContent = lines[i].text || "";
+      lyricsWindow.appendChild(div);
     }
   }
 
@@ -899,7 +1158,14 @@
     if (!upcoming.length) {
       const empty = document.createElement("div");
       empty.className = "q-empty";
-      empty.textContent = "No songs queued yet";
+      const icon = document.createElement("span");
+      icon.style.fontSize = "18px";
+      icon.style.opacity = "0.65";
+      icon.textContent = "🎤";
+      const text = document.createElement("span");
+      text.textContent = "No one yet. Add a song!";
+      empty.appendChild(icon);
+      empty.appendChild(text);
       queueList.appendChild(empty);
       return;
     }
@@ -927,7 +1193,7 @@
       if (item.addedBy || item.artist) {
         const sub = document.createElement("div");
         sub.className = "q-owner";
-        sub.textContent = item.addedBy ? `Added by ${item.addedBy}` : item.artist;
+        sub.textContent = item.addedBy || item.artist;
         meta.appendChild(sub);
       }
 
@@ -936,15 +1202,22 @@
       frag.appendChild(row);
     });
     queueList.appendChild(frag);
-    renderHeaderAndHero();
   }
 
   function updatePartyInfo(info) {
     const count = Number.isFinite(info?.guestCount) ? info.guestCount : 0;
     guestBadge.textContent = count === 1 ? "1 guest" : `${count} guests`;
+    if (info && info.qrDataURL) {
+      qrImg.onload = () => {
+        qrImg.style.display = "block";
+        qrPlaceholder.style.display = "none";
+      };
+      qrImg.src = info.qrDataURL;
+      return;
+    }
     const joinLink = info?.joinLink || "";
     const hasQR = !!info?.hasQR;
-    if (hasQR && joinLink) {
+    if (hasQR && joinLink && !isHost) {
       if (joinLink !== lastQRVersion) {
         lastQRVersion = joinLink;
         qrImg.onload = () => {
@@ -957,7 +1230,7 @@
         };
         qrImg.src = `/api/party/qr.png?v=${encodeURIComponent(joinLink.slice(-12))}`;
       }
-    } else {
+    } else if (!info?.qrDataURL) {
       lastQRVersion = "";
       qrImg.style.display = "none";
       qrPlaceholder.style.display = "block";
@@ -988,7 +1261,33 @@
     setTimeout(() => item.remove(), 3300);
   }
 
+  // Host push bridge for Mac WKWebView
+  window.kresHostUpdate = (payload) => {
+    if (!payload) return;
+    if (payload.state) {
+      state = {
+        ...state,
+        ...payload.state,
+        syncedAt: Date.now()
+      };
+    }
+    if (payload.lyrics) {
+      lyrics = payload.lyrics;
+      lastActiveIndex = -999;
+    }
+    if (Array.isArray(payload.queue)) {
+      queue = payload.queue;
+      renderQueue();
+    }
+    if (payload.partyInfo) {
+      updatePartyInfo(payload.partyInfo);
+    }
+    renderHeaderAndHero();
+  };
+  window.kresHostCheer = (data) => showCheer(data);
+
   function connect() {
+    if (isHost) return;
     clearTimeout(retryTimer);
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${proto}//${location.host}/ws/tv`;
@@ -1015,6 +1314,7 @@
         case "playbackStateUpdate":
           if (msg.data) {
             state = {
+              ...state,
               title: msg.data.title || "",
               artist: msg.data.artist || "",
               artworkURL: msg.data.artworkURL || "",
@@ -1024,19 +1324,27 @@
               syncedAt: Date.now()
             };
             renderHeaderAndHero();
-            syncLyricHighlight(false);
           }
           break;
         case "queue":
           queue = Array.isArray(msg.data) ? msg.data : [];
           renderQueue();
+          renderHeaderAndHero();
           break;
         case "lyrics":
           lyrics = msg.data || { isSynced: false, lines: [] };
-          renderLyrics();
+          lastActiveIndex = -999;
+          renderLyricsWindow(true);
           break;
         case "tv-party-info":
           updatePartyInfo(msg.data || {});
+          break;
+        case "tv-karaoke-state":
+          if (msg.data) {
+            state = { ...state, ...msg.data };
+            renderControls();
+            renderHeaderAndHero();
+          }
           break;
         case "party-cheer":
           showCheer(msg.data);
@@ -1055,10 +1363,7 @@
       waitingOverlay.classList.remove("hidden");
       scheduleRetry("Waiting for Party Mode…");
     };
-
-    ws.onerror = () => {
-      try { ws.close(); } catch {}
-    };
+    ws.onerror = () => { try { ws.close(); } catch {} };
   }
 
   function scheduleRetry(label) {
@@ -1067,58 +1372,11 @@
     retryTimer = setTimeout(connect, 3000);
   }
 
-  function revealButton() {
-    fsBtn.classList.remove("hidden");
-    clearTimeout(hideBtnTimer);
-    hideBtnTimer = setTimeout(() => {
-      if (document.fullscreenElement) fsBtn.classList.add("hidden");
-    }, 4000);
-  }
-
-  fsBtn.addEventListener("click", () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
-    }
-    revealButton();
-  });
-  document.addEventListener("fullscreenchange", () => {
-    fsBtn.textContent = document.fullscreenElement ? "Exit Full Screen" : "Full Screen";
-    revealButton();
-  });
-  document.addEventListener("mousemove", revealButton);
-  document.addEventListener("keydown", revealButton);
-
-  // Collapse / expand right sidebar
-  function setSidebarCollapsed(collapsed) {
-    shell.classList.toggle("sidebar-collapsed", collapsed);
-    const label = collapsed ? "Show sidebar" : "Hide sidebar";
-    sidebarToggle.setAttribute("aria-label", label);
-    sidebarToggle.setAttribute("title", label);
-    sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
-    try { localStorage.setItem("kres_tv_sidebar_collapsed", collapsed ? "1" : "0"); } catch {}
-  }
-
-  try {
-    if (localStorage.getItem("kres_tv_sidebar_collapsed") === "1") {
-      setSidebarCollapsed(true);
-    }
-  } catch {}
-
-  sidebarToggle.addEventListener("click", () => {
-    setSidebarCollapsed(!shell.classList.contains("sidebar-collapsed"));
-  });
-
-  // Smooth 100ms progress + lyric clock
   setInterval(() => {
-    const pos = currentPosition();
-    elapsedText.textContent = formatTime(pos);
-    durationText.textContent = formatTime(state.duration);
-    const pct = state.duration > 0 ? Math.min(100, Math.max(0, (pos / state.duration) * 100)) : 0;
-    progressFill.style.width = `${pct}%`;
-    if (state.isPlaying) syncLyricHighlight(false);
-  }, 100);
+    if (state.isPlaying && lyrics.isSynced) {
+      renderLyricsWindow(false);
+    }
+  }, 120);
 
   connect();
 })();

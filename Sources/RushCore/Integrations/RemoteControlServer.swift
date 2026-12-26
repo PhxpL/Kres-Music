@@ -293,6 +293,28 @@ public actor RemoteControlServer {
         }
     }
 
+    public func broadcastPartyTVKaraokeState(
+        keyShift: Int,
+        reducesVocals: Bool,
+        scoreEnabled: Bool,
+        twoSingers: Bool,
+        singerLabel: String
+    ) {
+        let payload = Self.message(
+            type: "tv-karaoke-state",
+            data: [
+                "keyShift": keyShift,
+                "reducesVocals": reducesVocals,
+                "scoreEnabled": scoreEnabled,
+                "twoSingers": twoSingers,
+                "singerLabel": singerLabel
+            ]
+        )
+        broadcast { access in
+            if case .tvStage = access { payload } else { nil }
+        }
+    }
+
     private func queueJSON(for access: RemotePairing.Access?) -> [[String: Any]] {
         switch access {
         case .guest(let id):
