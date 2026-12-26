@@ -46,31 +46,31 @@ struct ProUpsellSheet: View {
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             header
 
             priceBanner
 
-            VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 10) {
                 featurePoint(
                     symbol: "pawprint.fill",
                     title: "Desktop Pet, Turntable & Visualizer",
-                    detail: "A dancing companion over your windows, spinning vinyl cover, and beat-reactive visuals."
+                    detail: "Dancing pet, spinning vinyl, beat visuals."
                 )
                 RushHairline()
                 featurePoint(
                     symbol: "lock.display",
                     title: "Lock Screen & Feel the Bass",
-                    detail: "Full-screen album wallpaper on your lock screen plus trackpad taps synced to the drums."
+                    detail: "Album wallpaper & trackpad haptics."
                 )
                 RushHairline()
                 featurePoint(
                     symbol: "music.microphone",
                     title: "Karaoke, Headphones EQ & Replay Extras",
-                    detail: "Key change, mic scoring, party TV stage, AutoEq headphone presets, Time Machine, Habits & Artist Cards."
+                    detail: "Key change, scoring, AutoEq, Time Machine, Habits & Artist Cards."
                 )
             }
-            .padding(16)
+            .padding(14)
             .rushElevatedCard(cornerRadius: 14, fill: RushTheme.insetFill)
 
             if appState.proAccess.shop != nil {
@@ -81,8 +81,8 @@ struct ProUpsellSheet: View {
 
             footerButtons
         }
-        .padding(24)
-        .frame(width: 540)
+        .padding(20)
+        .frame(width: 480)
         .background {
             SongReactiveTranslucentBackdrop()
                 .ignoresSafeArea()
@@ -110,8 +110,8 @@ struct ProUpsellSheet: View {
                     .foregroundStyle(.white)
                 Text(
                     mode == .firstLaunch
-                        ? "Everything you need to listen stays free. Upgrade once to turn your Mac into a personal stage."
-                        : "Unlock this and 10 more playful Mac extras — pay once, keep it forever."
+                        ? "Pay once, unlock 11 playful Mac extras forever."
+                        : "Unlock this and 10 more Mac extras — pay once, keep forever."
                 )
                 .font(.kres(12))
                 .foregroundStyle(.white.opacity(0.68))

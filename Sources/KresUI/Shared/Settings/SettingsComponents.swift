@@ -12,23 +12,23 @@ struct SettingsGroup<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             if let title {
                 Text(title)
                     .font(.kres(13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.62))
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) {
                 Group(subviews: content) { rows in
                     ForEach(rows) { row in
                         if row.id != rows.first?.id {
-                            RushHairline().padding(.leading, 14)
+                            RushHairline().padding(.leading, 12)
                         }
                         row
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -56,14 +56,14 @@ struct SettingsRow<Control: View>: View {
                 names
                 fixedControl
             }
-            .frame(minHeight: 28)
+            .frame(minHeight: 24)
         } else {
             HStack(spacing: 16) {
                 names
                 Spacer(minLength: 0)
                 fixedControl
             }
-            .frame(minHeight: 28)
+            .frame(minHeight: 24)
         }
     }
 

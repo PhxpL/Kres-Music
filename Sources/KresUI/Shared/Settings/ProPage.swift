@@ -29,26 +29,9 @@ struct ProPage: View {
     var body: some View {
         let access = appState.proAccess
         SettingsGroup {
-            VStack(alignment: .leading, spacing: 4) {
-                if access.license == nil && access.trialDaysLeft > 0 {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let remaining = access.remainingTrialSeconds(at: context.date)
-                        Text(remaining > 0
-                            ? "Trial time left: \(ProAccess.formatCountdown(seconds: remaining))"
-                            : "Your 7-day trial has ended")
-                            .font(.kres(15, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                    }
-                } else {
-                    Text(status(access)).font(.kres(15, weight: .bold)).foregroundStyle(.white)
-                }
-                Text(explanation(access)).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
-            }
-            .fixedSize(horizontal: false, vertical: true)
             if access.license == nil {
                 if access.canStartTrial {
-                    SettingsRow("7-Day Free Trial", subtitle: "Try all 11 Pro features free for 7 days. No card required.") {
+                    SettingsRow("7-Day Free Trial", subtitle: "No card required") {
                         Button("Start Free Trial") {
                             if access.startTrial() {
                                 appState.pro.reload(isOpen: appState.proAccess.isOpen)
@@ -58,7 +41,7 @@ struct ProPage: View {
                     }
                 }
                 if let shop = access.shop {
-                    SettingsRow("Pay once, keep it", subtitle: "Billed as ฿179 THB one-time via Stripe. Your key comes by email.") {
+                    SettingsRow("Pay once, keep it", subtitle: "฿179 THB one-time · Key sent by email") {
                         Button("Buy KresMusic Pro…") { openURL(shop) }
                             .buttonStyle(.rushProminent)
                             .disabled(!agreedToTerms)
@@ -82,21 +65,23 @@ struct ProPage: View {
                         .foregroundStyle(appState.accent)
                     }
                 }
-                SettingsRow("License key", subtitle: "Paste your KresMusic Pro key to unlock on this Mac.") {
-                    EmptyView()
-                }
-                HStack(spacing: 10) {
-                    SettingsField("Your key", text: $key)
-                        .onSubmit(unlock)
-                    Button("Unlock", action: unlock)
-                        .buttonStyle(.rushProminent)
-                        .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .controlSize(.small)
-                }
-                if isWrong {
-                    Text("This key does not fit. Copy the whole line from the email.")
-                        .font(.kres(12))
-                        .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("License key")
+                        .font(.kres(13, weight: .medium))
+                        .foregroundStyle(.white)
+                    HStack(spacing: 10) {
+                        SettingsField("Your key", text: $key)
+                            .onSubmit(unlock)
+                        Button("Unlock", action: unlock)
+                            .buttonStyle(.rushProminent)
+                            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .controlSize(.small)
+                    }
+                    if isWrong {
+                        Text("This key does not fit. Copy the whole line from the email.")
+                            .font(.kres(12))
+                            .foregroundStyle(.orange)
+                    }
                 }
             }
             if access.license != nil {
@@ -111,21 +96,21 @@ struct ProPage: View {
         .onChange(of: key) { isWrong = false }
 
         SettingsGroup("What Is in Pro") {
-            ForEach(Self.features, id: \.symbol) { feature in
-                HStack(spacing: 12) {
-                    Image(systemName: feature.symbol)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(appState.accent)
-                        .frame(width: 24)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(feature.name).font(.kres(13, weight: .medium)).foregroundStyle(.white)
-                        if let note = feature.note {
-                            Text(note).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
-                        }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .leading, spacing: 10) {
+                ForEach(Self.features, id: \.symbol) { feature in
+                    HStack(spacing: 8) {
+                        Image(systemName: feature.symbol)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(appState.accent)
+                            .frame(width: 20)
+                            .accessibilityHidden(true)
+                        Text(feature.name)
+                            .font(.kres(12.5, weight: .medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
                     }
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -137,23 +122,55 @@ struct ProPage: View {
             appState.pro.reload(isOpen: appState.proAccess.isOpen)
         }
     }
+}
 
-    private func status(_ access: ProAccess) -> LocalizedStringKey {
-        if access.license != nil { return "KresMusic Pro is unlocked" }
-        if access.trialHoursLeft > 0 {
-            return access.trialHoursLeft == 1
-                ? "Trial time left: 1 hour"
-                : "Trial time left: \(access.trialHoursLeft) hours"
+/// Compact trailing status/timer badge rendered in the KresMusic Pro Settings header.
+struct ProStatusBadge: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let access = appState.proAccess
+        if access.license != nil {
+            badge(label: "Unlocked", symbol: "checkmark.seal.fill", emphasized: true)
+        } else if access.trialDaysLeft > 0 {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = access.remainingTrialSeconds(at: context.date)
+                if remaining > 0 {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(ProAccess.formatCountdown(seconds: remaining))
+                            .font(.kres(12, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(appState.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(appState.accent.opacity(0.16), in: Capsule())
+                    .overlay {
+                        Capsule().stroke(appState.accent.opacity(0.32), lineWidth: 0.75)
+                    }
+                } else {
+                    badge(label: "Trial Ended", symbol: "clock.badge.xmark", emphasized: false)
+                }
+            }
+        } else if access.hasUsedTrial {
+            badge(label: "Trial Ended", symbol: "clock.badge.xmark", emphasized: false)
+        } else {
+            badge(label: "Locked", symbol: "lock.fill", emphasized: false)
         }
-        if access.hasUsedTrial { return "Your 7-day trial has ended" }
-        return access.isPreview ? "Try everything for free" : "KresMusic Pro is locked"
     }
 
-    private func explanation(_ access: ProAccess) -> LocalizedStringKey {
-        if access.license != nil { return "Thank you for supporting KresMusic." }
-        return access.isPreview
-            ? "Pro is not for sale yet, so all of it is open while it is being tested."
-            : "Everything that was free stays free. Pro adds the features below."
+    private func badge(label: LocalizedStringKey, symbol: String, emphasized: Bool) -> some View {
+        Label(label, systemImage: symbol)
+            .font(.kres(11.5, weight: .semibold))
+            .foregroundStyle(emphasized ? appState.accent : .white.opacity(0.72))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background((emphasized ? appState.accent.opacity(0.16) : .white.opacity(0.08)), in: Capsule())
+            .overlay {
+                Capsule().stroke(emphasized ? appState.accent.opacity(0.32) : .white.opacity(0.12), lineWidth: 0.75)
+            }
     }
 }
 

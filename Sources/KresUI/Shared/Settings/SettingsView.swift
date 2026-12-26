@@ -280,10 +280,10 @@ struct SettingsView: View {
                     }
                 }
             }
-            .padding(.leading, 18)
-            .padding(.trailing, 26)
-            .padding(.top, SystemDevice.isTouch ? 8 : 30)
-            .padding(.bottom, 28)
+            .padding(.leading, 16)
+            .padding(.trailing, 22)
+            .padding(.top, SystemDevice.isTouch ? 8 : 22)
+            .padding(.bottom, 20)
         }
         // A number pad has no key that closes it.
         .scrollDismissesKeyboard(.immediately)
@@ -296,21 +296,20 @@ struct SettingsView: View {
     }
 
     private func section(_ item: SettingsPage) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: item.symbol)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(appState.onAccent)
-                    .frame(width: 34, height: 34)
-                    .background(appState.accentFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .frame(width: 30, height: 30)
+                    .background(appState.accentFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .font(RushTheme.pageTitle(22))
-                        .foregroundStyle(.white)
-                    Text(item.subtitle)
-                        .font(.kres(12))
-                        .foregroundStyle(.white.opacity(0.62))
+                Text(item.title)
+                    .font(RushTheme.pageTitle(21))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 0)
+                if item == .pro {
+                    ProStatusBadge()
                 }
             }
             .padding(.leading, 4)
@@ -338,7 +337,7 @@ struct SettingsView: View {
             if !isNarrow { searchField }
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(groupedPages, id: \.category) { group in
                         VStack(alignment: .leading, spacing: 2) {
                             if !isNarrow {
@@ -426,7 +425,7 @@ struct SettingsView: View {
             }
             .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.86))
             .padding(.horizontal, 10)
-            .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 40) : 32)
+            .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 36) : 28)
             .background(isSelected ? appState.accentFill : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
