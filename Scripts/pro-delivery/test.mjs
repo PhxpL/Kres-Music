@@ -186,3 +186,24 @@ test('setup refuses a Stripe key with full access and a damaged signing key', ()
   assert.throws(() => start({ stripeKey: 'sk_live_x' }).app.setup(), /restricted/);
   assert.throws(() => start({ seed: randomBytes(20) }).app.setup(), /SIGNING_KEY/);
 });
+
+test('emails and post-payment pages follow the buyer locale with safe fallbacks', () => {
+  const sessions = [
+    { ...sale('thai'), locale: 'th' },
+    { ...sale('japanese'), locale: 'ja' },
+    { ...sale('german'), locale: 'de-DE' },
+    { ...sale('thai-country'), customer_details: { email: 'thai-country@example.com', address: { country: 'TH' } } },
+    { ...sale('fallback'), locale: 'pt-BR' }
+  ];
+  const { app, mails } = start({ sessions });
+  app.deliverAll();
+  const byTo = Object.fromEntries(mails.map((m) => [m.to, m]));
+  assert.match(byTo['thai@example.com'].subject, /คีย์/);
+  assert.match(byTo['japanese@example.com'].subject, /ライセンスキー/);
+  assert.match(byTo['german@example.com'].subject, /Schlüssel/);
+  assert.match(byTo['thai-country@example.com'].subject, /คีย์/);
+  assert.equal(byTo['fallback@example.com'].subject, 'Your KresMusic Pro key');
+  const page = app.doGet({ parameter: { session: sessions[1].id } });
+  assert.match(page.html, /lang="ja"/);
+  assert.match(page.html, /ご購入/);
+});
