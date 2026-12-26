@@ -680,6 +680,17 @@ final class AppState {
             engine.playbackRate = Float(r)
         case .playQueueIndex(let idx):
             engine.playQueueItem(at: idx)
+        case .moveQueueItem(let from, let to):
+            if from > engine.currentIndex, to > engine.currentIndex,
+               from < engine.queue.count, to < engine.queue.count {
+                engine.moveQueueItem(from: from, to: to)
+                pushRemoteState(includeQueueAndLyrics: true)
+            }
+        case .removeQueueItem(let idx):
+            if idx > engine.currentIndex, idx < engine.queue.count {
+                engine.removeFromQueue(at: idx)
+                pushRemoteState(includeQueueAndLyrics: true)
+            }
         case .getQueue, .getLyrics, .getState:
             pushRemoteState(includeQueueAndLyrics: true)
         }

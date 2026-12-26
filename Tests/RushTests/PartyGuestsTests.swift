@@ -75,6 +75,8 @@ struct PartyGuestsTests {
         #expect(!party.canControl(leo.guest.id))
         #expect(!RemoteControlServer.isAllowed("next", for: .guest(mia.guest.id), guestCanControl: false))
         #expect(!RemoteControlServer.isAllowed("playpause", for: .guest(mia.guest.id), guestCanControl: false))
+        #expect(!RemoteControlServer.isAllowed("queue-move", for: .guest(mia.guest.id), guestCanControl: false))
+        #expect(!RemoteControlServer.isAllowed("queue-remove", for: .guest(mia.guest.id), guestCanControl: false))
 
         let granted = party.setCanControl(true, for: mia.guest.id)
         #expect(granted)
@@ -82,6 +84,8 @@ struct PartyGuestsTests {
         #expect(!party.canControl(leo.guest.id))
         #expect(RemoteControlServer.isAllowed("next", for: .guest(mia.guest.id), guestCanControl: true))
         #expect(RemoteControlServer.isAllowed("playpause", for: .guest(mia.guest.id), guestCanControl: true))
+        #expect(RemoteControlServer.isAllowed("queue-move", for: .guest(mia.guest.id), guestCanControl: true))
+        #expect(RemoteControlServer.isAllowed("queue-remove", for: .guest(mia.guest.id), guestCanControl: true))
         // Sensitive host actions remain blocked even for DJ guests.
         #expect(!RemoteControlServer.isAllowed("toggle-private-session", for: .guest(mia.guest.id), guestCanControl: true))
 

@@ -86,6 +86,8 @@ public enum RemoteCommand: Sendable {
     case togglePrivateSession
     case setPlaybackRate(Double)
     case playQueueIndex(Int)
+    case moveQueueItem(from: Int, to: Int)
+    case removeQueueItem(at: Int)
     case getQueue
     case getLyrics
     case getState
@@ -750,6 +752,14 @@ public actor RemoteControlServer {
         case "play-queue-index":
             if let idx = Self.jsonInt(json["index"]) {
                 await commandHandler?(.playQueueIndex(idx))
+            }
+        case "queue-move":
+            if let from = Self.jsonInt(json["from"]), let to = Self.jsonInt(json["to"]), from != to {
+                await commandHandler?(.moveQueueItem(from: from, to: to))
+            }
+        case "queue-remove":
+            if let idx = Self.jsonInt(json["index"]) {
+                await commandHandler?(.removeQueueItem(at: idx))
             }
         case "get-queue":
             sendJSON(to: conn, object: Self.object(type: "queue", data: queueJSON(for: access)))

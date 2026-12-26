@@ -208,6 +208,16 @@
   .guest .list { max-height: none; }
   .row-btn { flex: none; min-width: 44px; height: 44px; padding: 0 13px; font-size: 13px; font-weight: 600; }
   .row-btn:disabled { opacity: 0.6; transform: none; cursor: default; }
+  .q-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .q-del { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: rgba(255,255,255,0.72); }
+  .q-del:hover { color: #ff6b6b; }
+  .drag-handle { width: 32px; height: 32px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; opacity: 0.62; transition: opacity 0.15s; border-radius: 8px; }
+  .drag-handle:hover, .drag-handle:active { opacity: 1; background: rgba(255,255,255,0.08); }
+  .drag-handle:active { cursor: grabbing; }
+  .drag-handle span { display: block; width: 15px; height: 1.8px; border-radius: 2px; background: currentColor; pointer-events: none; }
+  .q-item.dragging { opacity: 0.42; transform: scale(0.98); }
+  .q-item.drop-above { box-shadow: inset 0 2px 0 rgba(255,255,255,0.85); }
+  .q-item.drop-below { box-shadow: inset 0 -2px 0 rgba(255,255,255,0.85); }
 
   /* Pairing Modal */
   .pair-box { display: flex; gap: 8px; margin-top: 10px; }
@@ -778,8 +788,8 @@
 
     // Lists
 
-    const row = (song, className, extra, button) => `
-      <div class="q-item ${className}">
+    const row = (song, className, extra, button, dataAttr = '') => `
+      <div class="q-item ${className}" ${dataAttr}>
         ${song.artworkURL ? `<img src="${escapeHtml(song.artworkURL)}" alt="">` : ''}
         <div style="min-width:0;flex:1;">
           <div class="song-title one-line" dir="auto">${escapeHtml(song.title)}</div>
@@ -792,6 +802,8 @@
     const button = (action, song, label, face, isDisabled) => `
       <button class="glass-btn row-btn" data-${action}="${escapeHtml(song.id)}" ${isDisabled ? 'disabled' : ''}
         aria-label="${escapeHtml(`${tr(label)}: ${song.title}`)}">${escapeHtml(face)}</button>`;
+
+    let isDJAllowed = false;
 
     function renderResults() {
       if (!results) { $('resultList').innerHTML = ''; return; }
@@ -808,8 +820,18 @@
         // The name goes in last, so a guest called "%@" changes nothing.
         const addedBy = song.addedBy
           ? `<div class="added-by one-line" dir="auto">${escapeHtml(tr('Added by %@').replace('%@', () => song.addedBy))}</div>` : '';
-        const remove = song.isMine && !song.isCurrent ? button('remove', song, 'Remove', '✕', false) : '';
-        return row(song, song.isCurrent ? 'current' : '', addedBy, remove);
+        let right = '';
+        if (!song.isCurrent) {
+          if (isDJAllowed) {
+            right = `<div class="q-actions">
+              <button class="glass-btn q-del" type="button" data-dj-remove="${song.index}" aria-label="${escapeHtml(`${tr('Remove')}: ${song.title}`)}">✕</button>
+              <div class="drag-handle" data-drag-index="${song.index}" role="button" aria-label="Drag to reorder"><span></span><span></span></div>
+            </div>`;
+          } else if (song.isMine) {
+            right = button('remove', song, 'Remove', '✕', false);
+          }
+        }
+        return row(song, song.isCurrent ? 'current' : '', addedBy, right, `data-q-index="${song.index}"`);
       }).join('') : empty('Queue is empty');
     }
 
@@ -827,18 +849,77 @@
       if (tapped) send({ action: 'party-cheer', cheer: tapped.textContent });
     };
     $('queueList').onclick = e => {
+      const djBtn = e.target.closest('[data-dj-remove]');
+      if (djBtn) {
+        if (!send({ action: 'queue-remove', index: Number(djBtn.dataset.djRemove) })) return;
+        djBtn.disabled = true;
+        return;
+      }
       const tapped = e.target.closest('[data-remove]');
       if (!tapped || !send({ action: 'party-remove', id: tapped.dataset.remove })) return;
       tapped.disabled = true;
       say('');
     };
 
+    // Two-line drag handle reorder (works on touch & desktop mouse)
+    let dragState = null;
+    function clearDragIndicators() {
+      $('queueList').querySelectorAll('.q-item').forEach(el => {
+        el.classList.remove('dragging', 'drop-above', 'drop-below');
+      });
+    }
+    $('queueList').addEventListener('pointerdown', e => {
+      const handle = e.target.closest('.drag-handle[data-drag-index]');
+      if (!handle || !isDJAllowed) return;
+      const fromRow = handle.closest('.q-item[data-q-index]');
+      if (!fromRow) return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      const fromIndex = Number(handle.dataset.dragIndex);
+      fromRow.classList.add('dragging');
+      dragState = { pointerId: e.pointerId, fromIndex, targetIndex: null };
+    });
+    $('queueList').addEventListener('pointermove', e => {
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
+      e.preventDefault();
+      const rows = Array.from($('queueList').querySelectorAll('.q-item[data-q-index]:not(.current)'));
+      rows.forEach(r => r.classList.remove('drop-above', 'drop-below'));
+      let chosen = null;
+      for (const r of rows) {
+        const rect = r.getBoundingClientRect();
+        if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
+          const idx = Number(r.dataset.qIndex);
+          if (idx !== dragState.fromIndex) {
+            const above = e.clientY < rect.top + rect.height / 2;
+            r.classList.add(above ? 'drop-above' : 'drop-below');
+            chosen = idx;
+          }
+          break;
+        }
+      }
+      dragState.targetIndex = chosen;
+    });
+    function finishDrag(e) {
+      if (!dragState || (e && e.pointerId !== dragState.pointerId)) return;
+      const { fromIndex, targetIndex } = dragState;
+      dragState = null;
+      clearDragIndicators();
+      if (targetIndex !== null && targetIndex !== fromIndex) {
+        send({ action: 'queue-move', from: fromIndex, to: targetIndex });
+      }
+    }
+    $('queueList').addEventListener('pointerup', finishDrag);
+    $('queueList').addEventListener('pointercancel', finishDrag);
+
     function setDJAccess(allowed, announce) {
       const bar = $('djBar');
-      const wasAllowed = bar.style.display === 'flex';
-      bar.style.display = allowed ? 'flex' : 'none';
-      if (announce && allowed !== wasAllowed) {
-        say(tr(allowed ? 'Host granted you DJ remote access' : 'Host removed DJ remote access'));
+      const next = !!allowed;
+      const wasAllowed = isDJAllowed;
+      isDJAllowed = next;
+      bar.style.display = next ? 'flex' : 'none';
+      if (wasAllowed !== next) renderQueue();
+      if (announce && next !== wasAllowed) {
+        say(tr(next ? 'Host granted you DJ remote access' : 'Host removed DJ remote access'));
       }
     }
     $('djPrev').onclick = () => send({ action: 'previous' });

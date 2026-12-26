@@ -31,7 +31,7 @@ extension RemoteControlServer {
     }
 
     private static let partyActions: Set<String> = ["party-search", "party-add", "party-remove", "party-cheer"]
-    private static let djActions: Set<String> = ["play", "pause", "playpause", "next", "previous"]
+    private static let djActions: Set<String> = ["play", "pause", "playpause", "next", "previous", "queue-move", "queue-remove"]
     private static let readActions: Set<String> = ["get-queue", "get-lyrics", "get-status", "get-currentmediaitem"]
     private static let maxQueryLength = 100
     /// Guests see what comes next, not the whole library someone put in the queue.
