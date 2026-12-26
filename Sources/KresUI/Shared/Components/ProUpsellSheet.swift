@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Displays KresMusic Pro pricing in THB for Thailand and USD for everywhere else.
+/// Displays KresMusic Pro pricing in THB for Thailand and USD equivalent elsewhere (billed in THB via Stripe).
 enum ProPricing {
     static var isThailand: Bool {
         Locale.current.region?.identifier.uppercased() == "TH"
@@ -8,7 +8,12 @@ enum ProPricing {
     }
 
     static var current: String { isThailand ? "฿179" : "$5.49" }
-    static var original: String { isThailand ? "฿259" : "$7.99" }
+    static var buttonPrice: String { isThailand ? "฿179" : "฿179 (~$5.49)" }
+    static var billingNote: String {
+        isThailand
+            ? "One-time payment · No subscription"
+            : "Billed as ฿179 THB (~$5.49 USD) · One-time"
+    }
 }
 
 /// Friendly, theme-matched showcase & upsell sheet for KresMusic Pro.
@@ -118,10 +123,6 @@ struct ProUpsellSheet: View {
     private var priceBanner: some View {
         HStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(ProPricing.original)
-                    .font(.kres(15, weight: .medium))
-                    .strikethrough()
-                    .foregroundStyle(.white.opacity(0.50))
                 Text(ProPricing.current)
                     .font(.kres(26, weight: .bold))
                     .foregroundStyle(.white)
@@ -133,13 +134,13 @@ struct ProUpsellSheet: View {
             Spacer()
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text("Launch Offer · Save 31%")
+                Text("Launch Price")
                     .font(.kres(11, weight: .semibold))
                     .foregroundStyle(appState.onAccent)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)
                     .background(appState.accentFill, in: Capsule())
-                Text("One-time payment · No subscription")
+                Text(ProPricing.billingNote)
                     .font(.kres(11))
                     .foregroundStyle(.white.opacity(0.62))
             }
@@ -229,7 +230,7 @@ struct ProUpsellSheet: View {
                 Button {
                     openURL(shop)
                 } label: {
-                    Text("Get Pro — \(ProPricing.current)")
+                    Text("Get Pro — \(ProPricing.buttonPrice)")
                         .font(.kres(13, weight: .semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)

@@ -59,7 +59,7 @@ To the extent permitted by applicable law, you agree to indemnify and hold harml
 
 ## 9. Payments & Refunds
 
-All purchases of KresMusic Pro are processed via **Stripe**. Refunds are strictly governed by our [48-Hour Refund Policy](REFUND_POLICY.md).
+KresMusic Pro is billed as a one-time payment of **฿179 THB** via **Stripe** (your bank or card issuer may convert to your local currency). An opt-in **7-day free trial** is available so you can test Pro features before purchasing. Refunds are strictly governed by our [48-Hour Refund Policy](REFUND_POLICY.md).
 
 Before completing checkout, buyers must confirm:
 1. Acceptance of these Terms of Use, our [Privacy Policy](PRIVACY.md), and the [48-Hour Refund Policy](REFUND_POLICY.md);
