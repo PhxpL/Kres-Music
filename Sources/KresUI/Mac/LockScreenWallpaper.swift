@@ -130,7 +130,7 @@ final class LockScreenWallpaper {
         noticeClick()
         let engine = appState.engine
         let next = rule.phase(at: LockScreenRule.Moment(
-            isLocked: kind == .preview || appState.lockScreenWallpaper,
+            isLocked: (kind == .preview || appState.lockScreenWallpaper) && appState.proAccess.isOpen,
             hasSong: engine.currentTrack != nil,
             isPlaying: engine.isPlaying,
             // A locked screen is there for everyone in the room to read.
@@ -263,11 +263,12 @@ final class LockScreenWallpaper {
     }
 
     private func keepDisplayOn(_ isOn: Bool) {
-        if isOn, displayActivity == nil {
+        let allowKeepAwake = isOn && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        if allowKeepAwake, displayActivity == nil {
             displayActivity = ProcessInfo.processInfo.beginActivity(
                 options: .idleDisplaySleepDisabled, reason: "Showing the song on the lock screen"
             )
-        } else if !isOn, let displayActivity {
+        } else if !allowKeepAwake, let displayActivity {
             ProcessInfo.processInfo.endActivity(displayActivity)
             self.displayActivity = nil
         }

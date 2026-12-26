@@ -570,7 +570,7 @@ public actor RemoteControlServer {
     }
 
     func sendHTTP(conn: NWConnection, status: String, contentType: String, body: Data) {
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
         var payload = Data(header.utf8)
         payload.append(body)
         conn.send(content: payload, completion: .contentProcessed { _ in
@@ -663,6 +663,10 @@ public actor RemoteControlServer {
                 }
 
                 let maskLen = isMasked ? 4 : 0
+                if (opcode & 0x08) != 0 && payloadLen > 125 {
+                    Task { await self.removeWebSocket(id: id) }
+                    return
+                }
                 guard acc.count >= offset + maskLen + payloadLen else { break }
 
                 var payload = Data(acc[(acc.startIndex + offset + maskLen)..<(acc.startIndex + offset + maskLen + payloadLen)])

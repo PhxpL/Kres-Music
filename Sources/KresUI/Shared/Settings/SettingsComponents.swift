@@ -12,28 +12,27 @@ struct SettingsGroup<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             if let title {
                 Text(title)
-                    .font(.kres(13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .padding(.horizontal, 14)
+                    .font(.kres(12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.48))
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
                     .accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) {
                 Group(subviews: content) { rows in
                     ForEach(rows) { row in
                         if row.id != rows.first?.id {
-                            RushHairline().padding(.leading, 14)
+                            RushHairline()
                         }
                         row
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
+                            .padding(.vertical, 12)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
-            .rushElevatedCard(cornerRadius: 12, fill: RushTheme.insetFill)
         }
     }
 }
@@ -56,14 +55,14 @@ struct SettingsRow<Control: View>: View {
                 names
                 fixedControl
             }
-            .frame(minHeight: 28)
+            .frame(minHeight: 24)
         } else {
             HStack(spacing: 16) {
                 names
                 Spacer(minLength: 0)
                 fixedControl
             }
-            .frame(minHeight: 28)
+            .frame(minHeight: 24)
         }
     }
 
@@ -75,14 +74,14 @@ struct SettingsRow<Control: View>: View {
     }
 
     private var names: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.kres(13, weight: .medium))
+                .font(.kres(13.5, weight: .semibold))
                 .foregroundStyle(.white)
             if let subtitle {
                 Text(subtitle)
-                    .font(.kres(12))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .font(.kres(12.5))
+                    .foregroundStyle(.white.opacity(0.56))
             }
         }
         .fixedSize(horizontal: false, vertical: true)

@@ -42,6 +42,7 @@ function start({ sessions = [], pageSize = 100, seed = randomBytes(32), stripeKe
       }) }) })
     },
     HtmlService: { createHtmlOutput: (html) => ({ html, setTitle() { return this; }, addMetaTag() { return this; } }) },
+    ContentService: { MimeType: { JSON: 'application/json' }, createTextOutput: (text) => ({ text, setMimeType() { return this; } }) },
     Utilities: {
       getUuid: () => randomUUID(),
       DigestAlgorithm: { SHA_512: 'sha512' },
@@ -185,4 +186,75 @@ test('setup makes the signing key once, and buyers get keys made with it', () =>
 test('setup refuses a Stripe key with full access and a damaged signing key', () => {
   assert.throws(() => start({ stripeKey: 'sk_live_x' }).app.setup(), /restricted/);
   assert.throws(() => start({ seed: randomBytes(20) }).app.setup(), /SIGNING_KEY/);
+});
+
+test('emails and post-payment pages follow the buyer locale with safe fallbacks', () => {
+  const sessions = [
+    { ...sale('thai'), locale: 'th' },
+    { ...sale('japanese'), locale: 'ja' },
+    { ...sale('german'), locale: 'de-DE' },
+    { ...sale('thai-country'), customer_details: { email: 'thai-country@example.com', address: { country: 'TH' } } },
+    { ...sale('fallback'), locale: 'pt-BR' }
+  ];
+  const { app, mails } = start({ sessions });
+  app.deliverAll();
+  const byTo = Object.fromEntries(mails.map((m) => [m.to, m]));
+  assert.match(byTo['thai@example.com'].subject, /คีย์/);
+  assert.match(byTo['japanese@example.com'].subject, /ライセンスキー/);
+  assert.match(byTo['german@example.com'].subject, /Schlüssel/);
+  assert.match(byTo['thai-country@example.com'].subject, /คีย์/);
+  assert.equal(byTo['fallback@example.com'].subject, 'Your KresMusic Pro key');
+  const page = app.doGet({ parameter: { session: sessions[1].id } });
+  assert.match(page.html, /lang="ja"/);
+  assert.match(page.html, /ご購入/);
+});
+
+test('listIssuedKeys records buyer email, language, sentAt, and viewedAt without storing the raw key', () => {
+  const sessions = [sale('tracked')];
+  const { app, properties } = start({ sessions });
+  app.deliverAll();
+  app.doGet({ parameter: { session: sessions[0].id } });
+  const rows = app.listIssuedKeys();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].email, 'tracked@example.com');
+  assert.ok(rows[0].sentAt && rows[0].viewedAt);
+  assert.ok(!properties['log_' + sessions[0].id].includes('KRES-'));
+});
+
+test('activation ping (?activate=<orderNumber>) marks the matching email as activated without storing the raw key', () => {
+  const sessions = [sale('buyer')];
+  const { app, mails, properties } = start({ sessions });
+  app.deliverAll();
+  const key = keyIn(mails[0].body);
+  const raw = Buffer.from(key.slice(5).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  const ord = raw.subarray(0, 8).readBigUInt64BE(0).toString();
+  const reply = app.doGet({ parameter: { activate: ord } });
+  assert.deepEqual(JSON.parse(reply.text), { ok: true });
+  const rows = app.listIssuedKeys();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].email, 'buyer@example.com');
+  assert.ok(rows[0].activatedAt);
+  assert.equal(rows[0].activations, 1);
+  assert.ok(!Object.values(properties).some((v) => String(v).includes('KRES-')));
+  const unknown = app.doGet({ parameter: { activate: '999999999' } });
+  assert.deepEqual(JSON.parse(unknown.text), { ok: false });
+});
+
+test('forgetOldSales removes expired sent_, log_, and ord_ entries while keeping recent ones', () => {
+  const { app, properties } = start({ sessions: [] });
+  const oldTs = Date.now() - 60 * 86400000;
+  const recentTs = Date.now() - 5 * 86400000;
+  properties['sent_old'] = String(oldTs);
+  properties['log_old'] = JSON.stringify({ sessionId: 'old', orderNumber: '111', updatedAt: oldTs });
+  properties['ord_111'] = 'old';
+  properties['sent_new'] = String(recentTs);
+  properties['log_new'] = JSON.stringify({ sessionId: 'new', orderNumber: '222', updatedAt: recentTs });
+  properties['ord_222'] = 'new';
+  app.forgetOldSales();
+  assert.equal(properties['sent_old'], undefined);
+  assert.equal(properties['log_old'], undefined);
+  assert.equal(properties['ord_111'], undefined);
+  assert.ok(properties['sent_new']);
+  assert.ok(properties['log_new']);
+  assert.ok(properties['ord_222']);
 });

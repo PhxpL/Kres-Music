@@ -14,10 +14,15 @@ struct ProTests {
         return store
     }
 
-    @Test("Everything is open while there is no sale, and nobody is sent to the test shop")
+    @Test("Pro starts locked with opt-in trial available, and preview mode still works explicitly")
     func preview() {
-        let access = ProAccess(store: emptyStore())
-        #expect(!ProAccess.isSaleOpen)
+        let locked = ProAccess(store: emptyStore())
+        #expect(ProAccess.isSaleOpen)
+        #expect(ProAccess.isTrialEnabled)
+        #expect(!locked.isOpen && !locked.isPreview && locked.canStartTrial && locked.trialDaysLeft == 0)
+        #expect(locked.shop != nil)
+
+        let access = ProAccess(store: emptyStore(), isSaleOpen: false)
         #expect(access.isOpen && access.isPreview)
         #expect(access.shop == nil)
     }
@@ -34,24 +39,28 @@ struct ProTests {
         #expect(throws: Never.self) { try Curve25519.Signing.PublicKey(rawRepresentation: data) }
     }
 
-    @Test("The sale starts with a trial of seven days, which no other day before it uses up")
+    @Test("Opt-in seven-day trial stays locked until started, counts down, and resists clock rollback")
     func trial() {
         let store = emptyStore()
         let start = Date()
-        #expect(ProAccess(store: store, now: start.addingTimeInterval(-30 * 86_400)).trialDaysLeft == 0)
-        let first = ProAccess(store: store, isSaleOpen: true, now: start)
-        #expect(first.isOpen && first.trialDaysLeft == 7)
-        #expect(ProAccess(store: store, isSaleOpen: true, now: start.addingTimeInterval(6.5 * 86_400)).isOpen)
-        #expect(!ProAccess(store: store, isSaleOpen: true, now: start.addingTimeInterval(7.5 * 86_400)).isOpen)
-        #expect(!ProAccess(store: store, isSaleOpen: true, now: start).isOpen)
+        let before = ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, now: start)
+        #expect(!before.isOpen && before.canStartTrial && before.trialDaysLeft == 0)
+        #expect(before.startTrial(now: start))
+        #expect(before.isOpen && before.trialDaysLeft == 7 && !before.canStartTrial)
+        #expect(!before.startTrial(now: start))
+        #expect(ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, now: start.addingTimeInterval(6.5 * 86_400)).isOpen)
+        let expired = ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, now: start.addingTimeInterval(7.5 * 86_400))
+        #expect(!expired.isOpen && !expired.canStartTrial)
+        #expect(!ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, now: start).isOpen)
     }
 
     @Test("After the trial it is closed without a key, and a wrong key changes nothing")
     func sale() {
         let key = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()
         let store = emptyStore()
-        _ = ProAccess(store: store, isSaleOpen: true, publicKey: key)
-        let access = ProAccess(store: store, isSaleOpen: true, publicKey: key, now: Date().addingTimeInterval(8 * 86_400))
+        let first = ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, publicKey: key)
+        #expect(first.startTrial())
+        let access = ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, publicKey: key, now: Date().addingTimeInterval(8 * 86_400))
         #expect(!access.isOpen)
         #expect(!access.unlock(with: "KRES-nothing"))
         #expect(!access.isOpen)

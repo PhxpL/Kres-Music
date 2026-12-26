@@ -10,11 +10,12 @@ public final class VoiceListener: @unchecked Sendable {
         var note: Double?
         var level: Float = 0
         var heardAt = Date.distantPast
-        var file: AVAudioFile?
     }
 
     private let engine = AVAudioEngine()
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
+    // Kept separate from `state` so disk I/O during recording never blocks `hear()` on the main thread.
+    private let fileLock = OSAllocatedUnfairLock<AVAudioFile?>(uncheckedState: nil)
 
     public init() {}
 
@@ -30,7 +31,7 @@ public final class VoiceListener: @unchecked Sendable {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem.noMicrophone }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.listening(state: state, sampleRate: format.sampleRate))
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.listening(state: state, fileLock: fileLock, sampleRate: format.sampleRate))
         engine.prepare()
         try engine.start()
     }
@@ -65,21 +66,21 @@ public final class VoiceListener: @unchecked Sendable {
             commonFormat: format.commonFormat,
             interleaved: format.isInterleaved
         )
-        state.withLockUnchecked { $0.file = file }
+        fileLock.withLockUnchecked { $0 = file }
     }
 
     /// The finished file, or nil when nothing was recorded.
     public func stopRecording() -> URL? {
-        state.withLockUnchecked { state in
-            defer { state.file = nil }
-            guard let file = state.file else { return nil }
-            file.close()
-            return file.url
+        fileLock.withLockUnchecked { file in
+            defer { file = nil }
+            guard let existing = file else { return nil }
+            existing.close()
+            return existing.url
         }
     }
 
     /// Runs on a thread of the audio system that may wait and allocate, unlike the one that plays sound.
-    private static func listening(state: OSAllocatedUnfairLock<State>, sampleRate: Double) -> AVAudioNodeTapBlock {
+    private static func listening(state: OSAllocatedUnfairLock<State>, fileLock: OSAllocatedUnfairLock<AVAudioFile?>, sampleRate: Double) -> AVAudioNodeTapBlock {
         let ear = Ear(sampleRate: sampleRate)
         return { buffer, _ in
             guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
@@ -88,7 +89,9 @@ public final class VoiceListener: @unchecked Sendable {
                 state.note = note
                 state.level = level
                 state.heardAt = Date()
-                try? state.file?.write(from: buffer)
+            }
+            fileLock.withLockUnchecked { file in
+                try? file?.write(from: buffer)
             }
         }
     }

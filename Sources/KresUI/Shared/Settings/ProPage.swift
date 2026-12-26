@@ -2,6 +2,7 @@ import RushCore
 import SwiftUI
 
 struct ProPage: View {
+    var onNavigate: (SettingsPage) -> Void = { _ in }
     @Environment(AppState.self) private var appState
     @Environment(\.openURL) private var openURL
     @State private var key = ""
@@ -29,76 +30,125 @@ struct ProPage: View {
     var body: some View {
         let access = appState.proAccess
         SettingsGroup {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(status(access)).font(.kres(15, weight: .bold)).foregroundStyle(.white)
-                Text(explanation(access)).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
-            }
-            .fixedSize(horizontal: false, vertical: true)
             if access.license == nil {
+                if access.canStartTrial {
+                    SettingsRow("7-Day Free Trial", subtitle: "No card required") {
+                        Button("Start Free Trial") {
+                            if access.startTrial() {
+                                appState.pro.reload(isOpen: appState.proAccess.isOpen)
+                            }
+                        }
+                        .buttonStyle(.rushProminent)
+                    }
+                }
                 if let shop = access.shop {
-                    SettingsRow("Pay once, keep it", subtitle: "Opens a Stripe page in your browser. Your key comes by email.") {
+                    SettingsRow("Pay once, keep it", subtitle: "\(ProPricing.billingNote) · Key sent by email") {
                         Button("Buy KresMusic Pro…") { openURL(shop) }
                             .buttonStyle(.rushProminent)
                             .disabled(!agreedToTerms)
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Toggle(isOn: $agreedToTerms) {
-                            Text("I agree to the Terms, Privacy Policy, and 48-hour Refund Policy. I request immediate delivery of this digital key and acknowledge the loss of any statutory withdrawal right once delivered (where allowed by law). Unofficial app, not affiliated with Google, YouTube, Apple, or Spotify.")
+                            Text("I agree to immediate digital delivery (waiving the 14-day withdrawal right where allowed),")
                                 .font(.kres(11))
-                                .foregroundStyle(.white.opacity(0.78))
+                                .foregroundStyle(.white.opacity(0.72))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .toggleStyle(.checkbox)
-                        HStack(spacing: 12) {
-                            Link("Terms of Use", destination: Self.termsURL)
-                            Link("48-Hour Refund Policy", destination: Self.refundURL)
-                            Link("Privacy Policy", destination: Self.privacyURL)
+                        HStack(spacing: 6) {
+                            Link("Terms", destination: Self.termsURL)
+                            Text("·").foregroundStyle(.white.opacity(0.38))
+                            Link("48-Hour Refund", destination: Self.refundURL)
+                            Text("·").foregroundStyle(.white.opacity(0.38))
+                            Link("Privacy", destination: Self.privacyURL)
                         }
                         .font(.kres(11, weight: .medium))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(appState.accent)
+                        .padding(.leading, 22)
                     }
                 }
-                SettingsRow("License key", subtitle: "Paste your KresMusic Pro key to unlock on this Mac.") {
-                    EmptyView()
-                }
-                HStack(spacing: 10) {
-                    SettingsField("Your key", text: $key)
-                        .onSubmit(unlock)
-                    Button("Unlock", action: unlock)
-                        .buttonStyle(.rushProminent)
-                        .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .controlSize(.small)
-                }
-                if isWrong {
-                    Text("This key does not fit. Copy the whole line from the email.")
-                        .font(.kres(12))
-                        .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("License key")
+                        .font(.kres(13, weight: .medium))
+                        .foregroundStyle(.white)
+                    HStack(spacing: 10) {
+                        SettingsField("Your key", text: $key)
+                            .onSubmit(unlock)
+                        Button("Unlock", action: unlock)
+                            .buttonStyle(.rushProminent)
+                            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .controlSize(.small)
+                    }
+                    if isWrong {
+                        Text("This key does not fit. Copy the whole line from the email.")
+                            .font(.kres(12))
+                            .foregroundStyle(.orange)
+                    }
                 }
             }
             if access.license != nil {
                 SettingsRow("Your key") {
-                    Button("Remove") { access.removeKey() }
+                    Button("Remove") {
+                        access.removeKey()
+                        appState.pro.reload(isOpen: appState.proAccess.isOpen)
+                    }
                 }
             }
         }
         .onChange(of: key) { isWrong = false }
 
         SettingsGroup("What Is in Pro") {
-            ForEach(Self.features, id: \.symbol) { feature in
-                HStack(spacing: 12) {
-                    Image(systemName: feature.symbol)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(appState.accent)
-                        .frame(width: 24)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(feature.name).font(.kres(13, weight: .medium)).foregroundStyle(.white)
-                        if let note = feature.note {
-                            Text(note).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .leading, spacing: 10) {
+                ForEach(Self.features, id: \.symbol) { feature in
+                    Button {
+                        openFeature(symbol: feature.symbol)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: feature.symbol)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(appState.accent)
+                                .frame(width: 20)
+                                .accessibilityHidden(true)
+                            Text(feature.name)
+                                .font(.kres(12.5, weight: .medium))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.35))
                         }
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    private func openFeature(symbol: String) {
+        switch symbol {
+        case "pawprint", "record.circle", "waveform":
+            onNavigate(.appearance)
+        case "hand.tap":
+            onNavigate(.playback)
+        case "headphones":
+            appState.showAudioLabsSheet = true
+            MainWindow.show()
+        case "lock.display":
+            onNavigate(.lockScreen)
+        case "clock.arrow.circlepath", "rectangle.portrait.on.rectangle.portrait", "chart.bar":
+            appState.navigate(to: .replay)
+            MainWindow.show()
+        case "tv":
+            PartyWindow.show()
+        case "music.microphone":
+            onNavigate(.lyrics)
+        default:
+            break
         }
     }
 
@@ -109,18 +159,55 @@ struct ProPage: View {
             appState.pro.reload(isOpen: appState.proAccess.isOpen)
         }
     }
+}
 
-    private func status(_ access: ProAccess) -> LocalizedStringKey {
-        if access.license != nil { return "KresMusic Pro is unlocked" }
-        if access.trialDaysLeft > 0 { return "Trial days left: \(access.trialDaysLeft)" }
-        return access.isPreview ? "Try everything for free" : "Your trial is over"
+/// Compact trailing status/timer badge rendered in the KresMusic Pro Settings header.
+struct ProStatusBadge: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let access = appState.proAccess
+        if access.license != nil {
+            badge(label: "Unlocked", symbol: "checkmark.seal.fill", emphasized: true)
+        } else if access.trialDaysLeft > 0 {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = access.remainingTrialSeconds(at: context.date)
+                if remaining > 0 {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(ProAccess.formatCountdown(seconds: remaining))
+                            .font(.kres(12, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(appState.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(appState.accent.opacity(0.16), in: Capsule())
+                    .overlay {
+                        Capsule().stroke(appState.accent.opacity(0.32), lineWidth: 0.75)
+                    }
+                } else {
+                    badge(label: "Trial Ended", symbol: "clock.badge.xmark", emphasized: false)
+                }
+            }
+        } else if access.hasUsedTrial {
+            badge(label: "Trial Ended", symbol: "clock.badge.xmark", emphasized: false)
+        } else {
+            badge(label: "Locked", symbol: "lock.fill", emphasized: false)
+        }
     }
 
-    private func explanation(_ access: ProAccess) -> LocalizedStringKey {
-        if access.license != nil { return "Thank you for supporting KresMusic." }
-        return access.isPreview
-            ? "Pro is not for sale yet, so all of it is open while it is being tested."
-            : "Everything that was free stays free. Pro adds the features below."
+    private func badge(label: LocalizedStringKey, symbol: String, emphasized: Bool) -> some View {
+        Label(label, systemImage: symbol)
+            .font(.kres(11.5, weight: .semibold))
+            .foregroundStyle(emphasized ? appState.accent : .white.opacity(0.72))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background((emphasized ? appState.accent.opacity(0.16) : .white.opacity(0.08)), in: Capsule())
+            .overlay {
+                Capsule().stroke(emphasized ? appState.accent.opacity(0.32) : .white.opacity(0.12), lineWidth: 0.75)
+            }
     }
 }
 
@@ -131,6 +218,7 @@ extension View {
 
 private struct NeedsPro: ViewModifier {
     @Environment(AppState.self) private var appState
+    @State private var showUpsell = false
 
     func body(content: Content) -> some View {
         let isOpen = appState.proAccess.isOpen
@@ -139,13 +227,24 @@ private struct NeedsPro: ViewModifier {
             .opacity(isOpen ? 1 : 0.45)
             .overlay {
                 if !isOpen {
-                    Label("Part of KresMusic Pro", systemImage: "lock.fill")
-                        .font(.kres(12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.black.opacity(0.7), in: Capsule())
+                    ZStack {
+                        Color.clear.contentShape(Rectangle())
+                        Label("Unlock with KresMusic Pro · \(ProPricing.current)", systemImage: "lock.fill")
+                            .font(.kres(12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.74), in: Capsule())
+                    }
+                    .onTapGesture { showUpsell = true }
+                    .accessibilityAddTraits(.isButton)
                 }
+            }
+            .sheet(isPresented: $showUpsell) {
+                ProUpsellSheet(mode: .featureLocked) { showUpsell = false }
+                    .environment(appState)
+                    .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                    .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
             }
     }
 }

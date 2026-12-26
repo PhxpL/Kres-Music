@@ -31,8 +31,12 @@ public actor LyricTranslationStore {
 
     public func save(_ translation: [String?], of lines: [String], into target: String) {
         guard translation.count == lines.count, let data = try? JSONEncoder().encode(translation) else { return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file(for: lines, target: target), options: .atomic)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: NSNumber(value: 0o700)])
+        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: folder.path)
+        let dest = file(for: lines, target: target)
+        try? data.write(to: dest, options: .atomic)
+        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: dest.path)
         removeOldest()
     }
 

@@ -297,6 +297,13 @@ public actor DiscordIPCClient {
     }
 
     private nonisolated static func openUnixSocket(path: String) -> Int32? {
+        var st = stat()
+        guard lstat(path, &st) == 0,
+              (st.st_mode & S_IFMT) == S_IFSOCK,
+              st.st_uid == getuid() else {
+            return nil
+        }
+
         let sock = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard sock >= 0 else { return nil }
 

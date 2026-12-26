@@ -62,6 +62,9 @@ public actor ArtworkColorExtractor {
     private var cache: [URL: ArtworkPalette] = [:]
     private var cacheOrder: [URL] = []
     private let maxCacheEntries = 256
+    private var loopCache: [URL: [[Color]]] = [:]
+    private var loopCacheOrder: [URL] = []
+    private let maxLoopCacheEntries = 32
 
     public func palette(for url: URL?) async -> ArtworkPalette {
         guard let url else { return .default }
@@ -87,6 +90,7 @@ public actor ArtworkColorExtractor {
     /// Background colors for moments spread evenly over a moving cover. They are found once, from
     /// small frames, so that nothing has to read the video again while it plays.
     public func meshColors(ofLoop file: URL, perSecond: Double = 4) async -> [[Color]] {
+        if let cached = loopCache[file] { return cached }
         let asset = AVURLAsset(url: file)
         guard let length = try? await asset.load(.duration).seconds, length > 0 else { return [] }
         let generator = AVAssetImageGenerator(asset: asset)
@@ -101,6 +105,16 @@ public actor ArtworkColorExtractor {
         for await result in generator.images(for: times) {
             guard let frame = try? result.image else { return [] }
             found.append(Self.extractPalette(from: frame).meshColors)
+        }
+        if !found.isEmpty {
+            if loopCache[file] == nil {
+                if loopCacheOrder.count >= maxLoopCacheEntries {
+                    let evicted = loopCacheOrder.removeFirst()
+                    loopCache.removeValue(forKey: evicted)
+                }
+                loopCacheOrder.append(file)
+            }
+            loopCache[file] = found
         }
         return found
     }

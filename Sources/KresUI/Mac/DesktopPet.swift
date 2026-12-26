@@ -15,14 +15,14 @@ final class DesktopPetWindow {
     func start(appState: AppState) {
         watching?.cancel()
         watching = Task { [weak self] in
-            for await choice in Observations({ (isVisible: appState.pro.isPetVisible, size: appState.pro.petSize) }) {
-                self?.update(isVisible: choice.isVisible, size: choice.size, appState: appState)
+            for await choice in Observations({ (isVisible: appState.pro.isPetVisible, isOpen: appState.proAccess.isOpen, size: appState.pro.petSize) }) {
+                self?.update(isVisible: choice.isVisible && choice.isOpen, size: choice.size, appState: appState)
             }
         }
     }
 
     private func update(isVisible: Bool, size: Double, appState: AppState) {
-        guard isVisible else {
+        guard isVisible && appState.proAccess.isOpen else {
             // Without this the view would stay alive and keep listening.
             panel?.contentView = nil
             panel?.close()

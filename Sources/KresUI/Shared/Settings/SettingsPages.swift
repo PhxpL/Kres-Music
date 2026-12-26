@@ -24,7 +24,7 @@ struct AccountSettings: View {
         SettingsGroup("Playlists") {
             SettingsRow(
                 "Import from Apple Music or Spotify",
-                subtitle: appState.isSignedIn ? "Paste a link and get the same songs as a YouTube Music playlist" : "Sign in to use this"
+                subtitle: appState.isSignedIn ? nil : "Sign in required"
             ) {
                 Button("Import…", action: onImport)
                     .disabled(!appState.isSignedIn)
@@ -63,7 +63,7 @@ struct AccountSettings: View {
                     }
                 } else {
                     Text("Browsing as Guest").font(.kres(14, weight: .semibold))
-                    Text("Sign in to sync your library and brand channels.")
+                    Text("Sign in to sync your library")
                         .font(.kres(12))
                         .foregroundStyle(.white.opacity(0.62))
                 }
@@ -152,7 +152,7 @@ private struct CookieSignIn: View {
 
     var body: some View {
         SettingsGroup("Advanced") {
-            SettingsRow("Sign In with a Cookie", subtitle: "Use the YouTube Music cookie from your browser instead of the Google page") {
+            SettingsRow("Sign In with a Cookie") {
                 Button(isExpanded ? "Hide" : "Show") {
                     withAnimation(RushMotion.ui(reduceMotion: sysReduceMotion || appState.reduceMotionOverride)) { isExpanded.toggle() }
                 }
@@ -255,12 +255,10 @@ struct GeneralSettings: View {
             SettingsGroup {
                 SettingsToggle(
                     "Song Notifications",
-                    subtitle: "Show the cover and title when the song changes in the background",
                     isOn: $state.trackNotificationsEnabled
                 )
                 SettingsToggle(
                     "Menu Bar Controls",
-                    subtitle: "Keep playback buttons in the menu bar",
                     isOn: $state.showMenuBarExtra
                 )
             }
@@ -269,7 +267,6 @@ struct GeneralSettings: View {
         SettingsGroup("Updates") {
             SettingsToggle(
                 "Tell Me About New Versions",
-                subtitle: "Asks GitHub once a day. Nothing about you is sent, and nothing installs by itself.",
                 isOn: $state.checksForUpdates
             )
             SettingsRow("Version \(AppState.version + " Beta")", subtitle: updateMessage) {
@@ -313,10 +310,10 @@ struct AppearanceSettings: View {
 
         if AppFeature.visualizer.isAvailable() {
             SettingsGroup("Full-Screen Player") {
-                SettingsChoice("Visualizer", subtitle: "Moves with the song", options: VisualizerStyle.allCases, selection: $pro.visualizer, name: \.name)
+                SettingsChoice("Visualizer", options: VisualizerStyle.allCases, selection: $pro.visualizer, name: \.name)
                 SettingsChoice("Cover Style", options: CoverStyle.allCases, selection: $pro.coverStyle, name: \.name)
                 if pro.coverStyle == .turntable {
-                    SettingsChoice("Record", subtitle: "Drag it to scratch", options: RecordStyle.allCases, selection: $pro.record, name: \.name)
+                    SettingsChoice("Record", options: RecordStyle.allCases, selection: $pro.record, name: \.name)
                 }
             }
             .needsPro()
@@ -326,7 +323,6 @@ struct AppearanceSettings: View {
             SettingsGroup("Desktop Pet") {
                 SettingsToggle(
                     "Show Desktop Pet",
-                    subtitle: "Dances to your music over the other windows. Click it to play or pause, drag it to move it.",
                     isOn: $pro.isPetVisible
                 )
                 if pro.isPetVisible {
@@ -371,7 +367,6 @@ struct AppearanceSettings: View {
             if AppFeature.seeThroughWindow.isAvailable() {
                 SettingsToggle(
                     "See-Through Window",
-                    subtitle: "Let your desktop show softly through the background",
                     isOn: $state.translucentWindowEnabled
                 )
                 if state.translucentWindowEnabled {
@@ -390,19 +385,17 @@ struct AppearanceSettings: View {
             }
             SettingsToggle(
                 "Follow the Song's Color",
-                subtitle: "Color the background, buttons and switches from the album cover",
                 isOn: $state.songReactiveBackdropEnabled
             )
             SettingsToggle(
                 "Moving Covers",
-                subtitle: "Play the album's animated cover in the full-screen player. Apple gets the title and artist to find it; a volunteer list fills the gaps.",
                 isOn: $state.movingCoversEnabled
             )
         }
 
         SettingsGroup("Accessibility") {
-            SettingsToggle("Reduce Transparency", subtitle: "Use solid backgrounds instead of glass", isOn: $state.reduceTransparencyOverride)
-            SettingsToggle("Reduce Motion", subtitle: "Use simple fades instead of springs", isOn: $state.reduceMotionOverride)
+            SettingsToggle("Reduce Transparency", isOn: $state.reduceTransparencyOverride)
+            SettingsToggle("Reduce Motion", isOn: $state.reduceMotionOverride)
         }
     }
 
@@ -439,11 +432,11 @@ struct PlaybackSettings: View {
                 range: 0...12,
                 step: 1
             )
-            SettingsToggle("Even Out Volume", subtitle: "Play every song at about the same loudness", isOn: $engine.loudnessNormalization)
+            SettingsToggle("Even Out Volume", isOn: $engine.loudnessNormalization)
         }
 
         SettingsGroup {
-            SettingsRow("Audio Labs", subtitle: "Equalizer, bass, spatial sound, speed and sleep timer") {
+            SettingsRow("Audio Labs", subtitle: "EQ, bass, spatial, speed & timer") {
                 Button("Open…", action: onOpenAudioLabs)
             }
         }
@@ -451,7 +444,7 @@ struct PlaybackSettings: View {
         if AppFeature.trackpadBass.isAvailable() {
             SettingsGroup("Trackpad") {
                 SettingsToggle(
-                    "Feel the Bass", subtitle: "The trackpad taps with the drums. Rest a finger on it.", isOn: $pro.trackpadBass
+                    "Feel the Bass", isOn: $pro.trackpadBass
                 )
                 if pro.trackpadBass {
                     SettingsSlider(
@@ -493,7 +486,7 @@ struct LyricsSettings: View {
                     }
                 }
             }
-            SettingsRow("Where Lyrics Come From", subtitle: "BetterLyrics, lrc.red, LRCLIB, then YouTube Music") {
+            SettingsRow("Where Lyrics Come From", subtitle: "BetterLyrics · lrc.red · LRCLIB · YouTube") {
                 if let document = state.currentLyrics {
                     Text(verbatim: document.source.rawValue)
                         .font(.kres(12, weight: .semibold))
@@ -516,18 +509,17 @@ struct LyricsSettings: View {
             }
             SettingsToggle(
                 "Translate Without Google",
-                subtitle: "Apple translates on your device. Without this, Google Translate steps in when Apple can't.",
+                subtitle: "On-device only",
                 isOn: $extras.staysOnDevice
             )
         }
 
         if AppFeature.desktopLyrics.isAvailable() {
             SettingsGroup {
-                SettingsToggle("Desktop Lyrics", subtitle: "Float the current line over your other windows", isOn: $state.isDesktopLyricsVisible)
+                SettingsToggle("Desktop Lyrics", isOn: $state.isDesktopLyricsVisible)
                 if state.isDesktopLyricsVisible {
                     SettingsToggle(
                         "Let Clicks Through",
-                        subtitle: "Clicks reach the window underneath. Turn this off to move the lyrics.",
                         isOn: $state.desktopLyricsIgnoreClicks
                     )
                 }
@@ -553,18 +545,18 @@ struct PrivacySettings: View {
         SettingsGroup {
             SettingsToggle(
                 "Private Session",
-                subtitle: "Pause your listening history, Discord, Last.fm and ListenBrainz",
+                subtitle: "Pause history & scrobbling",
                 isOn: $state.isPrivateSession
             )
             SettingsToggle(
                 "Strict Private Session",
-                subtitle: "Also stop asking lyrics sites about your songs. Lyrics then come from YouTube Music only, without timing.",
+                subtitle: "No external lyrics lookups",
                 isOn: $state.hidesLyricsLookups
             )
         }
 
         SettingsGroup {
-            SettingsRow("Listening History", subtitle: historyMessage ?? keptHere) {
+            SettingsRow("Listening History", subtitle: historyMessage) {
                 Button("Clear…", role: .destructive, action: onClearHistory)
             }
         }
@@ -584,13 +576,12 @@ struct RemoteSettings: View {
         SettingsGroup {
             SettingsToggle(
                 "Remote Control",
-                subtitle: "For Stream Deck, Raycast and the web remote. Uses port 26369.",
+                subtitle: "Port 26369",
                 isOn: $state.remoteServerEnabled
             )
             if state.remoteServerEnabled {
                 SettingsToggle(
                     "Allow Phones on My Wi-Fi",
-                    subtitle: "Only phones you pair can connect",
                     isOn: $state.remoteServerAllowLAN
                 )
             }
@@ -790,7 +781,7 @@ struct NetworkSettings: View {
                     }
                     FieldRow {
                         SettingsField("Username (optional)", text: $core.proxyUsername)
-                        SettingsField(core.proxyHasPassword ? "Password saved in Keychain" : "Password (optional)", text: $password, isSecret: true)
+                        SettingsField(core.proxyHasPassword ? "Password saved locally" : "Password (optional)", text: $password, isSecret: true)
                     }
                     Text("Songs that are only offered as HLS won't play through a proxy.")
                         .font(.kres(12))

@@ -976,6 +976,7 @@ struct QueuePanelView: View {
     private var queueButtons: some View {
         let engine = appState.engine
         PartyButton()
+        KaraokeButton()
         RustGlassInnerButton(
             kind: .choice(isOn: engine.isAutoPlayEnabled, accent: appState.accentFill),
             shape: .capsule,
@@ -1067,6 +1068,41 @@ private struct PartyButton: View {
                 .contentShape(Capsule())
             }
         }
+    }
+}
+
+/// Opens or leaves Karaoke directly from the player bar queue controls.
+private struct KaraokeButton: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let isActive = appState.isKaraokeActive
+        let hasTrack = appState.engine.currentTrack != nil
+        RustGlassInnerButton(
+            kind: .choice(isOn: isActive, accent: appState.accentFill),
+            shape: .capsule,
+            help: isActive ? "Leave Karaoke" : "Start Karaoke"
+        ) {
+            isActive ? appState.stopKaraoke() : appState.startKaraoke()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "music.microphone")
+                    .font(.system(size: 10, weight: .bold))
+                Text("Karaoke")
+                    .lineLimit(1)
+                    .fixedSize()
+                    .font(.kres(10.5, weight: .semibold))
+            }
+            .foregroundStyle(
+                isActive
+                    ? (SystemDevice.isTouch ? appState.onAccent : appState.accent)
+                    : .white.opacity(SystemDevice.isTouch ? 0.84 : 0.66)
+            )
+            .padding(.horizontal, SystemDevice.isTouch ? 10 : 8)
+            .padding(.vertical, SystemDevice.isTouch ? 7 : 4)
+            .contentShape(Capsule())
+        }
+        .disabled(!hasTrack && !isActive)
     }
 }
 

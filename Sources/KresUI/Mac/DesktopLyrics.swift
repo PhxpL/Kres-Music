@@ -15,6 +15,7 @@ final class DesktopLyricsWindow {
         // Karaoke already fills the screen with the same line.
         guard appState.isDesktopLyricsVisible, !appState.isKaraokeActive else {
             // Closed rather than hidden, so nothing is drawn for a window nobody sees.
+            panel?.contentView = nil
             panel?.close()
             panel = nil
             return

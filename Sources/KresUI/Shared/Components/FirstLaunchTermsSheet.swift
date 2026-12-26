@@ -40,7 +40,7 @@ struct FirstLaunchTermsSheet: View {
                 policyPoint(
                     symbol: "clock.badge.checkmark",
                     title: "KresMusic Pro & 48-Hour Refunds",
-                    detail: "KresMusic Pro is an optional one-time purchase for extra visuals and karaoke tools. Refund requests are accepted strictly within 48 hours of purchase where permitted by applicable law."
+                    detail: "KresMusic Pro is an optional one-time purchase (billed as ฿179 THB via Stripe) with an opt-in 7-day free trial. Refund requests are accepted within 48 hours of purchase, subject to mandatory local consumer law."
                 )
             }
             .padding(16)

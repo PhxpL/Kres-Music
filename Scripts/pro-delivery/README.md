@@ -32,6 +32,6 @@ After a change to `Code.gs`, choose Deploy > Manage deployments > Edit > New ver
 - The timer looks 30 days back. If it was off for longer, raise `DAYS_TO_LOOK_BACK` in `Code.gs` and keep it below `DAYS_TO_REMEMBER`, or some buyers get the email twice.
 - Google emails you when the timer fails, for example when the Stripe key was removed.
 - A refund does not close the key, because the app checks keys without a network.
-- The script stores only the numbers of sales it has sent, for 45 days. Buyers' addresses are in Stripe and in your Gmail.
+- The script stores delivery/view/activation logs (buyer email, language, timestamps, and pseudonymous numeric order ID — never the raw license key) for 45 days (`DAYS_TO_REMEMBER`), after which `forgetOldSales()` removes expired records. Full purchase history remains in Stripe and in your Gmail.
 
 Test it with `node --test Scripts/pro-delivery/test.mjs`.

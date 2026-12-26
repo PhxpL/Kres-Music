@@ -39,9 +39,13 @@ final class TrackpadBass {
         tapping?.cancel()
         tapping = nil
         guard isOn else { return MusicPulse.shared.stop(listener) }
-        MusicPulse.shared.start(listener)
         // A trackpad may have been connected since the last song.
         Trackpads.shared?.refresh()
+        guard Trackpads.shared?.hasActuators == true else {
+            MusicPulse.shared.stop(listener)
+            return
+        }
+        MusicPulse.shared.start(listener)
         tapping = Task { [weak self] in
             var lastBeat: Int?
             while !Task.isCancelled {
@@ -127,6 +131,8 @@ private final class Trackpads {
             }
         }
     }
+
+    var hasActuators: Bool { !actuators.isEmpty }
 
     func tap(scale: Float) {
         for actuator in actuators.values { _ = actuate(actuator, Self.strongTap, 0, scale, 0) }

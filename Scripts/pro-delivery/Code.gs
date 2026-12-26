@@ -39,8 +39,11 @@ function deliverAll() {
   if (failures.length) throw new Error('Not delivered, will be tried again:\n' + failures.join('\n'));
 }
 
-/** The page after the payment: .../exec?session={CHECKOUT_SESSION_ID} */
+/** The page after the payment: .../exec?session={CHECKOUT_SESSION_ID}
+ *  Activation ping from the app: .../exec?activate={ORDER_NUMBER} */
 function doGet(event) {
+  const activate = String((event && event.parameter && event.parameter.activate) || '');
+  if (/^\d{1,20}$/.test(activate)) return jsonReply({ ok: recordActivation(activate) });
   const id = String((event && event.parameter && event.parameter.session) || '');
   if (!/^cs_(live|test)_[A-Za-z0-9]{10,200}$/.test(id)) return page(NOT_FOUND);
   let session;
@@ -58,6 +61,7 @@ function doGet(event) {
     // The key is on the page all the same, and the timer tries the email again.
     console.error(error.message);
   }
+  recordLog(session, { viewedAt: new Date().toISOString() });
   return page(keyHTML(keyFor(session.id), buyerLang(session)), buyerLang(session));
 }
 
@@ -93,18 +97,127 @@ function deliver(session) {
     if (!email) throw new Error('The sale has no email address.');
     sendKey(email, keyFor(session.id), buyerLang(session));
     sales.setProperty(name, String(Date.now()));
+    recordLogUnlocked(session, { sentAt: new Date().toISOString() });
   } finally {
     lock.releaseLock();
   }
+}
+
+/** Numeric order ID matching ProLicense.number in the Swift app (8-byte big-endian unsigned int). */
+function orderNumber(sessionID) {
+  const bytes8 = sha512(privateKey(), text('KresMusic Pro sale ' + sessionID)).slice(0, 8);
+  return bytes8.reduce((n, b) => (n << BigInt(8)) | BigInt(b), ZERO).toString();
+}
+
+/** Saves a minimal delivery/view/activation record (never stores the raw license key). Caller must hold script lock. */
+function recordLogUnlocked(session, update) {
+  try {
+    const store = PropertiesService.getScriptProperties();
+    const key = 'log_' + session.id;
+    const prev = JSON.parse(store.getProperty(key) || '{}');
+    const email = (session.customer_details && session.customer_details.email) || prev.email || '';
+    const ord = prev.orderNumber || orderNumber(session.id);
+    const next = Object.assign({}, prev, update, {
+      sessionId: session.id,
+      orderNumber: ord,
+      email: email,
+      lang: buyerLang(session),
+      updatedAt: Date.now()
+    });
+    store.setProperty(key, JSON.stringify(next));
+    store.setProperty('ord_' + ord, session.id);
+  } catch (error) {
+    console.error('log failed: ' + error.message);
+  }
+}
+
+/** Saves a minimal delivery/view/activation record under the script lock. */
+function recordLog(session, update) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    recordLogUnlocked(session, update);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Marks an order as activated when the app sends its numeric order ID after Unlock succeeds. */
+function recordActivation(ord) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const store = PropertiesService.getScriptProperties();
+    const sessionId = store.getProperty('ord_' + ord);
+    if (!sessionId) return false;
+    const key = 'log_' + sessionId;
+    const prev = JSON.parse(store.getProperty(key) || '{}');
+    const nowIso = new Date().toISOString();
+    const next = Object.assign({}, prev, {
+      firstActivatedAt: prev.firstActivatedAt || prev.activatedAt || nowIso,
+      activatedAt: nowIso,
+      activations: (prev.activations || 0) + 1,
+      updatedAt: Date.now()
+    });
+    store.setProperty(key, JSON.stringify(next));
+    return true;
+  } catch (error) {
+    console.error('activation log failed: ' + error.message);
+    return false;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function jsonReply(obj) {
+  const text = JSON.stringify(obj);
+  if (typeof ContentService !== 'undefined') {
+    return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
+  }
+  return page(text);
+}
+
+/** Run from the Apps Script editor to inspect which emails received, opened, or activated a key. */
+function listIssuedKeys() {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const rows = Object.keys(all)
+    .filter((k) => k.startsWith('log_'))
+    .map((k) => {
+      try { return JSON.parse(all[k]); } catch (_) { return null; }
+    })
+    .filter(Boolean)
+    .sort((a, b) => String(b.activatedAt || b.sentAt || b.viewedAt || '').localeCompare(String(a.activatedAt || a.sentAt || a.viewedAt || '')));
+  rows.forEach((r) => {
+    console.log([
+      r.email || '-',
+      r.lang || 'en',
+      'sent=' + (r.sentAt || '-'),
+      'viewed=' + (r.viewedAt || '-'),
+      'activated=' + (r.activatedAt || '-') + (r.activations ? ' (x' + r.activations + ')' : ''),
+      r.sessionId
+    ].join(' | '));
+  });
+  return rows;
 }
 
 function forgetOldSales() {
   const sales = PropertiesService.getScriptProperties();
   const all = sales.getProperties();
   const oldest = Date.now() - DAYS_TO_REMEMBER * 86400000;
-  Object.keys(all)
-    .filter((name) => name.startsWith('sent_') && Number(all[name]) < oldest)
-    .forEach((name) => sales.deleteProperty(name));
+  Object.keys(all).forEach((name) => {
+    if (name.startsWith('sent_') && Number(all[name]) < oldest) {
+      sales.deleteProperty(name);
+    } else if (name.startsWith('log_')) {
+      try {
+        const entry = JSON.parse(all[name] || '{}');
+        const ts = entry.updatedAt || Date.parse(entry.activatedAt || entry.sentAt || entry.viewedAt || '') || 0;
+        if (ts > 0 && ts < oldest) {
+          if (entry.orderNumber) sales.deleteProperty('ord_' + entry.orderNumber);
+          sales.deleteProperty(name);
+        }
+      } catch (_) {}
+    }
+  });
 }
 
 function stripe(path) {

@@ -15,38 +15,39 @@ struct LockScreenSettings: View {
         SettingsGroup {
             SettingsToggle(
                 "Music Wallpaper",
-                subtitle: isSupported
-                    ? "Fill the locked screen with the cover of the song that is playing"
-                    : "This version of macOS does not allow it.",
-                isOn: $state.lockScreenWallpaper
+                subtitle: isSupported ? nil : "Not supported on this macOS",
+                isOn: Binding(
+                    get: { appState.proAccess.isOpen && state.lockScreenWallpaper },
+                    set: { state.lockScreenWallpaper = $0 }
+                )
             )
             .disabled(!isSupported)
             SettingsChoice("Style", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
             SettingsChoice("Clock", options: ClockStyle.allCases, selection: $pro.lockScreenClock, name: \.name)
-                .needsPro()
             SettingsChoice("Visualizer", options: VisualizerStyle.allCases, selection: $pro.lockScreenVisualizer, name: \.name)
-                .needsPro()
             SettingsToggle(
                 "Playback Buttons",
-                subtitle: "Move the pointer to pause or skip without unlocking",
-                isOn: $state.lockScreenButtons
+                isOn: Binding(
+                    get: { appState.proAccess.isOpen && state.lockScreenButtons },
+                    set: { state.lockScreenButtons = $0 }
+                )
             )
             SettingsToggle(
                 "Keep the Screen On",
-                subtitle: "While a song plays on the lock screen. Uses more battery.",
-                isOn: $state.lockScreenStaysOn
+                isOn: Binding(
+                    get: { appState.proAccess.isOpen && state.lockScreenStaysOn },
+                    set: { state.lockScreenStaysOn = $0 }
+                )
             )
         }
+        .needsPro()
 
         SettingsGroup {
-            SettingsRow("Preview", subtitle: "Press any key to close") {
+            SettingsRow("Preview") {
                 Button("Show") { AppState.surfaces?.previewLockScreen(appState: state) }
                     .disabled(!canPreview)
             }
-            SettingsRow(
-                "Unlocking",
-                subtitle: "Touch ID and your password work as before. Press any key to see the password field."
-            ) { EmptyView() }
+            .needsPro()
         }
     }
 }
@@ -74,7 +75,7 @@ private struct LockScreenThumbnail: View {
                         .padding(20)
                 }
             } else {
-                LockScreenScene(showsControls: appState.lockScreenButtons, isSeen: true, findsMovingCover: false)
+                LockScreenScene(showsControls: appState.proAccess.isOpen && appState.lockScreenButtons, isSeen: true, findsMovingCover: false)
                     .frame(width: Self.screen.width, height: Self.screen.height)
                     .scaleEffect(scale)
                     .allowsHitTesting(false)

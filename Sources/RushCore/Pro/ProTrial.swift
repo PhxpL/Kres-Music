@@ -19,4 +19,10 @@ public struct ProTrial: Equatable, Sendable {
         let left = Double(Self.days) - latest.timeIntervalSince(start) / 86_400
         return min(max(Int(left.rounded(.up)), 0), Self.days)
     }
+
+    /// From 168 on the first hour down to 1 on the last, and 0 after it.
+    public var hoursLeft: Int {
+        let left = Double(Self.days * 24) - latest.timeIntervalSince(start) / 3_600
+        return min(max(Int(left.rounded(.up)), 0), Self.days * 24)
+    }
 }

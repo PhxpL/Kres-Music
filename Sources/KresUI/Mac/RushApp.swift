@@ -133,6 +133,7 @@ public struct RushApp: App {
                 Button(appState.isPartyActive ? "Show Party" : "Start Party…") {
                     PartyWindow.show()
                 }
+                .keyboardShortcut("y", modifiers: [.command, .shift])
 
                 Button("Full-Screen Player") {
                     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
@@ -147,9 +148,26 @@ public struct RushApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
-                Button(appState.pro.isPetVisible ? "Hide Desktop Pet" : "Show Desktop Pet") {
-                    appState.pro.isPetVisible.toggle()
+                Button(appState.pro.isPetVisible && appState.proAccess.isOpen ? "Hide Desktop Pet" : "Show Desktop Pet") {
+                    if appState.proAccess.isOpen {
+                        appState.pro.isPetVisible.toggle()
+                    } else {
+                        MainWindow.show()
+                    }
                 }
+                .disabled(!appState.proAccess.isOpen)
+
+                Button(appState.pro.coverStyle == .turntable && appState.proAccess.isOpen ? "Show Album Cover" : "Turntable Cover") {
+                    guard appState.proAccess.isOpen else { return }
+                    appState.pro.coverStyle = appState.pro.coverStyle == .turntable ? .cover : .turntable
+                }
+                .disabled(!appState.proAccess.isOpen)
+
+                Button(appState.pro.visualizer != .off && appState.proAccess.isOpen ? "Hide Visualizer" : "Visualizer") {
+                    guard appState.proAccess.isOpen else { return }
+                    appState.pro.visualizer = appState.pro.visualizer == .off ? .bars : .off
+                }
+                .disabled(!appState.proAccess.isOpen)
 
                 Button(appState.isKaraokeActive ? "Leave Karaoke" : "Start Karaoke") {
                     appState.isKaraokeActive ? appState.stopKaraoke() : appState.startKaraoke()
@@ -217,6 +235,7 @@ private struct SettingsWindowChrome: NSViewRepresentable {
             guard let window = view.window else { return }
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
+            window.titleVisibility = .hidden
             window.styleMask.insert(.fullSizeContentView)
             window.isOpaque = false
             window.backgroundColor = .clear
@@ -289,9 +308,16 @@ private struct MenuBarControllerView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
-            Toggle("Desktop Pet", isOn: Bindable(appState.pro).isPetVisible)
-                .toggleStyle(.switch)
-                .controlSize(.small)
+            Toggle("Desktop Pet", isOn: Binding(
+                get: { appState.proAccess.isOpen && appState.pro.isPetVisible },
+                set: { newValue in
+                    guard appState.proAccess.isOpen else { return }
+                    appState.pro.isPetVisible = newValue
+                }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .disabled(!appState.proAccess.isOpen)
 
             HStack {
                 Button(appState.isMiniPlayerVisible ? "Hide Mini Player" : "Mini Player") {

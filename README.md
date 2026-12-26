@@ -9,7 +9,7 @@
 
 <p align="center">
   Lyrics that light up as you sing, colors that follow every cover, and your phone as the remote.<br>
-  Free, and open for anyone to look inside.
+  Core player is free and open-source (MIT), with optional KresMusic Pro extras.
 </p>
 
 <p align="center">
@@ -87,7 +87,7 @@ Follow every word, click a line to jump to it, or translate the whole song.
 
 ## More
 
-[Guide and shortcuts](docs/GUIDE.md) · [What's new](https://github.com/PhxpL/KresMusic/releases/latest) · [Known problems](https://github.com/PhxpL/KresMusic/issues/3) · [Report a bug](https://github.com/PhxpL/KresMusic/issues/new/choose) · [Build it or help out](CONTRIBUTING.md) · [How it works inside](docs/ARCHITECTURE.md)
+[Guide and shortcuts](docs/GUIDE.md) · [What's new](https://github.com/PhxpL/KresMusic/releases/latest) · [Known problems](https://github.com/PhxpL/KresMusic/issues/3) · [Report a bug](https://github.com/PhxpL/KresMusic/issues/new/choose) · [Build it or help out](CONTRIBUTING.md) · [How it works inside](docs/ARCHITECTURE.md) · [Terms of Use](docs/TERMS.md) · [48-Hour Refund Policy](docs/REFUND_POLICY.md) · [Privacy Policy](docs/PRIVACY.md)
 
 <sub>
 

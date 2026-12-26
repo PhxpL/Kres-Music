@@ -426,6 +426,18 @@
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
   }
 
+  function safeArtURL(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    if (/["'()\\]/.test(raw)) return '';
+    try {
+      const parsed = new URL(raw, location.href);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+      return parsed.href;
+    } catch {
+      return '';
+    }
+  }
+
   function renderState(s) {
     state = s || state;
     $('trackTitle').textContent = state.title || tr('Not Playing');
@@ -436,10 +448,11 @@
     $('shuffleBtn').classList.toggle('active', !!state.isShuffle);
     $('repeatBtn').classList.toggle('active', state.repeatMode && state.repeatMode !== 'off');
 
-    if (state.artworkURL) {
-      $('artImg').src = state.artworkURL;
+    const artUrl = safeArtURL(state.artworkURL);
+    if (artUrl) {
+      $('artImg').src = artUrl;
       $('artImg').style.display = 'block';
-      $('backdrop').style.backgroundImage = `url("${state.artworkURL}")`;
+      $('backdrop').style.backgroundImage = `url("${artUrl}")`;
     } else {
       $('artImg').style.display = 'none';
     }
@@ -812,10 +825,11 @@
     function renderNow(song) {
       $('nowTitle').textContent = song.title || tr('Not Playing');
       $('nowArtist').textContent = song.artist || 'KresMusic';
-      $('nowArt').style.display = song.artworkURL ? 'block' : 'none';
-      if (song.artworkURL && $('nowArt').src !== song.artworkURL) {
-        $('nowArt').src = song.artworkURL;
-        $('backdrop').style.backgroundImage = `url("${song.artworkURL}")`;
+      const artUrl = safeArtURL(song.artworkURL);
+      $('nowArt').style.display = artUrl ? 'block' : 'none';
+      if (artUrl && $('nowArt').src !== artUrl) {
+        $('nowArt').src = artUrl;
+        $('backdrop').style.backgroundImage = `url("${artUrl}")`;
       }
       position = song.position || 0;
       highlightLyric(position);
