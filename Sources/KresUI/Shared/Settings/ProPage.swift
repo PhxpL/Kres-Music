@@ -76,7 +76,10 @@ struct ProPage: View {
             }
             if access.license != nil {
                 SettingsRow("Your key") {
-                    Button("Remove") { access.removeKey() }
+                    Button("Remove") {
+                        access.removeKey()
+                        appState.pro.reload(isOpen: appState.proAccess.isOpen)
+                    }
                 }
             }
         }
@@ -113,7 +116,7 @@ struct ProPage: View {
     private func status(_ access: ProAccess) -> LocalizedStringKey {
         if access.license != nil { return "KresMusic Pro is unlocked" }
         if access.trialDaysLeft > 0 { return "Trial days left: \(access.trialDaysLeft)" }
-        return access.isPreview ? "Try everything for free" : "Your trial is over"
+        return access.isPreview ? "Try everything for free" : "KresMusic Pro is locked"
     }
 
     private func explanation(_ access: ProAccess) -> LocalizedStringKey {

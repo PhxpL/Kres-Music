@@ -5,14 +5,15 @@ import RushCore
 
 /// Whether the features of KresMusic Pro are open.
 ///
-/// The sale has not started, so they are open to everyone. To start it: replace the test link with the live
-/// one and turn on `isSaleOpen`. Everyone then has a trial of `ProTrial.days` from the first start of that
-/// version.
+/// Pro is locked strictly behind a valid license key (`isSaleOpen = true`, `isTrialEnabled = false`).
 @MainActor
 @Observable
 final class ProAccess {
-    nonisolated static let isSaleOpen = false
-    /// Live Stripe Payment Link for KresMusic Pro (kept inactive in Stripe and gated off here until live testing completes).
+    nonisolated static let isSaleOpen = true
+    nonisolated static let isTrialEnabled = false
+    /// Paste the deployed Google Apps Script Web App `/exec` URL here to record online activations (`?activate=<orderNumber>`).
+    nonisolated static let activationEndpoint: URL? = nil
+    /// Live Stripe Payment Link for KresMusic Pro.
     nonisolated static let shop = URL(string: "https://buy.stripe.com/14A7sM03h3VS5NEgb65os02")
     /// In base64. It only checks keys; the private one is with the script that sends them to buyers.
     nonisolated static let publicKey = "7ZXltfosUsoB/yyYKRFsdBvvdqs7oKIyy42xiXBl+dg="
@@ -28,10 +29,16 @@ final class ProAccess {
 
     private static let keyName = "rush.proKey"
 
-    init(store: UserDefaults = .standard, isSaleOpen: Bool = ProAccess.isSaleOpen, publicKey: String = ProAccess.publicKey, now: Date = Date()) {
+    init(
+        store: UserDefaults = .standard,
+        isSaleOpen: Bool = ProAccess.isSaleOpen,
+        isTrialEnabled: Bool = ProAccess.isTrialEnabled,
+        publicKey: String = ProAccess.publicKey,
+        now: Date = Date()
+    ) {
         self.store = store
         self.isSaleOpen = isSaleOpen
-        if isSaleOpen {
+        if isSaleOpen && isTrialEnabled {
             let trial = ProTrial(
                 start: store.object(forKey: "rush.proTrialStart") as? Date,
                 latest: store.object(forKey: "rush.proTrialLatest") as? Date, now: now
@@ -58,7 +65,19 @@ final class ProAccess {
         guard let license = read(key) else { return false }
         self.license = license
         store.set(key.filter { !$0.isWhitespace }, forKey: Self.keyName)
+        reportActivation(orderNumber: license.number)
         return true
+    }
+
+    private func reportActivation(orderNumber: UInt64) {
+        guard let endpoint = Self.activationEndpoint,
+              var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
+        else { return }
+        components.queryItems = [URLQueryItem(name: "activate", value: String(orderNumber))]
+        guard let url = components.url else { return }
+        Task.detached(priority: .utility) {
+            _ = try? await URLSession.shared.data(from: url)
+        }
     }
 
     func removeKey() {

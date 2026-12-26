@@ -23,9 +23,7 @@ struct LockScreenSettings: View {
             .disabled(!isSupported)
             SettingsChoice("Style", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
             SettingsChoice("Clock", options: ClockStyle.allCases, selection: $pro.lockScreenClock, name: \.name)
-                .needsPro()
             SettingsChoice("Visualizer", options: VisualizerStyle.allCases, selection: $pro.lockScreenVisualizer, name: \.name)
-                .needsPro()
             SettingsToggle(
                 "Playback Buttons",
                 subtitle: "Move the pointer to pause or skip without unlocking",
@@ -37,12 +35,14 @@ struct LockScreenSettings: View {
                 isOn: $state.lockScreenStaysOn
             )
         }
+        .needsPro()
 
         SettingsGroup {
             SettingsRow("Preview", subtitle: "Press any key to close") {
                 Button("Show") { AppState.surfaces?.previewLockScreen(appState: state) }
                     .disabled(!canPreview)
             }
+            .needsPro()
             SettingsRow(
                 "Unlocking",
                 subtitle: "Touch ID and your password work as before. Press any key to see the password field."

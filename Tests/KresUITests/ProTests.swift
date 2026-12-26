@@ -14,10 +14,15 @@ struct ProTests {
         return store
     }
 
-    @Test("Everything is open while there is no sale, and nobody is sent to the test shop")
+    @Test("Pro is locked by default with no trial, and preview mode still works explicitly")
     func preview() {
-        let access = ProAccess(store: emptyStore())
-        #expect(!ProAccess.isSaleOpen)
+        let locked = ProAccess(store: emptyStore())
+        #expect(ProAccess.isSaleOpen)
+        #expect(!ProAccess.isTrialEnabled)
+        #expect(!locked.isOpen && !locked.isPreview && locked.trialDaysLeft == 0)
+        #expect(locked.shop != nil)
+
+        let access = ProAccess(store: emptyStore(), isSaleOpen: false)
         #expect(access.isOpen && access.isPreview)
         #expect(access.shop == nil)
     }
@@ -34,16 +39,19 @@ struct ProTests {
         #expect(throws: Never.self) { try Curve25519.Signing.PublicKey(rawRepresentation: data) }
     }
 
-    @Test("The sale starts with a trial of seven days, which no other day before it uses up")
+    @Test("The trial is off by default, and when enabled it counts seven days")
     func trial() {
+        let off = ProAccess(store: emptyStore())
+        #expect(!off.isOpen && off.trialDaysLeft == 0)
+
         let store = emptyStore()
         let start = Date()
-        #expect(ProAccess(store: store, now: start.addingTimeInterval(-30 * 86_400)).trialDaysLeft == 0)
-        let first = ProAccess(store: store, isSaleOpen: true, now: start)
+        #expect(ProAccess(store: store, isSaleOpen: false, now: start.addingTimeInterval(-30 * 86_400)).trialDaysLeft == 0)
+        let first = ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, now: start)
         #expect(first.isOpen && first.trialDaysLeft == 7)
-        #expect(ProAccess(store: store, isSaleOpen: true, now: start.addingTimeInterval(6.5 * 86_400)).isOpen)
-        #expect(!ProAccess(store: store, isSaleOpen: true, now: start.addingTimeInterval(7.5 * 86_400)).isOpen)
-        #expect(!ProAccess(store: store, isSaleOpen: true, now: start).isOpen)
+        #expect(ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, now: start.addingTimeInterval(6.5 * 86_400)).isOpen)
+        #expect(!ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, now: start.addingTimeInterval(7.5 * 86_400)).isOpen)
+        #expect(!ProAccess(store: store, isSaleOpen: true, isTrialEnabled: true, now: start).isOpen)
     }
 
     @Test("After the trial it is closed without a key, and a wrong key changes nothing")

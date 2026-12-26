@@ -23,7 +23,7 @@ Once **48 hours** have elapsed since your purchase timestamp, **all sales are fi
 Please note before purchasing:
 - KresMusic Pro is a **digital license key delivered immediately** and checked **offline** on your Mac.
 - **Third-party changes are not guaranteed:** Because KresMusic relies on third-party services (including YouTube Music, lyrics sites, and Apple macOS frameworks), future changes or outages caused by those third parties do **not** guarantee ongoing functionality or qualify for a refund after the 48-hour window.
-- **Try before you buy:** Use the free version (and any available 7-day trial) to verify compatibility with your Mac and macOS version **before** purchasing.
+- **Try before you buy:** Use the free version to verify compatibility with your Mac and macOS version **before** purchasing.
 
 ## 3. Chargebacks & Fraud
 

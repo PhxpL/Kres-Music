@@ -31,7 +31,7 @@ When you purchase **KresMusic Pro**:
 
 - **Stripe** processes your payment and collects billing details (such as your email address and payment method) under Stripe's own privacy policy. KresMusic never sees or stores your card number.
 - **Key delivery** uses an automated script running via Gmail / Google Apps Script to read paid Stripe Checkout Sessions and email your signed license key to the checkout email address.
-- **Offline verification:** The KresMusic app verifies your license key completely offline on your Mac using Ed25519 cryptography. It does **not** phone home or track your usage.
+- **License verification & activation:** The KresMusic app verifies your license key locally on your Mac using Ed25519 cryptography (so it works offline). When online and configured, clicking **Unlock** sends only the anonymous numeric order ID (never your raw license key or music activity) to the KresMusic license delivery script to record activation status for support and refund verification.
 
 ## 3. Your Data Rights (PDPA / GDPR)
 
