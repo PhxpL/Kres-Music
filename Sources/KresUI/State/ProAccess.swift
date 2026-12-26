@@ -5,14 +5,13 @@ import RushCore
 
 /// Whether the features of KresMusic Pro are open.
 ///
-/// The sale has not started, so they are open to everyone. To start it: replace the test link with the live
-/// one and turn on `isSaleOpen`. Everyone then has a trial of `ProTrial.days` from the first start of that
-/// version.
+/// The sale is on. Everyone has a trial of `ProTrial.days` from the first start of a version with the sale,
+/// and after it a key opens them.
 @MainActor
 @Observable
 final class ProAccess {
-    nonisolated static let isSaleOpen = false
-    /// Live Stripe Payment Link for KresMusic Pro (kept inactive in Stripe and gated off here until live testing completes).
+    nonisolated static let isSaleOpen = true
+    /// Live Stripe Payment Link for KresMusic Pro.
     nonisolated static let shop = URL(string: "https://buy.stripe.com/14A7sM03h3VS5NEgb65os02")
     /// In base64. It only checks keys; the private one is with the script that sends them to buyers.
     nonisolated static let publicKey = "7ZXltfosUsoB/yyYKRFsdBvvdqs7oKIyy42xiXBl+dg="

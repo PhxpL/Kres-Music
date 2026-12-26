@@ -16,8 +16,7 @@ struct ProTests {
 
     @Test("Everything is open while there is no sale, and nobody is sent to the test shop")
     func preview() {
-        let access = ProAccess(store: emptyStore())
-        #expect(!ProAccess.isSaleOpen)
+        let access = ProAccess(store: emptyStore(), isSaleOpen: false)
         #expect(access.isOpen && access.isPreview)
         #expect(access.shop == nil)
     }
@@ -38,7 +37,7 @@ struct ProTests {
     func trial() {
         let store = emptyStore()
         let start = Date()
-        #expect(ProAccess(store: store, now: start.addingTimeInterval(-30 * 86_400)).trialDaysLeft == 0)
+        #expect(ProAccess(store: store, isSaleOpen: false, now: start.addingTimeInterval(-30 * 86_400)).trialDaysLeft == 0)
         let first = ProAccess(store: store, isSaleOpen: true, now: start)
         #expect(first.isOpen && first.trialDaysLeft == 7)
         #expect(ProAccess(store: store, isSaleOpen: true, now: start.addingTimeInterval(6.5 * 86_400)).isOpen)
