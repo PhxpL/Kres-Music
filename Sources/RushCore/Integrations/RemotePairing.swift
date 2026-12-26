@@ -55,6 +55,9 @@ public struct RemotePairing: Sendable {
         }
         let key = Self.randomText(bytes: 32)
         phones.append(PairedPhone(id: UUID(), name: name, pairedAt: now, keyHash: Self.hash(key)))
+        if phones.count > 32 {
+            phones.removeFirst(phones.count - 32)
+        }
         return key
     }
 
@@ -102,6 +105,15 @@ public struct GuessLimiter: Sendable {
 
     /// Only different guesses count, so a phone that keeps trying an old key is not locked out.
     public mutating func recordFailure(from host: String, offered: [String], at now: Date = .now) {
+        if records.count > 256 {
+            records = records.filter { $0.value.lockedUntil.map { $0 > now } ?? true }
+            if records.count >= 256 {
+                let excess = records.count - 255
+                for key in records.keys.prefix(excess) {
+                    records.removeValue(forKey: key)
+                }
+            }
+        }
         var record = records[host] ?? ([], nil)
         if let lockedUntil = record.lockedUntil, lockedUntil <= now { record = ([], nil) }
         record.guesses.formUnion(offered)

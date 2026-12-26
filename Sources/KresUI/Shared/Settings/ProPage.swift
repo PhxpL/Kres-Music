@@ -42,7 +42,7 @@ struct ProPage: View {
                     }
                 }
                 if let shop = access.shop {
-                    SettingsRow("Pay once, keep it", subtitle: "฿179 THB one-time · Key sent by email") {
+                    SettingsRow("Pay once, keep it", subtitle: "\(ProPricing.billingNote) · Key sent by email") {
                         Button("Buy KresMusic Pro…") { openURL(shop) }
                             .buttonStyle(.rushProminent)
                             .disabled(!agreedToTerms)

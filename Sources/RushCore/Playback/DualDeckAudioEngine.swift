@@ -1426,7 +1426,7 @@ public final class DualDeckAudioEngine {
                       let current = engine.activeDeck.currentItem,
                       ObjectIdentifier(current) == observedItemId else { return }
                 if status == .failed {
-                    playbackLog.error("AVPlayerItem failed err=\(errMsg ?? "unknown", privacy: .public)")
+                    playbackLog.error("AVPlayerItem failed err=\(errMsg ?? "unknown", privacy: .private)")
                     if let trackId = engine.currentTrack?.id {
                         engine.dropCachedStream(for: trackId)
                     }

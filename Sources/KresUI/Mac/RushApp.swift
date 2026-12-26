@@ -157,6 +157,18 @@ public struct RushApp: App {
                 }
                 .disabled(!appState.proAccess.isOpen)
 
+                Button(appState.pro.coverStyle == .turntable && appState.proAccess.isOpen ? "Show Album Cover" : "Turntable Cover") {
+                    guard appState.proAccess.isOpen else { return }
+                    appState.pro.coverStyle = appState.pro.coverStyle == .turntable ? .cover : .turntable
+                }
+                .disabled(!appState.proAccess.isOpen)
+
+                Button(appState.pro.visualizer != .off && appState.proAccess.isOpen ? "Hide Visualizer" : "Visualizer") {
+                    guard appState.proAccess.isOpen else { return }
+                    appState.pro.visualizer = appState.pro.visualizer == .off ? .bars : .off
+                }
+                .disabled(!appState.proAccess.isOpen)
+
                 Button(appState.isKaraokeActive ? "Leave Karaoke" : "Start Karaoke") {
                     appState.isKaraokeActive ? appState.stopKaraoke() : appState.startKaraoke()
                 }

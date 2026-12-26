@@ -263,11 +263,12 @@ final class LockScreenWallpaper {
     }
 
     private func keepDisplayOn(_ isOn: Bool) {
-        if isOn, displayActivity == nil {
+        let allowKeepAwake = isOn && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        if allowKeepAwake, displayActivity == nil {
             displayActivity = ProcessInfo.processInfo.beginActivity(
                 options: .idleDisplaySleepDisabled, reason: "Showing the song on the lock screen"
             )
-        } else if !isOn, let displayActivity {
+        } else if !allowKeepAwake, let displayActivity {
             ProcessInfo.processInfo.endActivity(displayActivity)
             self.displayActivity = nil
         }

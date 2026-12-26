@@ -75,7 +75,7 @@ private struct LockScreenThumbnail: View {
                         .padding(20)
                 }
             } else {
-                LockScreenScene(showsControls: appState.lockScreenButtons, isSeen: true, findsMovingCover: false)
+                LockScreenScene(showsControls: appState.proAccess.isOpen && appState.lockScreenButtons, isSeen: true, findsMovingCover: false)
                     .frame(width: Self.screen.width, height: Self.screen.height)
                     .scaleEffect(scale)
                     .allowsHitTesting(false)

@@ -33,9 +33,18 @@ final class ProAccess {
     @ObservationIgnored private let isTrialEnabled: Bool
     @ObservationIgnored private let publicKey: Curve25519.Signing.PublicKey?
     @ObservationIgnored private var trialLatestDate: Date?
-    @ObservationIgnored private var trialExpiryTask: Task<Void, Never>?
-    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var trialExpiryTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored var onStatusChange: (() -> Void)?
+
+    deinit {
+        trialExpiryTask?.cancel()
+        #if os(macOS)
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        }
+        #endif
+    }
 
     private static let keyName = "rush.proKey"
     private static let trialStartKey = "rush.proTrialStart"
