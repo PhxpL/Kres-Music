@@ -30,7 +30,19 @@ struct ProPage: View {
         let access = appState.proAccess
         SettingsGroup {
             VStack(alignment: .leading, spacing: 4) {
-                Text(status(access)).font(.kres(15, weight: .bold)).foregroundStyle(.white)
+                if access.license == nil && access.trialDaysLeft > 0 {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let remaining = access.remainingTrialSeconds(at: context.date)
+                        Text(remaining > 0
+                            ? "Trial time left: \(ProAccess.formatCountdown(seconds: remaining))"
+                            : "Your 7-day trial has ended")
+                            .font(.kres(15, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                    }
+                } else {
+                    Text(status(access)).font(.kres(15, weight: .bold)).foregroundStyle(.white)
+                }
                 Text(explanation(access)).font(.kres(12)).foregroundStyle(.white.opacity(0.62))
             }
             .fixedSize(horizontal: false, vertical: true)

@@ -22,12 +22,14 @@ final class ProAccess {
     /// 0 before the trial starts, after it ends, and when trials are off.
     private(set) var trialDaysLeft: Int
     private(set) var trialHoursLeft: Int
+    private(set) var trialEndDate: Date?
     private(set) var hasUsedTrial: Bool
 
     @ObservationIgnored private let store: UserDefaults
     @ObservationIgnored private let isSaleOpen: Bool
     @ObservationIgnored private let isTrialEnabled: Bool
     @ObservationIgnored private let publicKey: Curve25519.Signing.PublicKey?
+    @ObservationIgnored private var trialLatestDate: Date?
 
     private static let keyName = "rush.proKey"
     private static let trialStartKey = "rush.proTrialStart"
@@ -55,9 +57,13 @@ final class ProAccess {
             store.set(trial.latest, forKey: Self.trialLatestKey)
             trialDaysLeft = trial.daysLeft
             trialHoursLeft = trial.hoursLeft
+            trialEndDate = trial.start.addingTimeInterval(Double(ProTrial.days * 86_400))
+            trialLatestDate = trial.latest
         } else {
             trialDaysLeft = 0
             trialHoursLeft = 0
+            trialEndDate = nil
+            trialLatestDate = nil
         }
         self.publicKey = Data(base64Encoded: publicKey).flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }
         license = store.string(forKey: Self.keyName).flatMap(read)
@@ -77,7 +83,23 @@ final class ProAccess {
         hasUsedTrial = true
         trialDaysLeft = trial.daysLeft
         trialHoursLeft = trial.hoursLeft
+        trialEndDate = trial.start.addingTimeInterval(Double(ProTrial.days * 86_400))
+        trialLatestDate = trial.latest
         return true
+    }
+
+    func remainingTrialSeconds(at now: Date = Date()) -> Int {
+        guard trialDaysLeft > 0, let end = trialEndDate else { return 0 }
+        let effectiveNow = max(now, trialLatestDate ?? now)
+        return max(0, Int(end.timeIntervalSince(effectiveNow).rounded(.up)))
+    }
+
+    nonisolated static func formatCountdown(seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        let hours = clamped / 3_600
+        let minutes = (clamped % 3_600) / 60
+        let secs = clamped % 60
+        return String(format: "%02d:%02d:%02d", hours, minutes, secs)
     }
 
     /// The way to the shop. While the sale is closed only someone who tests it sees it:
