@@ -5,15 +5,14 @@ import RushCore
 import SwiftUI
 
 /// The line being sung, either floating over every other window (glass pill) or placed on the desktop
-/// wallpaper underneath desktop icons and app windows.
+/// wallpaper underneath desktop icons and app windows. Fully customizable from Settings › Lyrics.
 @MainActor
 final class DesktopLyricsWindow {
     static let shared = DesktopLyricsWindow()
 
-    private static let floatingSize = NSSize(width: 860, height: 150)
-    private static let wallpaperSize = NSSize(width: 980, height: 220)
     private var panel: NSPanel?
     private var lastPreset: DesktopLyricsPositionPreset?
+    private var lastOffset: Double?
 
     func update(appState: AppState) {
         appState.desktopLyricsSettings.onChange = { [weak appState] in
@@ -23,7 +22,6 @@ final class DesktopLyricsWindow {
 
         // Karaoke already fills the screen with the same line.
         guard appState.isDesktopLyricsVisible, !appState.isKaraokeActive else {
-            // Closed rather than hidden, so nothing is drawn for a window nobody sees.
             panel?.contentView = nil
             panel?.close()
             panel = nil
@@ -34,13 +32,17 @@ final class DesktopLyricsWindow {
         let panel = panel ?? makePanel(appState: appState)
         self.panel = panel
 
+        let width = CGFloat(settings.maxWidth) + 60
+        let height: CGFloat = settings.placement == .wallpaper ? max(180, CGFloat(settings.fontSize) * 4.4) : max(144, CGFloat(settings.fontSize) * 3.8)
+        let targetSize = NSSize(width: width, height: height)
+
         switch settings.placement {
         case .floatingGlass:
             panel.level = .statusBar
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
             panel.ignoresMouseEvents = appState.desktopLyricsIgnoreClicks
-            if abs(panel.frame.width - Self.floatingSize.width) > 1 || abs(panel.frame.height - Self.floatingSize.height) > 1 {
-                panel.setContentSize(Self.floatingSize)
+            if abs(panel.frame.width - targetSize.width) > 1 || abs(panel.frame.height - targetSize.height) > 1 {
+                panel.setContentSize(targetSize)
             }
             panel.orderFrontRegardless()
 
@@ -56,36 +58,38 @@ final class DesktopLyricsWindow {
                 panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
             }
 
-            if abs(panel.frame.width - Self.wallpaperSize.width) > 1 || abs(panel.frame.height - Self.wallpaperSize.height) > 1 {
-                panel.setContentSize(Self.wallpaperSize)
+            if abs(panel.frame.width - targetSize.width) > 1 || abs(panel.frame.height - targetSize.height) > 1 {
+                panel.setContentSize(targetSize)
             }
 
-            if lastPreset != settings.positionPreset, !settings.isRepositioningWallpaper {
+            if (lastPreset != settings.positionPreset || lastOffset != settings.verticalOffset), !settings.isRepositioningWallpaper {
                 lastPreset = settings.positionPreset
-                applyWallpaperPreset(settings.positionPreset, to: panel)
+                lastOffset = settings.verticalOffset
+                applyWallpaperPreset(settings.positionPreset, offset: CGFloat(settings.verticalOffset), size: targetSize, to: panel)
             }
             panel.orderFrontRegardless()
         }
     }
 
-    private func applyWallpaperPreset(_ preset: DesktopLyricsPositionPreset, to panel: NSPanel) {
+    private func applyWallpaperPreset(_ preset: DesktopLyricsPositionPreset, offset: CGFloat, size: NSSize, to panel: NSPanel) {
         guard let screen = NSScreen.main?.visibleFrame else { return }
-        let x = screen.midX - Self.wallpaperSize.width / 2
+        let x = screen.midX - size.width / 2
         let y: CGFloat
         switch preset {
         case .bottom:
-            y = screen.minY + 48
+            y = screen.minY + offset
         case .center:
-            y = screen.midY - Self.wallpaperSize.height / 2
+            y = screen.midY - size.height / 2
         case .top:
-            y = screen.maxY - Self.wallpaperSize.height - 56
+            y = screen.maxY - size.height - offset
         }
         panel.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
     private func makePanel(appState: AppState) -> NSPanel {
+        let initialSize = NSSize(width: 920, height: 180)
         let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: Self.floatingSize),
+            contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
@@ -104,10 +108,10 @@ final class DesktopLyricsWindow {
                 .preferredColorScheme(.dark)
         )
         if let screen = NSScreen.main?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: screen.midX - Self.floatingSize.width / 2, y: screen.minY + 24))
+            panel.setFrameOrigin(NSPoint(x: screen.midX - initialSize.width / 2, y: screen.minY + 24))
         }
         panel.setFrameAutosaveName("KresDesktopLyrics")
-        panel.setContentSize(Self.floatingSize)
+        panel.setContentSize(initialSize)
         return panel
     }
 }
@@ -124,20 +128,26 @@ private struct DesktopLyricsView: View {
     private var settings: DesktopLyricsSettings { appState.desktopLyricsSettings }
 
     var body: some View {
-        switch settings.placement {
-        case .floatingGlass:
-            floatingBody
-        case .wallpaper:
-            wallpaperBody
+        let shouldHide = settings.hideWhenPaused && !appState.engine.isPlaying && !settings.isRepositioningWallpaper
+        Group {
+            if !shouldHide {
+                switch settings.placement {
+                case .floatingGlass:
+                    floatingBody
+                case .wallpaper:
+                    wallpaperBody
+                }
+            }
         }
+        .opacity(settings.textOpacity)
     }
 
-    // MARK: - Floating Glass Mode (Original)
+    // MARK: - Floating Glass Mode
 
     private var floatingBody: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: settings.textAlignment.horizontalAlignment, spacing: 8) {
             if let doc = appState.currentLyrics, doc.isSynced {
-                floatingLines(of: doc)
+                styledLines(of: doc, isWallpaper: false)
                     .trackingActiveLine(of: doc, appState: appState, index: $activeIndex)
             } else {
                 placeholder
@@ -145,7 +155,7 @@ private struct DesktopLyricsView: View {
         }
         .padding(.horizontal, 30)
         .padding(.vertical, 16)
-        .frame(maxWidth: 800)
+        .frame(maxWidth: CGFloat(settings.maxWidth))
         .rustGlassMaterial(
             .regular,
             in: RoundedRectangle(cornerRadius: 28, style: .continuous),
@@ -160,7 +170,7 @@ private struct DesktopLyricsView: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .onHover { isHovering = $0 }
-        .animation(RushMotion.ui(reduceMotion: reduceMotion), value: activeIndex)
+        .animation(lyricAnimation, value: activeIndex)
         .contextMenu {
             Button("Switch to Wallpaper Mode") { settings.placement = .wallpaper }
             Button("Let Clicks Through") { appState.desktopLyricsIgnoreClicks = true }
@@ -171,7 +181,7 @@ private struct DesktopLyricsView: View {
     // MARK: - Wallpaper Mode (Behind Desktop Icons)
 
     private var wallpaperBody: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: settings.textAlignment.horizontalAlignment, spacing: 10) {
             if settings.isRepositioningWallpaper {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
@@ -190,7 +200,7 @@ private struct DesktopLyricsView: View {
             }
 
             if let doc = appState.currentLyrics, doc.isSynced {
-                wallpaperLines(of: doc)
+                styledLines(of: doc, isWallpaper: true)
                     .trackingActiveLine(of: doc, appState: appState, index: $activeIndex)
             } else {
                 placeholder
@@ -198,7 +208,7 @@ private struct DesktopLyricsView: View {
         }
         .padding(.horizontal, 32)
         .padding(.vertical, 18)
-        .frame(maxWidth: 920)
+        .frame(maxWidth: CGFloat(settings.maxWidth))
         .overlay {
             if settings.isRepositioningWallpaper {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -206,20 +216,21 @@ private struct DesktopLyricsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .animation(wallpaperAnimation, value: activeIndex)
+        .animation(lyricAnimation, value: activeIndex)
     }
 
-    private var wallpaperAnimation: Animation {
-        if reduceMotion { return .easeOut(duration: 0.16) }
+    private var lyricAnimation: Animation? {
+        if reduceMotion || settings.animationStyle == .instant { return nil }
         switch settings.animationStyle {
-        case .fade: return .easeInOut(duration: 0.28)
-        case .slideUp: return .spring(response: 0.42, dampingFraction: 0.82)
-        case .scale: return .spring(response: 0.36, dampingFraction: 0.78)
+        case .fade: return .easeInOut(duration: 0.26)
+        case .slideUp: return .spring(response: 0.40, dampingFraction: 0.82)
+        case .scale: return .spring(response: 0.34, dampingFraction: 0.78)
+        case .instant: return nil
         }
     }
 
-    private var wallpaperTransition: AnyTransition {
-        if reduceMotion { return .opacity }
+    private var lyricTransition: AnyTransition {
+        if reduceMotion || settings.animationStyle == .instant { return .identity }
         switch settings.animationStyle {
         case .fade:
             return .opacity
@@ -230,64 +241,80 @@ private struct DesktopLyricsView: View {
             )
         case .scale:
             return .opacity.combined(with: .scale(scale: 0.94))
+        case .instant:
+            return .identity
         }
     }
 
-    private var wallpaperPrimaryColor: Color {
+    private var primaryColor: Color {
         switch settings.colorMode {
         case .white: return .white
         case .songColor: return appState.palette.accent
         case .warmGold: return Color(red: 1.0, green: 0.89, blue: 0.65)
         case .iceBlue: return Color(red: 0.76, green: 0.91, blue: 1.0)
+        case .softMint: return Color(red: 0.72, green: 0.96, blue: 0.84)
+        case .rose: return Color(red: 1.0, green: 0.76, blue: 0.84)
         }
     }
 
     @ViewBuilder
-    private func wallpaperLines(of doc: LyricDocument) -> some View {
-        let next = (activeIndex.map { $0 + 1 } ?? 0)
+    private func styledLines(of doc: LyricDocument, isWallpaper: Bool) -> some View {
+        let shadowRadius = settings.shadowStrength.radius
+        let shadowOpacity = settings.shadowStrength.opacity
+        let activeSize = CGFloat(isWallpaper ? settings.fontSize : min(settings.fontSize, 38))
+
         if let activeIndex, doc.lines.indices.contains(activeIndex) {
-            Text(verbatim: doc.lines[activeIndex].text)
-                .font(.system(size: settings.fontSize, weight: .bold, design: settings.fontDesign.swiftUIDesign))
-                .foregroundStyle(wallpaperPrimaryColor)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .shadow(color: .black.opacity(0.62), radius: 10, y: 3)
+            if settings.wordByWordHighlight && settings.colorMode == .white && settings.fontDesign == .system {
+                LiveLyricLine(
+                    line: doc.lines[activeIndex],
+                    engine: appState.engine,
+                    offsetSeconds: appState.lyricsOffsetSeconds,
+                    isPlaying: appState.engine.isPlaying,
+                    fontSize: activeSize,
+                    alignment: settings.textAlignment.horizontalAlignment,
+                    reduceMotion: reduceMotion
+                )
+                .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: 2)
                 .id(activeIndex)
-                .transition(wallpaperTransition)
-        }
-        if doc.lines.indices.contains(next), doc.lines[next].alignment != .instrumental {
-            Text(verbatim: doc.lines[next].text)
-                .font(.system(size: max(14, settings.fontSize * 0.56), weight: .semibold, design: settings.fontDesign.swiftUIDesign))
-                .foregroundStyle(wallpaperPrimaryColor.opacity(0.58))
-                .multilineTextAlignment(.center)
-                .lineLimit(1)
-                .shadow(color: .black.opacity(0.55), radius: 6, y: 2)
+                .transition(lyricTransition)
+            } else {
+                Text(verbatim: doc.lines[activeIndex].text)
+                    .font(.system(size: activeSize, weight: settings.fontWeight.swiftUIWeight, design: settings.fontDesign.swiftUIDesign))
+                    .foregroundStyle(primaryColor)
+                    .multilineTextAlignment(settings.textAlignment.swiftUITextAlignment)
+                    .lineLimit(2)
+                    .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: 2)
+                    .id(activeIndex)
+                    .transition(lyricTransition)
+            }
+
+            if let secondary = secondaryLineText(of: doc, activeIndex: activeIndex) {
+                Text(verbatim: secondary)
+                    .font(.system(size: max(13, activeSize * 0.54), weight: .semibold, design: settings.fontDesign.swiftUIDesign))
+                    .foregroundStyle(primaryColor.opacity(0.62))
+                    .multilineTextAlignment(settings.textAlignment.swiftUITextAlignment)
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(shadowOpacity * 0.85), radius: shadowRadius * 0.7, y: 1)
+            }
         }
     }
 
-    @ViewBuilder
-    private func floatingLines(of doc: LyricDocument) -> some View {
-        let next = (activeIndex.map { $0 + 1 } ?? 0)
-        if let activeIndex, doc.lines.indices.contains(activeIndex) {
-            LiveLyricLine(
-                line: doc.lines[activeIndex],
-                engine: appState.engine,
-                offsetSeconds: appState.lyricsOffsetSeconds,
-                isPlaying: appState.engine.isPlaying,
-                fontSize: 28,
-                alignment: .center,
-                reduceMotion: reduceMotion
-            )
-            .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
-            .id(activeIndex)
-            .transition(.opacity)
-        }
-        if doc.lines.indices.contains(next), doc.lines[next].alignment != .instrumental {
-            Text(verbatim: doc.lines[next].text)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.62))
-                .lineLimit(1)
-                .shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+    private func secondaryLineText(of doc: LyricDocument, activeIndex: Int) -> String? {
+        switch settings.secondLineMode {
+        case .none:
+            return nil
+        case .nextLine:
+            let next = activeIndex + 1
+            guard doc.lines.indices.contains(next), doc.lines[next].alignment != .instrumental else { return nil }
+            return doc.lines[next].text
+        case .translation:
+            let extras = appState.lyricExtras.lines(for: doc)
+            guard extras.indices.contains(activeIndex) else { return nil }
+            return extras[activeIndex].translation
+        case .reading:
+            let extras = appState.lyricExtras.lines(for: doc)
+            guard extras.indices.contains(activeIndex) else { return nil }
+            return extras[activeIndex].reading
         }
     }
 

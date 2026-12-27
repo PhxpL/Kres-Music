@@ -274,7 +274,7 @@ struct SubsonicLibraryView: View {
         errorMessage = nil
         defer { isLoading = false }
         do {
-            async let albumsTask = SubsonicClient.recentAlbums(config: config)
+            async let albumsTask = SubsonicClient.recentAlbums(config: config, size: appState.customization.subsonicRecentAlbumsCount)
             async let playlistsTask = SubsonicClient.playlists(config: config)
             let (loadedAlbums, loadedPlaylists) = try await (albumsTask, playlistsTask)
             albums = loadedAlbums
@@ -334,9 +334,11 @@ struct SubsonicSettingsGroup: View {
     @State private var isError = false
 
     var body: some View {
+        @Bindable var custom = appState.customization
+
         SettingsGroup("Subsonic / Navidrome (Beta)") {
             if let existing = appState.subsonicConfig {
-                SettingsRow(LocalizedStringKey(existing.name), subtitle: "\(existing.username) @ \(existing.baseURL)") {
+                SettingsRow(LocalizedStringKey(existing.name), subtitle: "\(existing.username) @ \(existing.baseURL)", icon: "server.rack") {
                     HStack(spacing: 8) {
                         Button("Test") {
                             Task { await test(config: existing) }
@@ -349,6 +351,26 @@ struct SubsonicSettingsGroup: View {
                         }
                     }
                 }
+                SettingsRow("Streaming Bitrate", icon: "waveform") {
+                    Picker("Streaming Bitrate", selection: $custom.subsonicMaxBitrate) {
+                        Text("Original (Lossless)").tag(0)
+                        Text("320 kbps").tag(320)
+                        Text("192 kbps").tag(192)
+                        Text("128 kbps").tag(128)
+                    }
+                    .controlSize(.regular)
+                    .tint(.white)
+                }
+                SettingsRow("Recent Albums to Load", icon: "square.grid.2x2") {
+                    Picker("Recent Albums to Load", selection: $custom.subsonicRecentAlbumsCount) {
+                        Text("12").tag(12)
+                        Text("24").tag(24)
+                        Text("48").tag(48)
+                    }
+                    .pickerStyle(.segmented)
+                    .controlSize(.regular)
+                }
+                SettingsToggle("Include in Quick Search", icon: "magnifyingglass", isOn: $custom.quickSearchIncludeSubsonic)
             } else {
                 VStack(spacing: 10) {
                     FieldRow {

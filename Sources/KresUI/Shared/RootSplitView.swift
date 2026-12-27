@@ -520,6 +520,41 @@ struct RootSplitView: View {
                         sidebarNavButton(title: "Search", systemImage: "magnifyingglass", destination: .search, isExpanded: isExpanded)
                     }
 
+                    if !SystemDevice.isTouch && appState.customization.showQuickActionsInSidebar {
+                        if !isExpanded {
+                            Rectangle()
+                                .fill(RushTheme.hairline)
+                                .frame(width: 28, height: 0.5)
+                                .padding(.vertical, 4)
+                        }
+                        sidebarSection(title: "Tools", isExpanded: isExpanded) {
+                            sidebarActionButton(
+                                title: "Quick Search",
+                                systemImage: "sparkle.magnifyingglass",
+                                isActive: false,
+                                isExpanded: isExpanded
+                            ) {
+                                AppState.surfaces?.toggleQuickSearch(appState: appState)
+                            }
+                            sidebarActionButton(
+                                title: "Recognize Song",
+                                systemImage: "shazam.logo.fill",
+                                isActive: false,
+                                isExpanded: isExpanded
+                            ) {
+                                AppState.surfaces?.toggleSongRecognition(appState: appState)
+                            }
+                            sidebarActionButton(
+                                title: "Notch Player",
+                                systemImage: "macbook",
+                                isActive: appState.isNotchPlayerEnabled,
+                                isExpanded: isExpanded
+                            ) {
+                                AppState.surfaces?.toggleNotchPlayer(appState: appState)
+                            }
+                        }
+                    }
+
                     if AppFeature.party.isAvailable() {
                         if !isExpanded {
                             Rectangle()
@@ -717,6 +752,29 @@ struct RootSplitView: View {
             collapsedShape: collapsedIconShape
         ) {
             appState.navigate(to: destination)
+            closeSidebarOverPage()
+        }
+    }
+
+    @ViewBuilder
+    private func sidebarActionButton(
+        title: LocalizedStringKey,
+        systemImage: String,
+        isActive: Bool,
+        isExpanded: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        SidebarNavButton(
+            title: title,
+            systemImage: systemImage,
+            selectedSystemImage: systemImage,
+            isSelected: isActive,
+            isExpanded: isExpanded,
+            accent: appState.accent,
+            iconSide: Self.iconSide,
+            collapsedShape: collapsedIconShape
+        ) {
+            action()
             closeSidebarOverPage()
         }
     }

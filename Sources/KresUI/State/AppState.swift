@@ -227,6 +227,9 @@ final class AppState {
     /// Resumable first-run / onboarding setup assistant state.
     let setupFlow = SetupFlowStore()
 
+    /// Deep per-feature customization options exposed in Settings (no shortcuts required).
+    let customization = FeatureCustomizationStore()
+
     // Notch / Dynamic Island Player settings (100% free).
     var isNotchPlayerEnabled = UserDefaults.standard.bool(forKey: "rush.notchPlayerEnabled") {
         didSet {

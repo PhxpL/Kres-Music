@@ -119,18 +119,18 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .update: ["Update Available", "Download Update", "Tell Me About New Versions"]
         case .account: ["Import from Apple Music or Spotify", "Channels", "Sign In with Google", "Sign In with a Cookie"]
         case .general:
-            ["Language", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio", "Export Settings", "Import Settings", "Tell Me About New Versions"]
+            ["Language", "Notch Player", "Quick Search", "Song Recognition", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio", "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions"]
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .appearance:
-            ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
+            ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Sidebar Quick Actions"]
                 + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"]) + only(.desktopPet, ["Desktop Pet"])
-        case .playback: ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing", "Don't Repeat in Session", "Audio Labs"] + only(.trackpadBass, ["Feel the Bass"])
-        case .lyrics: ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"] + only(.desktopLyrics, ["Desktop Lyrics", "Let Clicks Through"])
-        case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer"])
+        case .playback: ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing", "Don't Repeat in Session", "AutoPlay", "Playback Speed", "Skip Step", "Time Display", "Explicit Badges", "Mini Player", "Audio Labs"] + only(.trackpadBass, ["Feel the Bass"])
+        case .lyrics: ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"] + only(.desktopLyrics, ["Desktop Lyrics", "Wallpaper Lyrics", "Let Clicks Through"])
+        case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer", "Lock Screen Lyrics", "Dim Background"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
-        case .shortcuts: ["Play/Pause", "Next Song", "Volume Up"]
+        case .shortcuts: ["Enable Global Shortcuts", "Play/Pause", "Next Song", "Volume Up", "Quick Search", "Notch Player", "Recognize Song"]
         case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN", "Party Mode"]
-        case .connections: ["ListenBrainz", "Last.fm"] + only(.discord, ["Show My Music on Discord"])
+        case .connections: ["ListenBrainz", "Last.fm", "Subsonic", "Navidrome"] + only(.discord, ["Show My Music on Discord"])
         case .network: ["Proxy"]
         case .support: ["Desktop Pet", "Turntable", "Karaoke & Key Change", "Artist Cards", "Time Machine", "Star on GitHub"]
         case .howToUse: ["Sign In & Import", "Shortcuts", "Party Mode & QR", "Smart TV & Apple TV", "Karaoke Studio", "Dolby Atmos", "AutoEq & Feel the Bass", "Lyrics & Translation", "Turntable & Desktop Pet", "Lock Screen & Replay", "Phone Remote", "Discord & Backup"]
@@ -142,17 +142,17 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .update: ["update", "upgrade", "release", "new version", "github", "download"]
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
-        case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake"]
-        case .appearance: ["theme", "background", "accessibility"]
-        case .playback: ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat", "equalizer", "eq", "speed", "headphones", "haptic"]
-        case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation"]
-        case .lockScreen: ["live wallpaper", "background", "unlock", "clock"]
+        case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake", "notch", "dynamic island", "spotlight", "quick search", "shazam", "recognize", "setup", "onboarding"]
+        case .appearance: ["theme", "background", "accessibility", "sidebar", "pet", "bubble"]
+        case .playback: ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat", "equalizer", "eq", "speed", "headphones", "haptic", "explicit", "end time", "remaining", "mini player", "autoplay", "skip"]
+        case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation", "wallpaper", "font", "shadow", "alignment"]
+        case .lockScreen: ["live wallpaper", "background", "unlock", "clock", "dim", "lyrics"]
         case .privacy: ["clear", "replay"]
-        case .shortcuts: ["hotkey"]
+        case .shortcuts: ["hotkey", "disable"]
         case .remote: ["websocket", "qr", "stream deck", "raycast", "lan", "party", "join", "create"]
-        case .connections: ["scrobble", "rich presence", "integrations"]
+        case .connections: ["scrobble", "rich presence", "integrations", "subsonic", "navidrome", "server", "self-hosted"]
         case .network: ["http", "socks5"]
-        case .support: ["donate", "sponsor", "support", "open source", "mit", "github", "free", "pro"]
+        case .support: ["donate", "sponsor", "support", "open source", "mit", "github", "free"]
         case .howToUse: ["how to", "guide", "tutorial", "help", "manual", "infographic", "learn", "tv", "karaoke", "party"]
         }
     }
@@ -216,8 +216,8 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             sidebar
                 .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
-            Color.white.opacity(0.08)
-                .frame(width: 1)
+            Color.white.opacity(0.10)
+                .frame(width: 0.5)
                 .ignoresSafeArea()
             VStack(spacing: 0) {
                 // A sheet on a touch screen has no window button to close it with.
@@ -365,26 +365,22 @@ struct SettingsView: View {
                     ForEach(Array(sidebarGroups.enumerated()), id: \.element.category) { index, group in
                         if index > 0 {
                             if isNarrow {
-                                Color.white.opacity(0.08)
-                                    .frame(height: 1)
+                                Color.white.opacity(0.10)
+                                    .frame(height: 0.5)
                                     .padding(.vertical, 8)
                                     .padding(.horizontal, 6)
                             } else {
                                 Text(group.category.title)
-                                    .font(.kres(10.5, weight: .semibold))
-                                    .foregroundStyle(RushTheme.tertiaryText)
-                                    .textCase(.uppercase)
-                                    .tracking(0.6)
+                                    .font(.kres(11.5, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.58))
                                     .padding(.horizontal, 10)
                                     .padding(.top, 14)
                                     .padding(.bottom, 4)
                             }
                         } else if !isNarrow {
                             Text(group.category.title)
-                                .font(.kres(10.5, weight: .semibold))
-                                .foregroundStyle(RushTheme.tertiaryText)
-                                .textCase(.uppercase)
-                                .tracking(0.6)
+                                .font(.kres(11.5, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.58))
                                 .padding(.horizontal, 10)
                                 .padding(.top, 6)
                                 .padding(.bottom, 4)

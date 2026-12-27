@@ -3,7 +3,7 @@ import AppKit
 import RushCore
 import SwiftUI
 
-/// Floating HUD pill for ShazamKit song recognition (`⌃⌥⇧F`).
+/// Floating HUD pill for ShazamKit song recognition — fully configurable via Settings › General › Song Recognition.
 @MainActor
 final class SongRecognitionWindowController {
     static let shared = SongRecognitionWindowController()
@@ -27,8 +27,9 @@ final class SongRecognitionWindowController {
 
     func showAndListen(appState: AppState) {
         self.appState = appState
-        // Pause active playback briefly so KresMusic doesn't interfere with recognizing external audio.
-        if appState.engine.isPlaying {
+        let custom = appState.customization
+
+        if custom.recognitionPauseMusic && appState.engine.isPlaying {
             wasPlayingBeforeListen = true
             appState.engine.togglePlayPause()
         } else {
@@ -37,15 +38,18 @@ final class SongRecognitionWindowController {
 
         let panel = self.panel ?? makePanel(appState: appState)
         self.panel = panel
-        positionTopCenter(panel)
+        position(panel, placement: custom.recognitionHUDPlacement)
         panel.orderFrontRegardless()
-        recognizer.startListening(timeoutSeconds: 12)
+        recognizer.startListening(timeoutSeconds: custom.recognitionTimeoutSeconds)
     }
 
     func hide(resumePreviousPlayback: Bool = false) {
         recognizer.stopListening()
         panel?.orderOut(nil)
-        if resumePreviousPlayback && wasPlayingBeforeListen, let appState, !appState.engine.isPlaying {
+        let shouldResume = resumePreviousPlayback
+            && wasPlayingBeforeListen
+            && (appState?.customization.recognitionResumeOnNoMatch ?? true)
+        if shouldResume, let appState, !appState.engine.isPlaying {
             appState.engine.togglePlayPause()
         }
         wasPlayingBeforeListen = false
@@ -76,14 +80,25 @@ final class SongRecognitionWindowController {
         return panel
     }
 
-    private func positionTopCenter(_ panel: NSPanel) {
+    private func position(_ panel: NSPanel, placement: SongRecognitionHUDPlacement) {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
         let width: CGFloat = 390
         let height: CGFloat = 150
-        let x = visible.midX - width / 2
-        let y = visible.maxY - height - 56
+        let x: CGFloat
+        let y: CGFloat
+        switch placement {
+        case .topCenter:
+            x = visible.midX - width / 2
+            y = visible.maxY - height - 56
+        case .topRight:
+            x = visible.maxX - width - 24
+            y = visible.maxY - height - 56
+        case .center:
+            x = visible.midX - width / 2
+            y = visible.midY - height / 2
+        }
         panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
     }
 }
@@ -136,6 +151,10 @@ private struct SongRecognitionHUDView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onChange(of: recognizer.status) { _, newStatus in
             if case .matched(let song) = newStatus {
+                if appState.customization.recognitionAutoCopy {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("\(song.title) — \(song.artist)", forType: .string)
+                }
                 resolveTrack(for: song)
             } else {
                 resolvedTrack = nil
@@ -200,11 +219,12 @@ private struct SongRecognitionHUDView: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(.white.opacity(0.74))
                         .frame(width: 24, height: 24)
                         .background(Color.white.opacity(0.10), in: Circle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Close")
             }
 
             HStack(spacing: 8) {
@@ -252,6 +272,7 @@ private struct SongRecognitionHUDView: View {
                 .buttonStyle(.rush)
                 .controlSize(.small)
                 .help("Copy Title & Artist")
+                .accessibilityLabel("Copy Title & Artist")
             }
         }
     }
@@ -260,7 +281,7 @@ private struct SongRecognitionHUDView: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 20))
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(.white.opacity(0.78))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -275,7 +296,7 @@ private struct SongRecognitionHUDView: View {
             Spacer()
 
             Button("Try Again") {
-                recognizer.startListening(timeoutSeconds: 12)
+                recognizer.startListening(timeoutSeconds: appState.customization.recognitionTimeoutSeconds)
             }
             .buttonStyle(.rushProminent)
             .controlSize(.small)
@@ -285,9 +306,10 @@ private struct SongRecognitionHUDView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.74))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Close")
         }
     }
 
@@ -296,12 +318,25 @@ private struct SongRecognitionHUDView: View {
         resolvedTrack = nil
         let query = song.searchQuery
         let scores = appState.songIndex.scores
+        let matchBehavior = appState.customization.recognitionOnMatch
         Task {
             defer { isResolvingTrack = false }
             do {
                 let results = try await InnerTubeClient.shared.search(query: query, filter: .songs)
                 let ranked = SearchRanking.reordered(results.tracks, for: query, scores: scores)
                 resolvedTrack = ranked.first
+                if let best = ranked.first {
+                    switch matchBehavior {
+                    case .showCard:
+                        break
+                    case .autoPlay:
+                        appState.engine.play(track: best)
+                        onDismiss(false)
+                    case .addToUpNext:
+                        appState.playNext(best)
+                        onDismiss(false)
+                    }
+                }
             } catch {
                 resolvedTrack = nil
             }

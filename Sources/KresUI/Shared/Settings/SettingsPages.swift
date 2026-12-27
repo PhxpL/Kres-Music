@@ -355,9 +355,11 @@ struct GeneralSettings: View {
         }
 
         if !SystemDevice.isTouch {
+            let custom = Bindable(appState.customization)
+
             SettingsGroup(
                 "Notch Player",
-                footer: "Dynamic Island pill under the camera housing, or centered below the menu bar on external displays."
+                footer: "Dynamic Island pill anchored under your MacBook camera housing, or centered below the menu bar on external displays."
             ) {
                 SettingsToggle(
                     "Show in Notch / Menu Bar",
@@ -365,15 +367,173 @@ struct GeneralSettings: View {
                     isOn: $state.isNotchPlayerEnabled
                 )
                 if appState.isNotchPlayerEnabled {
+                    SettingsRow("Display Placement", icon: "display") {
+                        Picker("Display Placement", selection: custom.notchDisplayMode) {
+                            ForEach(NotchDisplayMode.allCases) { mode in
+                                Text(mode.label).tag(mode)
+                            }
+                        }
+                        .controlSize(.regular)
+                        .tint(.white)
+                    }
+                    SettingsChoice(
+                        "Resting View",
+                        icon: "rectangle.compress.vertical",
+                        options: NotchRestingStyle.allCases,
+                        selection: custom.notchRestingStyle,
+                        name: \.label
+                    )
+                    SettingsChoice(
+                        "Surface Style",
+                        icon: "circle.lefthalf.filled",
+                        options: NotchSurfaceStyle.allCases,
+                        selection: custom.notchSurfaceStyle,
+                        name: \.label
+                    )
                     SettingsToggle("Show Synced Lyrics", icon: "quote.bubble", isOn: $state.notchShowsLyrics)
                     SettingsToggle("Show Album Art", icon: "photo", isOn: $state.notchShowsArtwork)
                     SettingsToggle("Show Song-Colored Equalizer", icon: "waveform", isOn: $state.notchShowsEqualizer)
-                    SettingsToggle(
-                        "Hide in Full-Screen Apps",
-                        icon: "rectangle.expand.vertical",
-                        help: "Steps aside during full-screen videos or games; move pointer to the top edge to reveal",
-                        isOn: $state.notchHideInFullScreen
+                    SettingsDisclosure(title: "Advanced Notch Customization", subtitle: "Width, corner radius, hover controls, and gestures", icon: "slider.horizontal.3") {
+                        SettingsRow("Width Behavior", icon: "arrow.left.and.right") {
+                            Picker("Width Behavior", selection: custom.notchWidthMode) {
+                                ForEach(NotchWidthMode.allCases) { mode in
+                                    Text(mode.label).tag(mode)
+                                }
+                            }
+                            .controlSize(.regular)
+                            .tint(.white)
+                        }
+                        if appState.customization.notchWidthMode == .custom {
+                            SettingsSlider(
+                                title: "Custom Width",
+                                value: Text(verbatim: "\(Int(appState.customization.notchCustomWidth)) pt"),
+                                position: custom.notchCustomWidth,
+                                range: 260...560,
+                                step: 10,
+                                icon: "ruler"
+                            )
+                        }
+                        SettingsSlider(
+                            title: "Corner Roundness",
+                            value: Text(verbatim: "\(Int(appState.customization.notchCornerRadius)) pt"),
+                            position: custom.notchCornerRadius,
+                            range: 10...24,
+                            step: 1,
+                            icon: "square.on.circle"
+                        )
+                        SettingsToggle("Show Lyric Translation", icon: "character.book.closed", isOn: custom.notchShowsTranslation)
+                        SettingsToggle("Expand Controls on Hover", icon: "cursorarrow.motionlines", isOn: custom.notchExpandOnHover)
+                        SettingsToggle("Show Progress Bar on Hover", icon: "minus.rectangle", isOn: custom.notchShowProgressOnHover)
+                        SettingsToggle("Show Like Button on Hover", icon: "heart", isOn: custom.notchShowLikeOnHover)
+                        SettingsToggle("Trackpad Swipe to Skip", icon: "hand.draw", isOn: custom.notchSwipeToSkip)
+                        SettingsToggle("Scroll Wheel for Volume", icon: "speaker.wave.2", isOn: custom.notchScrollForVolume)
+                        SettingsToggle("Hide in Full-Screen Apps", icon: "rectangle.expand.vertical", isOn: $state.notchHideInFullScreen)
+                        if appState.notchHideInFullScreen {
+                            SettingsToggle("Reveal at Top Screen Edge", icon: "arrow.up.to.line", isOn: custom.notchRevealAtTopEdge)
+                        }
+                        SettingsRow("Reset Notch Defaults", icon: "arrow.counterclockwise") {
+                            Button("Reset") {
+                                appState.customization.resetNotchDefaults()
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsGroup(
+                "Quick Search",
+                footer: "Floating Spotlight-style search that opens over any app without leaving full screen."
+            ) {
+                SettingsRow("Open Quick Search", subtitle: "Search YouTube Music, Local Library, and Media Server", icon: "magnifyingglass") {
+                    Button("Open…") {
+                        AppState.surfaces?.toggleQuickSearch(appState: appState)
+                    }
+                    .buttonStyle(.rushProminent)
+                }
+                SettingsChoice(
+                    "Position",
+                    icon: "macwindow",
+                    options: QuickSearchPlacement.allCases,
+                    selection: custom.quickSearchPlacement,
+                    name: \.label
+                )
+                SettingsChoice(
+                    "Default Action",
+                    icon: "play.fill",
+                    options: QuickSearchDefaultAction.allCases,
+                    selection: custom.quickSearchDefaultAction,
+                    name: \.label
+                )
+                SettingsDisclosure(title: "Search Sources & Display", subtitle: "Sources, result count, speed, and row details", icon: "line.3.horizontal.decrease.circle") {
+                    SettingsRow("Maximum Results", icon: "list.number") {
+                        Picker("Maximum Results", selection: custom.quickSearchMaxResults) {
+                            Text("6").tag(6)
+                            Text("10").tag(10)
+                            Text("12").tag(12)
+                            Text("15").tag(15)
+                            Text("20").tag(20)
+                        }
+                        .controlSize(.regular)
+                        .tint(.white)
+                    }
+                    SettingsRow("Search Speed", icon: "bolt") {
+                        Picker("Search Speed", selection: custom.quickSearchDebounceMs) {
+                            Text("Instant (100 ms)").tag(100)
+                            Text("Balanced (180 ms)").tag(180)
+                            Text("Relaxed (350 ms)").tag(350)
+                        }
+                        .controlSize(.regular)
+                        .tint(.white)
+                    }
+                    SettingsToggle("Search YouTube Music", icon: "play.rectangle", isOn: custom.quickSearchIncludeYouTube)
+                    SettingsToggle("Instant Local & History Matches", icon: "clock.arrow.circlepath", isOn: custom.quickSearchIncludeLocal)
+                    SettingsToggle("Search Subsonic / Navidrome Server", icon: "server.rack", isOn: custom.quickSearchIncludeSubsonic)
+                    SettingsToggle("Show Album Artwork", icon: "photo", isOn: custom.quickSearchShowArtwork)
+                    SettingsToggle("Show Track Duration", icon: "clock", isOn: custom.quickSearchShowDuration)
+                    SettingsToggle("Show Source Tags", icon: "tag", isOn: custom.quickSearchShowSourceTags)
+                    SettingsToggle("Show Queue When Empty", icon: "list.bullet", isOn: custom.quickSearchShowQueueWhenEmpty)
+                    SettingsToggle("Close Automatically After Playing", icon: "xmark.circle", isOn: custom.quickSearchAutoClose)
+                }
+            }
+
+            SettingsGroup(
+                "Song Recognition",
+                footer: "Uses Apple's native ShazamKit to identify songs playing around you — 100% free."
+            ) {
+                SettingsRow("Identify a Song", subtitle: "Listen via microphone and find the track in KresMusic", icon: "shazam.logo.fill") {
+                    Button("Listen Now…") {
+                        AppState.surfaces?.toggleSongRecognition(appState: appState)
+                    }
+                    .buttonStyle(.rushProminent)
+                }
+                SettingsChoice(
+                    "When Matched",
+                    icon: "sparkles",
+                    options: SongRecognitionMatchBehavior.allCases,
+                    selection: custom.recognitionOnMatch,
+                    name: \.label
+                )
+                SettingsDisclosure(title: "Recognition Behavior", subtitle: "Timeout, playback pause/resume, clipboard, and HUD position", icon: "slider.horizontal.3") {
+                    SettingsSlider(
+                        title: "Listening Timeout",
+                        value: Text(verbatim: "\(Int(appState.customization.recognitionTimeoutSeconds)) s"),
+                        position: custom.recognitionTimeoutSeconds,
+                        range: 6...24,
+                        step: 2,
+                        icon: "timer"
                     )
+                    SettingsRow("HUD Position", icon: "rectangle.topthird.inset.filled") {
+                        Picker("HUD Position", selection: custom.recognitionHUDPlacement) {
+                            ForEach(SongRecognitionHUDPlacement.allCases) { pos in
+                                Text(pos.label).tag(pos)
+                            }
+                        }
+                        .controlSize(.regular)
+                        .tint(.white)
+                    }
+                    SettingsToggle("Pause Playback While Listening", icon: "pause.circle", isOn: custom.recognitionPauseMusic)
+                    SettingsToggle("Resume Playback If No Match", icon: "play.circle", isOn: custom.recognitionResumeOnNoMatch)
+                    SettingsToggle("Auto-Copy Matched Title & Artist", icon: "doc.on.doc", isOn: custom.recognitionAutoCopy)
                 }
             }
         }
@@ -439,7 +599,7 @@ struct GeneralSettings: View {
                 Button("Check Now", action: checkForUpdates)
                     .disabled(isChecking)
             }
-            SettingsRow("Setup Assistant", subtitle: "Walk through account, surfaces, and global shortcuts") {
+            SettingsRow("Setup Assistant", subtitle: "Walk through account, surfaces, and preferences", icon: "wand.and.stars") {
                 Button("Open Setup…") {
                     appState.setupFlow.begin()
                 }
@@ -512,6 +672,7 @@ struct AppearanceSettings: View {
     var body: some View {
         @Bindable var state = appState
         @Bindable var extras = appState.extras
+        @Bindable var custom = appState.customization
 
         if AppFeature.visualizer.isAvailable() {
             SettingsGroup("Full-Screen Player") {
@@ -520,6 +681,23 @@ struct AppearanceSettings: View {
                 if extras.coverStyle == .turntable {
                     SettingsChoice("Record", icon: "opticaldisc", options: RecordStyle.allCases, selection: $extras.record, name: \.name)
                 }
+            }
+        }
+
+        if !SystemDevice.isTouch {
+            SettingsGroup("Sidebar & Chrome") {
+                SettingsToggle(
+                    "Quick Actions in Sidebar",
+                    subtitle: "Show direct Quick Search, Recognize Song, and Notch buttons in the sidebar",
+                    icon: "sidebar.left",
+                    isOn: $custom.showQuickActionsInSidebar
+                )
+                SettingsToggle(
+                    "Show Explicit Badges",
+                    subtitle: "Display compact E badges next to explicit songs across all players",
+                    icon: "e.square",
+                    isOn: $custom.showExplicitBadges
+                )
             }
         }
 
@@ -532,11 +710,16 @@ struct AppearanceSettings: View {
                 )
                 if extras.isPetVisible {
                     PetChooser()
-                    SettingsRow("Name") {
+                    SettingsRow("Name", icon: "character.cursor.ibeam") {
                         SettingsField("Name", text: $extras.petName).frame(width: 180)
                     }
                     SettingsSlider(
-                        title: "Size", value: Text(verbatim: percent(extras.petSize)), position: $extras.petSize, range: 0.6...1.8, step: 0.1
+                        title: "Size", value: Text(verbatim: percent(extras.petSize)), position: $extras.petSize, range: 0.6...1.8, step: 0.1, icon: "arrow.up.left.and.arrow.down.right"
+                    )
+                    SettingsToggle(
+                        "Show Song Name Bubble",
+                        icon: "text.bubble",
+                        isOn: $custom.petShowsSongBubble
                     )
                 }
             }
@@ -622,6 +805,8 @@ struct PlaybackSettings: View {
     var body: some View {
         @Bindable var engine = appState.engine
         @Bindable var extras = appState.extras
+        @Bindable var custom = appState.customization
+        @AppStorage(PlayerTimeDisplayMode.storageKey) var timeModeRaw = PlayerTimeDisplayMode.total.rawValue
 
         SettingsGroup(footer: "Dolby Atmos uses native Spatial Audio passthrough for multichannel tracks.") {
             SettingsRow("Streaming Quality", icon: "waveform") {
@@ -641,6 +826,40 @@ struct PlaybackSettings: View {
                 step: 1,
                 icon: "arrow.triangle.2.circlepath"
             )
+            SettingsSlider(
+                title: "Playback Speed",
+                value: Text(verbatim: String(format: "%.2g×", engine.playbackRate)),
+                position: Binding(
+                    get: { Double(engine.playbackRate) },
+                    set: { engine.playbackRate = Float($0) }
+                ),
+                range: 0.5...2.0,
+                step: 0.05,
+                icon: "gauge.with.needle"
+            ) {
+                if abs(engine.playbackRate - 1.0) > 0.01 {
+                    Button("1×") { engine.playbackRate = 1.0 }
+                }
+            }
+            SettingsRow("Skip Step", icon: "goforward.10") {
+                Picker("Skip Step", selection: $custom.skipStepSeconds) {
+                    Text("5 s").tag(5.0)
+                    Text("10 s").tag(10.0)
+                    Text("15 s").tag(15.0)
+                    Text("30 s").tag(30.0)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.regular)
+            }
+            SettingsRow("Time Label Display", icon: "clock") {
+                Picker("Time Label Display", selection: $timeModeRaw) {
+                    Text("Total").tag(PlayerTimeDisplayMode.total.rawValue)
+                    Text("Remaining").tag(PlayerTimeDisplayMode.remaining.rawValue)
+                    Text("End Time").tag(PlayerTimeDisplayMode.endTime.rawValue)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.regular)
+            }
             SettingsRow(
                 "Dolby Atmos",
                 icon: "dot.radiowaves.left.and.right",
@@ -654,6 +873,7 @@ struct PlaybackSettings: View {
                 .pickerStyle(.segmented)
                 .controlSize(.regular)
             }
+            SettingsToggle("AutoPlay Similar Songs", icon: "infinity", isOn: $engine.isAutoPlayEnabled)
             SettingsToggle("Even Out Volume", icon: "speaker.wave.2", isOn: $engine.loudnessNormalization)
             SettingsToggle("Skip Silence", icon: "forward.end", help: "Speeds smoothly through quiet gaps", isOn: $engine.skipSilence)
             SettingsToggle("Fade Out Before Pausing", icon: "moon.zzz", help: "Smoothly lowers volume when pausing", isOn: $engine.fadeOutOnPause)
@@ -663,6 +883,20 @@ struct PlaybackSettings: View {
         SettingsGroup {
             SettingsRow("Audio Labs", icon: "slider.horizontal.3", help: "EQ, bass, spatial sound, speed, and sleep timer") {
                 Button("Open…", action: onOpenAudioLabs)
+            }
+        }
+
+        if AppFeature.miniPlayer.isAvailable() {
+            SettingsGroup("Mini Player") {
+                SettingsRow("Floating Mini Player", icon: "pip") {
+                    Button(appState.isMiniPlayerVisible ? "Hide" : "Show") {
+                        appState.toggleMiniPlayer()
+                    }
+                }
+                SettingsToggle("Always Keep Above Other Windows", icon: "pin", isOn: $custom.miniPlayerAlwaysOnTop)
+                SettingsToggle("Start in Compact Strip", icon: "rectangle.compress.vertical", isOn: $custom.miniPlayerCompactDefault)
+                SettingsToggle("Trackpad Swipe to Skip", icon: "hand.draw", isOn: $custom.miniPlayerSwipeToSkip)
+                SettingsToggle("Scroll Wheel for Volume", icon: "speaker.wave.2", isOn: $custom.miniPlayerScrollVolume)
             }
         }
 
@@ -742,7 +976,10 @@ struct LyricsSettings: View {
 
         if AppFeature.desktopLyrics.isAvailable() {
             let lyricSettings = Bindable(appState.desktopLyricsSettings)
-            SettingsGroup("Desktop Lyrics") {
+            SettingsGroup(
+                "Desktop & Wallpaper Lyrics",
+                footer: "Wallpaper mode renders synced lyrics cleanly behind your desktop icons and never gets in the way of your work."
+            ) {
                 SettingsToggle("Desktop Lyrics", icon: "captions.bubble", isOn: $state.isDesktopLyricsVisible)
                 if state.isDesktopLyricsVisible {
                     SettingsRow("Placement", icon: "macwindow.on.rectangle") {
@@ -779,7 +1016,20 @@ struct LyricsSettings: View {
                                 .controlSize(.small)
                             }
                         }
+                    }
 
+                    SettingsChoice(
+                        "Second Line",
+                        icon: "text.aligncenter",
+                        options: DesktopLyricsSecondLine.allCases,
+                        selection: lyricSettings.secondLineMode,
+                        name: \.label
+                    )
+
+                    SettingsToggle("Word-by-Word Highlight", icon: "text.word.spacing", isOn: lyricSettings.wordByWordHighlight)
+                    SettingsToggle("Hide When Paused", icon: "pause.circle", isOn: lyricSettings.hideWhenPaused)
+
+                    SettingsDisclosure(title: "Typography, Color & Layout", subtitle: "Font, weight, size, alignment, opacity, shadow, width, and animation", icon: "textformat") {
                         SettingsRow("Font", icon: "textformat") {
                             Picker("Font", selection: lyricSettings.fontDesign) {
                                 ForEach(DesktopLyricsFontDesign.allCases) { design in
@@ -790,10 +1040,32 @@ struct LyricsSettings: View {
                             .tint(.white)
                         }
 
-                        SettingsRow("Size", subtitle: "\(Int(appState.desktopLyricsSettings.fontSize)) pt", icon: "textformat.size") {
-                            Slider(value: lyricSettings.fontSize, in: 20...56, step: 2)
-                                .frame(width: 150)
+                        SettingsRow("Weight", icon: "bold") {
+                            Picker("Weight", selection: lyricSettings.fontWeight) {
+                                ForEach(DesktopLyricsFontWeight.allCases) { weight in
+                                    Text(weight.label).tag(weight)
+                                }
+                            }
+                            .controlSize(.regular)
+                            .tint(.white)
                         }
+
+                        SettingsSlider(
+                            title: "Size",
+                            value: Text(verbatim: "\(Int(appState.desktopLyricsSettings.fontSize)) pt"),
+                            position: lyricSettings.fontSize,
+                            range: 18...64,
+                            step: 2,
+                            icon: "textformat.size"
+                        )
+
+                        SettingsChoice(
+                            "Alignment",
+                            icon: "text.alignleft",
+                            options: DesktopLyricsTextAlignment.allCases,
+                            selection: lyricSettings.textAlignment,
+                            name: \.label
+                        )
 
                         SettingsRow("Color", icon: "paintpalette") {
                             Picker("Color", selection: lyricSettings.colorMode) {
@@ -805,6 +1077,23 @@ struct LyricsSettings: View {
                             .tint(.white)
                         }
 
+                        SettingsSlider(
+                            title: "Text Opacity",
+                            value: Text(verbatim: appState.desktopLyricsSettings.textOpacity.formatted(.percent.precision(.fractionLength(0)))),
+                            position: lyricSettings.textOpacity,
+                            range: 0.5...1.0,
+                            step: 0.05,
+                            icon: "circle.lefthalf.striped.horizontal"
+                        )
+
+                        SettingsChoice(
+                            "Shadow",
+                            icon: "shadow",
+                            options: DesktopLyricsShadowStrength.allCases,
+                            selection: lyricSettings.shadowStrength,
+                            name: \.label
+                        )
+
                         SettingsRow("Movement", icon: "sparkles") {
                             Picker("Movement", selection: lyricSettings.animationStyle) {
                                 ForEach(DesktopLyricsAnimation.allCases) { anim in
@@ -813,6 +1102,32 @@ struct LyricsSettings: View {
                             }
                             .controlSize(.regular)
                             .tint(.white)
+                        }
+
+                        SettingsSlider(
+                            title: "Max Width",
+                            value: Text(verbatim: "\(Int(appState.desktopLyricsSettings.maxWidth)) pt"),
+                            position: lyricSettings.maxWidth,
+                            range: 520...1200,
+                            step: 20,
+                            icon: "arrow.left.and.right"
+                        )
+
+                        if appState.desktopLyricsSettings.placement == .wallpaper {
+                            SettingsSlider(
+                                title: "Vertical Margin",
+                                value: Text(verbatim: "\(Int(appState.desktopLyricsSettings.verticalOffset)) pt"),
+                                position: lyricSettings.verticalOffset,
+                                range: 16...160,
+                                step: 8,
+                                icon: "arrow.up.and.down"
+                            )
+                        }
+
+                        SettingsRow("Reset Style Defaults", icon: "arrow.counterclockwise") {
+                            Button("Reset") {
+                                appState.desktopLyricsSettings.resetDefaults()
+                            }
                         }
                     }
                 }

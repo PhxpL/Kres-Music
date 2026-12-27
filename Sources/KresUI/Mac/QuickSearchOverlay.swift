@@ -22,7 +22,6 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         panel?.isVisible ?? false
     }
 
-    /// Registers an optional extra search provider (used by Subsonic/Navidrome).
     func setExtraSearchProvider(_ provider: (@Sendable (String) async -> [Track])?) {
         model.extraSearchProvider = provider
     }
@@ -38,13 +37,15 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
     func show(appState: AppState) {
         self.appState = appState
         model.reset()
-        model.tracks = Array(appState.engine.queue.prefix(6))
+        let custom = appState.customization
+        if custom.quickSearchShowQueueWhenEmpty {
+            model.tracks = Array(appState.engine.queue.prefix(min(6, custom.quickSearchMaxResults)))
+        }
 
         let panel = self.panel ?? makePanel(appState: appState)
         self.panel = panel
-        positionOnActiveScreen(panel)
+        positionOnActiveScreen(panel, placement: custom.quickSearchPlacement)
 
-        // Make key without activating the main app so full-screen Spaces stay untouched.
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
     }
@@ -62,8 +63,8 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
     private func makePanel(appState: AppState) -> QuickSearchPanel {
         let contentView = QuickSearchRootView(
             model: model,
-            onPlay: { [weak self] track in self?.playAndClose(track) },
-            onPlayNext: { [weak self] track in self?.queueNextAndClose(track) },
+            onPrimaryAction: { [weak self] track in self?.performPrimaryAction(track) },
+            onPlayNext: { [weak self] track in self?.queueNext(track) },
             onDismiss: { [weak self] in self?.hide() }
         )
         .environment(appState)
@@ -86,27 +87,44 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         return panel
     }
 
-    private func positionOnActiveScreen(_ panel: NSPanel) {
+    private func positionOnActiveScreen(_ panel: NSPanel, placement: QuickSearchPlacement) {
         let mouseLocation = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }) ?? NSScreen.main
         guard let frame = screen?.visibleFrame else { return }
         let width: CGFloat = 580
         let height: CGFloat = 420
         let x = frame.midX - width / 2
-        let y = frame.maxY - height - min(140, frame.height * 0.14)
+        let y: CGFloat
+        switch placement {
+        case .topSpotlight:
+            y = frame.maxY - height - min(140, frame.height * 0.14)
+        case .centerScreen:
+            y = frame.midY - height / 2
+        }
         panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
     }
 
-    private func playAndClose(_ track: Track) {
+    private func performPrimaryAction(_ track: Track) {
         guard let appState else { return }
-        appState.engine.play(track: track)
-        hide()
+        switch appState.customization.quickSearchDefaultAction {
+        case .playNow:
+            appState.engine.play(track: track)
+        case .playNext:
+            appState.playNext(track)
+        case .addToQueue:
+            appState.addToQueue(track)
+        }
+        if appState.customization.quickSearchAutoClose {
+            hide()
+        }
     }
 
-    private func queueNextAndClose(_ track: Track) {
+    private func queueNext(_ track: Track) {
         guard let appState else { return }
         appState.playNext(track)
-        hide()
+        if appState.customization.quickSearchAutoClose {
+            hide()
+        }
     }
 
     private func installKeyMonitor() {
@@ -126,20 +144,19 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
             case 36, 76: // Return / Enter
                 if let track = self.model.selectedTrack {
                     if event.modifierFlags.contains(.shift) {
-                        self.queueNextAndClose(track)
+                        self.queueNext(track)
                     } else {
-                        self.playAndClose(track)
+                        self.performPrimaryAction(track)
                     }
                     return nil
                 }
                 return event
             default:
-                // ⌘1..⌘5 quick play
                 if event.modifierFlags.contains(.command),
                    let chars = event.charactersIgnoringModifiers,
                    let digit = Int(chars), (1...5).contains(digit),
                    self.model.tracks.indices.contains(digit - 1) {
-                    self.playAndClose(self.model.tracks[digit - 1])
+                    self.performPrimaryAction(self.model.tracks[digit - 1])
                     return nil
                 }
                 return event
@@ -158,14 +175,14 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
 private struct QuickSearchRootView: View {
     @Environment(AppState.self) private var appState
     @Bindable var model: QuickSearchModel
-    let onPlay: (Track) -> Void
+    let onPrimaryAction: (Track) -> Void
     let onPlayNext: (Track) -> Void
     let onDismiss: () -> Void
 
     var body: some View {
         QuickSearchContentView(
             model: model,
-            onPlay: onPlay,
+            onPrimaryAction: onPrimaryAction,
             onPlayNext: onPlayNext,
             onDismiss: onDismiss
         )
@@ -180,11 +197,12 @@ private struct QuickSearchContentView: View {
     @Bindable var model: QuickSearchModel
     @FocusState private var isSearchFocused: Bool
 
-    let onPlay: (Track) -> Void
+    let onPrimaryAction: (Track) -> Void
     let onPlayNext: (Track) -> Void
     let onDismiss: () -> Void
 
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+    private var custom: FeatureCustomizationStore { appState.customization }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -193,11 +211,11 @@ private struct QuickSearchContentView: View {
             searchHeader
 
             if !model.tracks.isEmpty || model.isSearching || !model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Divider().overlay(Color.white.opacity(0.10))
+                RushHairline()
                 resultsBody
             }
 
-            Divider().overlay(Color.white.opacity(0.08))
+            RushHairline()
             footerBar
         }
         .frame(width: 564)
@@ -222,7 +240,7 @@ private struct QuickSearchContentView: View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.76))
+                .foregroundStyle(.white.opacity(0.78))
 
             TextField(
                 "Search any song to play…",
@@ -245,9 +263,10 @@ private struct QuickSearchContentView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 15))
-                        .foregroundStyle(.white.opacity(0.62))
+                        .foregroundStyle(.white.opacity(0.65))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear Search")
             }
 
             Button {
@@ -256,10 +275,13 @@ private struct QuickSearchContentView: View {
             } label: {
                 Image(systemName: "shazam.logo.fill")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.76))
+                    .foregroundStyle(.white.opacity(0.78))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .help("Recognize Song (⌃⌥⇧F)")
+            .help("Recognize Song")
+            .accessibilityLabel("Recognize Song")
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 15)
@@ -272,7 +294,7 @@ private struct QuickSearchContentView: View {
                     if model.tracks.isEmpty && !model.isSearching {
                         Text("No matching songs")
                             .font(.kres(13))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(.white.opacity(0.62))
                             .frame(maxWidth: .infinity, minHeight: 72)
                     } else {
                         ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
@@ -294,11 +316,13 @@ private struct QuickSearchContentView: View {
 
     private func resultRow(track: Track, index: Int, isSelected: Bool) -> some View {
         Button {
-            onPlay(track)
+            onPrimaryAction(track)
         } label: {
             HStack(spacing: 12) {
-                ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 8, targetSize: 40)
-                    .frame(width: 40, height: 40)
+                if custom.quickSearchShowArtwork {
+                    ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 8, targetSize: 40)
+                        .frame(width: 40, height: 40)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
@@ -312,29 +336,25 @@ private struct QuickSearchContentView: View {
                     }
                     Text(track.artistDisplay)
                         .font(.kres(12))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.68))
                         .lineLimit(1)
                 }
 
                 Spacer(minLength: 8)
 
-                if track.isLocalFile {
-                    sourceTag("Local")
-                } else if track.isSubsonicTrack {
-                    sourceTag("Server")
+                if custom.quickSearchShowSourceTags {
+                    if track.isLocalFile {
+                        sourceTag("Local")
+                    } else if track.isSubsonicTrack {
+                        sourceTag("Server")
+                    }
                 }
 
-                if let duration = track.durationSeconds {
+                if custom.quickSearchShowDuration, let duration = track.durationSeconds {
                     Text(formatTimeDuration(duration))
                         .font(.kres(11.5, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.56))
-                }
-
-                if index < 5 {
-                    Text("⌘\(index + 1)")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(isSelected ? 0.82 : 0.36))
+                        .foregroundStyle(.white.opacity(0.62))
                 }
             }
             .padding(.horizontal, 10)
@@ -356,7 +376,7 @@ private struct QuickSearchContentView: View {
     private func sourceTag(_ title: String) -> some View {
         Text(title)
             .font(.kres(10, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.75))
+            .foregroundStyle(.white.opacity(0.78))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Color.white.opacity(0.12), in: Capsule())
@@ -364,13 +384,14 @@ private struct QuickSearchContentView: View {
 
     private var footerBar: some View {
         HStack(spacing: 14) {
-            Label("Play", systemImage: "return")
+            Label(custom.quickSearchDefaultAction.label, systemImage: "return")
             Label("Play Next", systemImage: "shift")
             Spacer()
-            Text("Esc to close")
+            Button("Close") { onDismiss() }
+                .buttonStyle(.plain)
         }
-        .font(.kres(11, weight: .medium))
-        .foregroundStyle(.white.opacity(0.52))
+        .font(.kres(11.5, weight: .medium))
+        .foregroundStyle(.white.opacity(0.62))
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
     }

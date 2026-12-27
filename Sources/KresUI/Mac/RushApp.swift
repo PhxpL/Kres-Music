@@ -67,14 +67,14 @@ public struct RushApp: App {
                 }
                 .keyboardShortcut(.leftArrow, modifiers: .command)
 
-                Button("Seek Forward 10s") {
-                    appState.engine.seekBy(10)
+                Button("Seek Forward") {
+                    appState.engine.seekBy(appState.customization.skipStepSeconds)
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                 .disabled(appState.engine.currentTrack == nil)
 
-                Button("Seek Backward 10s") {
-                    appState.engine.seekBy(-10)
+                Button("Seek Backward") {
+                    appState.engine.seekBy(-appState.customization.skipStepSeconds)
                 }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
                 .disabled(appState.engine.currentTrack == nil)
@@ -324,22 +324,22 @@ private struct MenuBarControllerView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
-            HStack {
+            HStack(spacing: 6) {
                 Button("Quick Search") {
                     AppState.surfaces?.toggleQuickSearch(appState: appState)
                 }
                 .buttonStyle(.rush)
                 .controlSize(.small)
 
-                Button(appState.isMiniPlayerVisible ? "Hide Mini Player" : "Mini Player") {
-                    appState.toggleMiniPlayer()
+                Button("Recognize") {
+                    AppState.surfaces?.toggleSongRecognition(appState: appState)
                 }
                 .buttonStyle(.rush)
                 .controlSize(.small)
 
                 Spacer()
 
-                Button("Open KresMusic") {
+                Button("Open") {
                     MainWindow.show()
                 }
                 .buttonStyle(.rush)

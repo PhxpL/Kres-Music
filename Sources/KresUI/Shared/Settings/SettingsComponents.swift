@@ -16,8 +16,8 @@ struct SettingsGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             if let title {
                 Text(title)
-                    .font(.kres(11.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.52))
+                    .font(.kres(12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.64))
                     .padding(.leading, 6)
                     .padding(.top, 4)
                     .accessibilityAddTraits(.isHeader)
@@ -27,6 +27,7 @@ struct SettingsGroup<Content: View>: View {
                     ForEach(rows) { row in
                         if row.id != rows.first?.id {
                             RushHairline()
+                                .padding(.leading, 36)
                         }
                         row
                             .padding(.vertical, 9.5)
@@ -36,10 +37,10 @@ struct SettingsGroup<Content: View>: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 1)
-            .background(Color.white.opacity(0.048), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(.white.opacity(0.085), lineWidth: 0.6)
+                    .stroke(.white.opacity(0.09), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
             if let footer {
@@ -136,7 +137,7 @@ struct SettingsRow<Control: View>: View {
                 if let subtitle {
                     Text(subtitle)
                         .font(.kres(11.5))
-                        .foregroundStyle(.white.opacity(0.52))
+                        .foregroundStyle(.white.opacity(0.66))
                 }
             }
         }
@@ -319,6 +320,64 @@ struct SettingsField: View {
         // The whole box takes the touch, not only the line of text in it.
         .contentShape(Rectangle())
         .onTapGesture { isFocused = true }
+    }
+}
+
+/// Progressive disclosure row inside a `SettingsGroup` so advanced options stay approachable.
+struct SettingsDisclosure<Content: View>: View {
+    let title: LocalizedStringKey
+    var subtitle: LocalizedStringKey?
+    var icon: String
+    @State private var isExpanded = false
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(RushMotion.ui(reduceMotion: sysReduceMotion || appState.reduceMotionOverride)) {
+                    isExpanded.toggle()
+                }
+                RushHaptics.alignment()
+            } label: {
+                HStack(spacing: 10) {
+                    SettingsRowIcon(systemImage: icon)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.kres(13, weight: .medium))
+                            .foregroundStyle(.white)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.kres(11.5))
+                                .foregroundStyle(.white.opacity(0.66))
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.58))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                VStack(spacing: 0) {
+                    Group(subviews: content()) { rows in
+                        ForEach(rows) { row in
+                            RushHairline()
+                                .padding(.leading, 36)
+                            row
+                                .padding(.vertical, 9)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(.top, 6)
+            }
+        }
     }
 }
 

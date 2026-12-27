@@ -3,8 +3,8 @@ import AppKit
 import RushCore
 import SwiftUI
 
-/// Pure-black Dynamic Island / Notch player anchored to the MacBook camera housing (or centered under
-/// the menu bar on external displays). Shows word-synced lyrics at rest and expands on hover.
+/// Dynamic Island / Notch player anchored to the MacBook camera housing (or centered under the menu bar
+/// on external displays). Fully customizable from Settings › General › Notch Player.
 @MainActor
 final class NotchPlayerWindowController {
     static let shared = NotchPlayerWindowController()
@@ -19,7 +19,6 @@ final class NotchPlayerWindowController {
     private var isHiddenForFullScreen = false
     private var cachedTrackId: String?
     private var cachedWidth: CGFloat = NotchWidthCalculator.compactWidth
-    private var currentMetrics: NotchScreenMetrics?
 
     var isVisible: Bool {
         panel?.isVisible ?? false
@@ -27,6 +26,11 @@ final class NotchPlayerWindowController {
 
     func start(appState: AppState) {
         self.appState = appState
+        appState.customization.onNotchChange = { [weak self, weak appState] in
+            guard let self, let appState else { return }
+            self.cachedTrackId = nil
+            self.update(appState: appState)
+        }
         installObservers()
         update(appState: appState)
     }
@@ -53,17 +57,40 @@ final class NotchPlayerWindowController {
     }
 
     func setHovering(_ hovering: Bool) {
-        guard isHovering != hovering else { return }
-        isHovering = hovering
-        applyGeometry(animated: !(appState?.reduceMotionOverride ?? false))
+        guard let appState else { return }
+        let effective = appState.customization.notchExpandOnHover ? hovering : false
+        guard isHovering != effective else { return }
+        isHovering = effective
+        applyGeometry(animated: !appState.reduceMotionOverride)
     }
 
     private func recalculateSongWidthIfNeeded(appState: AppState) {
+        let custom = appState.customization
+        let screenWidth = targetScreen(mode: custom.notchDisplayMode)?.frame.width ?? 1440
+
+        switch custom.notchWidthMode {
+        case .compact:
+            cachedWidth = NotchWidthCalculator.compactWidth
+            return
+        case .wide:
+            cachedWidth = min(480, screenWidth - 140)
+            return
+        case .custom:
+            cachedWidth = min(CGFloat(custom.notchCustomWidth), screenWidth - 100)
+            return
+        case .autoFitPerSong:
+            break
+        }
+
+        if custom.notchRestingStyle == .minimalEqualizer {
+            cachedWidth = 240
+            return
+        }
+
         let trackId = appState.engine.currentTrack?.id
         let doc = appState.currentLyrics
-        let screenWidth = targetScreen()?.frame.width ?? 1440
-
-        if appState.notchShowsLyrics, let doc, doc.isSynced, !doc.lines.isEmpty {
+        if appState.notchShowsLyrics, custom.notchRestingStyle == .lyricsAndArtwork,
+           let doc, doc.isSynced, !doc.lines.isEmpty {
             let cacheKey = "\(trackId ?? "none"):\(doc.lines.count)"
             if cachedTrackId != cacheKey {
                 cachedTrackId = cacheKey
@@ -110,26 +137,45 @@ final class NotchPlayerWindowController {
         isHovering = false
     }
 
-    private func targetScreen() -> NSScreen? {
-        // Prefer the built-in notch display if available; otherwise the main screen.
-        if let notchScreen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) {
-            return notchScreen
+    private func targetScreen(mode: NotchDisplayMode) -> NSScreen? {
+        switch mode {
+        case .auto, .builtInOnly:
+            if let notchScreen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) {
+                return notchScreen
+            }
+            return mode == .builtInOnly ? NSScreen.screens.first : (NSScreen.main ?? NSScreen.screens.first)
+        case .alwaysUnderMenuBar:
+            return NSScreen.main ?? NSScreen.screens.first
+        case .activeScreen:
+            let mouse = NSEvent.mouseLocation
+            return NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens.first
         }
-        return NSScreen.main ?? NSScreen.screens.first
     }
 
     private func applyGeometry(animated: Bool) {
-        guard let panel, let screen = targetScreen() else { return }
-        let metrics = NotchScreenMetrics.from(screen)
-        currentMetrics = metrics
+        guard let panel, let appState else { return }
+        let custom = appState.customization
+        guard let screen = targetScreen(mode: custom.notchDisplayMode) else { return }
+
+        var metrics = NotchScreenMetrics.from(screen)
+        if custom.notchDisplayMode == .alwaysUnderMenuBar {
+            metrics = NotchScreenMetrics(
+                frame: metrics.frame,
+                visibleFrame: metrics.visibleFrame,
+                safeAreaTop: 0,
+                auxLeftWidth: 0,
+                auxRightWidth: 0
+            )
+        }
 
         if isHiddenForFullScreen {
             panel.orderOut(nil)
             return
         }
 
+        let restingHeight: CGFloat = (custom.notchShowsTranslation && appState.notchShowsLyrics && custom.notchRestingStyle == .lyricsAndArtwork) ? 50 : 38
         let targetWidth: CGFloat = isHovering ? max(cachedWidth, 356) : cachedWidth
-        let targetHeight: CGFloat = isHovering ? 104 : 38
+        let targetHeight: CGFloat = isHovering ? 104 : restingHeight
         let frame = metrics.panelFrame(pillWidth: targetWidth, pillHeight: targetHeight)
 
         if abs(panel.frame.width - frame.width) > 0.5
@@ -180,9 +226,10 @@ final class NotchPlayerWindowController {
             return
         }
 
+        let custom = appState.customization
         let menuBarHidden = !NSMenu.menuBarVisible()
         let mouseAtTop: Bool = {
-            guard let screen = targetScreen() else { return false }
+            guard custom.notchRevealAtTopEdge, let screen = targetScreen(mode: custom.notchDisplayMode) else { return false }
             return NSEvent.mouseLocation.y >= screen.frame.maxY - 12
         }()
         let shouldHide = menuBarHidden && !mouseAtTop && !isHovering
@@ -207,6 +254,7 @@ private struct NotchPlayerRootView: View {
 private struct NotchPlayerContentView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     let onHoverChanged: (Bool) -> Void
 
@@ -214,13 +262,16 @@ private struct NotchPlayerContentView: View {
     @State private var activeLineIndex: Int?
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+    private var custom: FeatureCustomizationStore { appState.customization }
 
-    private var hasNotchDisplay: Bool {
-        NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }
+    private var attachesToHardwareNotch: Bool {
+        custom.notchDisplayMode != .alwaysUnderMenuBar && NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }
     }
 
     private var topSafeInset: CGFloat {
-        NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 })?.safeAreaInsets.top ?? 0
+        guard attachesToHardwareNotch else { return 0 }
+        return NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 })?.safeAreaInsets.top ?? 0
     }
 
     var body: some View {
@@ -228,15 +279,14 @@ private struct NotchPlayerContentView: View {
         let hasTrack = engine.currentTrack != nil
 
         ZStack(alignment: .bottom) {
-            pillShape
-                .fill(Color.black)
+            backgroundSurface
 
             VStack(spacing: 0) {
-                if hasNotchDisplay {
+                if attachesToHardwareNotch {
                     Spacer(minLength: topSafeInset)
                 }
 
-                if isHovering {
+                if isHovering && custom.notchExpandOnHover {
                     expandedControls(engine: engine, hasTrack: hasTrack)
                         .transition(.opacity)
                 } else {
@@ -246,7 +296,7 @@ private struct NotchPlayerContentView: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
-            .padding(.top, hasNotchDisplay ? 2 : 6)
+            .padding(.top, attachesToHardwareNotch ? 2 : 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(pillShape)
@@ -257,7 +307,7 @@ private struct NotchPlayerContentView: View {
             onHoverChanged(hovering)
         }
         .trackpadSwipeSkip(
-            enabled: hasTrack,
+            enabled: hasTrack && custom.notchSwipeToSkip,
             reduceMotion: reduceMotion,
             onNext: { engine.next() },
             onPrevious: { engine.previous() }
@@ -265,17 +315,37 @@ private struct NotchPlayerContentView: View {
         .scrollWheelVolume(
             volume: Binding(
                 get: { engine.volume },
-                set: { engine.volume = $0 }
+                set: { if custom.notchScrollForVolume { engine.volume = $0 } }
             )
         )
     }
 
+    @ViewBuilder
+    private var backgroundSurface: some View {
+        switch custom.notchSurfaceStyle {
+        case .pureBlack:
+            pillShape.fill(Color.black)
+        case .liquidGlass:
+            pillShape
+                .fill(Color.clear)
+                .rustGlassMaterial(
+                    .regular,
+                    in: pillShape,
+                    tint: appState.palette.subtleGlassTint,
+                    interactive: false,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: false
+                )
+        }
+    }
+
     private var pillShape: UnevenRoundedRectangle {
-        let topRadius: CGFloat = hasNotchDisplay ? 0 : 14
+        let bottomRadius = CGFloat(custom.notchCornerRadius)
+        let topRadius: CGFloat = attachesToHardwareNotch ? 0 : min(14, bottomRadius)
         return UnevenRoundedRectangle(
             topLeadingRadius: topRadius,
-            bottomLeadingRadius: 16,
-            bottomTrailingRadius: 16,
+            bottomLeadingRadius: bottomRadius,
+            bottomTrailingRadius: bottomRadius,
             topTrailingRadius: topRadius,
             style: .continuous
         )
@@ -291,8 +361,12 @@ private struct NotchPlayerContentView: View {
                     .frame(width: 22, height: 22)
             }
 
-            restingText(engine: engine)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if custom.notchRestingStyle != .minimalEqualizer {
+                restingText(engine: engine)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Spacer(minLength: 8)
+            }
 
             if appState.notchShowsEqualizer {
                 NotchMiniEqualizer(
@@ -304,16 +378,17 @@ private struct NotchPlayerContentView: View {
                 .frame(width: 16, height: 14)
             }
         }
-        .frame(height: 26)
+        .frame(minHeight: 26)
     }
 
     @ViewBuilder
     private func restingText(engine: DualDeckAudioEngine) -> some View {
-        if appState.notchShowsLyrics,
+        if custom.notchRestingStyle == .lyricsAndArtwork,
+           appState.notchShowsLyrics,
            let doc = appState.currentLyrics,
            doc.isSynced,
            !doc.lines.isEmpty {
-            Group {
+            VStack(alignment: .leading, spacing: 1) {
                 if let activeLineIndex, doc.lines.indices.contains(activeLineIndex) {
                     LiveLyricLine(
                         line: doc.lines[activeLineIndex],
@@ -326,6 +401,18 @@ private struct NotchPlayerContentView: View {
                     )
                     .lineLimit(1)
                     .id(activeLineIndex)
+
+                    if custom.notchShowsTranslation {
+                        let extraLines = appState.lyricExtras.lines(for: doc)
+                        if extraLines.indices.contains(activeLineIndex),
+                           let translation = extraLines[activeLineIndex].translation,
+                           !translation.isEmpty {
+                            Text(verbatim: translation)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.64))
+                                .lineLimit(1)
+                        }
+                    }
                 } else {
                     fallbackTitle(engine: engine)
                 }
@@ -348,7 +435,7 @@ private struct NotchPlayerContentView: View {
             if let artist = engine.currentTrack?.artistDisplay {
                 Text("· \(artist)")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.58))
+                    .foregroundStyle(.white.opacity(0.62))
                     .lineLimit(1)
             }
         }
@@ -375,7 +462,7 @@ private struct NotchPlayerContentView: View {
                     }
                     Text(engine.currentTrack?.artistDisplay ?? "KresMusic")
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(.white.opacity(0.66))
                         .lineLimit(1)
                 }
 
@@ -391,50 +478,55 @@ private struct NotchPlayerContentView: View {
                 .environment(\.layoutDirection, .leftToRight)
             }
 
-            HStack(spacing: 8) {
-                if let track = engine.currentTrack {
-                    let liked = appState.isTrackLiked(track.id)
+            if custom.notchShowProgressOnHover || custom.notchShowLikeOnHover {
+                HStack(spacing: 8) {
+                    if custom.notchShowLikeOnHover, let track = engine.currentTrack {
+                        let liked = appState.isTrackLiked(track.id)
+                        Button {
+                            appState.toggleLike(track: track)
+                            RushHaptics.alignment()
+                        } label: {
+                            Image(systemName: liked ? "heart.fill" : "heart")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(liked ? appState.accent : .white.opacity(0.68))
+                        }
+                        .buttonStyle(.plain)
+                        .help(liked ? "Unlike" : "Like")
+                    }
+
+                    if custom.notchShowProgressOnHover {
+                        GeometryReader { geo in
+                            let progress = engine.duration > 0 ? min(max(engine.position / engine.duration, 0), 1) : 0
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.18))
+                                Capsule()
+                                    .fill(hasTrack ? appState.palette.accent : Color.white.opacity(0.45))
+                                    .frame(width: geo.size.width * progress)
+                            }
+                        }
+                        .frame(height: 3)
+
+                        PlayerRemainingTimeButton(
+                            position: engine.position,
+                            duration: engine.duration,
+                            playbackRate: Double(engine.playbackRate),
+                            font: .system(size: 10, weight: .medium),
+                            foregroundColor: .white.opacity(0.64)
+                        )
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+
                     Button {
-                        appState.toggleLike(track: track)
-                        RushHaptics.alignment()
+                        MainWindow.show()
                     } label: {
-                        Image(systemName: liked ? "heart.fill" : "heart")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(liked ? appState.accent : .white.opacity(0.68))
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.68))
                     }
                     .buttonStyle(.plain)
-                    .help(liked ? "Unlike" : "Like")
+                    .help("Open KresMusic")
                 }
-
-                // Slim progress bar
-                GeometryReader { geo in
-                    let progress = engine.duration > 0 ? min(max(engine.position / engine.duration, 0), 1) : 0
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.18))
-                        Capsule()
-                            .fill(hasTrack ? appState.palette.accent : Color.white.opacity(0.45))
-                            .frame(width: geo.size.width * progress)
-                    }
-                }
-                .frame(height: 3)
-
-                PlayerRemainingTimeButton(
-                    position: engine.position,
-                    duration: engine.duration,
-                    playbackRate: Double(engine.playbackRate),
-                    font: .system(size: 10, weight: .medium),
-                    foregroundColor: .white.opacity(0.62)
-                )
-
-                Button {
-                    MainWindow.show()
-                } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.68))
-                }
-                .buttonStyle(.plain)
-                .help("Open KresMusic")
             }
         }
     }
@@ -455,7 +547,7 @@ private struct NotchPlayerContentView: View {
     }
 }
 
-/// Three-bar song-colored equalizer driven by `MusicPulse` (same Dynamic Island feel as iOS).
+/// Three-bar song-colored equalizer driven by `MusicPulse`.
 private struct NotchMiniEqualizer: View {
     let isPlaying: Bool
     let primaryColor: Color

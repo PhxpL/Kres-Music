@@ -153,11 +153,15 @@ public enum SubsonicClient {
         return url
     }
 
-    public static func streamURL(config: SubsonicServerConfig, songId: String) -> URL? {
-        try? buildEndpointURL(
+    public static func streamURL(config: SubsonicServerConfig, songId: String, maxBitrate: Int = 0) -> URL? {
+        var query = [URLQueryItem(name: "id", value: songId)]
+        if maxBitrate > 0 {
+            query.append(URLQueryItem(name: "maxBitRate", value: String(maxBitrate)))
+        }
+        return try? buildEndpointURL(
             config: config,
             endpoint: "stream",
-            extraQuery: [URLQueryItem(name: "id", value: songId)]
+            extraQuery: query
         )
     }
 

@@ -104,9 +104,29 @@ final class ShortcutManager {
 
     func registerHandlers(appState: AppState) {
         self.appState = appState
+        appState.customization.onShortcutsToggle = { [weak self] enabled in
+            self?.setEnabled(enabled)
+        }
         guard !isRegistered else { return }
         isRegistered = true
         installCarbonHandler()
+        setEnabled(appState.customization.globalShortcutsEnabled)
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        if enabled {
+            rebindAll()
+        } else {
+            for (_, ref) in hotKeyRefs {
+                UnregisterEventHotKey(ref)
+            }
+            hotKeyRefs.removeAll()
+        }
+    }
+
+    func clearAllBindings() {
+        bindings.removeAll()
+        saveBindings()
         rebindAll()
     }
 
@@ -188,6 +208,8 @@ final class ShortcutManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
+
+        guard appState?.customization.globalShortcutsEnabled ?? false else { return }
 
         for (action, combo) in bindings {
             var ref: EventHotKeyRef?
@@ -349,11 +371,36 @@ struct ShortcutRecorderButton: View {
 // MARK: - Settings page
 
 struct ShortcutSettings: View {
+    @Environment(AppState.self) private var appState
+
     var body: some View {
-        SettingsGroup("These work in every app") {
-            ForEach(GlobalShortcutAction.allCases) { action in
-                SettingsRow(action.label) {
-                    ShortcutRecorderButton(action: action)
+        @Bindable var custom = appState.customization
+
+        SettingsGroup(
+            "Global Keyboard Shortcuts",
+            footer: "Shortcuts are completely optional. Every feature can be opened and configured directly from Settings, the sidebar, or the menu bar."
+        ) {
+            SettingsToggle(
+                "Enable Global Keyboard Shortcuts",
+                icon: "keyboard",
+                help: "Allows recorded shortcuts to trigger from any app",
+                isOn: $custom.globalShortcutsEnabled
+            )
+            if custom.globalShortcutsEnabled {
+                SettingsRow("Clear All Shortcuts", icon: "trash") {
+                    Button("Clear All", role: .destructive) {
+                        ShortcutManager.shared.clearAllBindings()
+                    }
+                }
+            }
+        }
+
+        if custom.globalShortcutsEnabled {
+            SettingsGroup("Shortcut Bindings") {
+                ForEach(GlobalShortcutAction.allCases) { action in
+                    SettingsRow(action.label, icon: "command") {
+                        ShortcutRecorderButton(action: action)
+                    }
                 }
             }
         }
