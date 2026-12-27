@@ -24,10 +24,7 @@ Word-synced lyrics, Liquid Glass design, Karaoke, Discord status, Lock Screen wa
 <br/>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.webp">
-    <img src="docs/images/hero.webp" width="100%" alt="KresMusic player preview">
-  </picture>
+  <img src="docs/images/hero.png" width="100%" alt="KresMusic native macOS player playing Blinding Lights by The Weeknd">
 </p>
 
 ## Every Feature, Free for Everyone
@@ -43,20 +40,20 @@ No subscriptions, no 7-day trials, no license keys, and no paywalls. Every singl
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/karaoke.webp" alt="Karaoke view"></td>
-    <td width="50%"><img src="docs/images/lyric-cards.webp" alt="Lyric cards"></td>
+    <td width="50%"><img src="docs/images/karaoke.png" alt="Unified Mac and Smart TV Karaoke stage"></td>
+    <td width="50%"><img src="docs/images/phone-remote.png" alt="Phone Remote pairing with QR and 6-digit PIN"></td>
   </tr>
   <tr>
-    <td><b>Karaoke</b> — Big lyrics, quieter vocals, key change & scores.</td>
-    <td><b>Lyric cards</b> — Share lines to your story.</td>
+    <td><b>Unified Mac &amp; Smart TV Karaoke</b> — Big lyrics, quieter vocals, key change &amp; OK remote menu toggle.</td>
+    <td><b>Phone Remote</b> — Pair via QR or 6-digit PIN on the same Wi-Fi. No app needed.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/import.webp" alt="Playlist import"></td>
-    <td width="50%"><img src="docs/images/phone.webp" alt="Phone remote"></td>
+    <td width="50%"><img src="docs/images/dolby-atmos.png" alt="Dolby Atmos and Audio Labs settings"></td>
+    <td width="50%"><img src="docs/images/settings-backup.png" alt="Now Playing options and JSON backup/restore"></td>
   </tr>
   <tr>
-    <td><b>Playlist import</b> — From Apple Music or Spotify.</td>
-    <td><b>Phone remote</b> — Control from the sofa.</td>
+    <td><b>Dolby Atmos &amp; Audio Labs</b> — Native Spatial Audio passthrough, EQ &amp; Fade Out Before Pausing.</td>
+    <td><b>Now Playing &amp; Backup</b> — Stats for Nerds, Queue History &amp; safe JSON settings backup.</td>
   </tr>
 </table>
 
