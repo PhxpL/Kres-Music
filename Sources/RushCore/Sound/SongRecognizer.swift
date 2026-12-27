@@ -49,7 +49,7 @@ public final class SongRecognizer: NSObject {
 
     /// Set this to your deployed Cloudflare Worker URL (e.g. `https://kresmusic-recognize-proxy.<subdomain>.workers.dev`)
     /// so every KresMusic user gets zero-config song recognition on ad-hoc builds without entering a token.
-    public static let defaultProxyURL: String = ""
+    public static let defaultProxyURL: String = "https://kresmusic-recognize-proxy.psph268.workers.dev"
 
     public private(set) var status: Status = .idle
     public private(set) var inputLevel: Float = 0
