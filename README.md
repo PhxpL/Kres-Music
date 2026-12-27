@@ -11,7 +11,7 @@ SwiftUI + Rust · Liquid Glass · Word-synced lyrics · Unified Mac &amp; Smart 
 [![macOS 26+](https://img.shields.io/badge/MACOS-26%2B%20APPLE%20SILICON-f29a61?style=for-the-badge&logo=apple&labelColor=120d0a)](https://github.com/PhxpL/Kres-Music/releases/latest)
 [![License: MIT](https://img.shields.io/badge/LICENSE-MIT-c87846?style=for-the-badge&labelColor=120d0a)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/PhxpL/Kres-Music?style=for-the-badge&logo=github&label=STARS&color=e3b341&labelColor=120d0a)](https://github.com/PhxpL/Kres-Music/stargazers)
-[![Support KresMusic](https://img.shields.io/badge/SUPPORT-฿99%2B%20%2F%20%243%2B-db61a2?style=for-the-badge&logo=stripe&labelColor=120d0a)](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04)
+[![Support KresMusic](https://img.shields.io/badge/SUPPORT-KRESMUSIC-c87846?style=for-the-badge&logo=stripe&labelColor=120d0a)](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04)
 
 <br/>
 
