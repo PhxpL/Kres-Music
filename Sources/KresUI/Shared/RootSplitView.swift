@@ -526,41 +526,6 @@ struct RootSplitView: View {
                         sidebarNavButton(title: "Search", systemImage: "magnifyingglass", destination: .search, isExpanded: isExpanded)
                     }
 
-                    if !SystemDevice.isTouch && appState.customization.showQuickActionsInSidebar {
-                        if !isExpanded {
-                            Rectangle()
-                                .fill(RushTheme.hairline)
-                                .frame(width: 28, height: 0.5)
-                                .padding(.vertical, 4)
-                        }
-                        sidebarSection(title: "Tools", isExpanded: isExpanded) {
-                            sidebarActionButton(
-                                title: "Quick Search",
-                                systemImage: "sparkle.magnifyingglass",
-                                isActive: appState.isQuickSearchVisible,
-                                isExpanded: isExpanded
-                            ) {
-                                AppState.surfaces?.toggleQuickSearch(appState: appState)
-                            }
-                            sidebarActionButton(
-                                title: "Recognize Song",
-                                systemImage: "shazam.logo.fill",
-                                isActive: appState.isSongRecognitionVisible,
-                                isExpanded: isExpanded
-                            ) {
-                                AppState.surfaces?.toggleSongRecognition(appState: appState)
-                            }
-                            sidebarActionButton(
-                                title: "Notch Player",
-                                systemImage: "macbook",
-                                isActive: appState.isNotchPlayerEnabled,
-                                isExpanded: isExpanded
-                            ) {
-                                AppState.surfaces?.toggleNotchPlayer(appState: appState)
-                            }
-                        }
-                    }
-
                     if AppFeature.party.isAvailable() {
                         if !isExpanded {
                             Rectangle()

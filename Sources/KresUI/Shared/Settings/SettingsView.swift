@@ -127,7 +127,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .overlays:
             only(.miniPlayer, ["Notch Player", "Quick Search", "Song Recognition", "Dynamic Island", "ShazamKit"])
         case .appearance:
-            ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Sidebar Quick Actions"]
+            ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
                 + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"]) + only(.desktopPet, ["Desktop Pet"])
         case .playback: ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing", "Don't Repeat in Session", "AutoPlay", "Playback Speed", "Skip Step", "Time Display", "Explicit Badges", "Mini Player", "Audio Labs"] + only(.trackpadBass, ["Feel the Bass"])
         case .lyrics: ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"] + only(.desktopLyrics, ["Desktop Lyrics", "Wallpaper Lyrics", "Let Clicks Through"])

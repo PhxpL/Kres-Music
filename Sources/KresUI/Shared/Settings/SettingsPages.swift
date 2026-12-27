@@ -501,13 +501,7 @@ struct AppearanceSettings: View {
         }
 
         if !SystemDevice.isTouch {
-            SettingsGroup("Sidebar & Chrome") {
-                SettingsToggle(
-                    "Quick Actions in Sidebar",
-                    subtitle: "Show direct Quick Search, Recognize Song, and Notch buttons in the sidebar",
-                    icon: "sidebar.left",
-                    isOn: $custom.showQuickActionsInSidebar
-                )
+            SettingsGroup("Player Chrome") {
                 SettingsToggle(
                     "Show Explicit Badges",
                     subtitle: "Display compact E badges next to explicit songs across all players",
