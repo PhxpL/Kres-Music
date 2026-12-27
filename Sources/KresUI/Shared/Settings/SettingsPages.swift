@@ -1106,6 +1106,10 @@ struct OverlaysSettings: View {
                     SettingsToggle("Pause Playback While Listening", icon: "pause.circle", isOn: custom.recognitionPauseMusic)
                     SettingsToggle("Resume Playback If No Match", icon: "play.circle", isOn: custom.recognitionResumeOnNoMatch)
                     SettingsToggle("Auto-Copy Matched Title & Artist", icon: "doc.on.doc", isOn: custom.recognitionAutoCopy)
+                    SettingsRow("AudD API Token", subtitle: "Optional free fallback for ad-hoc builds", icon: "key.fill") {
+                        SettingsField("Token from dashboard.audd.io", text: $state.auddApiToken, isSecret: true)
+                            .frame(width: 220)
+                    }
                     SettingsRow("Maximum Results", icon: "list.number") {
                         Picker("Maximum Results", selection: custom.quickSearchMaxResults) {
                             Text("6").tag(6)

@@ -481,6 +481,16 @@ final class AppState {
     var lastFmUsername: String {
         didSet { UserDefaults.standard.set(lastFmUsername, forKey: "rush.lastfmUser") }
     }
+    /// Optional AudD API token for song recognition fallback on ad-hoc / unsigned macOS builds.
+    var auddApiToken: String {
+        didSet {
+            guard !isHydratingSecrets, auddApiToken != oldValue else { return }
+            let value = auddApiToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            Task.detached(priority: .utility) {
+                KeychainStore.saveString(value, forAccount: "rush.auddToken")
+            }
+        }
+    }
 
     private var searchTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
@@ -627,6 +637,7 @@ final class AppState {
         self.lastFmApiSecret = ""
         self.lastFmSessionKey = ""
         self.lastFmUsername = UserDefaults.standard.string(forKey: "rush.lastfmUser") ?? ""
+        self.auddApiToken = ""
 
         engine.onTrackChanged = { [weak self] track in
             self?.handleTrackChanged(track)
@@ -656,7 +667,8 @@ final class AppState {
                 lbToken: KeychainStore.loadString(forAccount: "rush.lbToken") ?? "",
                 lastFmKey: KeychainStore.loadString(forAccount: "rush.lastfmKey") ?? "",
                 lastFmSecret: KeychainStore.loadString(forAccount: "rush.lastfmSecret") ?? "",
-                lastFmSession: KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? ""
+                lastFmSession: KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? "",
+                auddToken: KeychainStore.loadString(forAccount: "rush.auddToken") ?? ""
             )
         }.value
         isHydratingSecrets = true
@@ -664,6 +676,7 @@ final class AppState {
         if lastFmApiKey.isEmpty { lastFmApiKey = loaded.lastFmKey }
         if lastFmApiSecret.isEmpty { lastFmApiSecret = loaded.lastFmSecret }
         if lastFmSessionKey.isEmpty { lastFmSessionKey = loaded.lastFmSession }
+        if auddApiToken.isEmpty { auddApiToken = loaded.auddToken }
         isHydratingSecrets = false
     }
 

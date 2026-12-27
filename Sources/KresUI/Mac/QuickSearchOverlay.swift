@@ -88,7 +88,10 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         }
 
         appState.isSongRecognitionVisible = true
-        recognizer.startListening(timeoutSeconds: custom.recognitionTimeoutSeconds)
+        recognizer.startListening(
+            timeoutSeconds: custom.recognitionTimeoutSeconds,
+            auddToken: appState.auddApiToken
+        )
     }
 
     func stopListening(resumePreviousPlayback: Bool = false) {
