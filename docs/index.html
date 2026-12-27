@@ -85,12 +85,15 @@
     }
     .feature-item b { color: var(--amber-soft); display: block; margin-bottom: 4px; font-size: 15px; }
     .support-box {
-      margin-top: 52px; padding: 30px 24px; text-align: center;
-      background: linear-gradient(135deg, rgba(224, 129, 76, 0.16), rgba(87, 43, 23, 0.24));
-      border: 1px solid rgba(224, 129, 76, 0.34); border-radius: 20px;
+      margin-top: 40px; padding: 16px 22px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
     }
-    .support-box h2 { margin: 0 0 8px; }
-    .support-box p { color: var(--muted); max-width: 600px; margin: 0 auto 20px; font-size: 15px; }
+    .support-copy { min-width: 220px; }
+    .support-box b { display: block; font-size: 15px; color: var(--text); margin-bottom: 2px; }
+    .support-box p { color: var(--muted); margin: 0; font-size: 13.5px; }
+    .support-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-compact { padding: 8px 16px; font-size: 13.5px; font-weight: 600; }
     .steps {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;
     }
@@ -168,11 +171,13 @@
     </section>
 
     <section class="support-box">
-      <h2>Support KresMusic (Optional)</h2>
-      <p>Every feature is unlocked and free forever under the MIT License. If KresMusic makes your day better, you can optionally support ongoing development via Card, Link, or PromptPay.</p>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04">Donate via Stripe</a>
-        <a class="btn btn-secondary" href="https://github.com/PhxpL/Kres-Music">Star on GitHub</a>
+      <div class="support-copy">
+        <b>Support KresMusic</b>
+        <p>Every feature stays free. Help keep development going via Card, Link, or PromptPay.</p>
+      </div>
+      <div class="support-actions">
+        <a class="btn btn-secondary btn-compact" href="https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04">Donate</a>
+        <a class="btn btn-secondary btn-compact" href="https://github.com/PhxpL/Kres-Music">Star on GitHub</a>
       </div>
     </section>
 
