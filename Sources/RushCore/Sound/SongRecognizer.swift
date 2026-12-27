@@ -108,13 +108,16 @@ public final class SongRecognizer: NSObject {
         self.audioEngine = engine
 
         // ShazamKit matches streaming PCM buffers directly off the audio tap.
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self, weak shSession] buffer, time in
-            shSession?.matchStreamingBuffer(buffer, at: time)
-            let rms = Self.rmsLevel(of: buffer)
+        // Install via a `nonisolated` helper so Swift 6 does not assert `@MainActor`
+        // isolation on AVFAudio's realtime `RealtimeMessenger.mServiceQueue`.
+        Self.installAudioTap(
+            on: inputNode,
+            format: format,
+            session: shSession
+        ) { [weak self] level in
             Task { @MainActor [weak self] in
                 guard let self, case .listening = self.status else { return }
-                self.inputLevel = min(1, rms * 6)
+                self.inputLevel = level
             }
         }
 
@@ -134,6 +137,20 @@ public final class SongRecognizer: NSObject {
                 self.stopListening()
                 self.status = .noMatch
             }
+        }
+    }
+
+    nonisolated private static func installAudioTap(
+        on inputNode: AVAudioInputNode,
+        format: AVAudioFormat,
+        session: SHSession,
+        onLevel: @escaping @Sendable (Float) -> Void
+    ) {
+        inputNode.removeTap(onBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak session] buffer, time in
+            session?.matchStreamingBuffer(buffer, at: time)
+            let rms = rmsLevel(of: buffer)
+            onLevel(min(1, rms * 6))
         }
     }
 
