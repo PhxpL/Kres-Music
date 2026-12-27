@@ -48,6 +48,7 @@ struct TouchDesignTests {
         #expect(TouchDesign.coverSide(isTouch: true, isWide: true) == 200)
     }
 
+    @MainActor
     @Test("In a narrow song row the artist name is not a button of its own")
     func narrowRowArtist() {
         let artist = ArtistRef(id: "UCx", name: "Singer")
@@ -57,6 +58,7 @@ struct TouchDesignTests {
         #expect(!TrackRowView.opensArtist(nil, isNarrow: false))
     }
 
+    @MainActor
     @Test("A song row in a column has the height for a second line of the name at accessibility text sizes")
     func compactRowHeight() {
         #expect(CompactTrackRowView.height(for: .large) == 60)
@@ -64,6 +66,7 @@ struct TouchDesignTests {
         #expect(CompactTrackRowView.height(for: .accessibility1) == 78)
     }
 
+    @MainActor
     @Test("Song rows keep their right end clear of the small player, on touch only")
     func pillRoom() {
         #expect(PlayerPill.rowRoom(isSmall: true, isTouch: true) == PlayerPill.metrics(.bottom).size.width)
