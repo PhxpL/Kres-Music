@@ -51,6 +51,7 @@ let package = Package(
                 .linkedFramework("Network"),
                 .linkedFramework("Security"),
                 .linkedFramework("CryptoKit"),
+                .linkedFramework("ShazamKit"),
                 .linkedFramework("UserNotifications")
             ]
         ),

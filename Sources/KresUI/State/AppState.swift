@@ -11,6 +11,7 @@ enum SidebarDestination: Hashable {
     case likedMusic
     case downloads
     case localLibrary
+    case mediaServer
     case replay
     case party
     case playlist(PlaylistSummary)
@@ -166,7 +167,7 @@ final class AppState {
     var myMatches: [Track] = []
     /// The results on screen answer an earlier text.
     var areSearchResultsStale = false
-    @ObservationIgnored private var songIndex = SongIndex()
+    @ObservationIgnored private(set) var songIndex = SongIndex()
     @ObservationIgnored private var searchCache: [String: SearchResults] = [:]
     @ObservationIgnored private var searchCacheOrder: [String] = []
     /// When each search was made, to suggest the ones you make most.
@@ -206,6 +207,7 @@ final class AppState {
             Self.surfaces?.lyricsChanged(appState: self)
         }
     }
+    let desktopLyricsSettings = DesktopLyricsSettings()
     private(set) var isKaraokeActive = false
 
     // The song on the lock screen; see LockScreenWallpaper. Off until someone turns it on.
@@ -220,6 +222,58 @@ final class AppState {
     }
     var lockScreenStaysOn = UserDefaults.standard.bool(forKey: "rush.lockScreenStaysOn") {
         didSet { UserDefaults.standard.set(lockScreenStaysOn, forKey: "rush.lockScreenStaysOn") }
+    }
+
+    /// Resumable first-run / onboarding setup assistant state.
+    let setupFlow = SetupFlowStore()
+
+    // Notch / Dynamic Island Player settings (100% free).
+    var isNotchPlayerEnabled = UserDefaults.standard.bool(forKey: "rush.notchPlayerEnabled") {
+        didSet {
+            UserDefaults.standard.set(isNotchPlayerEnabled, forKey: "rush.notchPlayerEnabled")
+            Self.surfaces?.notchSettingsChanged(appState: self)
+        }
+    }
+    var notchShowsLyrics = UserDefaults.standard.object(forKey: "rush.notchShowsLyrics") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(notchShowsLyrics, forKey: "rush.notchShowsLyrics")
+            Self.surfaces?.notchSettingsChanged(appState: self)
+        }
+    }
+    var notchShowsArtwork = UserDefaults.standard.object(forKey: "rush.notchShowsArtwork") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(notchShowsArtwork, forKey: "rush.notchShowsArtwork")
+            Self.surfaces?.notchSettingsChanged(appState: self)
+        }
+    }
+    var notchShowsEqualizer = UserDefaults.standard.object(forKey: "rush.notchShowsEqualizer") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(notchShowsEqualizer, forKey: "rush.notchShowsEqualizer")
+            Self.surfaces?.notchSettingsChanged(appState: self)
+        }
+    }
+    var notchHideInFullScreen = UserDefaults.standard.object(forKey: "rush.notchHideInFullScreen") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(notchHideInFullScreen, forKey: "rush.notchHideInFullScreen")
+            Self.surfaces?.notchSettingsChanged(appState: self)
+        }
+    }
+
+    /// Optional Subsonic / Navidrome server configuration (stored in 0600 credentials store).
+    private(set) var subsonicConfig: SubsonicServerConfig? = SubsonicStore.load()
+
+    func saveSubsonicConfig(_ config: SubsonicServerConfig) {
+        SubsonicStore.save(config)
+        subsonicConfig = config
+    }
+
+    func clearSubsonicConfig() {
+        SubsonicStore.clear()
+        SubsonicFiles.clear()
+        subsonicConfig = nil
+        if selectedDestination == .mediaServer {
+            navigate(to: .home)
+        }
     }
 
     // Appearance & Liquid Glass Optical Tuning (`rust-glass` Theme::glass_tint, default 0.35)
@@ -1279,7 +1333,7 @@ final class AppState {
             }
         case .library, .likedMusic:
             Task { await loadUserLibrary() }
-        case .downloads, .localLibrary, .replay:
+        case .downloads, .localLibrary, .mediaServer, .replay:
             rustLibraryRefreshToken &+= 1
         case .party:
             Task { await refreshPartyNetwork() }
@@ -1296,7 +1350,7 @@ final class AppState {
 
     func toggleLike(track: Track) {
         // A file on this device is not on YouTube, so there is nothing to like.
-        guard !track.isLocalFile else { return }
+        guard !track.isLocalFile, !track.isSubsonicTrack else { return }
         guard isSignedIn else {
             showLoginSheet = true
             return
@@ -1636,7 +1690,7 @@ final class AppState {
         Task {
             await RustCoreBridge.shared.recordPlayAsync(
                 trackId: play.track.id,
-                source: play.track.isLocalFile ? "local" : "ytmusic",
+                source: play.track.isLocalFile ? "local" : (play.track.isSubsonicTrack ? "subsonic" : "ytmusic"),
                 title: play.track.title,
                 artist: play.track.artistDisplay,
                 album: play.track.album?.name,

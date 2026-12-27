@@ -148,6 +148,18 @@ public struct RushApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
+                Button(appState.isNotchPlayerEnabled ? "Hide Notch Player" : "Show Notch Player") {
+                    AppState.surfaces?.toggleNotchPlayer(appState: appState)
+                }
+
+                Button("Quick Search…") {
+                    AppState.surfaces?.toggleQuickSearch(appState: appState)
+                }
+
+                Button("Recognize Song…") {
+                    AppState.surfaces?.toggleSongRecognition(appState: appState)
+                }
+
                 Button(appState.pro.isPetVisible ? "Hide Desktop Pet" : "Show Desktop Pet") {
                     appState.pro.isPetVisible.toggle()
                 }
@@ -257,9 +269,14 @@ private struct MenuBarControllerView: View {
                 ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 8, targetSize: 44)
                     .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
-                        .font(.system(size: 13, weight: .bold))
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
+                            .font(.system(size: 13, weight: .bold))
+                            .lineLimit(1)
+                        if engine.currentTrack?.isExplicit == true {
+                            ExplicitBadge(style: .compact)
+                        }
+                    }
                     Text(engine.currentTrack?.artistDisplay ?? "KresMusic")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -299,11 +316,21 @@ private struct MenuBarControllerView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
+            Toggle("Notch Player", isOn: Bindable(appState).isNotchPlayerEnabled)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
             Toggle("Desktop Pet", isOn: Bindable(appState.pro).isPetVisible)
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
             HStack {
+                Button("Quick Search") {
+                    AppState.surfaces?.toggleQuickSearch(appState: appState)
+                }
+                .buttonStyle(.rush)
+                .controlSize(.small)
+
                 Button(appState.isMiniPlayerVisible ? "Hide Mini Player" : "Mini Player") {
                     appState.toggleMiniPlayer()
                 }

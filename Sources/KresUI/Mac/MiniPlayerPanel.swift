@@ -125,6 +125,10 @@ private struct MiniPlayerContentView: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
 
+                        if engine.currentTrack?.isExplicit == true {
+                            ExplicitBadge(style: .compact)
+                        }
+
                         if appState.isPrivateSession {
                             Image(systemName: "eye.slash.fill")
                                 .font(.system(size: 10, weight: .semibold))
@@ -320,10 +324,13 @@ private struct MiniPlayerScrubberRow: View {
             )
             .accessibilityLabel("Playback Position")
 
-            Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
-                .font(.system(size: 10, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.68))
+            PlayerRemainingTimeButton(
+                position: displayedPos,
+                duration: engine.duration,
+                playbackRate: Double(engine.playbackRate),
+                font: .system(size: 10, weight: .medium),
+                foregroundColor: .white.opacity(0.68)
+            )
         }
     }
 }

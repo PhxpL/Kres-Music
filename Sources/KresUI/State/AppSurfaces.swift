@@ -5,6 +5,10 @@ protocol AppSurfaces: AnyObject {
     func lyricsChanged(appState: AppState)
     func songChanged(appState: AppState)
     func toggleMiniPlayer(appState: AppState)
+    func toggleQuickSearch(appState: AppState)
+    func toggleNotchPlayer(appState: AppState)
+    func notchSettingsChanged(appState: AppState)
+    func toggleSongRecognition(appState: AppState)
     var canCoverLockScreen: Bool { get }
     func previewLockScreen(appState: AppState)
     func partyStageChanged(appState: AppState)

@@ -294,6 +294,9 @@ struct FloatingGlassPlayerBar: View {
                                 .font(.kres(isCompact ? 13 : 15, weight: .bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
+                            if engine.currentTrack?.isExplicit == true {
+                                ExplicitBadge(style: .compact)
+                            }
                             if appState.isPrivateSession {
                                 Image(systemName: "eye.slash.fill")
                                     .font(.system(size: 11, weight: .semibold))
@@ -649,7 +652,11 @@ private struct PlayerBarScrubberCluster: View {
             HStack {
                 Text(formatTimeDuration(displayedPos))
                 Spacer()
-                Text(engine.duration > 0 ? formatTimeDuration(engine.duration) : "--:--")
+                PlayerRemainingTimeButton(
+                    position: displayedPos,
+                    duration: engine.duration,
+                    playbackRate: Double(engine.playbackRate)
+                )
             }
             .font(.kres(11, weight: .medium))
             .monospacedDigit()

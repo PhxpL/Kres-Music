@@ -15,6 +15,9 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
     case volumeDown = "kresmusic.volumeDown"
     case toggleLyrics = "kresmusic.toggleLyrics"
     case toggleDesktopLyrics = "kresmusic.toggleDesktopLyrics"
+    case quickSearch = "kresmusic.quickSearch"
+    case toggleNotchPlayer = "kresmusic.toggleNotchPlayer"
+    case recognizeSong = "kresmusic.recognizeSong"
 
     var id: String { rawValue }
 
@@ -29,6 +32,9 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
         case .volumeDown: return "Volume Down"
         case .toggleLyrics: return "Lyrics Panel"
         case .toggleDesktopLyrics: return "Desktop Lyrics"
+        case .quickSearch: return "Quick Search"
+        case .toggleNotchPlayer: return "Notch Player"
+        case .recognizeSong: return "Recognize Song"
         }
     }
 
@@ -43,6 +49,9 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
         case .volumeDown: return 7
         case .toggleLyrics: return 8
         case .toggleDesktopLyrics: return 9
+        case .quickSearch: return 10
+        case .toggleNotchPlayer: return 11
+        case .recognizeSong: return 12
         }
     }
 }
@@ -68,10 +77,29 @@ final class ShortcutManager {
     private var isRegistered = false
 
     private static let storageKey = "rush.globalShortcuts"
+    private static let defaultsSeededKey = "rush.globalShortcuts.defaultsSeededV1"
     private static let signature: OSType = 0x4B52534D // 'KRSM'
 
     private init() {
         loadBindings()
+        seedDefaultShortcutsIfNeeded()
+    }
+
+    private func seedDefaultShortcutsIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: Self.defaultsSeededKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.defaultsSeededKey)
+        let ctrlOpt = UInt32(controlKey | optionKey)
+        let ctrlOptShift = UInt32(controlKey | optionKey | shiftKey)
+        if bindings[.quickSearch] == nil {
+            bindings[.quickSearch] = KeyCombo(keyCode: UInt32(kVK_ANSI_F), carbonModifiers: ctrlOpt, display: "⌃⌥F")
+        }
+        if bindings[.toggleNotchPlayer] == nil {
+            bindings[.toggleNotchPlayer] = KeyCombo(keyCode: UInt32(kVK_ANSI_N), carbonModifiers: ctrlOpt, display: "⌃⌥N")
+        }
+        if bindings[.recognizeSong] == nil {
+            bindings[.recognizeSong] = KeyCombo(keyCode: UInt32(kVK_ANSI_F), carbonModifiers: ctrlOptShift, display: "⌃⌥⇧F")
+        }
+        saveBindings()
     }
 
     func registerHandlers(appState: AppState) {
@@ -200,6 +228,12 @@ final class ShortcutManager {
             appState.toggleSidePanel(.lyrics)
         case .toggleDesktopLyrics:
             appState.isDesktopLyricsVisible.toggle()
+        case .quickSearch:
+            AppState.surfaces?.toggleQuickSearch(appState: appState)
+        case .toggleNotchPlayer:
+            AppState.surfaces?.toggleNotchPlayer(appState: appState)
+        case .recognizeSong:
+            AppState.surfaces?.toggleSongRecognition(appState: appState)
         }
     }
 
