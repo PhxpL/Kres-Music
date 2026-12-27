@@ -1054,29 +1054,58 @@ struct OverlaysSettings: View {
 
             SettingsGroup(
                 "Quick Search",
-                footer: "Floating Spotlight-style search that opens over any app without leaving full screen."
+                footer: "Spotlight-style search over any app. Tap the KresMusic logo inside the bar to listen and identify playing songs — 100% free."
             ) {
-                SettingsRow("Open Quick Search", subtitle: "Search YouTube Music, Local Library, and Media Server", icon: "magnifyingglass") {
+                SettingsRow("Open Quick Search", subtitle: "Search tracks or tap the logo to identify music", icon: "sparkle.magnifyingglass") {
                     Button(appState.isQuickSearchVisible ? "Close" : "Open…") {
                         AppState.surfaces?.toggleQuickSearch(appState: appState)
                     }
                     .buttonStyle(.rushProminent)
                 }
-                SettingsChoice(
-                    "Position",
-                    icon: "macwindow",
-                    options: QuickSearchPlacement.allCases,
-                    selection: custom.quickSearchPlacement,
-                    name: \.label
-                )
-                SettingsChoice(
-                    "Default Action",
-                    icon: "play.fill",
-                    options: QuickSearchDefaultAction.allCases,
-                    selection: custom.quickSearchDefaultAction,
-                    name: \.label
-                )
-                SettingsDisclosure(title: "Search Sources & Display", subtitle: "Sources, result count, speed, and row details", icon: "line.3.horizontal.decrease.circle") {
+
+                #if os(macOS)
+                SettingsRow("Shortcut", subtitle: "Open Quick Search from anywhere", icon: "keyboard") {
+                    ShortcutRecorderButton(action: .quickSearch, standalone: true)
+                }
+                #endif
+
+                SettingsDisclosure(
+                    title: "Customize Search & Listening",
+                    subtitle: "Position, actions, sources, and song recognition",
+                    icon: "slider.horizontal.3"
+                ) {
+                    SettingsChoice(
+                        "Position",
+                        icon: "macwindow",
+                        options: QuickSearchPlacement.allCases,
+                        selection: custom.quickSearchPlacement,
+                        name: \.label
+                    )
+                    SettingsChoice(
+                        "Default Action",
+                        icon: "play.fill",
+                        options: QuickSearchDefaultAction.allCases,
+                        selection: custom.quickSearchDefaultAction,
+                        name: \.label
+                    )
+                    SettingsChoice(
+                        "When Song Matched",
+                        icon: "sparkles",
+                        options: SongRecognitionMatchBehavior.allCases,
+                        selection: custom.recognitionOnMatch,
+                        name: \.label
+                    )
+                    SettingsSlider(
+                        title: "Listening Timeout",
+                        value: Text(verbatim: "\(Int(appState.customization.recognitionTimeoutSeconds)) s"),
+                        position: custom.recognitionTimeoutSeconds,
+                        range: 6...24,
+                        step: 2,
+                        icon: "timer"
+                    )
+                    SettingsToggle("Pause Playback While Listening", icon: "pause.circle", isOn: custom.recognitionPauseMusic)
+                    SettingsToggle("Resume Playback If No Match", icon: "play.circle", isOn: custom.recognitionResumeOnNoMatch)
+                    SettingsToggle("Auto-Copy Matched Title & Artist", icon: "doc.on.doc", isOn: custom.recognitionAutoCopy)
                     SettingsRow("Maximum Results", icon: "list.number") {
                         Picker("Maximum Results", selection: custom.quickSearchMaxResults) {
                             Text("6").tag(6)
@@ -1105,47 +1134,6 @@ struct OverlaysSettings: View {
                     SettingsToggle("Show Source Tags", icon: "tag", isOn: custom.quickSearchShowSourceTags)
                     SettingsToggle("Show Queue When Empty", icon: "list.bullet", isOn: custom.quickSearchShowQueueWhenEmpty)
                     SettingsToggle("Close Automatically After Playing", icon: "xmark.circle", isOn: custom.quickSearchAutoClose)
-                }
-            }
-
-            SettingsGroup(
-                "Song Recognition",
-                footer: "Uses Apple's native ShazamKit to identify songs playing around you — 100% free."
-            ) {
-                SettingsRow("Identify a Song", subtitle: "Listen via microphone and find the track in KresMusic", icon: "shazam.logo.fill") {
-                    Button(appState.isSongRecognitionVisible ? "Stop" : "Listen Now…") {
-                        AppState.surfaces?.toggleSongRecognition(appState: appState)
-                    }
-                    .buttonStyle(.rushProminent)
-                }
-                SettingsChoice(
-                    "When Matched",
-                    icon: "sparkles",
-                    options: SongRecognitionMatchBehavior.allCases,
-                    selection: custom.recognitionOnMatch,
-                    name: \.label
-                )
-                SettingsDisclosure(title: "Recognition Behavior", subtitle: "Timeout, playback pause/resume, clipboard, and HUD position", icon: "slider.horizontal.3") {
-                    SettingsSlider(
-                        title: "Listening Timeout",
-                        value: Text(verbatim: "\(Int(appState.customization.recognitionTimeoutSeconds)) s"),
-                        position: custom.recognitionTimeoutSeconds,
-                        range: 6...24,
-                        step: 2,
-                        icon: "timer"
-                    )
-                    SettingsRow("HUD Position", icon: "rectangle.topthird.inset.filled") {
-                        Picker("HUD Position", selection: custom.recognitionHUDPlacement) {
-                            ForEach(SongRecognitionHUDPlacement.allCases) { pos in
-                                Text(pos.label).tag(pos)
-                            }
-                        }
-                        .controlSize(.regular)
-                        .tint(.white)
-                    }
-                    SettingsToggle("Pause Playback While Listening", icon: "pause.circle", isOn: custom.recognitionPauseMusic)
-                    SettingsToggle("Resume Playback If No Match", icon: "play.circle", isOn: custom.recognitionResumeOnNoMatch)
-                    SettingsToggle("Auto-Copy Matched Title & Artist", icon: "doc.on.doc", isOn: custom.recognitionAutoCopy)
                 }
             }
         }

@@ -48,7 +48,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "Glass, song colors, desktop pet, and visuals"
         case .playback: "Audio quality, crossfade, equalizer, and bass"
         case .lyrics: "Timing, translation, and desktop lyrics"
-        case .overlays: "Notch Player, Quick Search, and Song Recognition"
+        case .overlays: "Notch Player and Spotlight Quick Search"
         case .lockScreen: "Music wallpaper and lock screen controls"
         case .privacy: "Private sessions and listening history"
         case .shortcuts: "Global keyboard controls"

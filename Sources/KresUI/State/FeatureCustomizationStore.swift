@@ -350,7 +350,7 @@ final class FeatureCustomizationStore {
         quickSearchShowArtwork = bool("rush.qs.showArtwork", default: true)
         quickSearchShowDuration = bool("rush.qs.showDuration", default: true)
         quickSearchShowSourceTags = bool("rush.qs.showSourceTags", default: true)
-        quickSearchShowQueueWhenEmpty = bool("rush.qs.showQueueWhenEmpty", default: true)
+        quickSearchShowQueueWhenEmpty = bool("rush.qs.showQueueWhenEmpty", default: false)
         quickSearchDefaultAction = str("rush.qs.defaultAction", .playNow)
         quickSearchAutoClose = bool("rush.qs.autoClose", default: true)
         quickSearchDebounceMs = int("rush.qs.debounceMs", default: 180)

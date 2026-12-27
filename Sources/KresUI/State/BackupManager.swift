@@ -108,6 +108,7 @@ enum BackupManager {
         "rush.qs.defaultAction",
         "rush.qs.autoClose",
         "rush.qs.debounceMs",
+        "rush.qs.shortcutEnabled",
         "rush.rec.timeout",
         "rush.rec.pauseMusic",
         "rush.rec.resumeOnNoMatch",
