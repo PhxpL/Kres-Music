@@ -372,7 +372,7 @@ struct SettingsView: View {
                             } else {
                                 Text(group.category.title)
                                     .font(.kres(10.5, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.42))
+                                    .foregroundStyle(RushTheme.tertiaryText)
                                     .textCase(.uppercase)
                                     .tracking(0.6)
                                     .padding(.horizontal, 10)
@@ -382,7 +382,7 @@ struct SettingsView: View {
                         } else if !isNarrow {
                             Text(group.category.title)
                                 .font(.kres(10.5, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.42))
+                                .foregroundStyle(RushTheme.tertiaryText)
                                 .textCase(.uppercase)
                                 .tracking(0.6)
                                 .padding(.horizontal, 10)
@@ -490,7 +490,7 @@ struct SettingsView: View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.48))
+                .foregroundStyle(RushTheme.tertiaryText)
             TextField("Search", text: $query)
                 .textFieldStyle(.plain)
                 .font(.kres(12.5))

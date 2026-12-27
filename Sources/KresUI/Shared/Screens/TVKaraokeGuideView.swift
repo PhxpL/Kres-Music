@@ -112,14 +112,8 @@ struct TVKaraokeGuideView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
             let t = reduceMotion ? 2.4 : context.date.timeIntervalSinceReferenceDate
             ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(red: 0.08, green: 0.11, blue: 0.16), Color(red: 0.04, green: 0.05, blue: 0.08)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+                RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous)
+                    .fill(RushTheme.stageBackdrop)
                 switch step {
                 case 0:
                     SameWiFiGraphic(time: t, accent: appState.accent, reduceMotion: reduceMotion)
@@ -337,8 +331,8 @@ private struct BrowserLinkGraphic: View {
             // TV bezel
             VStack(spacing: 0) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(red: 0.11, green: 0.14, blue: 0.20))
+                    RoundedRectangle(cornerRadius: RushTheme.radiusMD, style: .continuous)
+                        .fill(RushTheme.stageTop)
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.24), lineWidth: 1.5))
 
                     if showKaraoke {
@@ -353,14 +347,14 @@ private struct BrowserLinkGraphic: View {
                                 VStack(spacing: 7) {
                                     Text("Tonight we sing")
                                         .font(.kres(11, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.38))
+                                        .foregroundStyle(RushTheme.tertiaryText)
                                     Text("Under the neon lights")
                                         .font(.kres(16, weight: .bold))
                                         .foregroundStyle(.white)
                                         .shadow(color: accent.opacity(0.8), radius: 8)
                                     Text("With everyone here")
                                         .font(.kres(11, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.38))
+                                        .foregroundStyle(RushTheme.tertiaryText)
                                 }
                                 .frame(maxWidth: .infinity)
 
@@ -514,8 +508,8 @@ private struct KaraokeStageGraphic: View {
 
             // Phone scanning QR on bottom right
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(red: 0.08, green: 0.10, blue: 0.14))
+                RoundedRectangle(cornerRadius: RushTheme.radiusMD, style: .continuous)
+                    .fill(RushTheme.stageBottom)
                     .frame(width: 62, height: 104)
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.45), lineWidth: 1.5))
                     .shadow(color: .black.opacity(0.45), radius: 12, y: 6)

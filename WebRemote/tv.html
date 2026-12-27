@@ -1079,9 +1079,9 @@
     duetSwitch.setAttribute("aria-checked", String(!!state.twoSingers));
     vocalsSwitch.setAttribute("data-on", String(!!state.reducesVocals));
     vocalsSwitch.setAttribute("aria-checked", String(!!state.reducesVocals));
-    playIcon.innerHTML = state.isPlaying
-      ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>'
-      : '<path d="M8 5v14l11-7z"/>';
+    const iconPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    iconPath.setAttribute("d", state.isPlaying ? "M6 5h4v14H6zm8 0h4v14h-4z" : "M8 5v14l11-7z");
+    playIcon.replaceChildren(iconPath);
   }
 
   function renderHeaderAndHero() {

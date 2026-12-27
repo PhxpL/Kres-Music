@@ -11,6 +11,7 @@ struct HowToUsePage: View {
 
     @State private var selectedCategory: GuideCategory = .all
     @State private var selectedGuide: GuideTopic?
+    @State private var hoveredGuide: GuideTopic?
     @State private var showTVGuide = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -43,6 +44,10 @@ struct HowToUsePage: View {
                         guideCard(topic)
                     }
                     .buttonStyle(RushPressStyle(pressedScale: 0.98))
+                    .onHover { isHovering in
+                        if isHovering { hoveredGuide = topic }
+                        else if hoveredGuide == topic { hoveredGuide = nil }
+                    }
                 }
             }
         }
@@ -96,29 +101,24 @@ struct HowToUsePage: View {
     private func guideCard(_ topic: GuideTopic) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             // Color.clear anchors the exact column width so scaled artwork never pushes or overlaps neighboring cells.
+            let isAnimating = !reduceMotion && hoveredGuide == topic
             Color.clear
                 .frame(height: 116)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color(red: 0.10, green: 0.12, blue: 0.16), Color(red: 0.05, green: 0.06, blue: 0.09)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
+                    RoundedRectangle(cornerRadius: RushTheme.radiusMD, style: .continuous)
+                        .fill(RushTheme.stageBackdrop)
                 }
                 .overlay {
-                    TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { context in
-                        let t = reduceMotion ? 1.8 : context.date.timeIntervalSinceReferenceDate
-                        GuideMotionArtwork(topic: topic, time: t, step: 0, accent: appState.accent, reduceMotion: reduceMotion)
+                    TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !isAnimating)) { context in
+                        let t = isAnimating ? context.date.timeIntervalSinceReferenceDate : 1.8
+                        GuideMotionArtwork(topic: topic, time: t, step: 0, accent: appState.accent, reduceMotion: !isAnimating)
                             .scaleEffect(0.66)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: RushTheme.radiusMD, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(.white.opacity(0.08), lineWidth: 0.75)
+                    RoundedRectangle(cornerRadius: RushTheme.radiusMD, style: .continuous)
+                        .stroke(RushTheme.hairline, lineWidth: RushTheme.hairlineWidth)
                 }
 
             VStack(alignment: .leading, spacing: 3) {
@@ -141,13 +141,13 @@ struct HowToUsePage: View {
             }
             .padding(.horizontal, 2)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .stroke(.white.opacity(0.08), lineWidth: 0.75)
-        }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RushTheme.surfaceSubtle, in: RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous)
+                    .stroke(RushTheme.hairline, lineWidth: RushTheme.hairlineWidth)
+            }
         .clipped()
         .contentShape(Rectangle())
     }
@@ -429,14 +429,8 @@ private struct HowToUseDetailSheet: View {
                 Color.clear
                     .frame(height: 232)
                     .overlay {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color(red: 0.09, green: 0.11, blue: 0.16), Color(red: 0.04, green: 0.05, blue: 0.08)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
+                        RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous)
+                            .fill(RushTheme.stageBackdrop)
                     }
                     .overlay {
                         GuideMotionArtwork(topic: topic, time: t, step: step, accent: appState.accent, reduceMotion: reduceMotion)
@@ -895,12 +889,12 @@ private struct GuideMotionArtwork: View {
         switch step {
         case 0:
             VStack(spacing: 10) {
-                Text("Tonight we sing along").font(.kres(12, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
+                Text("Tonight we sing along").font(.kres(12, weight: .semibold)).foregroundStyle(RushTheme.tertiaryText)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Text("Every word lights up live")
                             .font(.kres(18, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.3))
+                            .foregroundStyle(RushTheme.tertiaryText)
                         Text("Every word lights up live")
                             .font(.kres(18, weight: .bold))
                             .foregroundStyle(.white)
@@ -911,7 +905,7 @@ private struct GuideMotionArtwork: View {
                     .frame(maxWidth: .infinity)
                 }
                 .frame(width: 240, height: 26)
-                Text("Right on the beat").font(.kres(12, weight: .semibold)).foregroundStyle(.white.opacity(0.35))
+                Text("Right on the beat").font(.kres(12, weight: .semibold)).foregroundStyle(RushTheme.tertiaryText)
             }
         case 1:
             VStack(spacing: 8) {

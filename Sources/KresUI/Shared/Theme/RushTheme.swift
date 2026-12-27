@@ -12,6 +12,20 @@ enum RushTheme {
     /// Elevated card/row/panel surface (#161619)
     static let elevatedSurface = Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 25.0 / 255.0)
 
+    /// Subtle guide/stage canvas surface for animated cards & TV previews
+    static let stageTop = Color(red: 0.09, green: 0.11, blue: 0.16)
+    static let stageBottom = Color(red: 0.04, green: 0.05, blue: 0.08)
+    static let stageBackdrop = LinearGradient(
+        colors: [stageTop, stageBottom],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
+    /// Semantic translucent surface fills (consolidates ad-hoc `.white.opacity(...)`)
+    static let surfaceSubtle = Color.white.opacity(0.04)
+    static let surfaceCard = Color.white.opacity(0.07)
+    static let surfaceHover = Color.white.opacity(0.11)
+
     /// Subtle nested inset fill inside elevated cards
     static let insetFill = Color.white.opacity(0.06)
 
@@ -24,11 +38,21 @@ enum RushTheme {
     /// Stronger pill/thumbnail edge
     static let strongHairline = Color.white.opacity(0.18)
 
+    // MARK: - Canonical Corner Radius Scale
+
+    static let radiusSM: CGFloat = 8
+    static let radiusMD: CGFloat = 12
+    static let radiusLG: CGFloat = 16
+    static let radiusXL: CGFloat = 20
+    static let radius2XL: CGFloat = 24
+
     // MARK: - Text & Semantic Colors
 
     static let primaryText = Color.white
     // White over whatever is behind it, so it stays readable on a song-colored backdrop.
-    static let secondaryText = Color.white.opacity(0.7)
+    static let secondaryText = Color.white.opacity(0.72)
+    /// WCAG-safe tertiary label / caption color on dark & song-colored glass surfaces.
+    static let tertiaryText = Color.white.opacity(0.62)
 
     /// Rose accent for what is playing (#FB4A62)
     static let playingAccent = Color(red: 251.0 / 255.0, green: 74.0 / 255.0, blue: 98.0 / 255.0)

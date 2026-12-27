@@ -132,7 +132,7 @@ struct PartyStage: View {
                 VStack(spacing: 6 * unit) {
                     Image(systemName: "music.microphone")
                         .font(.system(size: 18 * unit, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(RushTheme.tertiaryText)
                     Text("No one yet. Add a song!")
                         .font(.kres(13 * unit))
                         .foregroundStyle(.white.opacity(0.65))

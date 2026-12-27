@@ -37,7 +37,7 @@ final class PartyStageWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler
         window.titlebarAppearsTransparent = true
         window.collectionBehavior = [.fullScreenPrimary]
         window.minSize = NSSize(width: 800, height: 450)
-        window.backgroundColor = NSColor(red: 0.07, green: 0.06, blue: 0.05, alpha: 1.0)
+        window.backgroundColor = NSColor(RushTheme.baseBackground)
         window.delegate = self
 
         let config = WKWebViewConfiguration()

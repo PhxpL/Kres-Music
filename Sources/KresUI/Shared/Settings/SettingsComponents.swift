@@ -45,7 +45,7 @@ struct SettingsGroup<Content: View>: View {
             if let footer {
                 Text(footer)
                     .font(.kres(11.5))
-                    .foregroundStyle(.white.opacity(0.48))
+                    .foregroundStyle(RushTheme.tertiaryText)
                     .padding(.horizontal, 6)
                     .padding(.top, 2)
                     .fixedSize(horizontal: false, vertical: true)

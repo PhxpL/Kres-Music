@@ -542,7 +542,7 @@ struct RootSplitView: View {
                                 HStack(spacing: 6) {
                                     Text("Playlists")
                                         .font(.kres(10, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.42))
+                                        .foregroundStyle(RushTheme.tertiaryText)
                                         .textCase(.uppercase)
                                         .tracking(0.8)
                                     if !appState.userPlaylists.isEmpty {
@@ -557,7 +557,7 @@ struct RootSplitView: View {
                                     Spacer()
                                     Image(systemName: "chevron.down")
                                         .font(.system(size: 9.5, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.40))
+                                        .foregroundStyle(RushTheme.tertiaryText)
                                         .rotationEffect(.degrees(isPlaylistsExpanded ? 0 : -90))
                                 }
                                 .padding(.horizontal, 12)
@@ -571,7 +571,7 @@ struct RootSplitView: View {
                                 if appState.userPlaylists.isEmpty {
                                     Label(appState.isSignedIn ? "No playlists yet" : "Sign in to sync", systemImage: "music.note.list")
                                         .font(.kres(12))
-                                        .foregroundStyle(.white.opacity(0.48))
+                                        .foregroundStyle(RushTheme.tertiaryText)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 6)
                                 } else {
@@ -637,7 +637,7 @@ struct RootSplitView: View {
             if isExpanded {
                 Text(title)
                     .font(.kres(10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.42))
+                    .foregroundStyle(RushTheme.tertiaryText)
                     .textCase(.uppercase)
                     .tracking(0.8)
                     .padding(.horizontal, 12)

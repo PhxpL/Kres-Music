@@ -490,34 +490,67 @@
     highlightLyric(state.position || 0);
   }
 
+  function makeEmpty(text) {
+    const div = document.createElement('div');
+    div.style.color = 'var(--muted)';
+    div.style.fontSize = '13px';
+    div.textContent = text;
+    return div;
+  }
+
   function renderQueue(items) {
     const el = $('queueList');
+    el.replaceChildren();
     if (!items || !items.length) {
-      el.innerHTML = `<div style="color:var(--muted);font-size:13px;">${escapeHtml(tr('Queue is empty'))}</div>`;
+      el.appendChild(makeEmpty(tr('Queue is empty')));
       return;
     }
-    el.innerHTML = items.map(it => `
-      <div class="q-item ${it.isCurrent ? 'current' : ''}" data-idx="${it.index}">
-        ${it.artworkURL ? `<img src="${escapeHtml(it.artworkURL)}" alt="">` : ''}
-        <div style="min-width:0;flex:1;">
-          <div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.title)}</div>
-          <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.artist)}</div>
-        </div>
-      </div>
-    `).join('');
-    el.querySelectorAll('.q-item').forEach(row => {
+    const frag = document.createDocumentFragment();
+    items.forEach(it => {
+      const row = document.createElement('div');
+      row.className = 'q-item' + (it.isCurrent ? ' current' : '');
+      row.dataset.idx = String(it.index);
+      if (it.artworkURL) {
+        const img = document.createElement('img');
+        img.src = it.artworkURL;
+        img.alt = '';
+        row.appendChild(img);
+      }
+      const meta = document.createElement('div');
+      meta.style.minWidth = '0';
+      meta.style.flex = '1';
+      const title = document.createElement('div');
+      title.style.cssText = 'font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      title.textContent = it.title || '';
+      const artist = document.createElement('div');
+      artist.style.cssText = 'font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      artist.textContent = it.artist || '';
+      meta.appendChild(title);
+      meta.appendChild(artist);
+      row.appendChild(meta);
       row.addEventListener('click', () => send({ action: 'play-queue-index', index: Number(row.dataset.idx) }));
+      frag.appendChild(row);
     });
+    el.appendChild(frag);
   }
 
   function renderLyrics(data, position) {
     lyrics = (data && data.lines) ? data.lines : [];
     const el = $('lyricsList');
+    el.replaceChildren();
     if (!lyrics.length) {
-      el.innerHTML = `<div style="color:var(--muted);font-size:13px;">${escapeHtml(tr('No lyrics available'))}</div>`;
+      el.appendChild(makeEmpty(tr('No lyrics available')));
       return;
     }
-    el.innerHTML = lyrics.map((l, i) => `<div class="lyric-line" id="ly-${i}">${escapeHtml(l.text)}</div>`).join('');
+    const frag = document.createDocumentFragment();
+    lyrics.forEach((l, i) => {
+      const line = document.createElement('div');
+      line.className = 'lyric-line';
+      line.id = `ly-${i}`;
+      line.textContent = l.text || '';
+      frag.appendChild(line);
+    });
+    el.appendChild(frag);
     highlightLyric(position || 0);
   }
 
@@ -788,51 +821,116 @@
 
     // Lists
 
-    const row = (song, className, extra, button, dataAttr = '') => `
-      <div class="q-item ${className}" ${dataAttr}>
-        ${song.artworkURL ? `<img src="${escapeHtml(song.artworkURL)}" alt="">` : ''}
-        <div style="min-width:0;flex:1;">
-          <div class="song-title one-line" dir="auto">${escapeHtml(song.title)}</div>
-          <div class="song-artist one-line" dir="auto">${escapeHtml(song.artist)}</div>
-          ${extra}
-        </div>
-        ${button}
-      </div>`;
-    const empty = text => `<div style="color:var(--muted);font-size:13px;">${escapeHtml(tr(text))}</div>`;
-    const button = (action, song, label, face, isDisabled) => `
-      <button class="glass-btn row-btn" data-${action}="${escapeHtml(song.id)}" ${isDisabled ? 'disabled' : ''}
-        aria-label="${escapeHtml(`${tr(label)}: ${song.title}`)}">${escapeHtml(face)}</button>`;
+    const makeRowEl = (song, className, extraEl, rightEl, qIndex) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'q-item' + (className ? ' ' + className : '');
+      if (qIndex !== undefined) wrap.dataset.qIndex = String(qIndex);
+      if (song.artworkURL) {
+        const img = document.createElement('img');
+        img.src = song.artworkURL;
+        img.alt = '';
+        wrap.appendChild(img);
+      }
+      const meta = document.createElement('div');
+      meta.style.minWidth = '0';
+      meta.style.flex = '1';
+      const title = document.createElement('div');
+      title.className = 'song-title one-line';
+      title.dir = 'auto';
+      title.textContent = song.title || '';
+      const artist = document.createElement('div');
+      artist.className = 'song-artist one-line';
+      artist.dir = 'auto';
+      artist.textContent = song.artist || '';
+      meta.appendChild(title);
+      meta.appendChild(artist);
+      if (extraEl) meta.appendChild(extraEl);
+      wrap.appendChild(meta);
+      if (rightEl) wrap.appendChild(rightEl);
+      return wrap;
+    };
+    const makeEmptyEl = text => {
+      const div = document.createElement('div');
+      div.style.color = 'var(--muted)';
+      div.style.fontSize = '13px';
+      div.textContent = tr(text);
+      return div;
+    };
+    const makeActionBtn = (action, song, label, face, isDisabled) => {
+      const btn = document.createElement('button');
+      btn.className = 'glass-btn row-btn';
+      btn.type = 'button';
+      btn.dataset[action] = song.id;
+      btn.disabled = !!isDisabled;
+      btn.setAttribute('aria-label', `${tr(label)}: ${song.title}`);
+      btn.textContent = face;
+      return btn;
+    };
 
     let isDJAllowed = false;
 
     function renderResults() {
-      if (!results) { $('resultList').innerHTML = ''; return; }
+      const list = $('resultList');
+      list.replaceChildren();
+      if (!results) return;
       const taken = new Set(queue.filter(song => song.isCurrent || song.addedBy).map(song => song.id));
-      $('resultList').innerHTML = results.length ? results.map(song => {
+      if (!results.length) {
+        list.appendChild(makeEmptyEl('No results'));
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      results.forEach(song => {
         const isTaken = taken.has(song.id);
         const label = isTaken ? 'Added' : 'Add to Queue';
-        return row(song, '', '', button('add', song, label, isTaken ? tr('Added') : '+', isTaken || pending.has(song.id)));
-      }).join('') : empty('No results');
+        frag.appendChild(makeRowEl(song, '', null, makeActionBtn('add', song, label, isTaken ? tr('Added') : '+', isTaken || pending.has(song.id))));
+      });
+      list.appendChild(frag);
     }
 
     function renderQueue() {
-      $('queueList').innerHTML = queue.length ? queue.map(song => {
-        // The name goes in last, so a guest called "%@" changes nothing.
-        const addedBy = song.addedBy
-          ? `<div class="added-by one-line" dir="auto">${escapeHtml(tr('Added by %@').replace('%@', () => song.addedBy))}</div>` : '';
-        let right = '';
+      const list = $('queueList');
+      list.replaceChildren();
+      if (!queue.length) {
+        list.appendChild(makeEmptyEl('Queue is empty'));
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      queue.forEach(song => {
+        let extraEl = null;
+        if (song.addedBy) {
+          extraEl = document.createElement('div');
+          extraEl.className = 'added-by one-line';
+          extraEl.dir = 'auto';
+          extraEl.textContent = tr('Added by %@').replace('%@', () => song.addedBy);
+        }
+        let rightEl = null;
         if (!song.isCurrent) {
           if (isDJAllowed) {
-            right = `<div class="q-actions">
-              <button class="glass-btn q-del" type="button" data-dj-remove="${song.index}" aria-label="${escapeHtml(`${tr('Remove')}: ${song.title}`)}">✕</button>
-              <div class="drag-handle" data-drag-index="${song.index}" role="button" aria-label="Drag to reorder"><span></span><span></span></div>
-            </div>`;
+            const actions = document.createElement('div');
+            actions.className = 'q-actions';
+            const del = document.createElement('button');
+            del.className = 'glass-btn q-del';
+            del.type = 'button';
+            del.dataset.djRemove = String(song.index);
+            del.setAttribute('aria-label', `${tr('Remove')}: ${song.title}`);
+            del.textContent = '✕';
+            const handle = document.createElement('div');
+            handle.className = 'drag-handle';
+            handle.dataset.dragIndex = String(song.index);
+            handle.setAttribute('role', 'button');
+            handle.setAttribute('aria-label', 'Drag to reorder');
+            handle.appendChild(document.createElement('span'));
+            handle.appendChild(document.createElement('span'));
+            actions.appendChild(del);
+            actions.appendChild(handle);
+            rightEl = actions;
           } else if (song.isMine) {
-            right = button('remove', song, 'Remove', '✕', false);
+            rightEl = makeActionBtn('remove', song, 'Remove', '✕', false);
           }
         }
-        return row(song, song.isCurrent ? 'current' : '', addedBy, right, `data-q-index="${song.index}"`);
-      }).join('') : empty('Queue is empty');
+        frag.appendChild(makeRowEl(song, song.isCurrent ? 'current' : '', extraEl, rightEl, song.index));
+      });
+      list.appendChild(frag);
     }
 
     $('resultList').onclick = e => {
@@ -842,8 +940,14 @@
       renderResults();
     };
     $('cheers').setAttribute('aria-label', tr('Cheer'));
-    $('cheers').innerHTML = ['👏', '❤️', '🔥', '🎉', '😂']
-      .map(cheer => `<button class="glass-btn" type="button">${cheer}</button>`).join('');
+    $('cheers').replaceChildren();
+    ['👏', '❤️', '🔥', '🎉', '😂'].forEach(cheer => {
+      const btn = document.createElement('button');
+      btn.className = 'glass-btn';
+      btn.type = 'button';
+      btn.textContent = cheer;
+      $('cheers').appendChild(btn);
+    });
     $('cheers').onclick = e => {
       const tapped = e.target.closest('button');
       if (tapped) send({ action: 'party-cheer', cheer: tapped.textContent });

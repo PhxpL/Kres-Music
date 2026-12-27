@@ -100,7 +100,7 @@ struct SupportPage: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.32))
+                                .foregroundStyle(RushTheme.tertiaryText)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
@@ -120,16 +120,16 @@ struct SupportPage: View {
 
         HStack(spacing: 10) {
             Link("MIT License", destination: Self.licenseURL)
-            Text("·").foregroundStyle(.white.opacity(0.32))
+            Text("·").foregroundStyle(RushTheme.tertiaryText)
             Link("Terms", destination: Self.termsURL)
-            Text("·").foregroundStyle(.white.opacity(0.32))
+            Text("·").foregroundStyle(RushTheme.tertiaryText)
             Link("Privacy", destination: Self.privacyURL)
-            Text("·").foregroundStyle(.white.opacity(0.32))
+            Text("·").foregroundStyle(RushTheme.tertiaryText)
             Link("Refunds", destination: Self.refundURL)
             Spacer(minLength: 0)
             Text("v\(AppState.version)")
                 .font(.kres(11.5))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(RushTheme.tertiaryText)
         }
         .font(.kres(11.5, weight: .medium))
         .foregroundStyle(appState.accent)
