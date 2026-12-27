@@ -95,8 +95,8 @@ struct PetChooser: View {
     var body: some View {
         HStack(spacing: 8) {
             ForEach(PetSkin.allCases) { skin in
-                let isChosen = appState.pro.petSkin == skin
-                Button { appState.pro.petSkin = skin } label: {
+                let isChosen = appState.extras.petSkin == skin
+                Button { appState.extras.petSkin = skin } label: {
                     PetPicture(skin: skin, accent: appState.accent)
                         .frame(width: 58, height: 58)
                         .padding(6)

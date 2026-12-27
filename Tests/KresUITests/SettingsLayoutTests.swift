@@ -34,7 +34,7 @@ struct SettingsLayoutTests {
         #expect(SettingsPage.sidebarOrder == [
             .update,
             .account,
-            .support,
+            .support, .howToUse,
             .playback, .appearance, .lyrics, .lockScreen,
             .connections, .remote, .shortcuts,
             .general, .privacy, .network
@@ -50,7 +50,7 @@ struct SettingsLayoutTests {
         let withoutUpdate = SettingsPage.sidebarSections(for: SettingsPage.available(on: .mac, hasUpdate: false))
         #expect(!withoutUpdate.flatMap(\.items).contains(.update))
         #expect(withoutUpdate.first?.category == .about)
-        #expect(withoutUpdate.first?.items == [.support])
+        #expect(withoutUpdate.first?.items == [.support, .howToUse])
 
         let withUpdate = SettingsPage.sidebarSections(for: SettingsPage.available(on: .mac, hasUpdate: true))
         #expect(withUpdate.first?.category == .updates)

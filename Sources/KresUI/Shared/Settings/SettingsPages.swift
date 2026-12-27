@@ -511,14 +511,14 @@ struct AppearanceSettings: View {
 
     var body: some View {
         @Bindable var state = appState
-        @Bindable var pro = appState.pro
+        @Bindable var extras = appState.extras
 
         if AppFeature.visualizer.isAvailable() {
             SettingsGroup("Full-Screen Player") {
-                SettingsChoice("Visualizer", icon: "waveform.path", options: VisualizerStyle.allCases, selection: $pro.visualizer, name: \.name)
-                SettingsChoice("Cover Style", icon: "record.circle", options: CoverStyle.allCases, selection: $pro.coverStyle, name: \.name)
-                if pro.coverStyle == .turntable {
-                    SettingsChoice("Record", icon: "opticaldisc", options: RecordStyle.allCases, selection: $pro.record, name: \.name)
+                SettingsChoice("Visualizer", icon: "waveform.path", options: VisualizerStyle.allCases, selection: $extras.visualizer, name: \.name)
+                SettingsChoice("Cover Style", icon: "record.circle", options: CoverStyle.allCases, selection: $extras.coverStyle, name: \.name)
+                if extras.coverStyle == .turntable {
+                    SettingsChoice("Record", icon: "opticaldisc", options: RecordStyle.allCases, selection: $extras.record, name: \.name)
                 }
             }
         }
@@ -528,15 +528,15 @@ struct AppearanceSettings: View {
                 SettingsToggle(
                     "Show Desktop Pet",
                     icon: "pawprint",
-                    isOn: $pro.isPetVisible
+                    isOn: $extras.isPetVisible
                 )
-                if pro.isPetVisible {
+                if extras.isPetVisible {
                     PetChooser()
                     SettingsRow("Name") {
-                        SettingsField("Name", text: $pro.petName).frame(width: 180)
+                        SettingsField("Name", text: $extras.petName).frame(width: 180)
                     }
                     SettingsSlider(
-                        title: "Size", value: Text(verbatim: percent(pro.petSize)), position: $pro.petSize, range: 0.6...1.8, step: 0.1
+                        title: "Size", value: Text(verbatim: percent(extras.petSize)), position: $extras.petSize, range: 0.6...1.8, step: 0.1
                     )
                 }
             }
@@ -621,7 +621,7 @@ struct PlaybackSettings: View {
 
     var body: some View {
         @Bindable var engine = appState.engine
-        @Bindable var pro = appState.pro
+        @Bindable var extras = appState.extras
 
         SettingsGroup(footer: "Dolby Atmos uses native Spatial Audio passthrough for multichannel tracks.") {
             SettingsRow("Streaming Quality", icon: "waveform") {
@@ -669,15 +669,15 @@ struct PlaybackSettings: View {
         if AppFeature.trackpadBass.isAvailable() {
             SettingsGroup("Trackpad") {
                 SettingsToggle(
-                    "Feel the Bass", icon: "hand.tap", isOn: $pro.trackpadBass
+                    "Feel the Bass", icon: "hand.tap", isOn: $extras.trackpadBass
                 )
-                if pro.trackpadBass {
+                if extras.trackpadBass {
                     SettingsSlider(
                         title: "Strength",
-                        value: Text(verbatim: pro.trackpadBassStrength.formatted(.percent.precision(.fractionLength(0)))),
-                        position: $pro.trackpadBassStrength, range: 0.1...1, step: 0.1
+                        value: Text(verbatim: extras.trackpadBassStrength.formatted(.percent.precision(.fractionLength(0)))),
+                        position: $extras.trackpadBassStrength, range: 0.1...1, step: 0.1
                     )
-                    .onChange(of: pro.trackpadBassStrength) { _, strength in
+                    .onChange(of: extras.trackpadBassStrength) { _, strength in
                         AppState.surfaces?.tryTrackpadBass(strength: strength)
                     }
                 }

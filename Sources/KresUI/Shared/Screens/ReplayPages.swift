@@ -2,7 +2,7 @@ import KresCoreBindings
 import RushCore
 import SwiftUI
 
-/// The parts of Replay. The overview is what it always was; the others belong to KresMusic Pro.
+/// The Replay pages: overview, time machine, listening habits, and shareable artist cards.
 enum ReplayPage: String, CaseIterable, Identifiable {
     case overview, habits, timeMachine, artistCards
 

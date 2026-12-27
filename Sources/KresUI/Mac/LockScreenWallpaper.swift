@@ -130,7 +130,7 @@ final class LockScreenWallpaper {
         noticeClick()
         let engine = appState.engine
         let next = rule.phase(at: LockScreenRule.Moment(
-            isLocked: (kind == .preview || appState.lockScreenWallpaper) && appState.proAccess.isOpen,
+            isLocked: kind == .preview || appState.lockScreenWallpaper,
             hasSong: engine.currentTrack != nil,
             isPlaying: engine.isPlaying,
             // A locked screen is there for everyone in the room to read.

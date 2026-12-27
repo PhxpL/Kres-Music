@@ -15,14 +15,14 @@ final class DesktopPetWindow {
     func start(appState: AppState) {
         watching?.cancel()
         watching = Task { [weak self] in
-            for await choice in Observations({ (isVisible: appState.pro.isPetVisible, isOpen: appState.proAccess.isOpen, size: appState.pro.petSize) }) {
-                self?.update(isVisible: choice.isVisible && choice.isOpen, size: choice.size, appState: appState)
+            for await choice in Observations({ (isVisible: appState.extras.isPetVisible, size: appState.extras.petSize) }) {
+                self?.update(isVisible: choice.isVisible, size: choice.size, appState: appState)
             }
         }
     }
 
     private func update(isVisible: Bool, size: Double, appState: AppState) {
-        guard isVisible && appState.proAccess.isOpen else {
+        guard isVisible else {
             // Without this the view would stay alive and keep listening.
             panel?.contentView = nil
             panel?.close()
@@ -147,7 +147,7 @@ private struct DesktopPetView: View {
 
     var body: some View {
         let isPlaying = appState.engine.isPlaying
-        let side = 120 * appState.pro.petSize
+        let side = 120 * appState.extras.petSize
         VStack(spacing: 2) {
             Spacer(minLength: 0)
             if showsSong || isHovering { bubble.transition(.opacity) }
@@ -161,7 +161,7 @@ private struct DesktopPetView: View {
                     ),
                     now: now
                 )
-                PetPicture(skin: appState.pro.petSkin, pose: pose, accent: appState.accent)
+                PetPicture(skin: appState.extras.petSkin, pose: pose, accent: appState.accent)
                     .overlay(alignment: .topTrailing) { if let sleep = pose.sleep { dream(sleep, side: side) } }
                     .onChange(of: now) { life.tick(now: now, isPlaying: isPlaying, side: side) }
             }
@@ -189,11 +189,11 @@ private struct DesktopPetView: View {
             Button(isPlaying ? "Pause" : "Play") { appState.engine.togglePlayPause() }
             Button("Next Song") { appState.engine.next() }
             Divider()
-            Picker("Character", selection: Bindable(appState.pro).petSkin) {
+            Picker("Character", selection: Bindable(appState.extras).petSkin) {
                 ForEach(PetSkin.allCases) { Text($0.name).tag($0) }
             }
             Button("Open KresMusic") { MainWindow.show() }
-            Button("Hide Desktop Pet") { appState.pro.isPetVisible = false }
+            Button("Hide Desktop Pet") { appState.extras.isPetVisible = false }
         }
         .accessibilityElement()
         .accessibilityLabel("Desktop Pet")
@@ -202,7 +202,7 @@ private struct DesktopPetView: View {
     }
 
     private var bubble: some View {
-        let name = appState.pro.petName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = appState.extras.petName.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = appState.engine.currentTrack?.title ?? name
         return Group {
             if !text.isEmpty {

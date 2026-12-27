@@ -67,8 +67,8 @@ final class AppState {
 
     let engine = DualDeckAudioEngine.shared
     private var integrationsTask: Task<Void, Never>?
-    let proAccess: ProAccess
-    let pro: ProSettings
+    let supportLinks: SupportLinks
+    let extras: ExtraSettings
     let singing = SingingSession()
 
     // Navigation & Chrome
@@ -551,11 +551,10 @@ final class AppState {
     }
 
     init() {
-        let proAccess = ProAccess()
-        self.proAccess = proAccess
-        pro = ProSettings(isOpen: proAccess.isOpen)
-        AudioDSPProcessor.shared.setProOpen(proAccess.isOpen)
-        MusicPulse.shared.follow(pro)
+        let supportLinks = SupportLinks()
+        self.supportLinks = supportLinks
+        extras = ExtraSettings()
+        MusicPulse.shared.follow(extras)
         // Created first: it holds network traffic until the saved proxy is loaded.
         _ = RustCoreBridge.shared
         let savedOffset = UserDefaults.standard.double(forKey: "rush.defaultLyricsOffset")
@@ -605,13 +604,6 @@ final class AppState {
         self.lastFmApiSecret = ""
         self.lastFmSessionKey = ""
         self.lastFmUsername = UserDefaults.standard.string(forKey: "rush.lastfmUser") ?? ""
-
-        proAccess.onStatusChange = { [weak self] in
-            guard let self else { return }
-            let open = self.proAccess.isOpen
-            self.pro.reload(isOpen: open)
-            AudioDSPProcessor.shared.setProOpen(open)
-        }
 
         engine.onTrackChanged = { [weak self] track in
             self?.handleTrackChanged(track)

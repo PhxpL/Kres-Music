@@ -160,16 +160,16 @@ public struct RushApp: App {
                     AppState.surfaces?.toggleSongRecognition(appState: appState)
                 }
 
-                Button(appState.pro.isPetVisible ? "Hide Desktop Pet" : "Show Desktop Pet") {
-                    appState.pro.isPetVisible.toggle()
+                Button(appState.extras.isPetVisible ? "Hide Desktop Pet" : "Show Desktop Pet") {
+                    appState.extras.isPetVisible.toggle()
                 }
 
-                Button(appState.pro.coverStyle == .turntable ? "Show Album Cover" : "Turntable Cover") {
-                    appState.pro.coverStyle = appState.pro.coverStyle == .turntable ? .cover : .turntable
+                Button(appState.extras.coverStyle == .turntable ? "Show Album Cover" : "Turntable Cover") {
+                    appState.extras.coverStyle = appState.extras.coverStyle == .turntable ? .cover : .turntable
                 }
 
-                Button(appState.pro.visualizer != .off ? "Hide Visualizer" : "Visualizer") {
-                    appState.pro.visualizer = appState.pro.visualizer == .off ? .bars : .off
+                Button(appState.extras.visualizer != .off ? "Hide Visualizer" : "Visualizer") {
+                    appState.extras.visualizer = appState.extras.visualizer == .off ? .bars : .off
                 }
 
                 Button(appState.isKaraokeActive ? "Leave Karaoke" : "Start Karaoke") {
@@ -320,7 +320,7 @@ private struct MenuBarControllerView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
-            Toggle("Desktop Pet", isOn: Bindable(appState.pro).isPetVisible)
+            Toggle("Desktop Pet", isOn: Bindable(appState.extras).isPetVisible)
                 .toggleStyle(.switch)
                 .controlSize(.small)
 

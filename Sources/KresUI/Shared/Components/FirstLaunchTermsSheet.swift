@@ -39,8 +39,8 @@ struct FirstLaunchTermsSheet: View {
                 RushHairline()
                 policyPoint(
                     symbol: "heart.fill",
-                    title: "Free, Open-Source & Voluntary Support",
-                    detail: "Every feature in KresMusic is completely free and open-source under the MIT License — with no trials, license keys, or paywalls. Voluntary donations are always optional."
+                    title: "Free, Open-Source & Voluntary Donations",
+                    detail: "Every feature in KresMusic is completely free and open-source under the MIT License. Voluntary donations are always optional."
                 )
             }
             .padding(16)

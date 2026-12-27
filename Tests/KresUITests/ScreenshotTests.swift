@@ -192,26 +192,26 @@ struct ScreenshotTests {
             id: "local:beat", title: "Paper Lanterns", artists: [ArtistRef(name: "Sample Artist")],
             durationSeconds: 60, artworkURL: Self.cover("Paper Lanterns")
         )
-        let pro = state.pro
-        let saved = (pro.visualizer, pro.coverStyle, pro.record, pro.karaokeDuet, pro.isPetVisible, pro.trackpadBass)
+        let extras = state.extras
+        let saved = (extras.visualizer, extras.coverStyle, extras.record, extras.karaokeDuet, extras.isPetVisible, extras.trackpadBass)
         defer {
-            (pro.visualizer, pro.coverStyle, pro.record, pro.karaokeDuet, pro.isPetVisible, pro.trackpadBass) = saved
+            (extras.visualizer, extras.coverStyle, extras.record, extras.karaokeDuet, extras.isPetVisible, extras.trackpadBass) = saved
         }
         state.engine.play(track: song, inQueue: [song])
         for _ in 0..<100 where !state.engine.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
         state.currentLyrics = Self.lyrics
         state.nowPlayingPane = .cover
-        pro.coverStyle = .turntable
+        extras.coverStyle = .turntable
         // With Reduce Motion on, the pictures show no visualizer, as they should.
         print("Reduce Motion: \(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
         for (style, record) in [(VisualizerStyle.bars, RecordStyle.black), (.waves, .song), (.glow, .clear)] {
-            pro.visualizer = style
-            pro.record = record
+            extras.visualizer = style
+            extras.record = record
             try await take(
                 "player-\(style.rawValue)", PlayerShot(), size: NSSize(width: 1500, height: 940), state: state, into: folder
             )
         }
-        pro.karaokeDuet = true
+        extras.karaokeDuet = true
         // By now the app has looked for this made-up song's lyrics and found none.
         state.currentLyrics = Self.lyrics
         try await take("karaoke-stage", PartyStage(), size: NSSize(width: 1440, height: 810), state: state, into: folder)
@@ -237,8 +237,8 @@ struct ScreenshotTests {
             "replay-artist-cards", page(ArtistCardsPage(cards: ArtistCard.collection(from: Self.history))),
             size: NSSize(width: 900, height: 420), state: state, into: folder
         )
-        pro.isPetVisible = true
-        pro.trackpadBass = true
+        extras.isPetVisible = true
+        extras.trackpadBass = true
         try await take("settings-appearance", page(AppearanceSettings()), size: NSSize(width: 560, height: 980), state: state, into: folder)
         try await take("settings-support", page(SupportPage()), size: NSSize(width: 560, height: 760), state: state, into: folder)
     }

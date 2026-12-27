@@ -8,7 +8,7 @@ struct LockScreenSettings: View {
 
     var body: some View {
         @Bindable var state = appState
-        @Bindable var pro = appState.pro
+        @Bindable var extras = appState.extras
 
         LockScreenThumbnail(isEmpty: !canPreview)
 
@@ -21,8 +21,8 @@ struct LockScreenSettings: View {
             )
             .disabled(!isSupported)
             SettingsChoice("Style", icon: "rectangle.inset.filled", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
-            SettingsChoice("Clock", icon: "clock", options: ClockStyle.allCases, selection: $pro.lockScreenClock, name: \.name)
-            SettingsChoice("Visualizer", icon: "waveform", options: VisualizerStyle.allCases, selection: $pro.lockScreenVisualizer, name: \.name)
+            SettingsChoice("Clock", icon: "clock", options: ClockStyle.allCases, selection: $extras.lockScreenClock, name: \.name)
+            SettingsChoice("Visualizer", icon: "waveform", options: VisualizerStyle.allCases, selection: $extras.lockScreenVisualizer, name: \.name)
             SettingsToggle(
                 "Playback Buttons",
                 icon: "play.circle",

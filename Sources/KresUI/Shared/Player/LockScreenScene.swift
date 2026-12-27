@@ -51,7 +51,7 @@ struct LockScreenScene: View {
                     fullCover(size: size)
                     shade
                 }
-                Visualizer(style: appState.pro.lockScreenVisualizer, isSeen: isSeen)
+                Visualizer(style: appState.extras.lockScreenVisualizer, isSeen: isSeen)
                 content(size: size)
             }
             .frame(width: size.width, height: size.height)
@@ -184,7 +184,7 @@ struct LockScreenScene: View {
                     .font(.system(size: max(17, size.height * 0.024), weight: .semibold))
                 // Without AM or PM, as macOS shows it here.
                 Text(context.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
-                    .font(appState.pro.lockScreenClock.font(size: size.height * 0.12 * scale))
+                    .font(appState.extras.lockScreenClock.font(size: size.height * 0.12 * scale))
             }
             .lineLimit(1)
             .minimumScaleFactor(0.5)

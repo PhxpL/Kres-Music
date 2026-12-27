@@ -14,7 +14,7 @@ By downloading, installing, building, or using **KresMusic**, you agree to these
 
 ## 2. Open-Source License (MIT)
 
-- **KresMusic is free and open-source software** licensed under the [MIT License](../LICENSE). Every feature in the app is available to all users without payment, trials, or license keys.
+- **KresMusic is free and open-source software** licensed under the [MIT License](../LICENSE). Every feature in the app is completely free for everyone.
 - Third-party open-source attributions appear in `THIRD_PARTY_NOTICES.md`.
 - KresMusic does **not** sell, resell, or grant any rights to third-party music, audio streams, lyrics, artwork, or services.
 
@@ -51,9 +51,9 @@ To the maximum extent permitted by applicable law:
 
 > **Mandatory law carve-out:** Nothing in these Terms excludes or limits liability that cannot legally be excluded or limited under mandatory applicable law (including willful misconduct, gross negligence, fraud, death or personal injury, or non-waivable consumer rights under the Thai Unfair Contract Terms Act B.E. 2540 or applicable EU/national consumer law).
 
-## 8. Voluntary Donations & Support
+## 8. Voluntary Donations
 
-Users who enjoy KresMusic may optionally make a voluntary donation to support ongoing open-source development. Donations are completely optional, do not unlock extra features (all features are already free), and are governed by our [Support & Refund Policy](REFUND_POLICY.md).
+Users who enjoy KresMusic may optionally make a voluntary donation to support the creator and ongoing open-source development. Donations are completely optional and do not unlock extra features (every feature is already free). If you ever make an accidental duplicate donation, email **`psph268@gmail.com`** with your Stripe receipt reference.
 
 ## 9. Governing Law, Severability & Changes
 

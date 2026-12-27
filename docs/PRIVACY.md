@@ -2,7 +2,7 @@
 
 **Effective date:** December 26, 2026
 
-KresMusic has no analytics, telemetry, license, trial, or tracking servers of its own. Your sign-in, your queue, and your Replay history stay on your Mac.
+KresMusic has no analytics, telemetry, or tracking servers of its own. Your sign-in, your queue, and your Replay history stay on your Mac.
 
 ## 1. Music, Lyrics & Optional Features (On-Device & Third Parties)
 
@@ -17,6 +17,8 @@ KresMusic connects directly from your Mac to external services only when needed 
 - **Translating lyrics** happens on your Mac with Apple's translation once you let it download the language. When Apple can't translate them or the language is not downloaded, the text of the lyrics goes to Google Translate. To stop that, turn on **Translate Without Google** in **Settings › Lyrics**. A strict Private Session stops it too. Finished translations are kept on your Mac, except those made during a Private Session.
 - **How lyrics are pronounced** is worked out on your Mac.
 - **Karaoke microphone & recordings** stay on your Mac. KresMusic does not upload your voice.
+- **Song Recognition** uses Apple's native ShazamKit framework only when you explicitly trigger Recognize Song (`⌃⌥⇧F`).
+- **Subsonic / Navidrome servers** connect only to the server URL you configure; credentials are stored locally in an owner-only (`0600`) file on your Mac.
 - **Importing a playlist** opens the link you paste on Apple's or Spotify's site.
 - **Apple** gets the title and artist of a song to find its moving cover, while the full-screen player is open or the song is on your lock screen. A switch in Settings turns that off.
 - **A volunteer-run list** of moving covers (`vivimusicanvas.mkmdevilmi.workers.dev`) is downloaded when Apple has none. No song is named to it, but its server sees your network address. The same switch turns it off.
@@ -27,11 +29,9 @@ KresMusic connects directly from your Mac to external services only when needed 
 
 ## 2. Voluntary Donations
 
-KresMusic is 100% free and open source — no payment, account hash, hardware hash, or license verification is ever required or sent by the app.
-
-If you optionally choose to make a voluntary donation through a third-party payment page (such as Stripe):
+KresMusic is 100% free and open source. If you optionally choose to make a voluntary donation through a third-party payment page (such as Stripe):
 - **Stripe** processes your donation and collects billing details under Stripe's own privacy policy. KresMusic never sees or stores your card number.
-- The KresMusic app does not connect to any payment, trial, or license server.
+- The KresMusic app itself does not connect to any payment server.
 
 ## 3. Your Data Rights (PDPA / GDPR)
 
