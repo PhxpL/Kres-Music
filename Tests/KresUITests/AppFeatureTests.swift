@@ -39,8 +39,8 @@ struct AppFeatureTests {
 
     @Test("Settings search does not lead to a switch that is not there")
     func searchOnAPhone() {
-        #expect(!SettingsPage.lyrics.matches("Desktop Lyrics", on: .mobile))
-        #expect(SettingsPage.lyrics.matches("Desktop Lyrics", on: .mac))
+        #expect(!SettingsPage.desktopLyrics.matches("Desktop Lyrics", on: .mobile))
+        #expect(SettingsPage.desktopLyrics.matches("Desktop Lyrics", on: .mac))
         #expect(!SettingsPage.lockScreen.matches("Music Wallpaper", on: .mobile))
         #expect(SettingsPage.lockScreen.matches("Music Wallpaper", on: .mac))
         #expect(!SettingsPage.connections.matches("Discord", on: .mobile))
@@ -49,10 +49,10 @@ struct AppFeatureTests {
 
     @Test("Settings search finds the new Mac features, and only on the Mac")
     func searchFindsMacFeatures() {
-        #expect(SettingsPage.appearance.matches("Desktop Pet", on: .mac))
-        #expect(SettingsPage.playback.matches("Feel the Bass", on: .mac))
-        #expect(SettingsPage.overlays.matches("Notch Player", on: .mac))
-        #expect(!SettingsPage.appearance.matches("Desktop Pet", on: .mobile))
+        #expect(SettingsPage.desktopPet.matches("Desktop Pet", on: .mac))
+        #expect(SettingsPage.miniPlayer.matches("Feel the Bass", on: .mac))
+        #expect(SettingsPage.notch.matches("Notch Player", on: .mac))
+        #expect(!SettingsPage.desktopPet.matches("Desktop Pet", on: .mobile))
     }
 
     @Test("A phone cannot open a sound file, so it does not offer to")

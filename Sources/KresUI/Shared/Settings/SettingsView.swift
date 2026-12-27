@@ -17,13 +17,13 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case update, account, general, appearance, playback, lyrics, overlays, lockScreen, privacy, shortcuts, remote, connections, network, support, howToUse
+    case update, account, general, appearance, playback, lyrics, desktopLyrics, notch, quickSearch, miniPlayer, desktopPet, lockScreen, privacy, shortcuts, remote, connections, network, support, howToUse
 
     static let sidebarOrder: [SettingsPage] = [
         .update,
         .account,
         .support, .howToUse,
-        .playback, .appearance, .lyrics, .overlays, .lockScreen,
+        .playback, .appearance, .lyrics, .desktopLyrics, .notch, .quickSearch, .miniPlayer, .desktopPet, .lockScreen,
         .connections, .remote, .shortcuts,
         .general, .privacy, .network
     ]
@@ -33,7 +33,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var category: SettingsCategory {
         switch self {
         case .update: .updates
-        case .playback, .appearance, .lyrics, .overlays, .lockScreen: .listening
+        case .playback, .appearance, .lyrics, .desktopLyrics, .notch, .quickSearch, .miniPlayer, .desktopPet, .lockScreen: .listening
         case .connections, .remote, .shortcuts: .connected
         case .general, .privacy, .network: .system
         case .support, .howToUse, .account: .about
@@ -42,21 +42,25 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var subtitle: LocalizedStringResource {
         switch self {
-        case .update: "A newer version of KresMusic is ready on GitHub"
-        case .account: "Sign in, channels, and playlist import"
-        case .general: "Language, Now Playing, backup, and updates"
-        case .appearance: "Glass, song colors, desktop pet, and visuals"
-        case .playback: "Audio quality, crossfade, equalizer, and bass"
-        case .lyrics: "Timing, translation, and desktop lyrics"
-        case .overlays: "Notch Player and Spotlight Quick Search"
-        case .lockScreen: "Music wallpaper and lock screen controls"
-        case .privacy: "Private sessions and listening history"
-        case .shortcuts: "Global keyboard controls"
-        case .remote: "Control playback from your phone"
-        case .connections: "Scrobbling and Discord status"
-        case .network: "Proxy settings"
-        case .support: "Free open-source features and voluntary support"
-        case .howToUse: "Interactive animated guides for every KresMusic feature"
+        case .update: "New version available"
+        case .account: "Account, channels, import"
+        case .general: "Language, backup, updates"
+        case .appearance: "Glass, colors, visuals"
+        case .playback: "Quality, speed, audio"
+        case .lyrics: "Timing & translation"
+        case .desktopLyrics: "Floating & wallpaper lyrics"
+        case .notch: "Dynamic Island player"
+        case .quickSearch: "Spotlight & song recognition"
+        case .miniPlayer: "Floating player & trackpad"
+        case .desktopPet: "Companion pet"
+        case .lockScreen: "Music wallpaper"
+        case .privacy: "Private session & history"
+        case .shortcuts: "Global hotkeys"
+        case .remote: "Phone & party control"
+        case .connections: "Discord, scrobble, server"
+        case .network: "Proxy"
+        case .support: "Free MIT open source"
+        case .howToUse: "Interactive guides"
         }
     }
 
@@ -68,7 +72,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .playback: "Playback"
         case .lyrics: "Lyrics"
-        case .overlays: "Overlays & Tools"
+        case .desktopLyrics: "Desktop Lyrics"
+        case .notch: "Notch Player"
+        case .quickSearch: "Quick Search"
+        case .miniPlayer: "Mini Player"
+        case .desktopPet: "Desktop Pet"
         case .lockScreen: "Lock Screen"
         case .privacy: "Privacy"
         case .shortcuts: "Shortcuts"
@@ -88,7 +96,11 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush"
         case .playback: "play.circle"
         case .lyrics: "quote.bubble"
-        case .overlays: "macwindow.on.rectangle"
+        case .desktopLyrics: "captions.bubble"
+        case .notch: "macbook"
+        case .quickSearch: "sparkle.magnifyingglass"
+        case .miniPlayer: "pip"
+        case .desktopPet: "pawprint"
         case .lockScreen: "lock.display"
         case .privacy: "hand.raised"
         case .shortcuts: "keyboard"
@@ -124,13 +136,16 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general:
             ["Language", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio", "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions"]
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
-        case .overlays:
-            only(.miniPlayer, ["Notch Player", "Quick Search", "Song Recognition", "Dynamic Island", "ShazamKit"])
+        case .desktopLyrics: only(.desktopLyrics, ["Desktop Lyrics", "Wallpaper Lyrics", "Let Clicks Through", "Font", "Shadow", "Color"])
+        case .notch: only(.miniPlayer, ["Notch Player", "Dynamic Island", "Corner Roundness", "Lyrics"])
+        case .quickSearch: only(.miniPlayer, ["Quick Search", "Spotlight", "Song Recognition", "ShazamKit", "AudD", "Shortcut"])
+        case .miniPlayer: only(.miniPlayer, ["Mini Player", "Always Keep Above"]) + only(.trackpadBass, ["Feel the Bass", "Trackpad"])
+        case .desktopPet: only(.desktopPet, ["Desktop Pet", "Pet Size", "Song Name Bubble"])
         case .appearance:
-            ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion"]
-                + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"]) + only(.desktopPet, ["Desktop Pet"])
-        case .playback: ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing", "Don't Repeat in Session", "AutoPlay", "Playback Speed", "Skip Step", "Time Display", "Explicit Badges", "Mini Player", "Audio Labs"] + only(.trackpadBass, ["Feel the Bass"])
-        case .lyrics: ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"] + only(.desktopLyrics, ["Desktop Lyrics", "Wallpaper Lyrics", "Let Clicks Through"])
+            ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Explicit Badges"]
+                + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"])
+        case .playback: ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing", "Don't Repeat in Session", "AutoPlay", "Playback Speed", "Skip Step", "Time Display", "Audio Labs"]
+        case .lyrics: ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"]
         case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer", "Lock Screen Lyrics", "Dim Background"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Enable Global Shortcuts", "Play/Pause", "Next Song", "Volume Up", "Quick Search", "Notch Player", "Recognize Song"]
@@ -148,10 +163,14 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .update: ["update", "upgrade", "release", "new version", "github", "download"]
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
         case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake", "setup", "onboarding"]
-        case .overlays: ["notch", "dynamic island", "spotlight", "quick search", "shazam", "recognize", "hud", "pill", "camera"]
-        case .appearance: ["theme", "background", "accessibility", "sidebar", "pet", "bubble"]
-        case .playback: ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat", "equalizer", "eq", "speed", "headphones", "haptic", "explicit", "end time", "remaining", "mini player", "autoplay", "skip"]
-        case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation", "wallpaper", "font", "shadow", "alignment"]
+        case .desktopLyrics: ["wallpaper", "floating", "font", "shadow", "alignment", "opacity", "lyrics"]
+        case .notch: ["notch", "dynamic island", "camera", "pill", "menu bar"]
+        case .quickSearch: ["spotlight", "quick search", "shazam", "recognize", "audd", "listen", "shortcut"]
+        case .miniPlayer: ["mini player", "floating", "pip", "trackpad", "haptic", "bass"]
+        case .desktopPet: ["pet", "companion", "bubble", "cat", "dog"]
+        case .appearance: ["theme", "background", "accessibility", "explicit", "glass", "visualizer", "turntable"]
+        case .playback: ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat", "equalizer", "eq", "speed", "headphones", "end time", "remaining", "autoplay", "skip"]
+        case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation", "translate"]
         case .lockScreen: ["live wallpaper", "background", "unlock", "clock", "dim", "lyrics"]
         case .privacy: ["clear", "replay"]
         case .shortcuts: ["hotkey", "disable"]
@@ -180,7 +199,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         allCases.filter { page in
             switch page {
             case .update: hasUpdate
-            case .overlays: AppFeature.miniPlayer.isAvailable(on: platform)
+            case .desktopLyrics: AppFeature.desktopLyrics.isAvailable(on: platform)
+            case .notch, .quickSearch, .miniPlayer: AppFeature.miniPlayer.isAvailable(on: platform)
+            case .desktopPet: AppFeature.desktopPet.isAvailable(on: platform)
             case .lockScreen: AppFeature.lockScreen.isAvailable(on: platform)
             case .shortcuts: AppFeature.globalShortcuts.isAvailable(on: platform)
             case .remote: AppFeature.phoneRemote.isAvailable(on: platform)
@@ -193,6 +214,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     func matches(_ query: String, on platform: AppPlatform = .current) -> Bool {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
+        guard Self.available(on: platform, hasUpdate: true).contains(self) else { return false }
         return ([title] + contents(on: platform)).contains { String(localized: $0).localizedStandardContains(query) }
             || keywords.contains { $0.localizedStandardContains(query) }
     }
@@ -577,7 +599,9 @@ struct SettingsView: View {
 
     private func isInUse(_ item: SettingsPage) -> Bool {
         switch item {
-        case .overlays: appState.isNotchPlayerEnabled
+        case .desktopLyrics: appState.isDesktopLyricsVisible
+        case .notch: appState.isNotchPlayerEnabled
+        case .desktopPet: appState.extras.isPetVisible
         case .lockScreen: appState.lockScreenWallpaper
         case .remote: appState.remoteServerEnabled
         case .connections:
@@ -596,7 +620,11 @@ struct SettingsView: View {
         case .appearance: AppearanceSettings()
         case .playback: PlaybackSettings(onOpenAudioLabs: { isAudioLabsShown = true })
         case .lyrics: LyricsSettings()
-        case .overlays: OverlaysSettings()
+        case .desktopLyrics: DesktopLyricsSettingsView()
+        case .notch: NotchPlayerSettings()
+        case .quickSearch: QuickSearchSettings()
+        case .miniPlayer: MiniPlayerSettings()
+        case .desktopPet: DesktopPetSettings()
         case .lockScreen: LockScreenSettings()
         case .privacy: PrivacySettings(historyMessage: historyMessage, onClearHistory: { isConfirmingClearHistory = true })
         case .shortcuts: ShortcutSettings()

@@ -501,37 +501,8 @@ struct AppearanceSettings: View {
         }
 
         if !SystemDevice.isTouch {
-            SettingsGroup("Player Chrome") {
-                SettingsToggle(
-                    "Show Explicit Badges",
-                    subtitle: "Display compact E badges next to explicit songs across all players",
-                    icon: "e.square",
-                    isOn: $custom.showExplicitBadges
-                )
-            }
-        }
-
-        if AppFeature.desktopPet.isAvailable() {
-            SettingsGroup("Desktop Pet") {
-                SettingsToggle(
-                    "Show Desktop Pet",
-                    icon: "pawprint",
-                    isOn: $extras.isPetVisible
-                )
-                if extras.isPetVisible {
-                    PetChooser()
-                    SettingsRow("Name", icon: "character.cursor.ibeam") {
-                        SettingsField("Name", text: $extras.petName).frame(width: 180)
-                    }
-                    SettingsSlider(
-                        title: "Size", value: Text(verbatim: percent(extras.petSize)), position: $extras.petSize, range: 0.6...1.8, step: 0.1, icon: "arrow.up.left.and.arrow.down.right"
-                    )
-                    SettingsToggle(
-                        "Show Song Name Bubble",
-                        icon: "text.bubble",
-                        isOn: $custom.petShowsSongBubble
-                    )
-                }
+            SettingsGroup {
+                SettingsToggle("Explicit Badges", icon: "e.square", isOn: $custom.showExplicitBadges)
             }
         }
 
@@ -691,39 +662,84 @@ struct PlaybackSettings: View {
         }
 
         SettingsGroup {
-            SettingsRow("Audio Labs", icon: "slider.horizontal.3", help: "EQ, bass, spatial sound, speed, and sleep timer") {
+            SettingsRow("Audio Labs", icon: "slider.horizontal.3") {
                 Button("Open…", action: onOpenAudioLabs)
             }
         }
+    }
+}
+
+// MARK: - Mini Player & Trackpad
+
+struct MiniPlayerSettings: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        @Bindable var extras = appState.extras
+        @Bindable var custom = appState.customization
 
         if AppFeature.miniPlayer.isAvailable() {
-            SettingsGroup("Mini Player") {
+            SettingsGroup {
                 SettingsRow("Floating Mini Player", icon: "pip") {
                     Button(appState.isMiniPlayerVisible ? "Hide" : "Show") {
                         appState.toggleMiniPlayer()
                     }
+                    .buttonStyle(.rushProminent)
                 }
-                SettingsToggle("Always Keep Above Other Windows", icon: "pin", isOn: $custom.miniPlayerAlwaysOnTop)
-                SettingsToggle("Start in Compact Strip", icon: "rectangle.compress.vertical", isOn: $custom.miniPlayerCompactDefault)
-                SettingsToggle("Trackpad Swipe to Skip", icon: "hand.draw", isOn: $custom.miniPlayerSwipeToSkip)
-                SettingsToggle("Scroll Wheel for Volume", icon: "speaker.wave.2", isOn: $custom.miniPlayerScrollVolume)
+                SettingsToggle("Always on Top", icon: "pin", isOn: $custom.miniPlayerAlwaysOnTop)
+                SettingsToggle("Compact Strip", icon: "rectangle.compress.vertical", isOn: $custom.miniPlayerCompactDefault)
+                SettingsToggle("Swipe to Skip", icon: "hand.draw", isOn: $custom.miniPlayerSwipeToSkip)
+                SettingsToggle("Scroll for Volume", icon: "speaker.wave.2", isOn: $custom.miniPlayerScrollVolume)
             }
         }
 
         if AppFeature.trackpadBass.isAvailable() {
             SettingsGroup("Trackpad") {
-                SettingsToggle(
-                    "Feel the Bass", icon: "hand.tap", isOn: $extras.trackpadBass
-                )
+                SettingsToggle("Feel the Bass", icon: "hand.tap", isOn: $extras.trackpadBass)
                 if extras.trackpadBass {
                     SettingsSlider(
                         title: "Strength",
                         value: Text(verbatim: extras.trackpadBassStrength.formatted(.percent.precision(.fractionLength(0)))),
-                        position: $extras.trackpadBassStrength, range: 0.1...1, step: 0.1
+                        position: $extras.trackpadBassStrength,
+                        range: 0.1...1,
+                        step: 0.1,
+                        icon: "waveform"
                     )
                     .onChange(of: extras.trackpadBassStrength) { _, strength in
                         AppState.surfaces?.tryTrackpadBass(strength: strength)
                     }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Desktop Pet
+
+struct DesktopPetSettings: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        @Bindable var extras = appState.extras
+        @Bindable var custom = appState.customization
+
+        if AppFeature.desktopPet.isAvailable() {
+            SettingsGroup {
+                SettingsToggle("Show Desktop Pet", icon: "pawprint", isOn: $extras.isPetVisible)
+                if extras.isPetVisible {
+                    PetChooser()
+                    SettingsRow("Name", icon: "character.cursor.ibeam") {
+                        SettingsField("Name", text: $extras.petName).frame(width: 180)
+                    }
+                    SettingsSlider(
+                        title: "Size",
+                        value: Text(verbatim: extras.petSize.formatted(.percent.precision(.fractionLength(0)))),
+                        position: $extras.petSize,
+                        range: 0.6...1.8,
+                        step: 0.1,
+                        icon: "arrow.up.left.and.arrow.down.right"
+                    )
+                    SettingsToggle("Song Bubble", icon: "text.bubble", isOn: $custom.petShowsSongBubble)
                 }
             }
         }
@@ -779,20 +795,24 @@ struct LyricsSettings: View {
             SettingsToggle(
                 "Translate Without Google",
                 icon: "cpu",
-                help: "On-device translation only",
                 isOn: $extras.staysOnDevice
             )
         }
+    }
+}
+
+// MARK: - Desktop Lyrics
+
+struct DesktopLyricsSettingsView: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        @Bindable var state = appState
 
         if AppFeature.desktopLyrics.isAvailable() {
             let lyricSettings = Bindable(appState.desktopLyricsSettings)
-            if state.isDesktopLyricsVisible {
-                DesktopLyricsPreviewCard()
-            }
-            SettingsGroup(
-                "Desktop & Wallpaper Lyrics",
-                footer: "Wallpaper mode renders synced lyrics cleanly behind your desktop icons and never gets in the way of your work."
-            ) {
+            DesktopLyricsPreviewCard()
+            SettingsGroup {
                 SettingsToggle("Desktop Lyrics", icon: "captions.bubble", isOn: $state.isDesktopLyricsVisible)
                 if state.isDesktopLyricsVisible {
                     SettingsRow("Placement", icon: "macwindow.on.rectangle") {
@@ -950,9 +970,9 @@ struct LyricsSettings: View {
     }
 }
 
-// MARK: - Overlays & Tools
+// MARK: - Notch Player
 
-struct OverlaysSettings: View {
+struct NotchPlayerSettings: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
@@ -962,15 +982,8 @@ struct OverlaysSettings: View {
         if !SystemDevice.isTouch {
             NotchPreviewCard()
 
-            SettingsGroup(
-                "Notch Player",
-                footer: "Dynamic Island pill anchored under your MacBook camera housing, or centered below the menu bar on external displays. Click or hover the pill to expand controls."
-            ) {
-                SettingsToggle(
-                    "Show in Notch / Menu Bar",
-                    icon: "macbook",
-                    isOn: $state.isNotchPlayerEnabled
-                )
+            SettingsGroup {
+                SettingsToggle("Notch Player", icon: "macbook", isOn: $state.isNotchPlayerEnabled)
                 if appState.isNotchPlayerEnabled {
                     SettingsRow("Display Placement", icon: "display") {
                         Picker("Display Placement", selection: custom.notchDisplayMode) {
@@ -1045,12 +1058,22 @@ struct OverlaysSettings: View {
                     }
                 }
             }
+        }
+    }
+}
 
-            SettingsGroup(
-                "Quick Search",
-                footer: "Spotlight-style search over any app. Tap the KresMusic logo inside the bar to listen and identify playing songs — 100% free."
-            ) {
-                SettingsRow("Open Quick Search", subtitle: "Search tracks or tap the logo to identify music", icon: "sparkle.magnifyingglass") {
+// MARK: - Quick Search
+
+struct QuickSearchSettings: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        @Bindable var state = appState
+        let custom = Bindable(appState.customization)
+
+        if !SystemDevice.isTouch {
+            SettingsGroup {
+                SettingsRow("Quick Search", icon: "sparkle.magnifyingglass") {
                     Button(appState.isQuickSearchVisible ? "Close" : "Open…") {
                         AppState.surfaces?.toggleQuickSearch(appState: appState)
                     }
@@ -1058,14 +1081,13 @@ struct OverlaysSettings: View {
                 }
 
                 #if os(macOS)
-                SettingsRow("Shortcut", subtitle: "Open Quick Search from anywhere", icon: "keyboard") {
+                SettingsRow("Shortcut", icon: "keyboard") {
                     ShortcutRecorderButton(action: .quickSearch, standalone: true)
                 }
                 #endif
 
                 SettingsDisclosure(
-                    title: "Customize Search & Listening",
-                    subtitle: "Position, actions, sources, and song recognition",
+                    title: "More Options",
                     icon: "slider.horizontal.3"
                 ) {
                     SettingsChoice(
