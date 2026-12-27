@@ -47,6 +47,10 @@ public final class SongRecognizer: NSObject {
         case failed(String)
     }
 
+    /// Set this to your deployed Cloudflare Worker URL (e.g. `https://kresmusic-recognize-proxy.<subdomain>.workers.dev`)
+    /// so every KresMusic user gets zero-config song recognition on ad-hoc builds without entering a token.
+    public static let defaultProxyURL: String = ""
+
     public private(set) var status: Status = .idle
     public private(set) var inputLevel: Float = 0
 
@@ -58,6 +62,7 @@ public final class SongRecognizer: NSObject {
     private var session: SHSession?
     private var timeoutTask: Task<Void, Never>?
     private var pendingAuddToken: String = ""
+    private var pendingProxyURL: URL?
     private var activeTimeoutSeconds: TimeInterval = 12
     private var didTryAuddFallback = false
 
@@ -65,11 +70,14 @@ public final class SongRecognizer: NSObject {
         super.init()
     }
 
-    public func startListening(timeoutSeconds: TimeInterval = 12, auddToken: String = "") {
+    public func startListening(timeoutSeconds: TimeInterval = 12, auddToken: String = "", proxyURL: String? = nil) {
         stopListening()
         status = .listening
         inputLevel = 0
         pendingAuddToken = auddToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawProxy = (proxyURL ?? UserDefaults.standard.string(forKey: "rush.recognize.proxyURL") ?? Self.defaultProxyURL)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingProxyURL = rawProxy.isEmpty ? nil : URL(string: rawProxy)
         activeTimeoutSeconds = timeoutSeconds
         didTryAuddFallback = false
 
@@ -81,8 +89,8 @@ public final class SongRecognizer: NSObject {
                 return
             }
             if !self.pendingAuddToken.isEmpty {
-                // When user configured an AudD token (e.g. ad-hoc build), run AudD directly for instant reliability.
-                self.beginAuddFallback(token: self.pendingAuddToken, timeoutSeconds: timeoutSeconds)
+                // When user configured a personal AudD token, run AudD directly for instant reliability.
+                self.beginRemoteRecognition(token: self.pendingAuddToken, proxyURL: nil, timeoutSeconds: timeoutSeconds)
             } else {
                 self.beginCapture(timeoutSeconds: timeoutSeconds)
             }
@@ -172,7 +180,7 @@ public final class SongRecognizer: NSObject {
         }
     }
 
-    private func beginAuddFallback(token: String, timeoutSeconds: TimeInterval) {
+    private func beginRemoteRecognition(token: String?, proxyURL: URL?, timeoutSeconds: TimeInterval) {
         didTryAuddFallback = true
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("kres_recognize_\(UUID().uuidString).m4a")
@@ -229,7 +237,7 @@ public final class SongRecognizer: NSObject {
                 try? FileManager.default.removeItem(at: url)
                 self.recordingURL = nil
 
-                let result = try await Self.recognizeWithAudD(audioData: data, token: token)
+                let result = try await Self.recognizeRemotely(audioData: data, token: token, proxyURL: proxyURL)
                 guard !Task.isCancelled else { return }
                 if let song = result {
                     self.stopListening()
@@ -251,14 +259,22 @@ public final class SongRecognizer: NSObject {
         let isEntitlementError = nsError.domain == SHError.errorDomain
             && nsError.code == SHError.Code.matchAttemptFailed.rawValue
 
-        if isEntitlementError && !didTryAuddFallback && !pendingAuddToken.isEmpty {
-            // Seamlessly switch to AudD recording fallback on unsigned/ad-hoc builds.
-            let token = pendingAuddToken
-            let timeout = activeTimeoutSeconds
-            stopListening()
-            status = .listening
-            beginAuddFallback(token: token, timeoutSeconds: timeout)
-            return
+        if isEntitlementError && !didTryAuddFallback {
+            if !pendingAuddToken.isEmpty {
+                let token = pendingAuddToken
+                let timeout = activeTimeoutSeconds
+                stopListening()
+                status = .listening
+                beginRemoteRecognition(token: token, proxyURL: nil, timeoutSeconds: timeout)
+                return
+            }
+            if let proxyURL = pendingProxyURL {
+                let timeout = activeTimeoutSeconds
+                stopListening()
+                status = .listening
+                beginRemoteRecognition(token: nil, proxyURL: proxyURL, timeoutSeconds: timeout)
+                return
+            }
         }
 
         stopListening()
@@ -297,8 +313,16 @@ public final class SongRecognizer: NSObject {
         return sqrt(sum / Float(frameCount))
     }
 
-    nonisolated private static func recognizeWithAudD(audioData: Data, token: String) async throws -> RecognizedSong? {
-        guard let endpoint = URL(string: "https://api.audd.io/") else { return nil }
+    nonisolated private static func recognizeRemotely(audioData: Data, token: String?, proxyURL: URL?) async throws -> RecognizedSong? {
+        let endpoint: URL
+        if let proxyURL {
+            endpoint = proxyURL.path.hasSuffix("/recognize") ? proxyURL : proxyURL.appendingPathComponent("recognize")
+        } else if let auddURL = URL(string: "https://api.audd.io/") {
+            endpoint = auddURL
+        } else {
+            return nil
+        }
+
         let boundary = "KresMusicBoundary-\(UUID().uuidString)"
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -312,8 +336,10 @@ public final class SongRecognizer: NSObject {
             body.append(Data("\(value)\r\n".utf8))
         }
 
-        appendField(name: "api_token", value: token)
-        appendField(name: "return", value: "apple_music")
+        if let token, !token.isEmpty {
+            appendField(name: "api_token", value: token)
+            appendField(name: "return", value: "apple_music")
+        }
 
         body.append(Data("--\(boundary)\r\n".utf8))
         body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"sample.m4a\"\r\n".utf8))
