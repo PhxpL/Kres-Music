@@ -4,37 +4,38 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>KresMusic — Free &amp; Open-Source YouTube Music Player for Mac</title>
-  <meta name="description" content="100% free &amp; open-source native macOS 26 player for YouTube Music with word-synced lyrics, Liquid Glass design, Karaoke, Lock Screen wallpaper, free Discord status, and a phone remote." />
-  <meta property="og:title" content="KresMusic for Mac — 100% Free &amp; Open Source" />
-  <meta property="og:description" content="YouTube Music, in a native Mac app. Every Pro feature unlocked free forever under MIT License." />
-  <meta property="og:image" content="images/social-preview.png" />
+  <meta name="description" content="100% free &amp; open-source native macOS 26 player for YouTube Music built with SwiftUI + Rust. 35 MB app, Liquid Glass design, word-synced lyrics, Unified Mac &amp; Smart TV Karaoke, Dolby Atmos, and Phone Remote." />
+  <meta property="og:title" content="KresMusic for Mac — Native SwiftUI &amp; Rust YouTube Music Player" />
+  <meta property="og:description" content="35 MB native Mac app with Liquid Glass, Unified Mac &amp; TV Karaoke, Dolby Atmos, and Phone Remote. Free forever under MIT License." />
+  <meta property="og:image" content="images/hero-still.png" />
   <link rel="icon" href="images/app-icon.png" />
   <style>
     :root {
-      --bg: #0c0d10;
-      --surface: rgba(255, 255, 255, 0.055);
-      --border: rgba(255, 255, 255, 0.11);
-      --text: #f5f5f7;
-      --muted: rgba(245, 245, 247, 0.64);
-      --accent: #f5f5f7;
-      --pink: #db61a2;
+      --bg: #0b0807;
+      --surface: rgba(255, 226, 204, 0.045);
+      --border: rgba(255, 214, 184, 0.13);
+      --text: #faf6f2;
+      --muted: rgba(250, 240, 232, 0.66);
+      --amber: #e0814c;
+      --amber-soft: #ffd4b8;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
       background:
-        radial-gradient(900px 500px at 50% -120px, rgba(255, 255, 255, 0.12), transparent 65%),
+        radial-gradient(980px 560px at 50% -140px, rgba(224, 129, 76, 0.24), transparent 66%),
+        radial-gradient(760px 420px at 18% 28%, rgba(87, 43, 23, 0.28), transparent 68%),
         var(--bg);
       color: var(--text);
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
     }
-    .wrap { max-width: 960px; margin: 0 auto; padding: 56px 20px 64px; }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 56px 20px 64px; }
     .hero { text-align: center; }
-    .icon { width: 92px; height: 92px; border-radius: 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.55); }
-    h1 { font-size: clamp(36px, 6vw, 56px); margin: 20px 0 10px; letter-spacing: -0.03em; }
-    .subtitle { font-size: clamp(17px, 2.4vw, 21px); color: var(--muted); max-width: 600px; margin: 0 auto 22px; }
+    .icon { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 22px 60px rgba(0,0,0,0.65); }
+    h1 { font-size: clamp(38px, 6.2vw, 58px); margin: 20px 0 10px; letter-spacing: -0.032em; }
+    .subtitle { font-size: clamp(17px, 2.4vw, 21px); color: var(--muted); max-width: 650px; margin: 0 auto 24px; }
     .badges { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 24px; }
     .badges img { height: 26px; border-radius: 4px; }
     .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
@@ -44,23 +45,36 @@
       text-decoration: none; transition: transform 0.15s ease, opacity 0.15s ease;
     }
     .btn:hover { transform: translateY(-1px); opacity: 0.92; }
-    .btn-primary { background: #ffffff; color: #0c0d10; }
-    .btn-support { background: rgba(219, 97, 162, 0.18); color: #ffd6ec; border: 1px solid rgba(219, 97, 162, 0.42); }
+    .btn-primary { background: var(--amber); color: #120b08; font-weight: 700; }
+    .btn-support { background: rgba(219, 97, 162, 0.16); color: #ffd6ec; border: 1px solid rgba(219, 97, 162, 0.38); }
     .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
     .meta { margin-top: 14px; font-size: 13px; color: var(--muted); }
-    .hero-img {
-      width: 100%; border-radius: 18px; margin-top: 40px;
-      border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(0,0,0,0.55);
+    .stats {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+      max-width: 660px; margin: 28px auto 0;
     }
-    h2 { font-size: 26px; letter-spacing: -0.02em; margin: 56px 0 18px; text-align: center; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .stat {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 12px; backdrop-filter: blur(18px);
+    }
+    .stat strong { display: block; font-size: 22px; color: var(--amber-soft); letter-spacing: -0.02em; }
+    .stat span { font-size: 12.5px; color: var(--muted); }
+    .hero-media {
+      width: 100%; border-radius: 20px; margin-top: 34px; display: block;
+      border: 1px solid var(--border); box-shadow: 0 36px 90px rgba(0,0,0,0.68);
+      background: #140d0a;
+    }
+    .media-note { margin-top: 10px; font-size: 13px; color: var(--muted); }
+    .media-note a { color: var(--amber-soft); text-decoration: none; font-weight: 600; }
+    h2 { font-size: 28px; letter-spacing: -0.022em; margin: 60px 0 20px; text-align: center; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
     .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
       overflow: hidden; backdrop-filter: blur(18px);
     }
-    .card img { width: 100%; display: block; border-bottom: 1px solid var(--border); }
-    .card-body { padding: 14px 16px; }
-    .card-body b { display: block; margin-bottom: 4px; font-size: 15px; }
+    .card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-bottom: 1px solid var(--border); }
+    .card-body { padding: 15px 17px; }
+    .card-body b { display: block; margin-bottom: 4px; font-size: 15.5px; color: var(--text); }
     .card-body span { font-size: 13.5px; color: var(--muted); }
     .feature-list {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px;
@@ -69,14 +83,14 @@
       background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
       font-size: 14px; color: var(--muted);
     }
-    .feature-item b { color: var(--text); display: block; margin-bottom: 4px; font-size: 15px; }
+    .feature-item b { color: var(--amber-soft); display: block; margin-bottom: 4px; font-size: 15px; }
     .support-box {
-      margin-top: 48px; padding: 28px 24px; text-align: center;
-      background: linear-gradient(135deg, rgba(219, 97, 162, 0.14), rgba(88, 166, 255, 0.10));
-      border: 1px solid rgba(219, 97, 162, 0.30); border-radius: 18px;
+      margin-top: 52px; padding: 30px 24px; text-align: center;
+      background: linear-gradient(135deg, rgba(224, 129, 76, 0.16), rgba(87, 43, 23, 0.24));
+      border: 1px solid rgba(224, 129, 76, 0.34); border-radius: 20px;
     }
     .support-box h2 { margin: 0 0 8px; }
-    .support-box p { color: var(--muted); max-width: 580px; margin: 0 auto 20px; font-size: 15px; }
+    .support-box p { color: var(--muted); max-width: 600px; margin: 0 auto 20px; font-size: 15px; }
     .steps {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;
     }
@@ -98,12 +112,12 @@
     <section class="hero">
       <img class="icon" src="images/app-icon.png" alt="KresMusic icon" />
       <h1>KresMusic</h1>
-      <p class="subtitle">YouTube Music, in a native Mac app — 100% free &amp; open source. Word-synced lyrics, Liquid Glass design, Karaoke, Lock Screen wallpaper, and a phone remote.</p>
+      <p class="subtitle">YouTube Music, built natively for Mac — SwiftUI &amp; Rust, Liquid Glass design, Unified Mac &amp; Smart TV Karaoke, Dolby Atmos, and a phone remote.</p>
       <div class="badges">
-        <img src="https://img.shields.io/github/v/release/PhxpL/Kres-Music?style=for-the-badge&amp;logo=github&amp;label=RELEASE&amp;color=1f6feb&amp;labelColor=0d1117" alt="Latest release" />
-        <img src="https://img.shields.io/github/downloads/PhxpL/Kres-Music/total?style=for-the-badge&amp;logo=apple&amp;label=DOWNLOADS&amp;color=2ea043&amp;labelColor=0d1117" alt="Downloads" />
-        <img src="https://img.shields.io/badge/LICENSE-MIT-8957e5?style=for-the-badge&amp;labelColor=0d1117" alt="MIT License" />
-        <img src="https://img.shields.io/github/stars/PhxpL/Kres-Music?style=for-the-badge&amp;logo=github&amp;label=STARS&amp;color=e3b341&amp;labelColor=0d1117" alt="GitHub Stars" />
+        <img src="https://img.shields.io/github/v/release/PhxpL/Kres-Music?style=for-the-badge&amp;logo=github&amp;label=RELEASE&amp;color=e0814c&amp;labelColor=120d0a" alt="Latest release" />
+        <img src="https://img.shields.io/github/downloads/PhxpL/Kres-Music/total?style=for-the-badge&amp;logo=apple&amp;label=DOWNLOADS&amp;color=f29a61&amp;labelColor=120d0a" alt="Downloads" />
+        <img src="https://img.shields.io/badge/LICENSE-MIT-c87846?style=for-the-badge&amp;labelColor=120d0a" alt="MIT License" />
+        <img src="https://img.shields.io/github/stars/PhxpL/Kres-Music?style=for-the-badge&amp;logo=github&amp;label=STARS&amp;color=e3b341&amp;labelColor=120d0a" alt="GitHub Stars" />
       </div>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://github.com/PhxpL/Kres-Music/releases/latest/download/KresMusic.dmg">Download for Mac (.dmg)</a>
@@ -111,22 +125,31 @@
         <a class="btn btn-secondary" href="https://github.com/PhxpL/Kres-Music">Source Code (MIT)</a>
       </div>
       <p class="meta">Apple Silicon (M1+) · macOS 26+ · MIT Open Source · No trials, no license keys, no paywalls</p>
-      <img class="hero-img" src="images/hero.png" alt="KresMusic native macOS player playing Blinding Lights by The Weeknd" />
+      <div class="stats">
+        <div class="stat"><strong>12 MB</strong><span>DMG Installer</span></div>
+        <div class="stat"><strong>35 MB</strong><span>Native App Size</span></div>
+        <div class="stat"><strong>100% Free</strong><span>MIT Open Source</span></div>
+      </div>
+      <video class="hero-media" autoplay loop muted playsinline controls poster="images/hero-still.png">
+        <source src="https://github.com/PhxpL/Kres-Music/releases/download/v1.3.0/KresMusic-v1.3.0-Full-Trailer.mp4" type="video/mp4" />
+        <img src="images/hero-preview.gif" alt="KresMusic native macOS player demo featuring Blinding Lights by The Weeknd" />
+      </video>
+      <p class="media-note">Featuring <i>Blinding Lights — The Weeknd</i> · <a href="https://github.com/PhxpL/Kres-Music/releases/download/v1.3.0/KresMusic-v1.3.0-Full-Trailer.mp4">Download 1080p Trailer (23s)</a></p>
     </section>
 
     <h2>Made for listening</h2>
     <section class="grid">
       <div class="card">
         <img src="images/karaoke.png" alt="Unified Mac and Smart TV Karaoke stage" />
-        <div class="card-body"><b>Unified Mac &amp; TV Karaoke</b><span>Big lyrics, quieter vocals, key change &amp; OK remote toggle.</span></div>
+        <div class="card-body"><b>Unified Mac &amp; TV Karaoke</b><span>Big word-synced lyrics, quieter vocals, key change &amp; OK remote toggle.</span></div>
       </div>
       <div class="card">
         <img src="images/phone-remote.png" alt="Phone Remote pairing with QR and PIN" />
-        <div class="card-body"><b>Phone remote</b><span>Scan a QR code or enter a 6-digit PIN. No app needed.</span></div>
+        <div class="card-body"><b>Phone Remote &amp; Party Mode</b><span>Scan a QR code or enter a 6-digit PIN. No app needed.</span></div>
       </div>
       <div class="card">
         <img src="images/dolby-atmos.png" alt="Dolby Atmos and Audio Labs settings" />
-        <div class="card-body"><b>Dolby Atmos &amp; Audio Labs</b><span>Native Spatial Audio passthrough, EQ &amp; Fade Out.</span></div>
+        <div class="card-body"><b>Dolby Atmos &amp; Audio Labs</b><span>Native Spatial Audio passthrough, 10-band EQ &amp; Fade Out.</span></div>
       </div>
       <div class="card">
         <img src="images/settings-backup.png" alt="Now Playing options and JSON backup" />
@@ -146,7 +169,7 @@
 
     <section class="support-box">
       <h2>Support KresMusic (Optional)</h2>
-      <p>Every Pro feature is unlocked and free forever under the MIT License. If KresMusic makes your day better, you can optionally chip in <b>฿99+ (or $3+)</b> to support KresMusic Pro development via Card, Link, or PromptPay.</p>
+      <p>Every feature is unlocked and free forever under the MIT License. If KresMusic makes your day better, you can optionally chip in <b>฿99+ (or $3+)</b> to support ongoing development via Card, Link, or PromptPay.</p>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04">Donate ฿99+ / $3+ via Stripe</a>
         <a class="btn btn-secondary" href="https://github.com/PhxpL/Kres-Music">Star on GitHub</a>
@@ -155,7 +178,7 @@
 
     <h2>Install in 3 steps</h2>
     <section class="steps">
-      <div class="step"><b>1. Download</b>Grab <code>KresMusic.dmg</code> from the button above.</div>
+      <div class="step"><b>1. Download</b>Grab <code>KresMusic.dmg</code> (12 MB) from the button above.</div>
       <div class="step"><b>2. Drag to Applications</b>Open the DMG and move KresMusic into Applications.</div>
       <div class="step"><b>3. First launch</b>Go to System Settings › Privacy &amp; Security › Open Anyway once.</div>
     </section>

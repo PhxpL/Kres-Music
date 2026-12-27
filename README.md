@@ -4,74 +4,94 @@
 
 # KresMusic
 
-**YouTube Music, in a native Mac app — 100% free & open source.**<br/>
-Word-synced lyrics, Liquid Glass design, Karaoke, Discord status, Lock Screen wallpaper, and a phone remote.
+**YouTube Music, built natively for Mac — 100% free & open source.**<br/>
+SwiftUI + Rust · Liquid Glass · Word-synced lyrics · Unified Mac &amp; Smart TV Karaoke · Phone Remote.
 
-[![Latest release](https://img.shields.io/github/v/release/PhxpL/Kres-Music?style=for-the-badge&logo=github&label=RELEASE&color=1f6feb&labelColor=0d1117)](https://github.com/PhxpL/Kres-Music/releases/latest)
-[![License: MIT](https://img.shields.io/badge/LICENSE-MIT-8957e5?style=for-the-badge&labelColor=0d1117)](LICENSE)
-[![macOS 26+](https://img.shields.io/badge/MACOS-26%2B%20APPLE%20SILICON-58a6ff?style=for-the-badge&logo=apple&labelColor=0d1117)](https://github.com/PhxpL/Kres-Music/releases/latest)
-[![GitHub Stars](https://img.shields.io/github/stars/PhxpL/Kres-Music?style=for-the-badge&logo=github&label=STARS&color=e3b341&labelColor=0d1117)](https://github.com/PhxpL/Kres-Music/stargazers)
-[![Support KresMusic](https://img.shields.io/badge/SUPPORT-฿99%2B%20%2F%20%243%2B-db61a2?style=for-the-badge&logo=stripe&labelColor=0d1117)](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04)
+[![Latest release](https://img.shields.io/github/v/release/PhxpL/Kres-Music?style=for-the-badge&logo=github&label=RELEASE&color=e0814c&labelColor=120d0a)](https://github.com/PhxpL/Kres-Music/releases/latest)
+[![macOS 26+](https://img.shields.io/badge/MACOS-26%2B%20APPLE%20SILICON-f29a61?style=for-the-badge&logo=apple&labelColor=120d0a)](https://github.com/PhxpL/Kres-Music/releases/latest)
+[![License: MIT](https://img.shields.io/badge/LICENSE-MIT-c87846?style=for-the-badge&labelColor=120d0a)](LICENSE)
+[![GitHub Stars](https://img.shields.io/github/stars/PhxpL/Kres-Music?style=for-the-badge&logo=github&label=STARS&color=e3b341&labelColor=120d0a)](https://github.com/PhxpL/Kres-Music/stargazers)
+[![Support KresMusic](https://img.shields.io/badge/SUPPORT-฿99%2B%20%2F%20%243%2B-db61a2?style=for-the-badge&logo=stripe&labelColor=120d0a)](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04)
 
 <br/>
 
 <a href="https://github.com/PhxpL/Kres-Music/releases/latest/download/KresMusic.dmg"><img src="docs/images/download.svg" height="48" alt="Download for Mac"></a>
 
-<sub>Apple Silicon (M1+) · macOS 26+ · MIT Open Source · Unofficial app (not affiliated with Google/YouTube)</sub>
+<sub><b>12 MB DMG · 35 MB Native App</b> · Apple Silicon (M1+) · macOS 26+ · MIT License · Unofficial app</sub>
 
 </div>
 
 <br/>
 
 <p align="center">
-  <img src="docs/images/hero.png" width="100%" alt="KresMusic native macOS player playing Blinding Lights by The Weeknd">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/hero-still.png">
+    <img src="docs/images/hero-preview.gif" width="100%" alt="KresMusic native macOS player demo featuring Blinding Lights by The Weeknd">
+  </picture>
+  <br/>
+  <sub>
+    <a href="https://github.com/PhxpL/Kres-Music/releases/download/v1.3.0/KresMusic-v1.3.0-Full-Trailer.mp4"><b>▶ Watch Full 1080p Trailer (23s)</b></a>
+    &nbsp;·&nbsp;
+    <a href="https://phxpl.github.io/Kres-Music/"><b>Visit Landing Page</b></a>
+    &nbsp;·&nbsp;
+    Featuring <i>Blinding Lights — The Weeknd</i>
+  </sub>
 </p>
+
+## Why KresMusic?
+
+| | KresMusic | Typical Electron / Web Wrappers |
+|---|---|---|
+| **Architecture** | Native **SwiftUI + Rust** | Embedded Chromium browser |
+| **App / Installer Size** | **35 MB** app (**12 MB** DMG) | Usually 150–300+ MB |
+| **Design** | macOS 26 **Liquid Glass** &amp; album-reactive colors | Restyled web page |
+| **Karaoke &amp; Smart TV** | Built-in **Mac + `/tv` web stage** with TV remote `OK` toggle | Not built in |
+| **Party Mode &amp; Remote** | Separate **Guest QR queue** &amp; **6-digit PIN Remote** (no app needed) | Usually none or basic remote |
+| **Discord Status** | Zero-setup Rich Presence built in | Often requires plugin / app ID |
 
 ## Every Feature, Free for Everyone
 
 No subscriptions, no 7-day trials, no license keys, and no paywalls. Every single feature is unlocked out of the box:
 
-- **Word-synced lyrics & translation** — Click any line to jump, translate on-device, show desktop lyrics, or share lyric cards.
-- **Native Mac feel** — Colors follow every album cover, plus Turntable vinyl cover, Beat Visualizer, Desktop Pet, mini player, menu bar, widget & Siri.
-- **Karaoke & Party Mode** — Live vocal reduction, key/pitch change, singing scores, and big-screen Party Karaoke with phone guest queues.
-- **Audio Labs** — 10-band EQ, AutoEq headphone correction profiles, Skip Silence, Crossfade, loudness normalization, and Trackpad Bass haptics.
-- **Lock Screen & Replay** — Live album Lock Screen wallpaper with controls, plus Time Machine, Habits, and shareable Artist Cards.
-- **Integrations & Import** — Free Discord Rich Presence (no setup ID needed), Last.fm, ListenBrainz, Phone Remote via QR code, and Apple Music / Spotify playlist import.
-
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/karaoke.png" alt="Unified Mac and Smart TV Karaoke stage"></td>
-    <td width="50%"><img src="docs/images/phone-remote.png" alt="Phone Remote pairing with QR and 6-digit PIN"></td>
+    <td width="50%"><img src="docs/images/karaoke.png" alt="Unified Mac and Smart TV Karaoke stage featuring Blinding Lights by The Weeknd"></td>
+    <td width="50%"><img src="docs/images/phone-remote.png" alt="Phone Remote pairing with QR code and 6-digit PIN"></td>
   </tr>
   <tr>
-    <td><b>Unified Mac &amp; Smart TV Karaoke</b> — Big lyrics, quieter vocals, key change &amp; OK remote menu toggle.</td>
-    <td><b>Phone Remote</b> — Pair via QR or 6-digit PIN on the same Wi-Fi. No app needed.</td>
+    <td><b>Unified Mac &amp; Smart TV Karaoke</b> — Big word-synced lyrics, quieter vocals, key change &amp; TV remote <code>OK</code> menu toggle.</td>
+    <td><b>Phone Remote &amp; Party Mode</b> — Pair via QR or 6-digit PIN on the same Wi-Fi. No app required.</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/dolby-atmos.png" alt="Dolby Atmos and Audio Labs settings"></td>
     <td width="50%"><img src="docs/images/settings-backup.png" alt="Now Playing options and JSON backup/restore"></td>
   </tr>
   <tr>
-    <td><b>Dolby Atmos &amp; Audio Labs</b> — Native Spatial Audio passthrough, EQ &amp; Fade Out Before Pausing.</td>
-    <td><b>Now Playing &amp; Backup</b> — Stats for Nerds, Queue History &amp; safe JSON settings backup.</td>
+    <td><b>Dolby Atmos &amp; Audio Labs</b> — Native Spatial Audio passthrough, 10-band EQ, AutoEq &amp; Fade Out Before Pausing.</td>
+    <td><b>Now Playing &amp; Safe Backup</b> — Stats for Nerds, Queue History &amp; non-secret JSON settings backup.</td>
   </tr>
 </table>
 
+- **Lyrics &amp; Sharing** — Word-synced lyrics, click any line to jump, on-device translation, desktop lyrics, and shareable lyric cards.
+- **Native Mac Feel** — Colors adapt to every album cover, plus Turntable vinyl cover, Beat Visualizer, Desktop Pet, mini player, menu bar, widget &amp; Siri.
+- **Built-in Animated Guides** — Open **Settings › How to Use** for 12 interactive motion guides across Party Mode, Smart TV, Audio Labs, and Shortcuts.
+- **Audio Labs** — 10-band EQ, AutoEq headphone profiles, Skip Silence, Crossfade, loudness normalization, and Trackpad Bass haptics.
+- **Lock Screen &amp; Replay** — Live album Lock Screen wallpaper with controls, plus Time Machine, Habits, and shareable Artist Cards.
+- **Integrations &amp; Import** — Free Discord Rich Presence, Last.fm, ListenBrainz, and Apple Music / Spotify playlist import.
+
 ## Install
 
-1. **[Download KresMusic.dmg](https://github.com/PhxpL/Kres-Music/releases/latest/download/KresMusic.dmg)**
+1. **[Download KresMusic.dmg](https://github.com/PhxpL/Kres-Music/releases/latest/download/KresMusic.dmg)** (`12 MB`, Apple Silicon M1+, macOS 26+)
 2. Drag **KresMusic** into **Applications** and open it.
-3. On first launch, go to **System Settings › Privacy & Security › Open Anyway**.
+3. On first launch, go to **System Settings › Privacy &amp; Security › Open Anyway**.
 
 ## Support KresMusic (Optional)
 
-KresMusic is **100% free and open source under the MIT License**. Every Pro feature is unlocked for everyone — no 7-day trial, no license key, and no paywall.
+KresMusic is **100% free and open source under the MIT License**. Every feature stays unlocked forever — no trial, no license key, and no paywall.
 
-If you love KresMusic and want to support ongoing development:
-- **[Donate ฿99+ ($3+) to Support KresMusic Pro](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04)** — 100% optional via Stripe (Card, Link, and PromptPay; ฿50/unit, adjustable quantity)
-- Star the repository on GitHub ([`PhxpL/Kres-Music`](https://github.com/PhxpL/Kres-Music))
+- **[Donate ฿99+ ($3+) to Support KresMusic Pro](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04)** — 100% optional via Stripe (Card, Link, and PromptPay)
+- Star [`PhxpL/Kres-Music`](https://github.com/PhxpL/Kres-Music) on GitHub
 - Share it with friends or open a pull request
-- Or click **Settings › Support KresMusic** anytime inside the app
 
 ## Quick FAQ
 
@@ -82,7 +102,7 @@ No. Search, play, and use every visual/audio/karaoke feature right away. Sign in
 
 <details>
 <summary><b>Why does macOS show a warning?</b></summary>
-KresMusic is not yet notarized by Apple. Always download from <code>PhxpL/Kres-Music</code> or build from source in <code>PhxpL/Kres-Music</code>.
+KresMusic is not yet notarized by Apple. Always download from <code>PhxpL/Kres-Music</code> or build from source in this repo.
 </details>
 
 <details>
@@ -102,7 +122,7 @@ KresMusic is unofficial and not approved by Google. Consider whether to sign in 
   <a href="https://github.com/PhxpL/Kres-Music/releases/latest">Changelog</a> ·
   <a href="https://github.com/PhxpL/Kres-Music/issues/new/choose">Report a bug</a> ·
   <a href="docs/TERMS.md">Terms</a> ·
-  <a href="docs/REFUND_POLICY.md">Support & Refunds</a> ·
+  <a href="docs/REFUND_POLICY.md">Support &amp; Refunds</a> ·
   <a href="docs/PRIVACY.md">Privacy</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
