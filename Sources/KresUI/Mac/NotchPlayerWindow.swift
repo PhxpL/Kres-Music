@@ -13,12 +13,18 @@ final class NotchPlayerWindowController {
     private weak var appState: AppState?
     private var screenObserver: NSObjectProtocol?
     private var appObserver: NSObjectProtocol?
-    private var fullScreenTimer: Timer?
+    private var spaceObserver: NSObjectProtocol?
+    private var topEdgeMouseMonitor: Any?
 
     private(set) var isHovering = false
+    private(set) var isPinnedExpanded = false
     private var isHiddenForFullScreen = false
     private var cachedTrackId: String?
     private var cachedWidth: CGFloat = NotchWidthCalculator.compactWidth
+
+    var isExpanded: Bool {
+        isHovering || isPinnedExpanded
+    }
 
     var isVisible: Bool {
         panel?.isVisible ?? false
@@ -61,6 +67,12 @@ final class NotchPlayerWindowController {
         let effective = appState.customization.notchExpandOnHover ? hovering : false
         guard isHovering != effective else { return }
         isHovering = effective
+        applyGeometry(animated: !appState.reduceMotionOverride)
+    }
+
+    func setPinnedExpanded(_ pinned: Bool) {
+        guard let appState, isPinnedExpanded != pinned else { return }
+        isPinnedExpanded = pinned
         applyGeometry(animated: !appState.reduceMotionOverride)
     }
 
@@ -109,6 +121,9 @@ final class NotchPlayerWindowController {
         let contentView = NotchPlayerRootView(
             onHoverChanged: { [weak self] hovering in
                 self?.setHovering(hovering)
+            },
+            onPinnedChanged: { [weak self] pinned in
+                self?.setPinnedExpanded(pinned)
             }
         )
         .environment(appState)
@@ -131,10 +146,12 @@ final class NotchPlayerWindowController {
     }
 
     private func tearDownPanel() {
+        removeTopEdgeMouseMonitor()
         panel?.contentView = nil
         panel?.close()
         panel = nil
         isHovering = false
+        isPinnedExpanded = false
     }
 
     private func targetScreen(mode: NotchDisplayMode) -> NSScreen? {
@@ -174,8 +191,8 @@ final class NotchPlayerWindowController {
         }
 
         let restingHeight: CGFloat = (custom.notchShowsTranslation && appState.notchShowsLyrics && custom.notchRestingStyle == .lyricsAndArtwork) ? 50 : 38
-        let targetWidth: CGFloat = isHovering ? max(cachedWidth, 356) : cachedWidth
-        let targetHeight: CGFloat = isHovering ? 104 : restingHeight
+        let targetWidth: CGFloat = isExpanded ? max(cachedWidth, 356) : cachedWidth
+        let targetHeight: CGFloat = isExpanded ? 104 : restingHeight
         let frame = metrics.panelFrame(pillWidth: targetWidth, pillHeight: targetHeight)
 
         if abs(panel.frame.width - frame.width) > 0.5
@@ -209,7 +226,11 @@ final class NotchPlayerWindowController {
             }
         }
 
-        fullScreenTimer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshFullScreenState()
             }
@@ -217,8 +238,12 @@ final class NotchPlayerWindowController {
     }
 
     private func refreshFullScreenState() {
-        guard let appState, appState.isNotchPlayerEnabled else { return }
+        guard let appState, appState.isNotchPlayerEnabled else {
+            removeTopEdgeMouseMonitor()
+            return
+        }
         guard appState.notchHideInFullScreen else {
+            removeTopEdgeMouseMonitor()
             if isHiddenForFullScreen {
                 isHiddenForFullScreen = false
                 applyGeometry(animated: false)
@@ -228,14 +253,36 @@ final class NotchPlayerWindowController {
 
         let custom = appState.customization
         let menuBarHidden = !NSMenu.menuBarVisible()
+        if menuBarHidden && custom.notchRevealAtTopEdge {
+            installTopEdgeMouseMonitorIfNeeded()
+        } else {
+            removeTopEdgeMouseMonitor()
+        }
+
         let mouseAtTop: Bool = {
             guard custom.notchRevealAtTopEdge, let screen = targetScreen(mode: custom.notchDisplayMode) else { return false }
             return NSEvent.mouseLocation.y >= screen.frame.maxY - 12
         }()
-        let shouldHide = menuBarHidden && !mouseAtTop && !isHovering
+        let shouldHide = menuBarHidden && !mouseAtTop && !isExpanded
         if shouldHide != isHiddenForFullScreen {
             isHiddenForFullScreen = shouldHide
             applyGeometry(animated: false)
+        }
+    }
+
+    private func installTopEdgeMouseMonitorIfNeeded() {
+        guard topEdgeMouseMonitor == nil else { return }
+        topEdgeMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshFullScreenState()
+            }
+        }
+    }
+
+    private func removeTopEdgeMouseMonitor() {
+        if let topEdgeMouseMonitor {
+            NSEvent.removeMonitor(topEdgeMouseMonitor)
+            self.topEdgeMouseMonitor = nil
         }
     }
 }
@@ -243,11 +290,15 @@ final class NotchPlayerWindowController {
 private struct NotchPlayerRootView: View {
     @Environment(AppState.self) private var appState
     let onHoverChanged: (Bool) -> Void
+    let onPinnedChanged: (Bool) -> Void
 
     var body: some View {
-        NotchPlayerContentView(onHoverChanged: onHoverChanged)
-            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
-            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        NotchPlayerContentView(
+            onHoverChanged: onHoverChanged,
+            onPinnedChanged: onPinnedChanged
+        )
+        .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+        .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
     }
 }
 
@@ -257,13 +308,18 @@ private struct NotchPlayerContentView: View {
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     let onHoverChanged: (Bool) -> Void
+    let onPinnedChanged: (Bool) -> Void
 
     @State private var isHovering = false
+    @State private var isPinnedExpanded = false
     @State private var activeLineIndex: Int?
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
     private var custom: FeatureCustomizationStore { appState.customization }
+    private var showingExpandedControls: Bool {
+        isPinnedExpanded || (isHovering && custom.notchExpandOnHover)
+    }
 
     private var attachesToHardwareNotch: Bool {
         custom.notchDisplayMode != .alwaysUnderMenuBar && NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }
@@ -286,7 +342,7 @@ private struct NotchPlayerContentView: View {
                     Spacer(minLength: topSafeInset)
                 }
 
-                if isHovering && custom.notchExpandOnHover {
+                if showingExpandedControls {
                     expandedControls(engine: engine, hasTrack: hasTrack)
                         .transition(.opacity)
                 } else {
@@ -300,11 +356,28 @@ private struct NotchPlayerContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(pillShape)
+        .onTapGesture {
+            togglePinned()
+        }
         .onHover { hovering in
             withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22)) {
                 isHovering = hovering
             }
             onHoverChanged(hovering)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Notch Player")
+        .accessibilityAction(named: Text("Play or Pause")) {
+            engine.togglePlayPause()
+        }
+        .accessibilityAction(named: Text("Next Song")) {
+            engine.next()
+        }
+        .accessibilityAction(named: Text("Previous Song")) {
+            engine.previous()
+        }
+        .accessibilityAction(named: Text(showingExpandedControls ? "Collapse Controls" : "Expand Controls")) {
+            togglePinned()
         }
         .trackpadSwipeSkip(
             enabled: hasTrack && custom.notchSwipeToSkip,
@@ -529,6 +602,14 @@ private struct NotchPlayerContentView: View {
                 }
             }
         }
+    }
+
+    private func togglePinned() {
+        let next = !isPinnedExpanded
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22)) {
+            isPinnedExpanded = next
+        }
+        onPinnedChanged(next)
     }
 
     private func notchIconButton(_ symbol: String, help: LocalizedStringKey, prominent: Bool = false, action: @escaping () -> Void) -> some View {

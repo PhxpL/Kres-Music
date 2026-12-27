@@ -13,8 +13,10 @@ final class DesktopLyricsWindow {
     private var panel: NSPanel?
     private var lastPreset: DesktopLyricsPositionPreset?
     private var lastOffset: Double?
+    private var screenObserver: NSObjectProtocol?
 
     func update(appState: AppState) {
+        installScreenObserverIfNeeded()
         appState.desktopLyricsSettings.onChange = { [weak appState] in
             guard let appState else { return }
             Self.shared.update(appState: appState)
@@ -32,7 +34,8 @@ final class DesktopLyricsWindow {
         let panel = panel ?? makePanel(appState: appState)
         self.panel = panel
 
-        let width = CGFloat(settings.maxWidth) + 60
+        let availableScreenWidth = (screenContaining(panel.frame) ?? NSScreen.main)?.visibleFrame.width ?? 1440
+        let width = min(CGFloat(settings.maxWidth) + 60, max(360, availableScreenWidth - 24))
         let height: CGFloat = settings.placement == .wallpaper ? max(180, CGFloat(settings.fontSize) * 4.4) : max(144, CGFloat(settings.fontSize) * 3.8)
         let targetSize = NSSize(width: width, height: height)
 
@@ -44,6 +47,7 @@ final class DesktopLyricsWindow {
             if abs(panel.frame.width - targetSize.width) > 1 || abs(panel.frame.height - targetSize.height) > 1 {
                 panel.setContentSize(targetSize)
             }
+            clampFrameInsideScreens(panel)
             panel.orderFrontRegardless()
 
         case .wallpaper:
@@ -66,8 +70,46 @@ final class DesktopLyricsWindow {
                 lastPreset = settings.positionPreset
                 lastOffset = settings.verticalOffset
                 applyWallpaperPreset(settings.positionPreset, offset: CGFloat(settings.verticalOffset), size: targetSize, to: panel)
+            } else {
+                clampFrameInsideScreens(panel)
             }
             panel.orderFrontRegardless()
+        }
+    }
+
+    private func installScreenObserverIfNeeded() {
+        guard screenObserver == nil else { return }
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let panel = self.panel else { return }
+                self.clampFrameInsideScreens(panel)
+            }
+        }
+    }
+
+    private func screenContaining(_ rect: NSRect) -> NSScreen? {
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        return NSScreen.screens.first(where: { NSMouseInRect(center, $0.frame, false) })
+            ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) })
+    }
+
+    private func clampFrameInsideScreens(_ panel: NSPanel) {
+        guard let screen = screenContaining(panel.frame) ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        let visible = screen.visibleFrame
+        var frame = panel.frame
+        if frame.width > visible.width - 16 {
+            frame.size.width = max(320, visible.width - 16)
+        }
+        frame.origin.x = min(max(frame.origin.x, visible.minX + 8), max(visible.minX + 8, visible.maxX - frame.width - 8))
+        frame.origin.y = min(max(frame.origin.y, visible.minY + 8), max(visible.minY + 8, visible.maxY - frame.height - 8))
+        if abs(frame.origin.x - panel.frame.origin.x) > 0.5
+            || abs(frame.origin.y - panel.frame.origin.y) > 0.5
+            || abs(frame.width - panel.frame.width) > 0.5 {
+            panel.setFrame(frame, display: true)
         }
     }
 

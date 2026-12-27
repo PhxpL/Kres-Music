@@ -5,7 +5,7 @@ import SwiftUI
 /// A short message that something happened which the page itself does not show.
 struct ActionNotice: Identifiable, Equatable {
     enum Kind {
-        case playsNext, addedToQueue, copied
+        case playsNext, addedToQueue, copied, reset
     }
 
     let id = UUID()
@@ -17,6 +17,7 @@ struct ActionNotice: Identifiable, Equatable {
         case .playsNext: "text.insert"
         case .addedToQueue: "text.append"
         case .copied: "doc.on.doc"
+        case .reset: "arrow.counterclockwise"
         }
     }
 
@@ -25,6 +26,7 @@ struct ActionNotice: Identifiable, Equatable {
         case .playsNext: String(localized: "Play Next")
         case .addedToQueue: String(localized: "Added")
         case .copied: String(localized: "Copied")
+        case .reset: String(localized: "Reset")
         }
     }
 }
@@ -43,6 +45,13 @@ extension AppState {
     func copyTitle(of track: Track) {
         Clipboard.copy("\(track.title) — \(track.artistDisplay)")
         show(.copied, for: track)
+    }
+
+    func showResetNotice(_ sectionTitle: String) {
+        RushHaptics.alignment()
+        let notice = ActionNotice(kind: .reset, songTitle: sectionTitle)
+        actionNotice = notice
+        AccessibilityNotification.Announcement("\(notice.message), \(sectionTitle)").post()
     }
 
     private func show(_ kind: ActionNotice.Kind, for track: Track) {

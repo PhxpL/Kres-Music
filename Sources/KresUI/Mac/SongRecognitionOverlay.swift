@@ -40,12 +40,14 @@ final class SongRecognitionWindowController {
         self.panel = panel
         position(panel, placement: custom.recognitionHUDPlacement)
         panel.orderFrontRegardless()
+        appState.isSongRecognitionVisible = true
         recognizer.startListening(timeoutSeconds: custom.recognitionTimeoutSeconds)
     }
 
     func hide(resumePreviousPlayback: Bool = false) {
         recognizer.stopListening()
         panel?.orderOut(nil)
+        appState?.isSongRecognitionVisible = false
         let shouldResume = resumePreviousPlayback
             && wasPlayingBeforeListen
             && (appState?.customization.recognitionResumeOnNoMatch ?? true)
@@ -84,17 +86,17 @@ final class SongRecognitionWindowController {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        let width: CGFloat = 390
+        let width: CGFloat = min(390, max(280, visible.width - 32))
         let height: CGFloat = 150
         let x: CGFloat
         let y: CGFloat
         switch placement {
         case .topCenter:
             x = visible.midX - width / 2
-            y = visible.maxY - height - 56
+            y = max(visible.minY + 16, visible.maxY - height - 56)
         case .topRight:
-            x = visible.maxX - width - 24
-            y = visible.maxY - height - 56
+            x = max(visible.minX + 16, visible.maxX - width - 24)
+            y = max(visible.minY + 16, visible.maxY - height - 56)
         case .center:
             x = visible.midX - width / 2
             y = visible.midY - height / 2
@@ -138,7 +140,7 @@ private struct SongRecognitionHUDView: View {
             }
         }
         .padding(16)
-        .frame(width: 374)
+        .frame(maxWidth: 374)
         .rustGlassMaterial(
             .regular,
             in: shape,

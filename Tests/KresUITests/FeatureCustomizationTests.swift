@@ -75,4 +75,26 @@ struct FeatureCustomizationTests {
         #expect(reloaded.verticalOffset == 90)
         #expect(reloaded.maxWidth == 1040)
     }
+
+    @Test("Cover & Lyrics Full Screen enters lyrics pane, collapses on Escape/exit, and resets when Now Playing closes")
+    @MainActor
+    func coverLyricsFullScreenLifecycle() {
+        let state = AppState()
+        #expect(state.isCoverLyricsFullScreen == false)
+
+        state.nowPlayingPane = .queue
+        state.enterCoverLyricsFullScreen()
+        #expect(state.isCoverLyricsFullScreen == true)
+        #expect(state.isNowPlayingExpanded == true)
+        #expect(state.nowPlayingPane == .lyrics)
+
+        state.exitCoverLyricsFullScreen()
+        #expect(state.isCoverLyricsFullScreen == false)
+        #expect(state.isNowPlayingExpanded == true)
+
+        state.enterCoverLyricsFullScreen()
+        #expect(state.isCoverLyricsFullScreen == true)
+        state.isNowPlayingExpanded = false
+        #expect(state.isCoverLyricsFullScreen == false)
+    }
 }

@@ -5,6 +5,7 @@ struct SettingsGroup<Content: View>: View {
     var title: LocalizedStringKey?
     var footer: LocalizedStringKey?
     @ViewBuilder let content: Content
+    @Environment(\.colorSchemeContrast) private var contrast
 
     init(_ title: LocalizedStringKey? = nil, footer: LocalizedStringKey? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
@@ -17,7 +18,7 @@ struct SettingsGroup<Content: View>: View {
             if let title {
                 Text(title)
                     .font(.kres(12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.64))
+                    .foregroundStyle(.white.opacity(contrast == .increased ? 0.82 : 0.64))
                     .padding(.leading, 6)
                     .padding(.top, 4)
                     .accessibilityAddTraits(.isHeader)
@@ -37,16 +38,16 @@ struct SettingsGroup<Content: View>: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 1)
-            .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.white.opacity(contrast == .increased ? 0.08 : 0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(.white.opacity(0.09), lineWidth: 0.5)
+                    .stroke(.white.opacity(contrast == .increased ? 0.22 : 0.09), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
             if let footer {
                 Text(footer)
                     .font(.kres(11.5))
-                    .foregroundStyle(RushTheme.tertiaryText)
+                    .foregroundStyle(RushTheme.tertiaryText(contrast: contrast))
                     .padding(.horizontal, 6)
                     .padding(.top, 2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -80,6 +81,7 @@ struct SettingsRow<Control: View>: View {
     var icon: String?
     var help: LocalizedStringKey?
     @ViewBuilder let control: Control
+    @Environment(\.colorSchemeContrast) private var contrast
 
     init(
         _ title: LocalizedStringKey,
@@ -137,7 +139,7 @@ struct SettingsRow<Control: View>: View {
                 if let subtitle {
                     Text(subtitle)
                         .font(.kres(11.5))
-                        .foregroundStyle(.white.opacity(0.66))
+                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.84 : 0.66))
                 }
             }
         }
@@ -188,7 +190,7 @@ struct SettingsToggle: View {
     }
 }
 
-/// A choice among a few, each a button of its own, with the chosen one filled.
+/// A choice among a few, each a button of its own, with automatic fallback to a compact menu on narrow widths.
 struct SettingsChoice<Option: Identifiable & Equatable>: View {
     let title: LocalizedStringKey
     var subtitle: LocalizedStringKey?
@@ -200,6 +202,7 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
 
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     init(
         _ title: LocalizedStringKey,
@@ -220,20 +223,92 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
     }
 
     var body: some View {
-        SettingsRow(title, subtitle: subtitle, icon: icon, help: help) {
-            HStack(spacing: 8) {
-                ForEach(options) { option in
-                    Button(name(option)) {
+        Group {
+            if SystemDevice.isTouch {
+                SettingsRow(title, subtitle: subtitle, icon: icon, help: help) {
+                    pillStrip
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        namesLabel
+                        Spacer(minLength: 8)
+                        pillStrip
+                            .controlSize(.small)
+                            .fixedSize()
+                    }
+                    .frame(minHeight: 24)
+
+                    HStack(spacing: 16) {
+                        namesLabel
+                        Spacer(minLength: 8)
+                        compactMenuPicker
+                            .labelsHidden()
+                            .controlSize(.regular)
+                            .fixedSize()
+                    }
+                    .frame(minHeight: 24)
+                }
+                .modifier(OptionalHelpModifier(help: help))
+            }
+        }
+    }
+
+    private var pillStrip: some View {
+        HStack(spacing: 8) {
+            ForEach(options) { option in
+                Button(name(option)) {
+                    withAnimation(RushMotion.ui(reduceMotion: sysReduceMotion || appState.reduceMotionOverride)) {
+                        selection = option
+                    }
+                    RushHaptics.alignment()
+                }
+                .buttonStyle(.rush(isSelected: selection == option))
+                .accessibilityAddTraits(selection == option ? .isSelected : [])
+            }
+        }
+    }
+
+    private var compactMenuPicker: some View {
+        Picker(
+            title,
+            selection: Binding<Option.ID>(
+                get: { selection.id },
+                set: { newId in
+                    if let matched = options.first(where: { $0.id == newId }) {
                         withAnimation(RushMotion.ui(reduceMotion: sysReduceMotion || appState.reduceMotionOverride)) {
-                            selection = option
+                            selection = matched
                         }
                         RushHaptics.alignment()
                     }
-                    .buttonStyle(.rush(isSelected: selection == option))
-                    .accessibilityAddTraits(selection == option ? .isSelected : [])
+                }
+            )
+        ) {
+            ForEach(options) { option in
+                Text(name(option)).tag(option.id)
+            }
+        }
+        .pickerStyle(.menu)
+        .tint(.white)
+    }
+
+    private var namesLabel: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if let icon {
+                SettingsRowIcon(systemImage: icon)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.kres(13, weight: .medium))
+                    .foregroundStyle(.white)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.kres(11.5))
+                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.84 : 0.66))
                 }
             }
         }
+        .fixedSize(horizontal: true, vertical: true)
     }
 }
 
@@ -247,6 +322,7 @@ struct SettingsSlider<Accessory: View>: View {
     @ViewBuilder let accessory: Accessory
 
     @Environment(AppState.self) private var appState
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -261,7 +337,7 @@ struct SettingsSlider<Accessory: View>: View {
                 value
                     .font(.kres(12, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(.white.opacity(contrast == .increased ? 0.82 : 0.62))
                 accessory
                     .controlSize(.small)
             }
@@ -331,6 +407,7 @@ struct SettingsDisclosure<Content: View>: View {
     @State private var isExpanded = false
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -350,13 +427,13 @@ struct SettingsDisclosure<Content: View>: View {
                         if let subtitle {
                             Text(subtitle)
                                 .font(.kres(11.5))
-                                .foregroundStyle(.white.opacity(0.66))
+                                .foregroundStyle(.white.opacity(contrast == .increased ? 0.84 : 0.66))
                         }
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.58))
+                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.80 : 0.58))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .contentShape(Rectangle())

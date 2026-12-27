@@ -43,7 +43,10 @@ struct WordSyncedLyricsView: View {
                         .multilineTextAlignment(.center)
                 }
 
-                fittedFooter(for: doc)
+                if !appState.isCoverLyricsFullScreen || compact {
+                    fittedFooter(for: doc)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
             } else {
                 Spacer()
                 ContentUnavailableView(
@@ -286,6 +289,23 @@ struct WordSyncedLyricsView: View {
                 }
                 .padding(3)
                 .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
+
+                if !compact {
+                    RustGlassInnerButton(
+                        kind: appState.isCoverLyricsFullScreen ? .filled : .subtle,
+                        shape: .circle,
+                        help: "Full Screen (Cover & Lyrics) · Press Esc to exit"
+                    ) {
+                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                            appState.enterCoverLyricsFullScreen()
+                        }
+                        RushHaptics.alignment()
+                    } label: {
+                        footerIcon("arrow.up.left.and.arrow.down.right", isOn: appState.isCoverLyricsFullScreen)
+                    }
+                    .padding(3)
+                    .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
+                }
 
                 Spacer(minLength: SystemDevice.isTouch ? 0 : 4)
 

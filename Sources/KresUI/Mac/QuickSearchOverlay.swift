@@ -47,12 +47,14 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         positionOnActiveScreen(panel, placement: custom.quickSearchPlacement)
 
         panel.makeKeyAndOrderFront(nil)
+        appState.isQuickSearchVisible = true
         installKeyMonitor()
     }
 
     func hide() {
         removeKeyMonitor()
         panel?.orderOut(nil)
+        appState?.isQuickSearchVisible = false
         model.reset()
     }
 
@@ -91,13 +93,13 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         let mouseLocation = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }) ?? NSScreen.main
         guard let frame = screen?.visibleFrame else { return }
-        let width: CGFloat = 580
-        let height: CGFloat = 420
+        let width: CGFloat = min(580, max(320, frame.width - 32))
+        let height: CGFloat = min(420, max(260, frame.height - 32))
         let x = frame.midX - width / 2
         let y: CGFloat
         switch placement {
         case .topSpotlight:
-            y = frame.maxY - height - min(140, frame.height * 0.14)
+            y = max(frame.minY + 16, frame.maxY - height - min(140, frame.height * 0.14))
         case .centerScreen:
             y = frame.midY - height / 2
         }
@@ -218,7 +220,7 @@ private struct QuickSearchContentView: View {
             RushHairline()
             footerBar
         }
-        .frame(width: 564)
+        .frame(maxWidth: 564)
         .rustGlassMaterial(
             .regular,
             in: shape,

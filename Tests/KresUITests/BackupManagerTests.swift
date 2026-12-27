@@ -18,6 +18,8 @@ struct BackupManagerTests {
         source.set(true, forKey: "rush.fadeOutOnPause")
         source.set(6.0, forKey: "rush.crossfadeSeconds")
         source.set(false, forKey: "rush.showQueueHistory")
+        source.set("liquidGlass", forKey: "rush.notch.surfaceStyle")
+        source.set("wallpaper", forKey: "rush.desktopLyrics.placement")
         // Secret keys must never be exported.
         source.set("SECRET_PIN", forKey: "rush.remoteToken")
         source.set("SECRET_TOKEN", forKey: "listenBrainzToken")
@@ -31,11 +33,13 @@ struct BackupManagerTests {
 
         let target = makeDefaults("target")
         let restored = try BackupManager.importJSON(data, into: target)
-        #expect(restored == 4)
+        #expect(restored == 6)
         #expect(target.string(forKey: "rush.dolbyAtmosMode") == "Automatic")
         #expect(target.bool(forKey: "rush.fadeOutOnPause") == true)
         #expect(target.double(forKey: "rush.crossfadeSeconds") == 6.0)
         #expect(target.bool(forKey: "rush.showQueueHistory") == false)
+        #expect(target.string(forKey: "rush.notch.surfaceStyle") == "liquidGlass")
+        #expect(target.string(forKey: "rush.desktopLyrics.placement") == "wallpaper")
     }
 
     @Test("Ignores injected secret keys during import")

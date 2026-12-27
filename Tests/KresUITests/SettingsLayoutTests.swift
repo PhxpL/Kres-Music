@@ -35,7 +35,7 @@ struct SettingsLayoutTests {
             .update,
             .account,
             .support, .howToUse,
-            .playback, .appearance, .lyrics, .lockScreen,
+            .playback, .appearance, .lyrics, .overlays, .lockScreen,
             .connections, .remote, .shortcuts,
             .general, .privacy, .network
         ])
@@ -43,6 +43,9 @@ struct SettingsLayoutTests {
         #expect(SettingsPage.support.matches("support", on: .mac))
         #expect(SettingsPage.support.matches("open source", on: .mac))
         #expect(SettingsPage.support.matches("free", on: .mac))
+        #expect(SettingsPage.overlays.matches("notch", on: .mac))
+        #expect(SettingsPage.overlays.matches("shazam", on: .mac))
+        #expect(SettingsPage.overlays.matches("quick search", on: .mac))
     }
 
     @Test("Software Update section appears at the very top only when an update exists")

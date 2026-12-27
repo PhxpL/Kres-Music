@@ -48,9 +48,10 @@ struct AppFeatureTests {
     }
 
     @Test("Settings search finds the new Mac features, and only on the Mac")
-    func searchFindsProFeatures() {
+    func searchFindsMacFeatures() {
         #expect(SettingsPage.appearance.matches("Desktop Pet", on: .mac))
         #expect(SettingsPage.playback.matches("Feel the Bass", on: .mac))
+        #expect(SettingsPage.overlays.matches("Notch Player", on: .mac))
         #expect(!SettingsPage.appearance.matches("Desktop Pet", on: .mobile))
     }
 

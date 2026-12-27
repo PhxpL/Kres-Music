@@ -83,7 +83,25 @@ final class AppState {
     @ObservationIgnored private var pagePosition = 0.0
     var navigationHistory: [SidebarDestination] = []
     var navigationForwardHistory: [SidebarDestination] = []
-    var isNowPlayingExpanded: Bool = false
+    var isNowPlayingExpanded: Bool = false {
+        didSet {
+            if !isNowPlayingExpanded && isCoverLyricsFullScreen {
+                isCoverLyricsFullScreen = false
+            }
+        }
+    }
+    /// Pure Zen Full-Screen mode inside Now Playing: folds away all chrome/controls, leaving only Cover + Lyrics (Esc exits).
+    var isCoverLyricsFullScreen: Bool = false
+
+    func enterCoverLyricsFullScreen() {
+        nowPlayingPane = .lyrics
+        isNowPlayingExpanded = true
+        isCoverLyricsFullScreen = true
+    }
+
+    func exitCoverLyricsFullScreen() {
+        isCoverLyricsFullScreen = false
+    }
     var nowPlayingPane = NowPlayingPane(saved: UserDefaults.standard.string(forKey: "rush.nowPlayingPane")) {
         didSet { UserDefaults.standard.set(nowPlayingPane.rawValue, forKey: "rush.nowPlayingPane") }
     }
@@ -99,6 +117,8 @@ final class AppState {
     /// Told in a small message over the page, after an action the page itself does not show.
     var actionNotice: ActionNotice?
     var isMiniPlayerVisible: Bool = false
+    var isQuickSearchVisible: Bool = false
+    var isSongRecognitionVisible: Bool = false
     var rustLibraryRefreshToken: Int = 0
     var sleepTimerSelection: Int = 0 // 0=Off, 15/30/60=minutes, -1=EndOfTrack
     var sleepTimerRemainingSecs: UInt64 = 0

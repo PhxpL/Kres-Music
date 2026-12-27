@@ -17,13 +17,13 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case update, account, general, appearance, playback, lyrics, lockScreen, privacy, shortcuts, remote, connections, network, support, howToUse
+    case update, account, general, appearance, playback, lyrics, overlays, lockScreen, privacy, shortcuts, remote, connections, network, support, howToUse
 
     static let sidebarOrder: [SettingsPage] = [
         .update,
         .account,
         .support, .howToUse,
-        .playback, .appearance, .lyrics, .lockScreen,
+        .playback, .appearance, .lyrics, .overlays, .lockScreen,
         .connections, .remote, .shortcuts,
         .general, .privacy, .network
     ]
@@ -33,7 +33,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var category: SettingsCategory {
         switch self {
         case .update: .updates
-        case .playback, .appearance, .lyrics, .lockScreen: .listening
+        case .playback, .appearance, .lyrics, .overlays, .lockScreen: .listening
         case .connections, .remote, .shortcuts: .connected
         case .general, .privacy, .network: .system
         case .support, .howToUse, .account: .about
@@ -48,6 +48,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "Glass, song colors, desktop pet, and visuals"
         case .playback: "Audio quality, crossfade, equalizer, and bass"
         case .lyrics: "Timing, translation, and desktop lyrics"
+        case .overlays: "Notch Player, Quick Search, and Song Recognition"
         case .lockScreen: "Music wallpaper and lock screen controls"
         case .privacy: "Private sessions and listening history"
         case .shortcuts: "Global keyboard controls"
@@ -67,6 +68,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .playback: "Playback"
         case .lyrics: "Lyrics"
+        case .overlays: "Overlays & Tools"
         case .lockScreen: "Lock Screen"
         case .privacy: "Privacy"
         case .shortcuts: "Shortcuts"
@@ -86,6 +88,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "paintbrush"
         case .playback: "play.circle"
         case .lyrics: "quote.bubble"
+        case .overlays: "macwindow.on.rectangle"
         case .lockScreen: "lock.display"
         case .privacy: "hand.raised"
         case .shortcuts: "keyboard"
@@ -119,8 +122,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .update: ["Update Available", "Download Update", "Tell Me About New Versions"]
         case .account: ["Import from Apple Music or Spotify", "Channels", "Sign In with Google", "Sign In with a Cookie"]
         case .general:
-            ["Language", "Notch Player", "Quick Search", "Song Recognition", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio", "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions"]
+            ["Language", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio", "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions"]
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
+        case .overlays:
+            only(.miniPlayer, ["Notch Player", "Quick Search", "Song Recognition", "Dynamic Island", "ShazamKit"])
         case .appearance:
             ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Sidebar Quick Actions"]
                 + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"]) + only(.desktopPet, ["Desktop Pet"])
@@ -142,7 +147,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .update: ["update", "upgrade", "release", "new version", "github", "download"]
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
-        case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake", "notch", "dynamic island", "spotlight", "quick search", "shazam", "recognize", "setup", "onboarding"]
+        case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake", "setup", "onboarding"]
+        case .overlays: ["notch", "dynamic island", "spotlight", "quick search", "shazam", "recognize", "hud", "pill", "camera"]
         case .appearance: ["theme", "background", "accessibility", "sidebar", "pet", "bubble"]
         case .playback: ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat", "equalizer", "eq", "speed", "headphones", "haptic", "explicit", "end time", "remaining", "mini player", "autoplay", "skip"]
         case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation", "wallpaper", "font", "shadow", "alignment"]
@@ -174,6 +180,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         allCases.filter { page in
             switch page {
             case .update: hasUpdate
+            case .overlays: AppFeature.miniPlayer.isAvailable(on: platform)
             case .lockScreen: AppFeature.lockScreen.isAvailable(on: platform)
             case .shortcuts: AppFeature.globalShortcuts.isAvailable(on: platform)
             case .remote: AppFeature.phoneRemote.isAvailable(on: platform)
@@ -323,7 +330,7 @@ struct SettingsView: View {
                     .background(appState.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .stroke(appState.accent.opacity(0.24), lineWidth: 0.75)
+                            .stroke(appState.accent.opacity(0.24), lineWidth: RushTheme.hairlineWidth)
                     }
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -548,7 +555,7 @@ struct SettingsView: View {
             .overlay {
                 if isUpdateItem {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(appState.accent.opacity(0.35), lineWidth: 0.75)
+                        .stroke(appState.accent.opacity(0.35), lineWidth: RushTheme.hairlineWidth)
                 }
             }
             .contentShape(Rectangle())
@@ -570,6 +577,7 @@ struct SettingsView: View {
 
     private func isInUse(_ item: SettingsPage) -> Bool {
         switch item {
+        case .overlays: appState.isNotchPlayerEnabled
         case .lockScreen: appState.lockScreenWallpaper
         case .remote: appState.remoteServerEnabled
         case .connections:
@@ -588,6 +596,7 @@ struct SettingsView: View {
         case .appearance: AppearanceSettings()
         case .playback: PlaybackSettings(onOpenAudioLabs: { isAudioLabsShown = true })
         case .lyrics: LyricsSettings()
+        case .overlays: OverlaysSettings()
         case .lockScreen: LockScreenSettings()
         case .privacy: PrivacySettings(historyMessage: historyMessage, onClearHistory: { isConfirmingClearHistory = true })
         case .shortcuts: ShortcutSettings()

@@ -88,7 +88,7 @@ struct HowToUsePage: View {
                         )
                         .overlay {
                             if !isSelected {
-                                Capsule().stroke(.white.opacity(0.08), lineWidth: 0.75)
+                                Capsule().stroke(.white.opacity(0.08), lineWidth: RushTheme.hairlineWidth)
                             }
                         }
                 }
@@ -440,7 +440,7 @@ private struct HowToUseDetailSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                            .strokeBorder(.white.opacity(0.12), lineWidth: RushTheme.hairlineWidth)
                     }
             }
 
@@ -559,7 +559,7 @@ private struct GuideMotionArtwork: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .frame(width: 280)
                 .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.45), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.45), lineWidth: RushTheme.hairlineWidth))
             }
         default:
             HStack(spacing: 26) {
@@ -619,7 +619,7 @@ private struct GuideMotionArtwork: View {
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .frame(width: 268)
                 .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.5), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.5), lineWidth: RushTheme.hairlineWidth))
                 Text("Press any key combination").font(.kres(10.5)).foregroundStyle(.white.opacity(0.6))
             }
         default:
@@ -921,7 +921,7 @@ private struct GuideMotionArtwork: View {
                 RoundedRectangle(cornerRadius: 14)
                     .fill(.white.opacity(0.06))
                     .frame(width: 250, height: 118)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.18), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.18), lineWidth: RushTheme.hairlineWidth))
                     .overlay(alignment: .topLeading) {
                         HStack(spacing: 5) {
                             Circle().fill(.red.opacity(0.7)).frame(width: 7, height: 7)
@@ -935,7 +935,7 @@ private struct GuideMotionArtwork: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 7)
                     .background(accent.opacity(0.3), in: Capsule())
-                    .overlay(Capsule().stroke(accent, lineWidth: 1))
+                    .overlay(Capsule().stroke(accent, lineWidth: RushTheme.hairlineWidth))
                     .offset(y: reduceMotion ? 6 : CGFloat(wave * 10 - 5))
             }
         }
@@ -1105,7 +1105,7 @@ private struct GuideMotionArtwork: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.indigo.opacity(0.55), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.indigo.opacity(0.55), lineWidth: RushTheme.hairlineWidth))
             }
         case 1:
             HStack(spacing: 22) {
@@ -1134,7 +1134,7 @@ private struct GuideMotionArtwork: View {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(highlighted ? accent.opacity(0.22) : Color.white.opacity(0.08))
                     .frame(width: 58, height: 58)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(highlighted ? accent : .white.opacity(0.18), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(highlighted ? accent : .white.opacity(0.18), lineWidth: RushTheme.hairlineWidth))
                 Image(systemName: symbol)
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(highlighted ? accent : .white)
@@ -1151,7 +1151,7 @@ private struct GuideMotionArtwork: View {
             .foregroundStyle(active ? .black : .white)
             .frame(width: width, height: 40)
             .background(active ? accent : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.22), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.22), lineWidth: RushTheme.hairlineWidth))
             .scaleEffect(active ? 0.95 : 1.0)
     }
 
@@ -1173,7 +1173,7 @@ private struct GuideMotionArtwork: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(accent.opacity(0.22), in: Capsule())
-            .overlay(Capsule().stroke(accent.opacity(0.55), lineWidth: 0.75))
+            .overlay(Capsule().stroke(accent.opacity(0.55), lineWidth: RushTheme.hairlineWidth))
     }
 
     private func statusChip(_ text: String, icon: String, color: Color, active: Bool) -> some View {
@@ -1183,7 +1183,7 @@ private struct GuideMotionArtwork: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(color.opacity(active ? 0.22 : 0.08), in: Capsule())
-        .overlay(Capsule().stroke(color.opacity(active ? 0.55 : 0.2), lineWidth: 1))
+        .overlay(Capsule().stroke(color.opacity(active ? 0.55 : 0.2), lineWidth: RushTheme.hairlineWidth))
     }
 
     private func togglePill(_ label: String, on: Bool) -> some View {

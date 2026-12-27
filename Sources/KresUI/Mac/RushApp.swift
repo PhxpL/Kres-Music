@@ -143,6 +143,18 @@ public struct RushApp: App {
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
 
+                Button(appState.isCoverLyricsFullScreen ? "Exit Cover & Lyrics Full Screen" : "Cover & Lyrics Full Screen") {
+                    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || appState.reduceMotionOverride
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                        if appState.isCoverLyricsFullScreen {
+                            appState.exitCoverLyricsFullScreen()
+                        } else {
+                            appState.enterCoverLyricsFullScreen()
+                        }
+                    }
+                }
+                .disabled(appState.engine.currentTrack == nil && !appState.isCoverLyricsFullScreen)
+
                 Button(appState.isDesktopLyricsVisible ? "Hide Desktop Lyrics" : "Show Desktop Lyrics") {
                     appState.isDesktopLyricsVisible.toggle()
                 }
