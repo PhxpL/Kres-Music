@@ -63,6 +63,16 @@ public actor ScrobbleService {
     private let session: ProxiedSession
     private let queueFileURL: URL
     private let nowProvider: @Sendable () -> Date
+    private let queueEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+    private let queueDecoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
 
     private var trackedTrackId: String?
     private var startedAtUnix: Int = 0
@@ -399,7 +409,7 @@ public actor ScrobbleService {
         guard !queueLoaded else { return }
         queueLoaded = true
         guard let data = try? Data(contentsOf: queueFileURL),
-              let decoded = try? JSONDecoder.scrobbleQueue.decode([PendingScrobble].self, from: data) else {
+              let decoded = try? queueDecoder.decode([PendingScrobble].self, from: data) else {
             pendingQueue = []
             return
         }
@@ -425,7 +435,7 @@ public actor ScrobbleService {
             attributes: [.posixPermissions: NSNumber(value: 0o700)]
         )
         try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: dir.path)
-        guard let data = try? JSONEncoder.scrobbleQueue.encode(pendingQueue) else { return }
+        guard let data = try? queueEncoder.encode(pendingQueue) else { return }
         try? data.write(to: queueFileURL, options: .atomic)
         try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: queueFileURL.path)
     }
@@ -583,20 +593,4 @@ public actor ScrobbleService {
         // 11 = Service Offline, 16 = Temporarily unavailable, 29 = Rate limit exceeded.
         code == 11 || code == 16 || code == 29
     }
-}
-
-private extension JSONEncoder {
-    static let scrobbleQueue: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        return encoder
-    }()
-}
-
-private extension JSONDecoder {
-    static let scrobbleQueue: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
-    }()
 }

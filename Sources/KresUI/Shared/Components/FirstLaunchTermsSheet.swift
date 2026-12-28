@@ -8,10 +8,6 @@ struct FirstLaunchTermsSheet: View {
     static let currentVersion = 1
     static let storageKey = "rush.acceptedTermsVersion"
 
-    private static let termsURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/TERMS.md")!
-    private static let privacyURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/PRIVACY.md")!
-    private static let licenseURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/LICENSE")!
-
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @State private var hasAgreed = false
@@ -28,32 +24,42 @@ struct FirstLaunchTermsSheet: View {
                 policyPoint(
                     symbol: "music.note.list",
                     title: "Unofficial Client & Third-Party Services",
-                    detail: "KresMusic is an independent open-source app and is not affiliated with Google, YouTube, Apple, or Spotify. Playback depends on third-party services that may change or stop working at any time."
+                    detail: """
+                    KresMusic is an independent open-source app and is not affiliated with Google, YouTube, Apple, or Spotify. \
+                    Playback depends on third-party services that may change or stop working at any time.
+                    """
                 )
                 RushHairline()
                 policyPoint(
                     symbol: "hand.raised.fill",
                     title: "Privacy & On-Device Storage",
-                    detail: "KresMusic has no tracking servers. Your sign-in, listening history, queue, and karaoke voice recordings stay on your Mac. External services are contacted only when playing music, fetching lyrics, or using optional integrations."
+                    detail: """
+                    KresMusic has no tracking servers. Your sign-in, listening history, queue, and karaoke voice recordings \
+                    stay on your Mac. External services are contacted only when playing music, fetching lyrics, or using optional \
+                    integrations.
+                    """
                 )
                 RushHairline()
                 policyPoint(
                     symbol: "heart.fill",
                     title: "Free, Open-Source & Voluntary Donations",
-                    detail: "Every feature in KresMusic is completely free and open-source under the MIT License. Voluntary donations are always optional."
+                    detail: """
+                    Every feature in KresMusic is completely free and open-source under the MIT License. \
+                    Voluntary donations are always optional.
+                    """
                 )
             }
             .padding(16)
             .rushElevatedCard(cornerRadius: 14, fill: RushTheme.insetFill)
 
             HStack(spacing: 16) {
-                Link(destination: Self.termsURL) {
+                Link(destination: SupportLinks.termsURL) {
                     Label("Terms of Use", systemImage: "doc.text")
                 }
-                Link(destination: Self.privacyURL) {
+                Link(destination: SupportLinks.privacyURL) {
                     Label("Privacy Policy", systemImage: "lock.shield")
                 }
-                Link(destination: Self.licenseURL) {
+                Link(destination: SupportLinks.licenseURL) {
                     Label("MIT License", systemImage: "checkmark.seal")
                 }
             }
@@ -61,7 +67,10 @@ struct FirstLaunchTermsSheet: View {
             .foregroundStyle(appState.accent)
 
             Toggle(isOn: $hasAgreed) {
-                Text("I have read and agree to the Terms of Use and Privacy Policy, and understand that KresMusic is unofficial open-source software provided as-is.")
+                Text("""
+                I have read and agree to the Terms of Use and Privacy Policy, \
+                and understand that KresMusic is unofficial open-source software provided as-is.
+                """)
                     .font(.kres(12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.88))
                     .fixedSize(horizontal: false, vertical: true)
@@ -78,19 +87,15 @@ struct FirstLaunchTermsSheet: View {
 
                 Spacer()
 
-                Button(action: onAccept) {
-                    Text("Agree & Continue")
-                        .font(.kres(13, weight: .semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.rushProminent)
-                .disabled(!hasAgreed)
+                Button("Agree & Continue", action: onAccept)
+                    .buttonStyle(.rushProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!hasAgreed)
             }
             .padding(.top, 2)
         }
         .padding(24)
-        .frame(width: 540)
+        .sheetSize(width: 540)
         .background {
             SongReactiveTranslucentBackdrop()
                 .ignoresSafeArea()

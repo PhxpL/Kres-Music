@@ -15,6 +15,15 @@ final class SupportLinks {
     /// Public issue tracker for bug reports and feature requests.
     nonisolated static let issuesURL = URL(string: "https://github.com/PhxpL/Kres-Music/issues/new/choose")!
 
+    /// Public Terms of Use document.
+    nonisolated static let termsURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/TERMS.md")!
+
+    /// Public Privacy Policy document.
+    nonisolated static let privacyURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/PRIVACY.md")!
+
+    /// Public MIT License document.
+    nonisolated static let licenseURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/LICENSE")!
+
     /// Optional voluntary donation link configured for this build.
     let donateURL: URL?
 

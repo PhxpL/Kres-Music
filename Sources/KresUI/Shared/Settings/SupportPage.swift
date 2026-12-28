@@ -8,23 +8,40 @@ struct SupportPage: View {
     @Environment(AppState.self) private var appState
     @Environment(\.openURL) private var openURL
 
-    private static let termsURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/TERMS.md")!
-    private static let privacyURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/PRIVACY.md")!
-    private static let licenseURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/LICENSE")!
+    private struct SupportFeature {
+        let symbol: String
+        let name: LocalizedStringKey
+        let note: LocalizedStringKey
+    }
 
-    private static let features: [(symbol: String, name: LocalizedStringKey, note: LocalizedStringKey)] = [
-        ("macbook", "Notch Player", "Dynamic Island pill & word-synced lyrics"),
-        ("magnifyingglass", "Quick Search", "Spotlight for your music over any app"),
-        ("shazam.logo.fill", "Song Recognition", "Identify songs with ShazamKit"),
-        ("dot.radiowaves.left.and.right", "Dolby Atmos", "Native Spatial Audio passthrough"),
-        ("party.popper.fill", "Party Mode", "QR queue & live cheers on Wi-Fi"),
-        ("hand.tap", "Feel the Bass", "Trackpad haptics synced to drums"),
-        ("music.microphone", "Karaoke Studio", "Vocal cut, key shift & live score"),
-        ("pawprint", "Desktop Pet", "Dances to every beat on screen"),
-        ("lock.display", "Music Lock Screen", "Live album art & glass controls"),
-        ("quote.bubble", "Wallpaper Lyrics", "Synced lyrics behind desktop icons"),
-        ("server.rack", "Subsonic / Navidrome", "Stream from your own music server"),
-        ("clock.arrow.circlepath", "Replay & Time Machine", "Habits, history & artist cards")
+    private static let features: [SupportFeature] = [
+        SupportFeature(symbol: "macbook", name: "Notch Player", note: "Dynamic Island pill & word-synced lyrics"),
+        SupportFeature(symbol: "magnifyingglass", name: "Quick Search", note: "Spotlight for your music over any app"),
+        SupportFeature(symbol: "shazam.logo.fill", name: "Song Recognition", note: "Identify songs with ShazamKit"),
+        SupportFeature(symbol: "dot.radiowaves.left.and.right", name: "Dolby Atmos", note: "Native Spatial Audio passthrough"),
+        SupportFeature(symbol: "party.popper.fill", name: "Party Mode", note: "QR queue & live cheers on Wi-Fi"),
+        SupportFeature(symbol: "hand.tap", name: "Feel the Bass", note: "Trackpad haptics synced to drums"),
+        SupportFeature(symbol: "music.microphone", name: "Karaoke Studio", note: "Vocal cut, key shift & live score"),
+        SupportFeature(symbol: "pawprint", name: "Desktop Pet", note: "Dances to every beat on screen"),
+        SupportFeature(symbol: "lock.display", name: "Music Lock Screen", note: "Live album art & glass controls"),
+        SupportFeature(symbol: "quote.bubble", name: "Wallpaper Lyrics", note: "Synced lyrics behind desktop icons"),
+        SupportFeature(symbol: "server.rack", name: "Subsonic / Navidrome", note: "Stream from your own music server"),
+        SupportFeature(symbol: "clock.arrow.circlepath", name: "Replay & Time Machine", note: "Habits, history & artist cards")
+    ]
+
+    private static let featureSettingsPages: [String: SettingsPage] = [
+        "macbook": .notch,
+        "magnifyingglass": .quickSearch,
+        "shazam.logo.fill": .quickSearch,
+        "pawprint": .desktopPet,
+        "record.circle": .appearance,
+        "waveform": .appearance,
+        "hand.tap": .miniPlayer,
+        "dot.radiowaves.left.and.right": .playback,
+        "lock.display": .lockScreen,
+        "music.microphone": .lyrics,
+        "quote.bubble": .lyrics,
+        "server.rack": .connections
     ]
 
     var body: some View {
@@ -118,11 +135,11 @@ struct SupportPage: View {
         }
 
         HStack(spacing: 10) {
-            Link("MIT License", destination: Self.licenseURL)
+            Link("MIT License", destination: SupportLinks.licenseURL)
             Text("·").foregroundStyle(RushTheme.tertiaryText)
-            Link("Terms", destination: Self.termsURL)
+            Link("Terms", destination: SupportLinks.termsURL)
             Text("·").foregroundStyle(RushTheme.tertiaryText)
-            Link("Privacy", destination: Self.privacyURL)
+            Link("Privacy", destination: SupportLinks.privacyURL)
             Spacer(minLength: 0)
             Text("v\(AppState.version)")
                 .font(.kres(11.5))
@@ -169,29 +186,19 @@ struct SupportPage: View {
     }
 
     private func openFeature(symbol: String) {
+        if let settingsPage = Self.featureSettingsPages[symbol] {
+            onNavigate(settingsPage)
+            return
+        }
         switch symbol {
-        case "macbook":
-            onNavigate(.general)
-        case "magnifyingglass", "shazam.logo.fill":
-            onNavigate(.shortcuts)
-        case "pawprint", "record.circle", "waveform":
-            onNavigate(.appearance)
-        case "hand.tap", "dot.radiowaves.left.and.right":
-            onNavigate(.playback)
         case "headphones":
             onOpenAudioLabs()
-        case "lock.display":
-            onNavigate(.lockScreen)
         case "clock.arrow.circlepath":
             appState.navigate(to: .replay)
             MainWindow.show()
         case "party.popper.fill":
             appState.navigate(to: .party)
             MainWindow.show()
-        case "music.microphone", "quote.bubble":
-            onNavigate(.lyrics)
-        case "server.rack":
-            onNavigate(.connections)
         default:
             break
         }

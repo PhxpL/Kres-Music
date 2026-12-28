@@ -5,6 +5,7 @@ import SwiftUI
 struct KaraokeView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.colorSchemeContrast) private var contrast
     /// Renders its own full-bleed backdrop when shown outside `PartyStage`.
@@ -16,6 +17,7 @@ struct KaraokeView: View {
     @State private var lastMove = Date()
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
         let engine = appState.engine
@@ -175,14 +177,15 @@ struct KaraokeView: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 14)
-        .fixedSize(horizontal: true, vertical: true)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(.white.opacity(0.14), lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+        .fixedSize(horizontal: false, vertical: true)
+        .rustGlassMaterial(
+            .regular,
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous),
+            tint: appState.palette.subtleGlassTint,
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            castsShadow: true
+        )
     }
 
     private func controls(engine: DualDeckAudioEngine) -> some View {
