@@ -125,6 +125,8 @@ KresMusic is unofficial and not approved by Google. Consider whether to sign in 
 
 ---
 
+> **Non-Commercial Hobby Project:** KresMusic is built purely for fun as a free, non-commercial open-source project shared with the community under the [MIT License](LICENSE) — no ads, no paywalls, and no profit model. It is unofficial and **not** affiliated with, endorsed by, or certified by Google LLC, YouTube, YouTube Music, Apple Inc., Spotify AB, Dolby Laboratories, or Discord Inc. (*"Dolby Atmos"* refers solely to macOS native Spatial Audio passthrough support.)
+
 <p align="center">
   <a href="docs/GUIDE.md">Guide</a> ·
   <a href="https://github.com/PhxpL/Kres-Music/releases/latest">Changelog</a> ·

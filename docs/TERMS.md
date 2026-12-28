@@ -1,10 +1,10 @@
 # Terms of Use & Disclaimer
 
-**Effective date:** December 26, 2026  
-**Product:** KresMusic (free, open-source macOS application)  
-**Publisher:** PhxpL (independent developer)
+**Effective date:** December 28, 2026  
+**Product:** KresMusic (free, non-commercial open-source macOS application)  
+**Publisher:** PhxpL (independent hobby developer)
 
-> **Important:** KresMusic is an unofficial, independent open-source software project in beta. It is **not** affiliated with, endorsed by, sponsored by, or connected to Google LLC, YouTube, YouTube Music, Apple Inc., Spotify AB, Discord Inc., Last.fm, ListenBrainz, or any lyrics provider. All product names, trademarks, and brands belong to their respective owners.
+> **Important:** KresMusic is an **unofficial, non-commercial hobby project** built for fun and shared freely with the community under the MIT License — it is **not** a commercial product and is **not** affiliated with, endorsed by, sponsored by, certified by, or connected to Google LLC, YouTube, YouTube Music, Apple Inc., Spotify AB, Dolby Laboratories, Discord Inc., Last.fm, ListenBrainz, or any lyrics provider. All product names, trademarks, and brands (including *Dolby Atmos*, which refers solely to macOS native Spatial Audio passthrough support) belong to their respective owners.
 
 ---
 
@@ -12,11 +12,11 @@
 
 By downloading, installing, building, or using **KresMusic**, you agree to these Terms of Use and our [Privacy Policy](PRIVACY.md). If you do not agree, do not use the software.
 
-## 2. Open-Source License (MIT)
+## 2. Non-Commercial Hobby Project & Open-Source License (MIT)
 
-- **KresMusic is free and open-source software** licensed under the [MIT License](../LICENSE). Every feature in the app is completely free for everyone.
+- **KresMusic is a non-commercial, just-for-fun community project** — free and open-source under the [MIT License](../LICENSE). There are no ads, no subscriptions, no paywalls, and no commercial profit model; every feature is free for everyone.
 - Third-party open-source attributions appear in `THIRD_PARTY_NOTICES.md`.
-- KresMusic does **not** sell, resell, or grant any rights to third-party music, audio streams, lyrics, artwork, or services.
+- KresMusic does **not** sell, resell, host, download, redistribute, or grant any rights to third-party music, audio streams, lyrics, artwork, or services.
 
 ## 3. Third-Party Services & Account Risk
 
@@ -35,7 +35,7 @@ KresMusic connects directly from your Mac to third-party services (including You
 You agree not to use KresMusic to:
 - Violate any applicable law, copyright, or third-party terms of service;
 - Redistribute copyrighted audio, lyrics, or artwork without permission;
-- Misrepresent KresMusic as an official product of Google, YouTube, Apple, or Spotify.
+- Misrepresent KresMusic as an official or certified product of Google, YouTube, Apple, Spotify, or Dolby Laboratories.
 
 You are solely responsible for any content you record, export, share (such as lyric cards or voice recordings), or display on your lock screen.
 
@@ -51,9 +51,9 @@ To the maximum extent permitted by applicable law:
 
 > **Mandatory law carve-out:** Nothing in these Terms excludes or limits liability that cannot legally be excluded or limited under mandatory applicable law (including willful misconduct, gross negligence, fraud, death or personal injury, or non-waivable consumer rights under the Thai Unfair Contract Terms Act B.E. 2540 or applicable EU/national consumer law).
 
-## 8. Voluntary Donations
+## 8. Voluntary Community Support (Non-Commercial)
 
-Users who enjoy KresMusic may optionally make a voluntary donation to support the creator and ongoing open-source development. Donations are completely optional and do not unlock extra features (every feature is already free). If you ever make an accidental duplicate donation, email **`psph268@gmail.com`** with your Stripe receipt reference.
+KresMusic is built as a hobby project with no profit motive or commercial pricing. Every feature is unlocked and free forever. Users who enjoy the app may optionally send a small voluntary tip to buy the creator a coffee or help cover personal development time — doing so does not purchase a product, license, service, or extra feature. If you ever make an accidental duplicate tip, email **`psph268@gmail.com`** with your Stripe receipt reference.
 
 ## 9. Governing Law, Severability & Changes
 
