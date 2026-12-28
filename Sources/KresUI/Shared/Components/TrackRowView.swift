@@ -12,6 +12,7 @@ struct TrackRowView: View {
     var showHairline: Bool = true
 
     @State private var isHovering = false
+    @FocusState private var isLikeFocused: Bool
     @Environment(AppState.self) private var appState
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
@@ -153,7 +154,16 @@ struct TrackRowView: View {
                     if showAlbum, !isNarrow, let album = track.album, !album.name.isEmpty {
                         if let albumId = album.id, !albumId.isEmpty {
                             Button {
-                                appState.openPlaylist(PlaylistSummary(id: albumId, title: album.name, subtitle: track.artistDisplay, artworkURL: track.artworkURL, isAlbum: true, browseId: albumId))
+                                appState.openPlaylist(
+                                    PlaylistSummary(
+                                        id: albumId,
+                                        title: album.name,
+                                        subtitle: track.artistDisplay,
+                                        artworkURL: track.artworkURL,
+                                        isAlbum: true,
+                                        browseId: albumId
+                                    )
+                                )
                             } label: {
                                 Text(album.name)
                                     .font(RushTheme.rowSubtitle)
@@ -180,7 +190,7 @@ struct TrackRowView: View {
                                 .foregroundStyle(RushTheme.playingAccent)
                                 .accessibilityLabel("Liked Music")
                         }
-                    } else if isHovering || isLiked {
+                    } else {
                         Button {
                             appState.toggleLike(track: track)
                         } label: {
@@ -190,9 +200,9 @@ struct TrackRowView: View {
                                 .frame(width: 26, height: 26)
                         }
                         .buttonStyle(RushPressStyle())
+                        .focused($isLikeFocused)
+                        .opacity((isHovering || isLiked || isLikeFocused) ? 1 : 0)
                         .iconHelp(isLiked ? "Unlike" : "Like")
-                    } else {
-                        Spacer().frame(width: 26)
                     }
 
                     if !isNarrow {
@@ -223,6 +233,9 @@ struct TrackRowView: View {
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
             // An artist with a button of their own is left out of the row's label.
             .accessibilityValue(Self.opensArtist(track.artists.first, isNarrow: isNarrow) ? track.artistDisplay : "")
+            .accessibilityAction(named: isLiked ? "Unlike" : "Like") {
+                appState.toggleLike(track: track)
+            }
             .onHover { hovering in
                 withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                     isHovering = hovering

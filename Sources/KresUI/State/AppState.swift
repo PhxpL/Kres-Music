@@ -151,6 +151,7 @@ final class AppState {
     var accounts: [YouTubeAccountInfo] = []
     var isSwitchingAccount: Bool = false
     var authErrorMessage: String?
+    var sessionExpired: Bool = false
 
     // Library & Collections
     var userPlaylists: [PlaylistSummary] = [] {
@@ -882,8 +883,15 @@ final class AppState {
         // answer matters to Home only when the saved one had gone stale.
         async let home: Void = loadHome()
         if isSignedIn {
-            if let refreshed = try? await YouTubeAuthManager.shared.refreshSession() {
-                accountInfo = refreshed
+            do {
+                if let refreshed = try await YouTubeAuthManager.shared.refreshSession() {
+                    accountInfo = refreshed
+                    sessionExpired = false
+                }
+            } catch YouTubeAuthError.sessionExpired {
+                sessionExpired = true
+            } catch {
+                // Keep saved session for transient network errors.
             }
             await syncAuthSnapshot()
             async let library: Void = loadUserLibrary()
@@ -892,6 +900,10 @@ final class AppState {
             await library
         }
         await home
+    }
+
+    func clearSessionExpired() {
+        sessionExpired = false
     }
 
     func syncAuthSnapshot() async {
@@ -903,6 +915,7 @@ final class AppState {
     func completeSignIn(_ info: YouTubeAccountInfo) {
         Task {
             authErrorMessage = nil
+            sessionExpired = false
             accountInfo = info
             isSignedIn = true
             accounts = await YouTubeAuthManager.shared.allAccounts()
@@ -916,6 +929,7 @@ final class AppState {
     func completeLogin(session: YouTubeSession) {
         Task {
             authErrorMessage = nil
+            sessionExpired = false
             if let info = try? await YouTubeAuthManager.shared.signIn(
                 cookie: session.cookie,
                 authUser: session.authUser,
@@ -961,6 +975,7 @@ final class AppState {
         )
         accountInfo = info
         isSignedIn = true
+        sessionExpired = false
         accounts = await YouTubeAuthManager.shared.allAccounts()
 
         await InnerTubeClient.shared.resetSessionCache()
@@ -1033,9 +1048,13 @@ final class AppState {
             do {
                 if let updated = try await YouTubeAuthManager.shared.refreshSession() {
                     accountInfo = updated
+                    sessionExpired = false
                 }
                 await syncAuthSnapshot()
                 await loadUserLibrary()
+            } catch YouTubeAuthError.sessionExpired {
+                sessionExpired = true
+                authErrorMessage = YouTubeAuthError.sessionExpired.errorDescription
             } catch {
                 authErrorMessage = error.localizedDescription
             }
@@ -1049,6 +1068,7 @@ final class AppState {
             } else {
                 await YouTubeAuthManager.shared.signOutAll()
             }
+            sessionExpired = false
             await syncAuthSnapshot()
             if !isSignedIn { turnOffSignedInFeatures() }
             await InnerTubeClient.shared.resetSessionCache()

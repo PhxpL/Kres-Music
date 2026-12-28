@@ -50,6 +50,8 @@ private struct RunningParty: View {
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var didCopy = false
+    @State private var didCopyCode = false
+    @State private var didCopyTV = false
     @State private var showTVGuide = false
 
     var body: some View {
@@ -59,7 +61,17 @@ private struct RunningParty: View {
             code
             VStack(spacing: 18) { details }
         }
+        .task { await appState.refreshPartyNetwork() }
         .staysAwakeWhileShown()
+    }
+
+    private func copyText(_ value: String, flag: Binding<Bool>) {
+        Clipboard.copy(value)
+        flag.wrappedValue = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            flag.wrappedValue = false
+        }
     }
 
     @ViewBuilder
@@ -72,12 +84,34 @@ private struct RunningParty: View {
             Text("Guests must be on the same Wi-Fi")
                 .font(.kres(12))
                 .foregroundStyle(.white.opacity(0.62))
+            if appState.remoteLANIP == nil {
+                HStack(spacing: 6) {
+                    Image(systemName: "wifi.slash")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.orange)
+                    Text("No Wi-Fi — connect so guests can join")
+                        .font(.kres(12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.84))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.orange.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.75))
+                .padding(.top, 4)
+                .accessibilityElement(children: .combine)
+            }
         }
         guestList
         if AppFeature.partyScreen.isAvailable() {
             HStack(spacing: 8) {
                 Button("Show Karaoke on a TV", systemImage: "tv") { appState.openPartyStage() }
                     .buttonStyle(.rushProminent)
+                if let tvLink = appState.partyTVLink {
+                    Button(didCopyTV ? "Copied" : "Copy TV Link") {
+                        copyText(tvLink, flag: $didCopyTV)
+                    }
+                    .buttonStyle(.rush)
+                }
                 Button {
                     showTVGuide = true
                 } label: {
@@ -96,14 +130,14 @@ private struct RunningParty: View {
         HStack(spacing: 10) {
             Button(didCopy ? "Copied" : "Copy Link") {
                 guard let link = appState.partyLink else { return }
-                Clipboard.copy(link)
-                didCopy = true
-                Task {
-                    try? await Task.sleep(for: .seconds(2))
-                    didCopy = false
-                }
+                copyText(link, flag: $didCopy)
             }
             .disabled(appState.partyLink == nil)
+            if let code = appState.partyCode {
+                Button(didCopyCode ? "Copied" : "Copy Code") {
+                    copyText(code, flag: $didCopyCode)
+                }
+            }
             Button("End Party", role: .destructive) {
                 Task { await appState.endParty() }
             }

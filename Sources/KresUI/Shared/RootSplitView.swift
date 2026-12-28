@@ -345,6 +345,22 @@ struct RootSplitView: View {
                 .ignoresSafeArea()
 
             destinationContent
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if appState.isSignedIn && appState.sessionExpired {
+                        SessionExpiredBanner(
+                            reduceTransparency: reduceTransparency,
+                            onSignIn: { appState.showLoginSheet = true },
+                            onDismiss: {
+                                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                    appState.clearSessionExpired()
+                                }
+                            }
+                        )
+                        .chromeTextSize()
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .animation(RushMotion.ui(reduceMotion: reduceMotion), value: appState.sessionExpired)
                 // The menu button has the top left corner to itself.
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if SystemDevice.isTouch {
@@ -1211,7 +1227,15 @@ struct AccountSwitcherPopover: View {
                             }
 
                             let channels = account.channels.isEmpty
-                                ? [YouTubeChannel(id: account.id, name: account.name, handle: account.handle, avatarURL: account.avatarURL, authUser: account.authUser, isBrandAccount: false, isSelected: true)]
+                                ? [YouTubeChannel(
+                                    id: account.id,
+                                    name: account.name,
+                                    handle: account.handle,
+                                    avatarURL: account.avatarURL,
+                                    authUser: account.authUser,
+                                    isBrandAccount: false,
+                                    isSelected: true
+                                )]
                                 : account.channels
 
                             VStack(spacing: 0) {
@@ -1450,5 +1474,56 @@ private struct SidebarPlaylistRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct SessionExpiredBanner: View {
+    let reduceTransparency: Bool
+    let onSignIn: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+
+            Text("Session Expired — Sign In Again")
+                .font(.kres(12.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.92))
+                .lineLimit(2)
+
+            Spacer(minLength: 8)
+
+            Button("Sign In", action: onSignIn)
+                .buttonStyle(.rushProminent)
+                .controlSize(.small)
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(RushTheme.secondaryText)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+                    .fingerSized()
+            }
+            .buttonStyle(.plain)
+            .iconHelp("Dismiss")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background {
+            shape.fill(Color.black.opacity(reduceTransparency ? 0.85 : 0.45))
+                .overlay { shape.fill(Color.orange.opacity(0.12)) }
+        }
+        .overlay {
+            shape.strokeBorder(Color.orange.opacity(0.32), lineWidth: 0.75)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .accessibilityElement(children: .contain)
     }
 }
