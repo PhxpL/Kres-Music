@@ -89,8 +89,7 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
 
         appState.isSongRecognitionVisible = true
         recognizer.startListening(
-            timeoutSeconds: custom.recognitionTimeoutSeconds,
-            auddToken: appState.auddApiToken
+            timeoutSeconds: custom.recognitionTimeoutSeconds
         )
     }
 
@@ -471,50 +470,58 @@ private struct QuickSearchContentView: View {
         let capsuleShape = Capsule(style: .continuous)
 
         return HStack(spacing: nowPlayingMorphed ? 14 : 0) {
-            // Circular player picture (stays centered as a droplet before stretching into capsule)
-            ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 21, targetSize: 42)
-                .frame(width: 42, height: 42)
-                .clipShape(Circle())
-                .overlay {
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.18), lineWidth: RushTheme.hairlineWidth)
+            Button {
+                MainWindow.show()
+                onDismiss(false)
+            } label: {
+                HStack(spacing: nowPlayingMorphed ? 14 : 0) {
+                    // Circular player picture (stays centered as a droplet before stretching into capsule)
+                    ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 21, targetSize: 42)
+                        .frame(width: 42, height: 42)
+                        .clipShape(Circle())
+                        .overlay {
+                            Circle()
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: RushTheme.hairlineWidth)
+                        }
+
+                    if nowPlayingMorphed {
+                        // Music info (title + artist)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(track.title)
+                                    .font(.kres(15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                if track.isExplicit && custom.showExplicitBadges {
+                                    ExplicitBadge(style: .compact)
+                                }
+                            }
+                            Text(track.artistDisplay)
+                                .font(.kres(12.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.64))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(.opacity)
+                    }
                 }
-                .onTapGesture {
-                    MainWindow.show()
-                    onDismiss(false)
-                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open KresMusic")
+            .accessibilityValue("\(track.title), \(track.artistDisplay)")
 
             if nowPlayingMorphed {
-                // Music info (title + artist)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(track.title)
-                            .font(.kres(15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if track.isExplicit && custom.showExplicitBadges {
-                            ExplicitBadge(style: .compact)
-                        }
-                    }
-                    Text(track.artistDisplay)
-                        .font(.kres(12.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.64))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    MainWindow.show()
-                    onDismiss(false)
-                }
-                .transition(.opacity)
-
                 // Compact transport controls
                 HStack(spacing: 6) {
                     quickTransportButton("backward.fill", help: "Previous") {
                         engine.previous()
                     }
-                    quickTransportButton(engine.isPlaying ? "pause.fill" : "play.fill", prominent: true, help: engine.isPlaying ? "Pause" : "Play") {
+                    quickTransportButton(
+                        engine.isPlaying ? "pause.fill" : "play.fill",
+                        prominent: true,
+                        help: engine.isPlaying ? "Pause" : "Play"
+                    ) {
                         engine.togglePlayPause()
                     }
                     quickTransportButton("forward.fill", help: "Next") {
@@ -821,7 +828,7 @@ private struct QuickSearchContentView: View {
 
     private func sourceTag(_ title: String) -> some View {
         Text(title)
-            .font(.kres(10, weight: .semibold))
+            .font(.kres(11, weight: .semibold))
             .foregroundStyle(.white.opacity(0.78))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
@@ -953,6 +960,17 @@ private struct QuickSearchContentView: View {
 
             Spacer()
 
+            Button {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                    NSWorkspace.shared.open(url)
+                }
+            } label: {
+                Text("Privacy")
+            }
+            .buttonStyle(.rush)
+            .controlSize(.small)
+            .help("Open Microphone Privacy Settings")
+
             Button("Try Again") {
                 onRetryListen()
             }
@@ -1006,75 +1024,34 @@ private struct QuickSearchContentView: View {
     }
 }
 
-/// Animated `"Listening....."` label with fluid per-letter wave motion, luminous shimmer sweep, and rippling dots.
+/// Animated `"Listening....."` label using a lightweight GPU opacity pulse instead of per-frame masked text trees.
 private struct AnimatedListeningText: View {
     let accent: Color
     let reduceMotion: Bool
 
-    private let letters = Array("Listening")
-    private let dotCount = 5
+    @State private var isPulsing = false
 
     var body: some View {
-        if reduceMotion {
-            Text(verbatim: "Listening.....")
+        HStack(spacing: 4) {
+            Text("Listening…")
                 .font(.kres(20, weight: .medium))
-                .foregroundStyle(.white.opacity(0.92))
-        } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                let shimmerPhase = CGFloat((t * 0.62).truncatingRemainder(dividingBy: 1.0))
-
-                HStack(spacing: 0) {
-                    HStack(spacing: 0) {
-                        ForEach(Array(letters.enumerated()), id: \.offset) { idx, ch in
-                            let wave = sin(t * 4.2 - Double(idx) * 0.42)
-                            Text(String(ch))
-                                .font(.kres(20, weight: .medium))
-                                .offset(y: CGFloat(wave) * 1.6)
-                                .opacity(0.76 + (wave * 0.5 + 0.5) * 0.24)
-                        }
-                    }
-                    .overlay {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .white.opacity(0.65), location: 0.0),
-                                .init(color: .white, location: max(0.0, shimmerPhase - 0.12)),
-                                .init(color: accent, location: shimmerPhase),
-                                .init(color: .white, location: min(1.0, shimmerPhase + 0.12)),
-                                .init(color: .white.opacity(0.65), location: 1.0)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .mask {
-                            HStack(spacing: 0) {
-                                ForEach(Array(letters.enumerated()), id: \.offset) { idx, ch in
-                                    let wave = sin(t * 4.2 - Double(idx) * 0.42)
-                                    Text(String(ch))
-                                        .font(.kres(20, weight: .medium))
-                                        .offset(y: CGFloat(wave) * 1.6)
-                                }
-                            }
-                        }
-                    }
-                    .foregroundStyle(.clear)
-
-                    HStack(spacing: 1) {
-                        ForEach(0..<dotCount, id: \.self) { idx in
-                            let raw = sin(t * 5.2 - Double(idx) * 0.62)
-                            let lift = max(0, raw)
-                            Text(".")
-                                .font(.kres(22, weight: .semibold))
-                                .foregroundStyle(lift > 0.5 ? accent.opacity(0.95) : .white.opacity(0.42 + lift * 0.58))
-                                .offset(y: CGFloat(-lift) * 3.8)
-                                .scaleEffect(0.88 + CGFloat(lift) * 0.22)
-                        }
-                    }
-                    .padding(.leading, 2)
-                }
-            }
-            .accessibilityLabel("Listening for song")
+                .foregroundStyle(.white.opacity(isPulsing ? 1.0 : 0.72))
+            Circle()
+                .fill(accent)
+                .frame(width: 7, height: 7)
+                .opacity(isPulsing ? 1.0 : 0.35)
+                .scaleEffect(isPulsing && !reduceMotion ? 1.15 : 0.9)
         }
+        .onAppear {
+            guard !reduceMotion else {
+                isPulsing = true
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
+        }
+        .accessibilityLabel("Listening for song")
     }
 }
 #endif

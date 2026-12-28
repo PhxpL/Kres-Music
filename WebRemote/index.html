@@ -8,7 +8,7 @@
 <title>KresMusic Remote</title>
 <style>
   :root {
-    --bg: #0b0b10;
+    --bg: #0b0b0d;
     --glass-fill: rgba(255, 255, 255, 0.085);
     --glass-fill-hover: rgba(255, 255, 255, 0.14);
     --glass-border: rgba(255, 255, 255, 0.22);
@@ -16,13 +16,13 @@
     --accent: #d11a34;
     --text: #ffffff;
     --muted: rgba(255, 255, 255, 0.66);
-    --spring: cubic-bezier(0.22, 1.32, 0.36, 1);
+    --spring: cubic-bezier(0.23, 1, 0.32, 1);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
     margin: 0; padding: 0; min-height: 100%;
     background: var(--bg); color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Noto Sans Thai", "Inter", sans-serif;
     overflow-x: hidden;
   }
   body { min-height: 100dvh; } /* a short page would show where its background ends */
@@ -130,7 +130,9 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.34);
     transition: transform 0.34s var(--spring), background 0.2s ease, box-shadow 0.25s ease;
   }
-  .glass-btn:hover { background: var(--glass-fill-hover); transform: scale(1.06); }
+  @media (hover: hover) and (pointer: fine) {
+    .glass-btn:hover { background: var(--glass-fill-hover); transform: scale(1.06); }
+  }
   .glass-btn:active { transform: scale(0.93); }
   .glass-btn.prominent {
     background: var(--accent); border-color: rgba(255,255,255,0.34);
@@ -148,10 +150,21 @@
 
   /* RangeSlider (Slide droplet lens) */
   .slider-block { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-  .time-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .time-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   input[type="range"] {
     -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
-    border-radius: 999px; background: rgba(255,255,255,0.18); outline: none;
+    border-radius: 999px; background: rgba(255,255,255,0.18);
+  }
+  :focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
   input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none; appearance: none;
@@ -173,7 +186,9 @@
     border: 1px solid rgba(255,255,255,0.10); cursor: pointer;
     transition: transform 0.25s var(--spring), background 0.2s;
   }
-  .q-item:hover { background: rgba(255,255,255,0.11); }
+  @media (hover: hover) and (pointer: fine) {
+    .q-item:hover { background: rgba(255,255,255,0.11); }
+  }
   .q-item.current { background: rgba(250,45,72,0.18); border-color: rgba(250,45,72,0.45); }
   .q-item img { width: 42px; height: 42px; border-radius: 9px; object-fit: cover; }
   .lyric-line {
@@ -188,8 +203,8 @@
   [dir="rtl"] .one-line { text-align: right; } /* titles start at the cover in any script */
   .one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .song-title { font-size: 13px; font-weight: 600; }
-  .song-artist { font-size: 11px; color: var(--muted); }
-  .added-by { font-size: 11px; font-weight: 600; color: #ff8b9a; }
+  .song-artist { font-size: 12px; color: var(--muted); }
+  .added-by { font-size: 12px; font-weight: 600; color: #ff8b9a; }
   .now { display: flex; align-items: center; gap: 13px; padding: 12px; }
   .now img { width: 58px; height: 58px; border-radius: 12px; object-fit: cover; }
   .cheers { display: flex; justify-content: space-between; gap: 8px; }
@@ -199,21 +214,25 @@
   .guest-field {
     width: 100%; padding: 12px 15px; border-radius: 14px; margin-bottom: 12px;
     border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08);
-    color: #fff; font: inherit; font-size: 16px; outline: none;
+    color: #fff; font: inherit; font-size: 16px;
   }
   .guest-field:focus-visible { border-color: var(--glass-rim); }
   .guest .q-item { cursor: default; }
-  .guest .q-item:hover { background: rgba(255,255,255,0.05); }
-  .guest .q-item.current:hover { background: rgba(250,45,72,0.18); }
+  @media (hover: hover) and (pointer: fine) {
+    .guest .q-item:hover { background: rgba(255,255,255,0.05); }
+    .guest .q-item.current:hover { background: rgba(250,45,72,0.18); }
+  }
   .guest .list { max-height: none; }
   .row-btn { flex: none; min-width: 44px; height: 44px; padding: 0 13px; font-size: 13px; font-weight: 600; }
   .row-btn:disabled { opacity: 0.6; transform: none; cursor: default; }
   .q-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-  .q-del { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: rgba(255,255,255,0.72); }
-  .q-del:hover { color: #ff6b6b; }
-  .drag-handle { width: 32px; height: 32px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; opacity: 0.62; transition: opacity 0.15s; border-radius: 8px; }
-  .drag-handle:hover, .drag-handle:active { opacity: 1; background: rgba(255,255,255,0.08); }
-  .drag-handle:active { cursor: grabbing; }
+  .q-del { min-width: 40px; min-height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: rgba(255,255,255,0.72); }
+  .drag-handle { min-width: 40px; min-height: 40px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; opacity: 0.62; transition: opacity 0.15s; border-radius: 8px; }
+  @media (hover: hover) and (pointer: fine) {
+    .q-del:hover { color: #ff6b6b; }
+    .drag-handle:hover { opacity: 1; background: rgba(255,255,255,0.08); }
+  }
+  .drag-handle:active { opacity: 1; background: rgba(255,255,255,0.08); cursor: grabbing; }
   .drag-handle span { display: block; width: 15px; height: 1.8px; border-radius: 2px; background: currentColor; pointer-events: none; }
   .q-item.dragging { opacity: 0.42; transform: scale(0.98); }
   .q-item.drop-above { box-shadow: inset 0 2px 0 rgba(255,255,255,0.85); }
@@ -224,7 +243,7 @@
   .pair-box input {
     flex: 1; padding: 10px 14px; border-radius: 14px;
     border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08);
-    color: #fff; font-size: 15px; outline: none;
+    color: #fff; font-size: 15px;
   }
 </style>
 </head>
@@ -266,25 +285,25 @@
           <div class="track-title" id="trackTitle" dir="auto">Not Playing</div>
           <div class="track-artist" id="trackArtist" dir="auto">KresMusic</div>
         </div>
-        <button class="glass-btn btn-sm" id="likeBtn" title="Like">♥</button>
+        <button class="glass-btn btn-sm" id="likeBtn" title="Like" aria-label="Like">♥</button>
       </div>
 
       <div class="slider-block" dir="ltr">
-        <input type="range" id="seekSlider" min="0" max="100" value="0" step="0.5">
+        <input type="range" id="seekSlider" min="0" max="100" value="0" step="0.5" aria-label="Seek position">
         <div class="time-row"><span id="posLabel">0:00</span><span id="durLabel">--:--</span></div>
       </div>
 
       <div class="transport" dir="ltr">
-        <button class="glass-btn btn-sm" id="shuffleBtn" title="Shuffle">⇄</button>
-        <button class="glass-btn btn-md" id="prevBtn" title="Previous">⏮</button>
-        <button class="glass-btn btn-lg prominent" id="playBtn" title="Play/Pause">▶</button>
-        <button class="glass-btn btn-md" id="nextBtn" title="Next">⏭</button>
-        <button class="glass-btn btn-sm" id="repeatBtn" title="Repeat">↻</button>
+        <button class="glass-btn btn-sm" id="shuffleBtn" title="Shuffle" aria-label="Shuffle">⇄</button>
+        <button class="glass-btn btn-md" id="prevBtn" title="Previous" aria-label="Previous">⏮</button>
+        <button class="glass-btn btn-lg prominent" id="playBtn" title="Play/Pause" aria-label="Play or Pause">▶</button>
+        <button class="glass-btn btn-md" id="nextBtn" title="Next" aria-label="Next">⏭</button>
+        <button class="glass-btn btn-sm" id="repeatBtn" title="Repeat" aria-label="Repeat">↻</button>
       </div>
 
       <div class="slider-block" style="margin-top:14px;">
         <div class="time-row"><span>Volume</span><span id="volLabel">85%</span></div>
-        <input type="range" id="volSlider" min="0" max="1" value="0.85" step="0.01">
+        <input type="range" id="volSlider" min="0" max="1" value="0.85" step="0.01" aria-label="Volume">
       </div>
     </section>
 
@@ -576,8 +595,8 @@
 
   function connect() {
     clearTimeout(reconnectTimer);
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = `${proto}://${location.host}/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    const proto = location.protocol === "https:" ? "wss://" : "ws://";
+    const url = `${proto}${location.host}/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`;
     ws = new WebSocket(url);
     ws.onopen = () => {
       $('statusDot').classList.add('ok');
@@ -721,7 +740,8 @@
 
     function connect() {
       clearTimeout(retryTimer);
-      const socket = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(key)}`);
+      const proto = location.protocol === "https:" ? "wss://" : "ws://";
+      const socket = new WebSocket(`${proto}${location.host}/ws?token=${encodeURIComponent(key)}`);
       ws = socket;
       socket.onopen = () => {
         $('guestDot').classList.add('ok');

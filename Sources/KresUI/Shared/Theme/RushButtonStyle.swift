@@ -73,7 +73,7 @@ private struct RushButtonBody: View {
 
     private var surface: RustGlassInnerKind {
         guard kind == .prominent else { return .filled }
-        return .prominent(isDestructive ? RushTheme.destructive : (appState?.accentFill ?? ArtworkPalette.default.accentFill))
+        return .prominent(isDestructive ? RushTheme.destructiveFill : (appState?.accentFill ?? ArtworkPalette.default.accentFill))
     }
 
     private var foreground: Color {
@@ -86,21 +86,27 @@ private struct RushButtonBody: View {
     /// Room for its text at every text size.
     private var height: CGFloat { (metrics.height * textScale).rounded() }
 
-    private var metrics: (height: CGFloat, padding: CGFloat, font: CGFloat) {
+    private struct ButtonMetrics {
+        let height: CGFloat
+        let padding: CGFloat
+        let font: CGFloat
+    }
+
+    private var metrics: ButtonMetrics {
         // On a touch screen a little bigger, as the text is.
         if SystemDevice.isTouch {
             return switch controlSize {
-            case .mini: (26, 10, 11)
-            case .small: (32, 12, 12)
-            case .large, .extraLarge: (44, 20, 14)
-            default: (36, 15, 13)
+            case .mini: ButtonMetrics(height: 26, padding: 10, font: 11)
+            case .small: ButtonMetrics(height: 32, padding: 12, font: 12)
+            case .large, .extraLarge: ButtonMetrics(height: 44, padding: 20, font: 14)
+            default: ButtonMetrics(height: 36, padding: 15, font: 13)
             }
         }
         return switch controlSize {
-        case .mini: (22, 9, 11)
-        case .small: (26, 11, 12)
-        case .large, .extraLarge: (40, 20, 14)
-        default: (32, 15, 13)
+        case .mini: ButtonMetrics(height: 22, padding: 9, font: 11)
+        case .small: ButtonMetrics(height: 26, padding: 11, font: 12)
+        case .large, .extraLarge: ButtonMetrics(height: 40, padding: 20, font: 14)
+        default: ButtonMetrics(height: 32, padding: 15, font: 13)
         }
     }
 }

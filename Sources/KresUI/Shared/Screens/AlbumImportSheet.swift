@@ -44,7 +44,12 @@ struct AlbumImportSheet: View {
             Text("Import from Apple Music, Spotify, or File")
                 .font(.kres(17, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            Text("Paste an album or playlist link, or import an Exportify CSV, M3U/M3U8, PLS, or XSPF file. KresMusic finds each song on YouTube Music and saves them as a private playlist.")
+            Text(
+                """
+                Paste an album or playlist link, or import an Exportify CSV, M3U/M3U8, PLS, \
+                or XSPF file. KresMusic finds each song on YouTube Music and saves them as a private playlist.
+                """
+            )
                 .font(.kres(12))
                 .foregroundStyle(RushTheme.secondaryText)
 
@@ -119,7 +124,17 @@ struct AlbumImportSheet: View {
     private var content: some View {
         switch phase {
         case .link:
-            Color.clear
+            ContentUnavailableView(
+                "Paste a link or pick a file",
+                systemImage: "music.note.list",
+                description: Text(
+                    """
+                    Paste a public Apple Music or Spotify playlist link, \
+                    or import an Exportify CSV / M3U / PLS / XSPF file above.
+                    """
+                )
+            )
+            .foregroundStyle(RushTheme.secondaryText)
         case .matching(let done, let total):
             if total == 0 {
                 ProgressView("Reading from \(sourceName)…")
@@ -158,7 +173,9 @@ struct AlbumImportSheet: View {
         var parts = [String(localized: "\(draft.videoIds.count) of \(draft.imports.count) songs ready")]
         if draft.reviewCount > 0 { parts.append(String(localized: "\(draft.reviewCount) to check")) }
         if draft.notFoundCount > 0 { parts.append(String(localized: "\(draft.notFoundCount) not found")) }
-        if draft.album.missingTrackCount > 0 { parts.append(String(localized: "\(draft.album.missingTrackCount) not listed by \(sourceName)")) }
+        if draft.album.missingTrackCount > 0 {
+            parts.append(String(localized: "\(draft.album.missingTrackCount) not listed by \(sourceName)"))
+        }
         return parts.joined(separator: " • ")
     }
 
@@ -167,12 +184,18 @@ struct AlbumImportSheet: View {
         return HStack(spacing: 10) {
             switch item.match {
             case .matched:
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .accessibilityLabel("Matched")
             case .uncertain:
-                Image(systemName: draft.pickedID(at: index) == nil ? "questionmark.circle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(draft.pickedID(at: index) == nil ? .orange : .green)
+                let isPicked = draft.pickedID(at: index) != nil
+                Image(systemName: isPicked ? "checkmark.circle.fill" : "questionmark.circle.fill")
+                    .foregroundStyle(isPicked ? .green : .orange)
+                    .accessibilityLabel(isPicked ? "Matched" : "Needs review")
             case .notFound:
-                Image(systemName: "xmark.circle.fill").foregroundStyle(RushTheme.destructive)
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(RushTheme.destructive)
+                    .accessibilityLabel("Not found")
             }
 
             VStack(alignment: .leading, spacing: 2) {

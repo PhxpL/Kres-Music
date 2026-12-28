@@ -7,6 +7,7 @@ struct SubsonicLibraryView: View {
     @State private var albums: [SubsonicAlbum] = []
     @State private var playlists: [SubsonicPlaylist] = []
     @State private var searchQuery = ""
+    @State private var lastSearchedQuery = ""
     @State private var searchTracks: [Track] = []
     @State private var selectedTracks: [Track] = []
     @State private var selectedTitle: String?
@@ -22,13 +23,50 @@ struct SubsonicLibraryView: View {
                     searchBar(config: config)
 
                     if let errorMessage {
-                        Text(errorMessage)
-                            .font(.kres(13))
-                            .foregroundStyle(RushTheme.destructive)
+                        HStack(spacing: 12) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(RushTheme.destructive)
+                            Text(errorMessage)
+                                .font(.kres(13))
+                                .foregroundStyle(.white.opacity(0.86))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Retry") {
+                                Task { await reload() }
+                            }
+                            .buttonStyle(.rushProminent)
+                            .controlSize(.small)
+                        }
+                        .padding(14)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
 
-                    if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        trackListSection(title: "Search Results", tracks: searchTracks)
+                    let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmedQuery.isEmpty {
+                        if !searchTracks.isEmpty {
+                            trackListSection(title: "Search Results", tracks: searchTracks)
+                        } else if isLoading {
+                            ProgressView("Searching \(config.name)…")
+                                .frame(maxWidth: .infinity, minHeight: 200)
+                        } else if errorMessage == nil {
+                            if lastSearchedQuery == trimmedQuery {
+                                ContentUnavailableView(
+                                    "No Matching Songs",
+                                    systemImage: "magnifyingglass",
+                                    description: Text("Try a different search term on \(config.name).")
+                                )
+                                .readableNotice()
+                                .frame(maxWidth: .infinity, minHeight: 200)
+                            } else {
+                                ContentUnavailableView(
+                                    "Search \(config.name)",
+                                    systemImage: "magnifyingglass",
+                                    description: Text("Press Return to search songs on \(config.name).")
+                                )
+                                .readableNotice()
+                                .frame(maxWidth: .infinity, minHeight: 200)
+                            }
+                        }
                     } else if let selectedTitle, !selectedTracks.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
@@ -61,6 +99,16 @@ struct SubsonicLibraryView: View {
                         if isLoading && albums.isEmpty && playlists.isEmpty {
                             ProgressView("Loading from \(config.name)…")
                                 .frame(maxWidth: .infinity, minHeight: 200)
+                        } else if playlists.isEmpty && albums.isEmpty {
+                            if errorMessage == nil {
+                                ContentUnavailableView(
+                                    "Your Library Is Empty",
+                                    systemImage: "music.note.list",
+                                    description: Text("Add playlists or albums on \(config.name), then refresh.")
+                                )
+                                .readableNotice()
+                                .frame(maxWidth: .infinity, minHeight: 240)
+                            }
                         } else {
                             if !playlists.isEmpty {
                                 playlistsSection(config: config)
@@ -129,6 +177,12 @@ struct SubsonicLibraryView: View {
                 .textFieldStyle(.plain)
                 .font(.kres(14))
                 .foregroundStyle(.white)
+                .onChange(of: searchQuery) { _, newValue in
+                    if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        searchTracks = []
+                        lastSearchedQuery = ""
+                    }
+                }
                 .onSubmit {
                     Task { await runSearch(config: config) }
                 }
@@ -136,6 +190,7 @@ struct SubsonicLibraryView: View {
                 Button {
                     searchQuery = ""
                     searchTracks = []
+                    lastSearchedQuery = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.white.opacity(0.62))
@@ -310,12 +365,17 @@ struct SubsonicLibraryView: View {
 
     private func runSearch(config: SubsonicServerConfig) async {
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { searchTracks = []; return }
+        guard !trimmed.isEmpty else {
+            searchTracks = []
+            lastSearchedQuery = ""
+            return
+        }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
             searchTracks = try await SubsonicClient.search(config: config, query: trimmed)
+            lastSearchedQuery = trimmed
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -338,7 +398,11 @@ struct SubsonicSettingsGroup: View {
 
         SettingsGroup("Subsonic / Navidrome (Beta)") {
             if let existing = appState.subsonicConfig {
-                SettingsRow(LocalizedStringKey(existing.name), subtitle: "\(existing.username) @ \(existing.baseURL)", icon: "server.rack") {
+                SettingsRow(
+                    LocalizedStringKey(existing.name),
+                    subtitle: "\(existing.username) @ \(existing.baseURL)",
+                    icon: "server.rack"
+                ) {
                     HStack(spacing: 8) {
                         Button("Test") {
                             Task { await test(config: existing) }

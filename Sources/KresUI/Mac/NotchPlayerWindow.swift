@@ -469,8 +469,6 @@ private struct NotchPlayerContentView: View {
     @State private var isPinnedExpanded = false
     @State private var hoverExitTask: Task<Void, Never>?
     @State private var activeLineIndex: Int?
-    @State private var isScrubbing = false
-    @State private var scrubFraction: Double = 0
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -571,10 +569,10 @@ private struct NotchPlayerContentView: View {
             return hasNotch ? topSafeInset : 8
         }
         if hasNotch {
-            let extraTrans: CGFloat = (showsLyricsChin && custom.notchShowsTranslation) ? 13 : 0
+            let extraTrans: CGFloat = (showsLyricsChin && custom.notchShowsTranslation) ? 14 : 0
             return topSafeInset + (showsLyricsChin ? (24 + extraTrans) : 0)
         }
-        let extraTrans: CGFloat = (showsLyricsChin && custom.notchShowsTranslation) ? 13 : 0
+        let extraTrans: CGFloat = (showsLyricsChin && custom.notchShowsTranslation) ? 14 : 0
         return showsLyricsChin ? (44 + extraTrans) : 34
     }
 
@@ -819,7 +817,7 @@ private struct NotchPlayerContentView: View {
                            let translation = extraLines[activeLineIndex].translation,
                            !translation.isEmpty {
                             Text(verbatim: translation)
-                                .font(.system(size: 10, weight: .medium))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.60))
                                 .lineLimit(1)
                         }
@@ -860,43 +858,61 @@ private struct NotchPlayerContentView: View {
         VStack(spacing: 8) {
             // Header row: Artwork + Title/Artist + Visualizer centered over trailing time label.
             HStack(alignment: .center, spacing: 11) {
-                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: max(9, artSize * 0.22), targetSize: artSize)
-                    .frame(width: artSize, height: artSize)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: max(9, artSize * 0.22), style: .continuous)
-                            .fill(Color.black.opacity(engine.isPlaying || !hasTrack ? 0 : 0.34))
-                    }
-                    .scaleEffect(engine.isPlaying || !hasTrack ? 1.0 : 0.88)
-                    .matchedGeometryEffect(id: "notchArt", in: artNamespace)
-                    .animation(.spring(response: custom.notchSpringResponse, dampingFraction: custom.notchSpringDamping), value: engine.isPlaying)
-                    .onTapGesture { MainWindow.show() }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 5) {
-                        Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if engine.currentTrack?.isExplicit == true {
-                            ExplicitBadge(style: .compact)
+                Button {
+                    MainWindow.show()
+                } label: {
+                    HStack(alignment: .center, spacing: 11) {
+                        ArtworkImage(
+                            url: engine.currentTrack?.mediumArtworkURL,
+                            cornerRadius: max(9, artSize * 0.22),
+                            targetSize: artSize
+                        )
+                        .frame(width: artSize, height: artSize)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: max(9, artSize * 0.22), style: .continuous)
+                                .fill(Color.black.opacity(engine.isPlaying || !hasTrack ? 0 : 0.34))
                         }
-                    }
+                        .scaleEffect(engine.isPlaying || !hasTrack ? 1.0 : 0.88)
+                        .matchedGeometryEffect(id: "notchArt", in: artNamespace)
+                        .animation(
+                            .spring(response: custom.notchSpringResponse, dampingFraction: custom.notchSpringDamping),
+                            value: engine.isPlaying
+                        )
 
-                    Text(engine.currentTrack?.artistDisplay ?? "KresMusic")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(hasTrack ? accentColor : .white.opacity(0.58))
-                        .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                if engine.currentTrack?.isExplicit == true {
+                                    ExplicitBadge(style: .compact)
+                                }
+                            }
 
-                    if let doc = appState.currentLyrics, doc.isSynced,
-                       let activeLineIndex, doc.lines.indices.contains(activeLineIndex) {
-                        Text(doc.lines[activeLineIndex].text)
-                            .font(.system(size: 10.5, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.52))
-                            .lineLimit(1)
-                            .transition(.opacity)
+                            Text(engine.currentTrack?.artistDisplay ?? "KresMusic")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(hasTrack ? accentColor : .white.opacity(0.58))
+                                .lineLimit(1)
+
+                            if let doc = appState.currentLyrics, doc.isSynced,
+                               let activeLineIndex, doc.lines.indices.contains(activeLineIndex) {
+                                Text(doc.lines[activeLineIndex].text)
+                                    .font(.system(size: 11, weight: .regular))
+                                    .foregroundStyle(.white.opacity(0.52))
+                                    .lineLimit(1)
+                                    .transition(.opacity)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open KresMusic")
+                .accessibilityValue(
+                    engine.currentTrack.map { "\($0.title), \($0.artistDisplay)" } ?? String(localized: "Not Playing")
+                )
 
                 if appState.notchShowsEqualizer {
                     NotchSpectrumBars(
@@ -911,53 +927,13 @@ private struct NotchPlayerContentView: View {
             }
             .frame(height: artSize)
 
-            // Slim interactive progress scrubber
+            // Slim interactive progress scrubber (isolated so 4 Hz position updates don't re-render the Notch subtree).
             if custom.notchShowProgressOnHover {
-                HStack(spacing: 8) {
-                    Text(formatTime(isScrubbing ? scrubFraction * engine.duration : engine.position))
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.54))
-                        .frame(width: 32, alignment: .leading)
-
-                    GeometryReader { geo in
-                        let liveFraction = engine.duration > 0 ? min(max(engine.position / engine.duration, 0), 1) : 0
-                        let fraction = isScrubbing ? scrubFraction : liveFraction
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(Color.white.opacity(0.18))
-                                .frame(height: isScrubbing ? 6 : 3.5)
-                            Capsule()
-                                .fill(hasTrack ? accentColor : Color.white.opacity(0.45))
-                                .frame(width: max(0, geo.size.width * fraction), height: isScrubbing ? 6 : 3.5)
-                        }
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { value in
-                                    guard hasTrack, engine.duration > 0 else { return }
-                                    isScrubbing = true
-                                    scrubFraction = min(max(Double(value.location.x / max(1, geo.size.width)), 0), 1)
-                                }
-                                .onEnded { value in
-                                    guard hasTrack, engine.duration > 0 else { return }
-                                    let target = min(max(Double(value.location.x / max(1, geo.size.width)), 0), 1) * engine.duration
-                                    engine.seek(to: target)
-                                    isScrubbing = false
-                                }
-                        )
-                    }
-                    .frame(height: 12)
-
-                    PlayerRemainingTimeButton(
-                        position: isScrubbing ? scrubFraction * engine.duration : engine.position,
-                        duration: engine.duration,
-                        playbackRate: Double(engine.playbackRate),
-                        font: .system(size: 10, weight: .medium).monospacedDigit(),
-                        foregroundColor: .white.opacity(0.54)
-                    )
-                    .frame(width: 40, alignment: .trailing)
-                }
+                NotchScrubberView(
+                    engine: engine,
+                    hasTrack: hasTrack,
+                    accentColor: accentColor
+                )
             }
 
             // Tight centered transport controls
@@ -1038,6 +1014,72 @@ private struct NotchPlayerContentView: View {
     }
 }
 
+private struct NotchScrubberView: View {
+    let engine: DualDeckAudioEngine
+    let hasTrack: Bool
+    let accentColor: Color
+
+    @State private var isScrubbing = false
+    @State private var scrubFraction: Double = 0
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(formatTime(isScrubbing ? scrubFraction * engine.duration : engine.position))
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.62))
+                .frame(width: 36, alignment: .leading)
+
+            GeometryReader { geo in
+                let liveFraction = engine.duration > 0 ? min(max(engine.position / engine.duration, 0), 1) : 0
+                let fraction = isScrubbing ? scrubFraction : liveFraction
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.18))
+                        .frame(height: 4)
+                        .scaleEffect(y: isScrubbing ? 1.5 : 1.0)
+                    Capsule()
+                        .fill(hasTrack ? accentColor : Color.white.opacity(0.45))
+                        .frame(width: max(0, geo.size.width * fraction), height: 4)
+                        .scaleEffect(y: isScrubbing ? 1.5 : 1.0)
+                }
+                .animation(.easeOut(duration: 0.14), value: isScrubbing)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard hasTrack, engine.duration > 0 else { return }
+                            isScrubbing = true
+                            scrubFraction = min(max(Double(value.location.x / max(1, geo.size.width)), 0), 1)
+                        }
+                        .onEnded { value in
+                            guard hasTrack, engine.duration > 0 else { return }
+                            let target = min(max(Double(value.location.x / max(1, geo.size.width)), 0), 1) * engine.duration
+                            engine.seek(to: target)
+                            isScrubbing = false
+                        }
+                )
+            }
+            .frame(height: 12)
+
+            PlayerRemainingTimeButton(
+                position: isScrubbing ? scrubFraction * engine.duration : engine.position,
+                duration: engine.duration,
+                playbackRate: Double(engine.playbackRate),
+                font: .system(size: 11, weight: .medium).monospacedDigit(),
+                foregroundColor: .white.opacity(0.62)
+            )
+            .frame(width: 40, alignment: .trailing)
+        }
+    }
+
+    private func formatTime(_ seconds: Double) -> String {
+        guard seconds.isFinite && seconds > 0 else { return "0:00" }
+        let total = Int(seconds.rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
 private struct NotchTransportButton: View {
     let symbol: String
     let size: CGFloat
@@ -1046,7 +1088,11 @@ private struct NotchTransportButton: View {
     let help: LocalizedStringKey
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
     @State private var hovering = false
+
+    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride }
 
     var body: some View {
         Button(action: action) {
@@ -1060,8 +1106,8 @@ private struct NotchTransportButton: View {
                         : Color.white.opacity(hovering ? 0.12 : 0.0),
                     in: Circle()
                 )
-                .scaleEffect(hovering ? 1.12 : 1.0)
-                .animation(.spring(response: 0.20, dampingFraction: 0.65), value: hovering)
+                .scaleEffect(hovering ? (reduceMotion ? 1.0 : 1.04) : 1.0)
+                .animation(RustGlassTuning.snap(reduceMotion: reduceMotion), value: hovering)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

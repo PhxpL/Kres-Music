@@ -82,6 +82,9 @@ enum RushTheme {
     /// Destructive action role (#FF453A)
     static let destructive = Color(red: 1.0, green: 69.0 / 255.0, blue: 58.0 / 255.0)
 
+    /// Darkened crimson (#C92A22) fill for prominent destructive buttons (~5.6:1 contrast with white text, WCAG AA).
+    static let destructiveFill = Color(red: 0.788, green: 0.165, blue: 0.133)
+
     // MARK: - Layout Metrics
 
     static let pageGutter: CGFloat = 24
