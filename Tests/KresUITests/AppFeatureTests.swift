@@ -19,7 +19,7 @@ struct AppFeatureTests {
     @Test("A phone leaves out settings that would do nothing")
     func settingsPages() {
         #expect(SettingsPage.available(on: .mobile) == [
-            .account, .general, .appearance, .playback, .lyrics, .privacy, .connections, .network
+            .account, .general, .appearance, .playback, .lyrics, .privacy, .connections, .network, .howToUse
         ])
         #expect(SettingsPage.available(on: .mac, hasUpdate: true) == SettingsPage.allCases)
     }
