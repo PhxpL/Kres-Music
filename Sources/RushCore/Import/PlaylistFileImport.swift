@@ -405,6 +405,7 @@ public enum PlaylistFileParser {
         let data = Data(strippingBOM(text).utf8)
         let delegate = XSPFParserDelegate(defaultTitle: title)
         let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
         guard parser.parse() else {
             throw PlaylistFileImportError.malformedXML

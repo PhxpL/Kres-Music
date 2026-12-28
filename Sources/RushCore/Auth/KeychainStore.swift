@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Persists sensitive app credentials under Application Support with `0600`
 /// owner-only permissions instead of the legacy login keychain.
@@ -6,6 +7,7 @@ import Foundation
 /// triggers the "wants to use your confidential information in your keychain"
 /// password prompt on first launch after installing a new DMG.
 public enum KeychainStore {
+    private static let logger = Logger(subsystem: "com.kresmusic.player", category: "KeychainStore")
     static let directoryURL = AppFolder.url.appendingPathComponent("credentials", isDirectory: true)
 
     private static func fileURL(forAccount account: String) -> URL {
@@ -33,17 +35,23 @@ public enum KeychainStore {
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: NSNumber(value: 0o700)]
             )
-            try? fm.setAttributes(
-                [.posixPermissions: NSNumber(value: 0o700)],
-                ofItemAtPath: directoryURL.path
-            )
+            do {
+                try fm.setAttributes(
+                    [.posixPermissions: NSNumber(value: 0o700)],
+                    ofItemAtPath: directoryURL.path
+                )
+            } catch {
+                logger.warning("Failed to set credentials directory permissions: \(error.localizedDescription, privacy: .public)")
+            }
             let url = fileURL(forAccount: account)
-            let tmp = directoryURL.appendingPathComponent(".\(account).tmp-\(UUID().uuidString)")
+            let safeName = url.lastPathComponent
+            let tmp = directoryURL.appendingPathComponent(".\(safeName).tmp-\(UUID().uuidString)")
             guard fm.createFile(
                 atPath: tmp.path,
                 contents: data,
                 attributes: [.posixPermissions: NSNumber(value: 0o600)]
             ) else {
+                logger.error("Failed to create temporary credential file")
                 return false
             }
             if fm.fileExists(atPath: url.path) {
@@ -51,8 +59,17 @@ public enum KeychainStore {
             } else {
                 try fm.moveItem(at: tmp, to: url)
             }
+            var excludedURL = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            do {
+                try excludedURL.setResourceValues(values)
+            } catch {
+                logger.warning("Failed to exclude credential file from backup: \(error.localizedDescription, privacy: .public)")
+            }
             return true
         } catch {
+            logger.error("Failed to save credential: \(error.localizedDescription, privacy: .public)")
             return false
         }
     }
@@ -78,6 +95,13 @@ public enum KeychainStore {
     }
 
     public static func delete(forAccount account: String) {
-        try? FileManager.default.removeItem(at: fileURL(forAccount: account))
+        let url = fileURL(forAccount: account)
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        } catch {
+            logger.error("Failed to delete credential: \(error.localizedDescription, privacy: .public)")
+        }
     }
 }

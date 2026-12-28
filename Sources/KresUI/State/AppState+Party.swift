@@ -25,7 +25,7 @@ extension AppState {
         guard let remoteLANIP else { return nil }
         // Read `partyCode` so SwiftUI invalidates this link when a party starts or ends.
         if partyCode != nil, let tvToken = PartyTVTokenState.active, !tvToken.isEmpty {
-            return "http://\(remoteLANIP):\(Self.remotePort)/tv?tv=\(tvToken)"
+            return "http://\(remoteLANIP):\(Self.remotePort)/tv#tv=\(tvToken)"
         }
         return "http://\(remoteLANIP):\(Self.remotePort)/tv"
     }

@@ -27,8 +27,14 @@ public struct SubsonicServerConfig: Codable, Equatable, Sendable {
     public var isValid: Bool {
         guard let url = URL(string: baseURL),
               let scheme = url.scheme?.lowercased(),
-              (scheme == "http" || scheme == "https"),
-              url.host != nil else { return false }
+              let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        let isLocal = host == "localhost"
+            || host == "127.0.0.1"
+            || host == "::1"
+            || host.hasSuffix(".local")
+            || host.hasPrefix("10.")
+            || host.hasPrefix("192.168.")
+        guard scheme == "https" || (scheme == "http" && isLocal) else { return false }
         return !username.isEmpty && !password.isEmpty
     }
 }

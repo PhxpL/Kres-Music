@@ -93,11 +93,13 @@ extension RemoteControlServer {
     }
 
     private nonisolated static func songPayload(_ track: Track) -> [String: Any] {
-        [
+        // Never leak Subsonic credentials (`u`, `t`, `s` query params) to party guests or TV browsers.
+        let safeArt = track.isSubsonicTrack ? "" : (track.mediumArtworkURL?.absoluteString ?? "")
+        return [
             "id": track.id,
             "title": track.title,
             "artist": track.artistDisplay,
-            "artworkURL": track.mediumArtworkURL?.absoluteString ?? "",
+            "artworkURL": safeArt,
             "duration": track.durationSeconds ?? 0
         ]
     }

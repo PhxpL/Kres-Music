@@ -150,10 +150,16 @@ public actor RemoteControlServer {
         let data: Song
 
         init(_ snapshot: RemotePlaybackSnapshot) {
+            let safeArt = snapshot.artworkURL.flatMap { raw -> String? in
+                guard let url = URL(string: raw),
+                      let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return raw }
+                let hasSubsonicAuth = (components.queryItems ?? []).contains { ["u", "t", "s"].contains($0.name.lowercased()) }
+                return hasSubsonicAuth ? nil : raw
+            }
             data = Song(
                 title: snapshot.title,
                 artist: snapshot.artist,
-                artworkURL: snapshot.artworkURL,
+                artworkURL: safeArt,
                 isPlaying: snapshot.isPlaying,
                 position: snapshot.position,
                 duration: snapshot.duration

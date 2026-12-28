@@ -263,10 +263,13 @@ public actor DiscordIPCClient {
         endMs: Int64?,
         statusDisplay: DiscordStatusDisplay = .artist
     ) -> [String: Any] {
-        let trackURL = track.isLocalFile ? nil : "https://music.youtube.com/watch?v=\(track.id)"
+        let trackURL = (track.isLocalFile || track.isSubsonicTrack) ? nil : "https://music.youtube.com/watch?v=\(track.id)"
+        let safeLargeImage = track.isSubsonicTrack
+            ? DiscordAppConfig.appIconURL
+            : (track.highResArtworkURL?.absoluteString ?? DiscordAppConfig.appIconURL)
 
         var assets: [String: Any] = [
-            "large_image": track.highResArtworkURL?.absoluteString ?? DiscordAppConfig.appIconURL,
+            "large_image": safeLargeImage,
             "small_image": DiscordAppConfig.appIconURL,
             "small_text": isPlaying ? "KresMusic" : "Paused on KresMusic"
         ]

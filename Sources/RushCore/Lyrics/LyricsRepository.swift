@@ -261,6 +261,7 @@ public actor LyricsRepository {
         let trimmed = trackId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               !trimmed.hasPrefix(LocalFiles.idPrefix),
+              !trimmed.hasPrefix("subsonic:"),
               let base = URL(string: "https://api-lyrics.simpmusic.org/v1/") else {
             return nil
         }
