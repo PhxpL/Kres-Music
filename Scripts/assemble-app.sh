@@ -9,8 +9,8 @@ BIN_DIR="$1"
 CONFIGURATION="$2"
 APP_DIR="$3"
 
-VERSION="1.4.0"
-BUILD="17"
+VERSION="1.4.1"
+BUILD="18"
 BUNDLE_ID="${KRES_BUNDLE_ID:-com.kresmusic.player}"
 APP_NAME="${KRES_APP_NAME:-KresMusic}"
 
@@ -29,15 +29,11 @@ cp -R "$ROOT_DIR/WebRemote" "$RESOURCES_DIR/WebRemote"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/"
 
-# Languages. The widget is a program of its own and needs them too.
+# Languages for the main app. KresWidget keeps its own minimal literals instead of
+# duplicating ~1.2 MB of unrelated full-app strings into the extension bundle.
 for catalog in "$ROOT_DIR"/Resources/*.xcstrings; do
     [ -e "$catalog" ] || continue
     xcrun xcstringstool compile "$catalog" --output-directory "$RESOURCES_DIR"
-done
-for language in "$RESOURCES_DIR"/*.lproj; do
-    [ -e "$language/Localizable.strings" ] || continue
-    mkdir -p "$WIDGET_RESOURCES_DIR/$(basename "$language")"
-    cp "$language/Localizable.strings" "$WIDGET_RESOURCES_DIR/$(basename "$language")/"
 done
 
 shared_info() {
@@ -156,6 +152,12 @@ describe_intents() {
 }
 describe_intents KresUI "$RESOURCES_DIR"
 describe_intents KresWidget "$WIDGET_RESOURCES_DIR"
+
+# Strip local symbols from Release binaries before signing (~19 MB smaller for Rush).
+if [ "$CONFIGURATION" = "Release" ]; then
+    strip -x "$CONTENTS_DIR/MacOS/Rush"
+    strip -x "$WIDGET_DIR/Contents/MacOS/KresWidget"
+fi
 
 # From the inside out: signing the app with --deep would drop the widget's entitlements.
 codesign --force --sign - --entitlements "$ROOT_DIR/Scripts/widget.entitlements" "$WIDGET_DIR"

@@ -8,6 +8,49 @@ import WidgetKit
 struct KresWidgets: WidgetBundle {
     var body: some Widget {
         NowPlayingWidget()
+        KresPlaybackControlWidget()
+    }
+}
+
+/// Interactive Control Center & Menu Bar toggle introduced with macOS 26 WidgetKit Controls.
+struct KresPlaybackControlWidget: ControlWidget {
+    static let kind = "com.kresmusic.control.playback"
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: Self.kind, provider: PlaybackControlProvider()) { isPlaying in
+            ControlWidgetToggle(
+                "KresMusic Playback",
+                isOn: isPlaying,
+                action: TogglePlaybackControlIntent()
+            ) { running in
+                Label(running ? "Pause" : "Play", systemImage: running ? "pause.fill" : "play.fill")
+            }
+        }
+        .displayName("KresMusic Play/Pause")
+        .description("Play or pause the current song from Control Center or the Menu Bar.")
+    }
+}
+
+struct PlaybackControlProvider: ControlValueProvider {
+    typealias Value = Bool
+
+    var previewValue: Bool { true }
+
+    func currentValue() async throws -> Bool {
+        NowPlayingSnapshot.load(from: KresWidgetLink.folder)?.isPlaying ?? false
+    }
+}
+
+struct TogglePlaybackControlIntent: SetValueIntent {
+    static let title: LocalizedStringResource = "Toggle KresMusic Playback"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Playing")
+    var value: Bool
+
+    func perform() async throws -> some IntentResult {
+        PlayerCommand.playPause.send()
+        return .result()
     }
 }
 

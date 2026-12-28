@@ -1,3 +1,5 @@
+pub mod tags;
+
 use kres_domain::CoreError;
 use kres_net::NetworkClient;
 use kres_store::{now_unix_secs, DownloadRecord, KresStore, LocalTrackRecord};

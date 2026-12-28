@@ -8,4 +8,5 @@ license.workspace = true
 kres-domain = { path = "../kres-domain" }
 kres-net = { path = "../kres-net" }
 kres-store = { path = "../kres-store" }
+lofty = "0.22"
 tokio.workspace = true

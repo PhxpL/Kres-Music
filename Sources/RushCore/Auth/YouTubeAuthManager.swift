@@ -770,16 +770,36 @@ public actor YouTubeAuthManager {
 
     // MARK: - Private Helpers
 
-    private func fetchAccountMenuCheckingAuth(session: YouTubeSession) async throws -> YouTubeAccountMenu {
+    /// Bounded 1-shot retry helper for HTTP 401/403 cookie expiry: reloads the session once
+    /// if `refresh` returns a new session; if the retry still fails with 401/403, throws
+    /// `YouTubeAuthError.sessionExpired` without looping.
+    public nonisolated static func fetchAccountMenuWithRetry(
+        session: YouTubeSession,
+        load: @Sendable (YouTubeSession) async throws -> YouTubeAccountMenu = { try await InnerTubeClient.shared.accountMenu(session: $0) },
+        refresh: (@Sendable () async -> YouTubeSession?)? = nil
+    ) async throws -> YouTubeAccountMenu {
         do {
-            return try await InnerTubeClient.shared.accountMenu(session: session)
+            return try await load(session)
         } catch InnerTubeError.httpError(let code, _) where code == 401 || code == 403 {
+            if let refresh, let refreshed = await refresh() {
+                do {
+                    return try await load(refreshed)
+                } catch InnerTubeError.httpError(let retryCode, _) where retryCode == 401 || retryCode == 403 {
+                    throw YouTubeAuthError.sessionExpired
+                } catch {
+                    return YouTubeAccountMenu(account: nil, channels: [])
+                }
+            }
             throw YouTubeAuthError.sessionExpired
         } catch {
             // Preserve valid shell-scoped sign-in if account_menu fails transiently,
             // returning an empty menu so sign-in still succeeds with shell identity.
             return YouTubeAccountMenu(account: nil, channels: [])
         }
+    }
+
+    private func fetchAccountMenuCheckingAuth(session: YouTubeSession) async throws -> YouTubeAccountMenu {
+        try await Self.fetchAccountMenuWithRetry(session: session)
     }
 
     private func upsertAndActivate(account: YouTubeAccountInfo, cookie: String) {

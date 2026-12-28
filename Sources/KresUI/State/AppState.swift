@@ -641,6 +641,13 @@ final class AppState {
         engine.onPausedAtTrackEnd = { [weak self] in
             self?.handleSleepAtTrackEnd()
         }
+        engine.onRemoteLike = { [weak self] in
+            guard let self, let track = self.engine.currentTrack else { return }
+            self.toggleLike(track: track)
+        }
+        engine.isTrackDisliked = { [weak self] trackId in
+            self?.isTrackDisliked(trackId) ?? false
+        }
 
         Task { [weak self] in
             await self?.hydrateKeychainSecrets()
@@ -1395,6 +1402,31 @@ final class AppState {
         }
     }
 
+    private static let dislikedStorageKey = "rush.dislikedTrackIds"
+
+    func isTrackDisliked(_ trackId: String) -> Bool {
+        let saved = UserDefaults.standard.stringArray(forKey: Self.dislikedStorageKey) ?? []
+        return saved.contains(trackId)
+    }
+
+    func toggleDislike(track: Track) {
+        var saved = Set(UserDefaults.standard.stringArray(forKey: Self.dislikedStorageKey) ?? [])
+        let nowDisliked: Bool
+        if saved.contains(track.id) {
+            saved.remove(track.id)
+            nowDisliked = false
+        } else {
+            saved.insert(track.id)
+            nowDisliked = true
+        }
+        UserDefaults.standard.set(Array(saved).sorted(), forKey: Self.dislikedStorageKey)
+        if nowDisliked, !track.isLocalFile, !track.isSubsonicTrack, isSignedIn {
+            Task {
+                try? await InnerTubeClient.shared.setLikeStatus(videoId: track.id, status: .dislike)
+            }
+        }
+    }
+
     func isTrackLiked(_ trackId: String) -> Bool {
         likedTrackIds.contains(trackId)
     }
@@ -1413,6 +1445,7 @@ final class AppState {
             likedTrackIds.insert(track.id)
         }
         likeChangesSinceLoad[track.id] = !currentlyLiked
+        NowPlayingBridge.shared.updateLiked(!currentlyLiked)
         pushRemoteState()
         Task {
             do {
@@ -1428,6 +1461,7 @@ final class AppState {
                     likedTrackIds.remove(track.id)
                 }
                 likeChangesSinceLoad[track.id] = currentlyLiked
+                NowPlayingBridge.shared.updateLiked(currentlyLiked)
                 pushRemoteState()
             }
         }

@@ -568,6 +568,24 @@ struct PlaybackSettings: View {
                 .pickerStyle(.segmented)
                 .controlSize(.regular)
             }
+            SettingsToggle(
+                "Smooth Volume",
+                icon: "speaker.wave.2",
+                help: "Uses a perceptual curve for finer volume control at low levels",
+                isOn: $engine.isSmoothVolumeEnabled
+            )
+            SettingsToggle(
+                "SponsorBlock",
+                icon: "forward.end.alt",
+                help: "Skips intros, outros, and non-music segments using SponsorBlock",
+                isOn: $engine.isSponsorBlockEnabled
+            )
+            SettingsToggle(
+                "Skip Disliked Songs",
+                icon: "hand.thumbsdown",
+                help: "Automatically skips songs you disliked when advancing the queue",
+                isOn: $engine.isSkipDislikedEnabled
+            )
             SettingsRow(
                 "Dolby Atmos",
                 icon: "dot.radiowaves.left.and.right",

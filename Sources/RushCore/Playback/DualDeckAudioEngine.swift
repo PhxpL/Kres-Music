@@ -164,6 +164,37 @@ public final class DualDeckAudioEngine {
     public var isAutoPlayEnabled: Bool = true {
         didSet { UserDefaults.standard.set(isAutoPlayEnabled, forKey: "rush.autoPlayEnabled") }
     }
+    /// Applies ``VolumeCurve`` power mapping (`x^2.5`) so low volume steps are finer.
+    public var isSmoothVolumeEnabled: Bool = false {
+        didSet {
+            UserDefaults.standard.set(isSmoothVolumeEnabled, forKey: "rush.smoothVolume")
+            applyDeckVolumes()
+        }
+    }
+    /// Automatically skips SponsorBlock intro/outro/non-music segments on YouTube tracks.
+    public var isSponsorBlockEnabled: Bool = false {
+        didSet {
+            UserDefaults.standard.set(isSponsorBlockEnabled, forKey: "rush.sponsorBlock")
+            if !isSponsorBlockEnabled {
+                resetSponsorBlock()
+            } else if let id = currentTrack?.id {
+                loadSponsorSegmentsIfNeeded(for: id)
+            }
+        }
+    }
+    /// Automatically skips tracks marked disliked when advancing the queue.
+    public var isSkipDislikedEnabled: Bool = false {
+        didSet { UserDefaults.standard.set(isSkipDislikedEnabled, forKey: "rush.skipDisliked") }
+    }
+    /// Host hook for remote command center Like action (Control Center / Lock Screen).
+    public var onRemoteLike: (@MainActor () -> Void)?
+    /// Host hook to check whether a track is disliked (used by Skip Disliked Songs).
+    public var isTrackDisliked: (@MainActor (String) -> Bool)?
+
+    private var activeSponsorSegments: [SponsorBlockSegment] = []
+    private var skippedSponsorSegmentIDs: Set<String> = []
+    private var sponsorBlockVideoId: String?
+    private var sponsorBlockTask: Task<Void, Never>?
 
     /// Set by the sleep timer: stop when the current track finishes instead of advancing.
     public var pauseAtTrackEnd = false
@@ -250,6 +281,9 @@ public final class DualDeckAudioEngine {
             self.audioQuality = q
         }
         self.isAutoPlayEnabled = UserDefaults.standard.object(forKey: "rush.autoPlayEnabled") as? Bool ?? true
+        self.isSmoothVolumeEnabled = UserDefaults.standard.object(forKey: "rush.smoothVolume") as? Bool ?? false
+        self.isSponsorBlockEnabled = UserDefaults.standard.object(forKey: "rush.sponsorBlock") as? Bool ?? false
+        self.isSkipDislikedEnabled = UserDefaults.standard.object(forKey: "rush.skipDisliked") as? Bool ?? false
         activeDeck.defaultRate = playbackRate
         standbyDeck.defaultRate = playbackRate
         #if os(iOS)
@@ -267,7 +301,36 @@ public final class DualDeckAudioEngine {
             onTogglePlayPause: { [weak self] in self?.togglePlayPause() },
             onNext: { [weak self] in self?.next() },
             onPrevious: { [weak self] in self?.previous() },
-            onSeek: { [weak self] pos in self?.seek(to: pos) }
+            onSeek: { [weak self] pos in self?.seek(to: pos) },
+            onSkipForward: { [weak self] step in
+                guard let self else { return }
+                self.seek(to: min(self.duration > 0 ? self.duration : .greatestFiniteMagnitude, self.position + step))
+            },
+            onSkipBackward: { [weak self] step in
+                guard let self else { return }
+                self.seek(to: max(0, self.position - step))
+            },
+            onChangeRepeatMode: { [weak self] mode in
+                guard let self else { return }
+                switch mode {
+                case .off: self.repeatMode = .off
+                case .one: self.repeatMode = .one
+                case .all: self.repeatMode = .all
+                @unknown default: self.repeatMode = .off
+                }
+                NowPlayingBridge.shared.updateRepeatMode(mode)
+            },
+            onChangeShuffleMode: { [weak self] mode in
+                guard let self else { return }
+                self.isShuffleEnabled = (mode != .off)
+                NowPlayingBridge.shared.updateShuffleMode(mode)
+            },
+            onChangePlaybackRate: { [weak self] rate in
+                self?.playbackRate = rate
+            },
+            onLike: { [weak self] in
+                self?.onRemoteLike?()
+            }
         )
     }
 
@@ -856,22 +919,18 @@ public final class DualDeckAudioEngine {
 
     public func next() {
         guard !queue.isEmpty else { return }
-        let nextIdx = currentIndex + 1
-        if nextIdx < queue.count {
-            releaseCurrent(for: queue[nextIdx])
-            currentIndex = nextIdx
-        } else if repeatMode == .all {
-            releaseCurrent(for: queue[0])
-            currentIndex = 0
-        } else if isAutoPlayEnabled, let seed = currentTrack {
-            startActiveLoad { [weak self] generation in
-                await self?.appendAutoPlayAndAdvance(from: seed, generation: generation)
+        guard let targetIdx = nextPlayableIndex(startingAt: currentIndex + 1) else {
+            if isAutoPlayEnabled, let seed = currentTrack {
+                startActiveLoad { [weak self] generation in
+                    await self?.appendAutoPlayAndAdvance(from: seed, generation: generation)
+                }
+            } else {
+                stopAtQueueEnd()
             }
             return
-        } else {
-            stopAtQueueEnd()
-            return
         }
+        releaseCurrent(for: queue[targetIdx])
+        currentIndex = targetIdx
         let target = queue[currentIndex]
         if standbyTrack?.id == target.id,
            let asset = standbyAsset,
@@ -883,6 +942,20 @@ public final class DualDeckAudioEngine {
                 await self?.loadAndPlay(track: target, generation: generation)
             }
         }
+    }
+
+    private func nextPlayableIndex(startingAt start: Int) -> Int? {
+        if let idx = firstNonDislikedIndex(from: start) {
+            return idx
+        }
+        guard repeatMode == .all else { return nil }
+        return firstNonDislikedIndex(from: 0) ?? 0
+    }
+
+    private func firstNonDislikedIndex(from start: Int) -> Int? {
+        guard start < queue.count else { return nil }
+        guard isSkipDislikedEnabled, let isTrackDisliked else { return start }
+        return (start..<queue.count).first { !isTrackDisliked(queue[$0].id) }
     }
 
     private func appendAutoPlayAndAdvance(from seed: Track, generation: UInt64) async {
@@ -1516,7 +1589,52 @@ public final class DualDeckAudioEngine {
 
     /// A hand on the record silences the deck, which plays on underneath.
     private var outputVolume: Float { isScratching ? 0 : heardVolume }
-    private var heardVolume: Float { volume * min(max(sleepFadeGain, 0), 1) }
+    private var heardVolume: Float {
+        let shaped = isSmoothVolumeEnabled ? VolumeCurve.linearToGain(volume) : volume
+        return shaped * min(max(sleepFadeGain, 0), 1)
+    }
+
+    private func resetSponsorBlock() {
+        sponsorBlockTask?.cancel()
+        sponsorBlockTask = nil
+        sponsorBlockVideoId = nil
+        activeSponsorSegments = []
+        skippedSponsorSegmentIDs.removeAll()
+    }
+
+    private func loadSponsorSegmentsIfNeeded(for videoId: String) {
+        guard isSponsorBlockEnabled else { return }
+        guard !videoId.isEmpty,
+              !videoId.hasPrefix(LocalFiles.idPrefix),
+              !videoId.hasPrefix(SubsonicFiles.idPrefix) else {
+            resetSponsorBlock()
+            return
+        }
+        guard sponsorBlockVideoId != videoId else { return }
+        resetSponsorBlock()
+        sponsorBlockVideoId = videoId
+        sponsorBlockTask = Task { [weak self] in
+            let segments = await SponsorBlockClient.shared.segments(for: videoId)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.sponsorBlockVideoId == videoId, self.isSponsorBlockEnabled else { return }
+                self.activeSponsorSegments = segments
+            }
+        }
+    }
+
+    private func skipSponsorSegmentIfNeeded(at seconds: TimeInterval) {
+        guard isSponsorBlockEnabled else { return }
+        if let trackId = currentTrack?.id, sponsorBlockVideoId != trackId {
+            loadSponsorSegmentsIfNeeded(for: trackId)
+        }
+        guard !activeSponsorSegments.isEmpty else { return }
+        for segment in activeSponsorSegments where !skippedSponsorSegmentIDs.contains(segment.id) && segment.contains(seconds) {
+            skippedSponsorSegmentIDs.insert(segment.id)
+            seek(to: segment.endTime)
+            break
+        }
+    }
 
     private func applyDeckVolumes() {
         guard !activeDeckIsRetired else { return }
@@ -1582,6 +1700,7 @@ public final class DualDeckAudioEngine {
                     self.lastAnchorPosition = sec
                     self.lastAnchorTimestamp = Date()
                     self.updateSilenceAndTelemetry(at: sec)
+                    self.skipSponsorSegmentIfNeeded(at: sec)
                 }
                 let previousDuration = self.duration
                 let itemDur = item.playableSeconds

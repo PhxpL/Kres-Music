@@ -19,7 +19,7 @@ KresMusic is a Swift app with a Rust workspace for local data and a few services
 | `WebRemote` | The page served to the Web Remote |
 | `Tests/RushTests` | Swift tests |
 
-The iPhone and iPad app is no longer developed. It is kept on the [`archive/ios`](https://github.com/PhxpL/KresMusic/tree/archive/ios) branch, and `ARCHIVE.md` there says how to bring it back.
+The iPhone and iPad app is no longer developed. It is kept on the [`archive/ios`](https://github.com/PhxpL/Kres-Music/tree/archive/ios) branch, and `ARCHIVE.md` there says how to bring it back.
 
 ## Rust crates
 

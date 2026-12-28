@@ -84,6 +84,12 @@ public actor StreamResolver: StreamResolving {
             )
         }
         if videoId.hasPrefix(SubsonicFiles.idPrefix) {
+            if let offlineURL = await SubsonicOfflineCache.shared.cachedFileURL(for: videoId) {
+                return StreamAsset(
+                    videoId: videoId, url: offlineURL, mimeType: "", bitrateKbps: 0, loudnessDb: nil,
+                    clientName: "subsonic-offline", mediaHeaders: [:], expiresAt: .distantFuture, isHLS: false
+                )
+            }
             guard let streamURL = SubsonicFiles.url(for: videoId) else {
                 throw InnerTubeError.unplayable(String(localized: "Couldn't reach this server track"))
             }
