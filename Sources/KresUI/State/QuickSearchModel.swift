@@ -2,8 +2,7 @@ import Foundation
 import Observation
 import RushCore
 
-/// Isolated search model for the Global Quick Search Overlay so typing over another app
-/// never overwrites the main window's Search screen state.
+/// Isolated search model for Quick Search driven by Settings › General › Quick Search preferences.
 @MainActor
 @Observable
 final class QuickSearchModel {
@@ -13,7 +12,7 @@ final class QuickSearchModel {
     var isSearching: Bool = false
     var errorMessage: String?
 
-    /// Optional extra provider hook (e.g. Subsonic/Navidrome in Phase 5).
+    /// Optional extra provider hook (e.g. Subsonic/Navidrome).
     var extraSearchProvider: (@Sendable (String) async -> [Track])?
 
     private var searchTask: Task<Void, Never>?
@@ -38,28 +37,39 @@ final class QuickSearchModel {
         errorMessage = nil
         searchTask?.cancel()
 
+        let custom = appState.customization
+        let maxResults = custom.quickSearchMaxResults
         let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            tracks = Array(appState.engine.queue.prefix(6))
+            tracks = custom.quickSearchShowQueueWhenEmpty ? Array(appState.engine.queue.prefix(min(6, maxResults))) : []
             selectedIndex = 0
             isSearching = false
             return
         }
 
-        // 1. Instant local matches (0ms) from SongIndex (played, liked, downloaded) + current queue
-        let instant = appState.songIndex.matches(trimmed, limit: 6)
+        // 1. Instant local matches (0ms)
+        let instant = custom.quickSearchIncludeLocal ? appState.songIndex.matches(trimmed, limit: min(6, maxResults)) : []
         tracks = instant
         selectedIndex = 0
-        isSearching = true
 
-        // 2. Debounced remote YouTube Music + optional Subsonic search
+        let includeYouTube = custom.quickSearchIncludeYouTube
+        let includeSubsonic = custom.quickSearchIncludeSubsonic
+        guard includeYouTube || includeSubsonic else {
+            isSearching = false
+            return
+        }
+
+        isSearching = true
         let scores = appState.songIndex.scores
-        let extraProvider = extraSearchProvider
+        let debounceMs = custom.quickSearchDebounceMs
+        let extraProvider = includeSubsonic ? extraSearchProvider : nil
+
         searchTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(180))
+            try? await Task.sleep(for: .milliseconds(debounceMs))
             guard !Task.isCancelled else { return }
 
             async let ytTask: [Track] = {
+                guard includeYouTube else { return [] }
                 do {
                     let found = try await InnerTubeClient.shared.search(query: trimmed, filter: .songs)
                     return SearchRanking.reordered(found.tracks, for: trimmed, scores: scores)
@@ -82,7 +92,7 @@ final class QuickSearchModel {
                 if seen.insert(track.id).inserted {
                     merged.append(track)
                 }
-                if merged.count >= 12 { break }
+                if merged.count >= maxResults { break }
             }
 
             self.tracks = merged

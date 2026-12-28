@@ -46,7 +46,7 @@ final class MiniPlayerWindowController {
         newPanel.isOpaque = false
         newPanel.backgroundColor = .clear
         newPanel.hasShadow = true
-        newPanel.level = .floating
+        newPanel.level = appState.customization.miniPlayerAlwaysOnTop ? .floating : .normal
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         newPanel.standardWindowButton(.closeButton)?.isHidden = true
         newPanel.standardWindowButton(.miniaturizeButton)?.isHidden = true
@@ -264,7 +264,7 @@ private struct MiniPlayerContentView: View {
             castsShadow: true
         )
         .trackpadSwipeSkip(
-            enabled: hasTrack,
+            enabled: hasTrack && appState.customization.miniPlayerSwipeToSkip,
             reduceMotion: reduceMotion,
             onNext: { engine.next() },
             onPrevious: { engine.previous() }
@@ -272,9 +272,15 @@ private struct MiniPlayerContentView: View {
         .scrollWheelVolume(
             volume: Binding(
                 get: { engine.volume },
-                set: { engine.volume = $0 }
+                set: { if appState.customization.miniPlayerScrollVolume { engine.volume = $0 } }
             )
         )
+        .onAppear {
+            if appState.customization.miniPlayerCompactDefault && !isCompactStrip {
+                isCompactStrip = true
+                MiniPlayerWindowController.shared.updateCompactHeight(isCompact: true, animated: false)
+            }
+        }
         .padding(6)
         .onHover { hovering in
             withAnimation(reduceMotion ? .easeOut(duration: 0.14) : .snappy(duration: 0.22)) {

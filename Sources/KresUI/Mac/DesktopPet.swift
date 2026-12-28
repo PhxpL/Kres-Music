@@ -150,7 +150,7 @@ private struct DesktopPetView: View {
         let side = 120 * appState.extras.petSize
         VStack(spacing: 2) {
             Spacer(minLength: 0)
-            if showsSong || isHovering { bubble.transition(.opacity) }
+            if appState.customization.petShowsSongBubble && (showsSong || isHovering) { bubble.transition(.opacity) }
             TimelineView(.animation(minimumInterval: 1 / frameRate)) { context in
                 let now = context.date.timeIntervalSinceReferenceDate
                 let music = isPlaying && !reduceMotion ? MusicPulse.shared.moment(at: context.date) : .silence

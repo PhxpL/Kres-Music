@@ -78,7 +78,15 @@ final class ShortcutManager {
 
     private static let storageKey = "rush.globalShortcuts"
     private static let defaultsSeededKey = "rush.globalShortcuts.defaultsSeededV1"
+    private static let quickSearchStandaloneKey = "rush.qs.shortcutEnabled"
     private static let signature: OSType = 0x4B52534D // 'KRSM'
+
+    var isQuickSearchShortcutActive: Bool = UserDefaults.standard.bool(forKey: "rush.qs.shortcutEnabled") {
+        didSet {
+            UserDefaults.standard.set(isQuickSearchShortcutActive, forKey: Self.quickSearchStandaloneKey)
+            rebindAll()
+        }
+    }
 
     private init() {
         loadBindings()
@@ -104,9 +112,35 @@ final class ShortcutManager {
 
     func registerHandlers(appState: AppState) {
         self.appState = appState
+        appState.customization.onShortcutsToggle = { [weak self] enabled in
+            self?.setEnabled(enabled)
+        }
         guard !isRegistered else { return }
         isRegistered = true
         installCarbonHandler()
+        setEnabled(appState.customization.globalShortcutsEnabled)
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        rebindAll()
+    }
+
+    func setQuickSearchShortcut(_ combo: KeyCombo?) {
+        if let combo {
+            bindings[.quickSearch] = combo
+            isQuickSearchShortcutActive = true
+        } else {
+            bindings.removeValue(forKey: .quickSearch)
+            isQuickSearchShortcutActive = false
+        }
+        saveBindings()
+        rebindAll()
+    }
+
+    func clearAllBindings() {
+        bindings.removeAll()
+        isQuickSearchShortcutActive = false
+        saveBindings()
         rebindAll()
     }
 
@@ -189,7 +223,13 @@ final class ShortcutManager {
         }
         hotKeyRefs.removeAll()
 
+        let allEnabled = appState?.customization.globalShortcutsEnabled ?? false
+        let quickSearchOnly = isQuickSearchShortcutActive
+
+        guard allEnabled || quickSearchOnly else { return }
+
         for (action, combo) in bindings {
+            if !allEnabled && action != .quickSearch { continue }
             var ref: EventHotKeyRef?
             let hkID = EventHotKeyID(signature: Self.signature, id: action.hotKeyId)
             let status = RegisterEventHotKey(
@@ -265,9 +305,19 @@ final class ShortcutManager {
 
 struct ShortcutRecorderButton: View {
     let action: GlobalShortcutAction
+    /// When true, recording a combo immediately activates this global shortcut without requiring the master toggle.
+    var standalone: Bool = false
+    @Environment(AppState.self) private var appState
     @State private var manager = ShortcutManager.shared
     @State private var isRecording = false
     @State private var keyMonitor: Any?
+
+    private var displayedCombo: KeyCombo? {
+        if standalone && action == .quickSearch && !manager.isQuickSearchShortcutActive && !appState.customization.globalShortcutsEnabled {
+            return nil
+        }
+        return manager.combo(for: action)
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -280,14 +330,18 @@ struct ShortcutRecorderButton: View {
             } label: {
                 label
                     .frame(minWidth: 112)
-                    .opacity(isRecording || manager.combo(for: action) != nil ? 1 : 0.62)
+                    .opacity(isRecording || displayedCombo != nil ? 1 : 0.72)
             }
             .buttonStyle(.rush(isSelected: isRecording))
             .controlSize(.small)
 
-            if manager.combo(for: action) != nil {
+            if displayedCombo != nil {
                 Button {
-                    manager.setCombo(nil, for: action)
+                    if standalone && action == .quickSearch {
+                        manager.setQuickSearchShortcut(nil)
+                    } else {
+                        manager.setCombo(nil, for: action)
+                    }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12))
@@ -309,7 +363,7 @@ struct ShortcutRecorderButton: View {
 
     private var label: Text {
         if isRecording { return Text("Press shortcut…") }
-        return manager.combo(for: action).map { Text(verbatim: $0.display) } ?? Text("Record Shortcut")
+        return displayedCombo.map { Text(verbatim: $0.display) } ?? Text("Set Shortcut")
     }
 
     private func startRecording() {
@@ -328,7 +382,11 @@ struct ShortcutRecorderButton: View {
                 modifiers: mods,
                 characters: event.charactersIgnoringModifiers
             )
-            manager.setCombo(combo, for: action)
+            if standalone && action == .quickSearch {
+                manager.setQuickSearchShortcut(combo)
+            } else {
+                manager.setCombo(combo, for: action)
+            }
             stopRecording()
             return nil
         }
@@ -349,11 +407,36 @@ struct ShortcutRecorderButton: View {
 // MARK: - Settings page
 
 struct ShortcutSettings: View {
+    @Environment(AppState.self) private var appState
+
     var body: some View {
-        SettingsGroup("These work in every app") {
-            ForEach(GlobalShortcutAction.allCases) { action in
-                SettingsRow(action.label) {
-                    ShortcutRecorderButton(action: action)
+        @Bindable var custom = appState.customization
+
+        SettingsGroup(
+            "Global Keyboard Shortcuts",
+            footer: "Shortcuts are completely optional. Every feature can be opened and configured directly from Settings, the sidebar, or the menu bar."
+        ) {
+            SettingsToggle(
+                "Enable Global Keyboard Shortcuts",
+                icon: "keyboard",
+                help: "Allows recorded shortcuts to trigger from any app",
+                isOn: $custom.globalShortcutsEnabled
+            )
+            if custom.globalShortcutsEnabled {
+                SettingsRow("Clear All Shortcuts", icon: "trash") {
+                    Button("Clear All", role: .destructive) {
+                        ShortcutManager.shared.clearAllBindings()
+                    }
+                }
+            }
+        }
+
+        if custom.globalShortcutsEnabled {
+            SettingsGroup("Shortcut Bindings") {
+                ForEach(GlobalShortcutAction.allCases) { action in
+                    SettingsRow(action.label, icon: "command") {
+                        ShortcutRecorderButton(action: action)
+                    }
                 }
             }
         }

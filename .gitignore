@@ -18,3 +18,6 @@ skills-lock.json
 
 # Launch drafts
 /launch/
+
+# Wrangler local state
+.wrangler/

@@ -310,6 +310,12 @@ struct RootSplitView: View {
     }
 
     private func handleEscapeKey() -> Bool {
+        if appState.isCoverLyricsFullScreen {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                appState.exitCoverLyricsFullScreen()
+            }
+            return true
+        }
         if appState.isKaraokeActive {
             withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.stopKaraoke() }
             return true
@@ -558,22 +564,20 @@ struct RootSplitView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Text("Playlists")
-                                        .font(.kres(10, weight: .semibold))
+                                        .font(.kres(11.5, weight: .semibold))
                                         .foregroundStyle(RushTheme.tertiaryText)
-                                        .textCase(.uppercase)
-                                        .tracking(0.8)
                                     if !appState.userPlaylists.isEmpty {
                                         Text("\(appState.userPlaylists.count)")
-                                            .font(.kres(9.5, weight: .semibold))
+                                            .font(.kres(10.5, weight: .semibold))
                                             .monospacedDigit()
-                                            .foregroundStyle(.white.opacity(0.62))
-                                            .padding(.horizontal, 5.5)
+                                            .foregroundStyle(.white.opacity(0.68))
+                                            .padding(.horizontal, 6)
                                             .padding(.vertical, 1)
                                             .background(Color.white.opacity(0.09), in: Capsule())
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.down")
-                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(RushTheme.tertiaryText)
                                         .rotationEffect(.degrees(isPlaylistsExpanded ? 0 : -90))
                                 }
@@ -653,10 +657,8 @@ struct RootSplitView: View {
         VStack(alignment: isExpanded ? .leading : .center, spacing: isExpanded ? 3 : 4) {
             if isExpanded {
                 Text(title)
-                    .font(.kres(10, weight: .semibold))
+                    .font(.kres(11.5, weight: .semibold))
                     .foregroundStyle(RushTheme.tertiaryText)
-                    .textCase(.uppercase)
-                    .tracking(0.8)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 3)
                     .accessibilityAddTraits(.isHeader)
@@ -717,6 +719,29 @@ struct RootSplitView: View {
             collapsedShape: collapsedIconShape
         ) {
             appState.navigate(to: destination)
+            closeSidebarOverPage()
+        }
+    }
+
+    @ViewBuilder
+    private func sidebarActionButton(
+        title: LocalizedStringKey,
+        systemImage: String,
+        isActive: Bool,
+        isExpanded: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        SidebarNavButton(
+            title: title,
+            systemImage: systemImage,
+            selectedSystemImage: systemImage,
+            isSelected: isActive,
+            isExpanded: isExpanded,
+            accent: appState.accent,
+            iconSide: Self.iconSide,
+            collapsedShape: collapsedIconShape
+        ) {
+            action()
             closeSidebarOverPage()
         }
     }

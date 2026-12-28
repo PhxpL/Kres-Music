@@ -51,8 +51,29 @@ struct LockScreenScene: View {
                     fullCover(size: size)
                     shade
                 }
+                if appState.customization.lockScreenDimStrength > 0.01 {
+                    Color.black.opacity(appState.customization.lockScreenDimStrength)
+                        .accessibilityHidden(true)
+                }
                 Visualizer(style: appState.extras.lockScreenVisualizer, isSeen: isSeen)
                 content(size: size)
+                if appState.customization.lockScreenShowsLyrics,
+                   let doc = appState.currentLyrics,
+                   doc.isSynced,
+                   let line = doc.lines.last(where: { Double($0.startMs) / 1000.0 <= appState.engine.position + appState.lyricsOffsetSeconds }) {
+                    VStack {
+                        Spacer()
+                        Text(verbatim: line.text)
+                            .font(.system(size: max(18, size.height * 0.028), weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .shadow(color: .black.opacity(0.65), radius: 8, y: 2)
+                            .padding(.horizontal, 60)
+                            .padding(.bottom, size.height * 0.08)
+                    }
+                    .allowsHitTesting(false)
+                }
             }
             .frame(width: size.width, height: size.height)
             .clipped()

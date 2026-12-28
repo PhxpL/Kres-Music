@@ -26,6 +26,7 @@ struct ImmersiveNowPlayingView: View {
     @State private var dismissThresholdCrossed = false
     @State private var artworkPulse = false
     @State private var isHoveringArtist = false
+    @State private var showsEscHint = false
     @State private var layouts = Layouts(size: CGSize(width: 1180, height: 820))
 
     /// Both are measured at once, so that switching never waits for the window to change.
@@ -71,11 +72,16 @@ struct ImmersiveNowPlayingView: View {
             }
 
             VStack(spacing: 0) {
-                topChromeBar(engine: engine)
+                if !appState.isCoverLyricsFullScreen {
+                    topChromeBar(engine: engine)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
 
                 if layout.isStacked {
                     VStack(spacing: 14) {
-                        compactStackedPlayerHeader(engine: engine)
+                        if !appState.isCoverLyricsFullScreen {
+                            compactStackedPlayerHeader(engine: engine)
+                        }
                         rightContentColumn(state: state)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -89,35 +95,55 @@ struct ImmersiveNowPlayingView: View {
                         leftPlayerColumn(engine: engine)
                             .frame(width: max(layout.columnWidth, layout.artSize))
 
-                        if !showsOnlyCover {
+                        if !showsOnlyCover || appState.isCoverLyricsFullScreen {
                             rightContentColumn(state: state)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .transition(.opacity)
                         }
                     }
-                    .frame(maxWidth: 1180)
+                    .frame(maxWidth: appState.isCoverLyricsFullScreen ? 1320 : 1180)
                     .padding(.horizontal, layout.horizontalPadding)
-                    .padding(.top, 12)
-                    .padding(.bottom, 24)
+                    .padding(.top, appState.isCoverLyricsFullScreen ? 32 : 12)
+                    .padding(.bottom, appState.isCoverLyricsFullScreen ? 32 : 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
                 // The three views are chosen at the bottom, aligned under the right column on wide layouts.
-                if !layout.isStacked && !showsOnlyCover {
-                    HStack(spacing: layout.columnSpacing) {
-                        Color.clear
-                            .frame(width: max(layout.columnWidth, layout.artSize), height: 1)
-                        paneBar
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxWidth: 1180)
-                    .padding(.horizontal, layout.horizontalPadding)
-                    .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
-                } else {
-                    paneBar
-                        .padding(.horizontal, 24)
+                if !appState.isCoverLyricsFullScreen {
+                    if !layout.isStacked && !showsOnlyCover {
+                        HStack(spacing: layout.columnSpacing) {
+                            Color.clear
+                                .frame(width: max(layout.columnWidth, layout.artSize), height: 1)
+                            paneBar
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxWidth: 1180)
+                        .padding(.horizontal, layout.horizontalPadding)
                         .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    } else {
+                        paneBar
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    }
                 }
+            }
+
+            if showsEscHint && appState.isCoverLyricsFullScreen {
+                VStack {
+                    Spacer()
+                    Text("Press Esc to exit Full Screen")
+                        .font(.kres(12.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(.black.opacity(0.45), in: Capsule())
+                        .overlay { Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 0.5) }
+                        .padding(.bottom, 22)
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
             }
         }
         .chromeTextSize()
@@ -155,8 +181,28 @@ struct ImmersiveNowPlayingView: View {
         // The whole player follows the pointer, one point for one point.
         .offset(y: reduceMotion ? 0 : dismissDragOffset)
         .background {
-            if appState.keepScreenOnInNowPlaying {
+            if appState.keepScreenOnInNowPlaying || appState.isCoverLyricsFullScreen {
                 Color.clear.staysAwakeWhileShown()
+            }
+            #if os(macOS)
+            if appState.isCoverLyricsFullScreen {
+                Color.clear.fillsScreenWhileShown {
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                        appState.exitCoverLyricsFullScreen()
+                    }
+                }
+            }
+            #endif
+        }
+        .task(id: appState.isCoverLyricsFullScreen) {
+            guard appState.isCoverLyricsFullScreen else {
+                showsEscHint = false
+                return
+            }
+            withAnimation(.easeOut(duration: 0.2)) { showsEscHint = true }
+            try? await Task.sleep(for: .seconds(2.2))
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.4)) { showsEscHint = false }
             }
         }
         .onChange(of: appState.isNowPlayingExpanded) { _, isExpanded in
@@ -617,6 +663,7 @@ struct ImmersiveNowPlayingView: View {
                     .help("Double-click to Play/Pause · Two-finger swipe to Skip")
             }
 
+            if !appState.isCoverLyricsFullScreen {
             // Track Metadata & Like Control
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -736,6 +783,7 @@ struct ImmersiveNowPlayingView: View {
                         set: { engine.volume = $0 }
                     )
                 )
+            }
             }
 
             Spacer(minLength: 0)

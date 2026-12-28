@@ -106,8 +106,8 @@ extension View {
     }
 
     /// Makes the window full screen while this view is shown.
-    func fillsScreenWhileShown() -> some View {
-        modifier(FullScreenWhileShown())
+    func fillsScreenWhileShown(onUserExitedFullScreen: (() -> Void)? = nil) -> some View {
+        modifier(FullScreenWhileShown(onUserExitedFullScreen: onUserExitedFullScreen))
     }
 
     /// Calls `move` with -1 for the up arrow and 1 for the down arrow.
@@ -134,18 +134,31 @@ private struct SettingsWindowAccess: ViewModifier {
 }
 
 private struct FullScreenWhileShown: ViewModifier {
+    var onUserExitedFullScreen: (() -> Void)?
     /// Set when this made the window full screen, so leaving puts it back.
     @State private var fullScreenWindow: NSWindow?
+    @State private var isExitingProgrammatically = false
 
     func body(content: Content) -> some View {
         content
             .onAppear(perform: enterFullScreen)
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { note in
+                guard !isExitingProgrammatically,
+                      let window = note.object as? NSWindow,
+                      window === (fullScreenWindow ?? MainWindow.current) else { return }
+                fullScreenWindow = nil
+                onUserExitedFullScreen?()
+            }
             .onDisappear {
-                if let window = fullScreenWindow, window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+                if let window = fullScreenWindow, window.styleMask.contains(.fullScreen) {
+                    isExitingProgrammatically = true
+                    window.toggleFullScreen(nil)
+                }
             }
     }
 
     private func enterFullScreen() {
+        isExitingProgrammatically = false
         guard let window = MainWindow.current,
               !window.styleMask.contains(.fullScreen) else { return }
         fullScreenWindow = window

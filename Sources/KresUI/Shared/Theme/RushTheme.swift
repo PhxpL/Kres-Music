@@ -38,6 +38,20 @@ enum RushTheme {
     /// Stronger pill/thumbnail edge
     static let strongHairline = Color.white.opacity(0.18)
 
+    static func hairline(contrast: ColorSchemeContrast) -> Color {
+        contrast == .increased ? Color.white.opacity(0.24) : hairline
+    }
+
+    // MARK: - Canonical 4pt Spacing Scale
+
+    static let spaceXXS: CGFloat = 2
+    static let spaceXS: CGFloat = 4
+    static let spaceSM: CGFloat = 8
+    static let spaceMD: CGFloat = 12
+    static let spaceLG: CGFloat = 16
+    static let spaceXL: CGFloat = 24
+    static let space2XL: CGFloat = 32
+
     // MARK: - Canonical Corner Radius Scale
 
     static let radiusSM: CGFloat = 8
@@ -53,6 +67,14 @@ enum RushTheme {
     static let secondaryText = Color.white.opacity(0.72)
     /// WCAG-safe tertiary label / caption color on dark & song-colored glass surfaces.
     static let tertiaryText = Color.white.opacity(0.62)
+
+    static func secondaryText(contrast: ColorSchemeContrast) -> Color {
+        contrast == .increased ? Color.white.opacity(0.86) : secondaryText
+    }
+
+    static func tertiaryText(contrast: ColorSchemeContrast) -> Color {
+        contrast == .increased ? Color.white.opacity(0.78) : tertiaryText
+    }
 
     /// Rose accent for what is playing (#FB4A62)
     static let playingAccent = Color(red: 251.0 / 255.0, green: 74.0 / 255.0, blue: 98.0 / 255.0)
@@ -77,6 +99,13 @@ enum RushTheme {
     static func sectionTitle(_ size: CGFloat = 20) -> Font {
         .kres(size, weight: .bold)
     }
+
+    static let caption2 = Font.kres(11, weight: .medium)
+    static let caption = Font.kres(12)
+    static let body = Font.kres(13)
+    static let bodyStrong = Font.kres(13, weight: .semibold)
+    static let headline = Font.kres(15, weight: .semibold)
+    static let title = Font.kres(22, weight: .bold)
 
     static let cardTitle = Font.kres(13, weight: .semibold)
     static let cardSubtitle = Font.kres(12)
@@ -159,10 +188,11 @@ struct RushInteractiveCardStyle: ButtonStyle {
 
 struct RushHairline: View {
     var vertical: Bool = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         Rectangle()
-            .fill(RushTheme.hairline)
+            .fill(RushTheme.hairline(contrast: contrast))
             .frame(width: vertical ? RushTheme.hairlineWidth : nil, height: vertical ? nil : RushTheme.hairlineWidth)
     }
 }

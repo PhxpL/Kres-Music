@@ -1,0 +1,401 @@
+import Foundation
+import Observation
+import SwiftUI
+
+// MARK: - Notch Player Customization
+
+enum NotchDisplayMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case auto
+    case alwaysUnderMenuBar
+    case builtInOnly
+    case activeScreen
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .auto: "Automatic"
+        case .alwaysUnderMenuBar: "Below Menu Bar"
+        case .builtInOnly: "Built-In Display"
+        case .activeScreen: "Follow Cursor"
+        }
+    }
+}
+
+enum NotchWidthMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case autoFitPerSong
+    case compact
+    case wide
+    case custom
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .autoFitPerSong: "Auto-Fit Song"
+        case .compact: "Compact"
+        case .wide: "Wide"
+        case .custom: "Custom"
+        }
+    }
+}
+
+enum NotchRestingStyle: String, CaseIterable, Codable, Identifiable, Sendable {
+    case lyricsAndArtwork
+    case titleAndArtist
+    case minimalEqualizer
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .lyricsAndArtwork: "Lyrics & Cover"
+        case .titleAndArtist: "Title & Artist"
+        case .minimalEqualizer: "Minimal"
+        }
+    }
+}
+
+enum NotchSurfaceStyle: String, CaseIterable, Codable, Identifiable, Sendable {
+    case pureBlack
+    case liquidGlass
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .pureBlack: "Pure Black"
+        case .liquidGlass: "Liquid Glass"
+        }
+    }
+}
+
+// MARK: - Quick Search Customization
+
+enum QuickSearchPlacement: String, CaseIterable, Codable, Identifiable, Sendable {
+    case topSpotlight
+    case centerScreen
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .topSpotlight: "Top (Spotlight)"
+        case .centerScreen: "Center of Screen"
+        }
+    }
+}
+
+enum QuickSearchDefaultAction: String, CaseIterable, Codable, Identifiable, Sendable {
+    case playNow
+    case playNext
+    case addToQueue
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .playNow: "Play Now"
+        case .playNext: "Play Next"
+        case .addToQueue: "Add to Queue"
+        }
+    }
+}
+
+// MARK: - Song Recognition Customization
+
+enum SongRecognitionMatchBehavior: String, CaseIterable, Codable, Identifiable, Sendable {
+    case showCard
+    case autoPlay
+    case addToUpNext
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .showCard: "Show Result"
+        case .autoPlay: "Auto-Play Match"
+        case .addToUpNext: "Add to Up Next"
+        }
+    }
+}
+
+enum SongRecognitionHUDPlacement: String, CaseIterable, Codable, Identifiable, Sendable {
+    case topCenter
+    case topRight
+    case center
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .topCenter: "Top Center"
+        case .topRight: "Top Right"
+        case .center: "Center"
+        }
+    }
+}
+
+// MARK: - Unified Feature Customization Store
+
+/// Persisted customization options for every KresMusic feature so everything can be configured
+/// directly through Settings without needing to memorize keyboard shortcuts.
+@MainActor
+@Observable
+final class FeatureCustomizationStore {
+    private let defaults: UserDefaults
+    var onNotchChange: (() -> Void)?
+    var onShortcutsToggle: ((Bool) -> Void)?
+
+    // MARK: Notch Player
+    var notchDisplayMode: NotchDisplayMode {
+        didSet { save(notchDisplayMode.rawValue, "rush.notch.displayMode"); onNotchChange?() }
+    }
+    var notchWidthMode: NotchWidthMode {
+        didSet { save(notchWidthMode.rawValue, "rush.notch.widthMode"); onNotchChange?() }
+    }
+    var notchCustomWidth: Double {
+        didSet {
+            let clamped = min(max(notchCustomWidth, 260), 560)
+            if clamped != notchCustomWidth { notchCustomWidth = clamped; return }
+            save(notchCustomWidth, "rush.notch.customWidth"); onNotchChange?()
+        }
+    }
+    var notchRestingStyle: NotchRestingStyle {
+        didSet { save(notchRestingStyle.rawValue, "rush.notch.restingStyle"); onNotchChange?() }
+    }
+    var notchSurfaceStyle: NotchSurfaceStyle {
+        didSet { save(notchSurfaceStyle.rawValue, "rush.notch.surfaceStyle"); onNotchChange?() }
+    }
+    var notchCornerRadius: Double {
+        didSet {
+            let clamped = min(max(notchCornerRadius, 10), 24)
+            if clamped != notchCornerRadius { notchCornerRadius = clamped; return }
+            save(notchCornerRadius, "rush.notch.cornerRadius"); onNotchChange?()
+        }
+    }
+    var notchShowsTranslation: Bool {
+        didSet { save(notchShowsTranslation, "rush.notch.showsTranslation"); onNotchChange?() }
+    }
+    var notchExpandOnHover: Bool {
+        didSet { save(notchExpandOnHover, "rush.notch.expandOnHover"); onNotchChange?() }
+    }
+    var notchShowProgressOnHover: Bool {
+        didSet { save(notchShowProgressOnHover, "rush.notch.showProgressOnHover"); onNotchChange?() }
+    }
+    var notchShowLikeOnHover: Bool {
+        didSet { save(notchShowLikeOnHover, "rush.notch.showLikeOnHover"); onNotchChange?() }
+    }
+    var notchSwipeToSkip: Bool {
+        didSet { save(notchSwipeToSkip, "rush.notch.swipeToSkip"); onNotchChange?() }
+    }
+    var notchScrollForVolume: Bool {
+        didSet { save(notchScrollForVolume, "rush.notch.scrollForVolume"); onNotchChange?() }
+    }
+    var notchRevealAtTopEdge: Bool {
+        didSet { save(notchRevealAtTopEdge, "rush.notch.revealAtTopEdge"); onNotchChange?() }
+    }
+
+    // MARK: Quick Search
+    var quickSearchPlacement: QuickSearchPlacement {
+        didSet { save(quickSearchPlacement.rawValue, "rush.qs.placement") }
+    }
+    var quickSearchMaxResults: Int {
+        didSet {
+            let clamped = min(max(quickSearchMaxResults, 4), 25)
+            if clamped != quickSearchMaxResults { quickSearchMaxResults = clamped; return }
+            save(quickSearchMaxResults, "rush.qs.maxResults")
+        }
+    }
+    var quickSearchIncludeYouTube: Bool {
+        didSet { save(quickSearchIncludeYouTube, "rush.qs.includeYouTube") }
+    }
+    var quickSearchIncludeLocal: Bool {
+        didSet { save(quickSearchIncludeLocal, "rush.qs.includeLocal") }
+    }
+    var quickSearchIncludeSubsonic: Bool {
+        didSet { save(quickSearchIncludeSubsonic, "rush.qs.includeSubsonic") }
+    }
+    var quickSearchShowArtwork: Bool {
+        didSet { save(quickSearchShowArtwork, "rush.qs.showArtwork") }
+    }
+    var quickSearchShowDuration: Bool {
+        didSet { save(quickSearchShowDuration, "rush.qs.showDuration") }
+    }
+    var quickSearchShowSourceTags: Bool {
+        didSet { save(quickSearchShowSourceTags, "rush.qs.showSourceTags") }
+    }
+    var quickSearchShowQueueWhenEmpty: Bool {
+        didSet { save(quickSearchShowQueueWhenEmpty, "rush.qs.showQueueWhenEmpty") }
+    }
+    var quickSearchDefaultAction: QuickSearchDefaultAction {
+        didSet { save(quickSearchDefaultAction.rawValue, "rush.qs.defaultAction") }
+    }
+    var quickSearchAutoClose: Bool {
+        didSet { save(quickSearchAutoClose, "rush.qs.autoClose") }
+    }
+    var quickSearchDebounceMs: Int {
+        didSet {
+            let clamped = min(max(quickSearchDebounceMs, 80), 500)
+            if clamped != quickSearchDebounceMs { quickSearchDebounceMs = clamped; return }
+            save(quickSearchDebounceMs, "rush.qs.debounceMs")
+        }
+    }
+
+    // MARK: Song Recognition (ShazamKit)
+    var recognitionTimeoutSeconds: Double {
+        didSet {
+            let clamped = min(max(recognitionTimeoutSeconds, 6), 24)
+            if clamped != recognitionTimeoutSeconds { recognitionTimeoutSeconds = clamped; return }
+            save(recognitionTimeoutSeconds, "rush.rec.timeout")
+        }
+    }
+    var recognitionPauseMusic: Bool {
+        didSet { save(recognitionPauseMusic, "rush.rec.pauseMusic") }
+    }
+    var recognitionResumeOnNoMatch: Bool {
+        didSet { save(recognitionResumeOnNoMatch, "rush.rec.resumeOnNoMatch") }
+    }
+    var recognitionOnMatch: SongRecognitionMatchBehavior {
+        didSet { save(recognitionOnMatch.rawValue, "rush.rec.onMatch") }
+    }
+    var recognitionAutoCopy: Bool {
+        didSet { save(recognitionAutoCopy, "rush.rec.autoCopy") }
+    }
+    var recognitionHUDPlacement: SongRecognitionHUDPlacement {
+        didSet { save(recognitionHUDPlacement.rawValue, "rush.rec.hudPlacement") }
+    }
+
+    // MARK: Player, Mini Player, Sidebar, Lock Screen & Subsonic
+    var showExplicitBadges: Bool {
+        didSet { save(showExplicitBadges, "rush.ui.showExplicitBadges") }
+    }
+    var showQuickActionsInSidebar: Bool {
+        didSet { save(showQuickActionsInSidebar, "rush.ui.showQuickActionsInSidebar") }
+    }
+    var skipStepSeconds: Double {
+        didSet {
+            let clamped = min(max(skipStepSeconds, 5), 60)
+            if clamped != skipStepSeconds { skipStepSeconds = clamped; return }
+            save(skipStepSeconds, "rush.playback.skipStepSeconds")
+        }
+    }
+    var miniPlayerAlwaysOnTop: Bool {
+        didSet { save(miniPlayerAlwaysOnTop, "rush.mini.alwaysOnTop") }
+    }
+    var miniPlayerCompactDefault: Bool {
+        didSet { save(miniPlayerCompactDefault, "rush.mini.compactDefault") }
+    }
+    var miniPlayerSwipeToSkip: Bool {
+        didSet { save(miniPlayerSwipeToSkip, "rush.mini.swipeToSkip") }
+    }
+    var miniPlayerScrollVolume: Bool {
+        didSet { save(miniPlayerScrollVolume, "rush.mini.scrollVolume") }
+    }
+    var petShowsSongBubble: Bool {
+        didSet { save(petShowsSongBubble, "rush.pet.showsSongBubble") }
+    }
+    var lockScreenDimStrength: Double {
+        didSet {
+            let clamped = min(max(lockScreenDimStrength, 0), 0.7)
+            if clamped != lockScreenDimStrength { lockScreenDimStrength = clamped; return }
+            save(lockScreenDimStrength, "rush.lockScreen.dimStrength")
+        }
+    }
+    var lockScreenShowsLyrics: Bool {
+        didSet { save(lockScreenShowsLyrics, "rush.lockScreen.showsLyrics") }
+    }
+    var subsonicMaxBitrate: Int {
+        didSet { save(subsonicMaxBitrate, "rush.subsonic.maxBitrate") }
+    }
+    var subsonicRecentAlbumsCount: Int {
+        didSet { save(subsonicRecentAlbumsCount, "rush.subsonic.recentAlbumsCount") }
+    }
+    var globalShortcutsEnabled: Bool {
+        didSet {
+            save(globalShortcutsEnabled, "rush.shortcuts.enabled")
+            onShortcutsToggle?(globalShortcutsEnabled)
+        }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+
+        func str<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
+            defaults.string(forKey: key).flatMap { T(rawValue: $0) } ?? fallback
+        }
+        func bool(_ key: String, default fallback: Bool) -> Bool {
+            defaults.object(forKey: key) as? Bool ?? fallback
+        }
+        func dbl(_ key: String, default fallback: Double) -> Double {
+            defaults.object(forKey: key) as? Double ?? fallback
+        }
+        func int(_ key: String, default fallback: Int) -> Int {
+            defaults.object(forKey: key) as? Int ?? fallback
+        }
+
+        // Notch
+        notchDisplayMode = str("rush.notch.displayMode", .auto)
+        notchWidthMode = str("rush.notch.widthMode", .autoFitPerSong)
+        notchCustomWidth = dbl("rush.notch.customWidth", default: 380)
+        notchRestingStyle = str("rush.notch.restingStyle", .lyricsAndArtwork)
+        notchSurfaceStyle = str("rush.notch.surfaceStyle", .pureBlack)
+        notchCornerRadius = dbl("rush.notch.cornerRadius", default: 16)
+        notchShowsTranslation = bool("rush.notch.showsTranslation", default: false)
+        notchExpandOnHover = bool("rush.notch.expandOnHover", default: true)
+        notchShowProgressOnHover = bool("rush.notch.showProgressOnHover", default: true)
+        notchShowLikeOnHover = bool("rush.notch.showLikeOnHover", default: true)
+        notchSwipeToSkip = bool("rush.notch.swipeToSkip", default: true)
+        notchScrollForVolume = bool("rush.notch.scrollForVolume", default: true)
+        notchRevealAtTopEdge = bool("rush.notch.revealAtTopEdge", default: true)
+
+        // Quick Search
+        quickSearchPlacement = str("rush.qs.placement", .topSpotlight)
+        quickSearchMaxResults = int("rush.qs.maxResults", default: 12)
+        quickSearchIncludeYouTube = bool("rush.qs.includeYouTube", default: true)
+        quickSearchIncludeLocal = bool("rush.qs.includeLocal", default: true)
+        quickSearchIncludeSubsonic = bool("rush.qs.includeSubsonic", default: true)
+        quickSearchShowArtwork = bool("rush.qs.showArtwork", default: true)
+        quickSearchShowDuration = bool("rush.qs.showDuration", default: true)
+        quickSearchShowSourceTags = bool("rush.qs.showSourceTags", default: true)
+        quickSearchShowQueueWhenEmpty = bool("rush.qs.showQueueWhenEmpty", default: false)
+        quickSearchDefaultAction = str("rush.qs.defaultAction", .playNow)
+        quickSearchAutoClose = bool("rush.qs.autoClose", default: true)
+        quickSearchDebounceMs = int("rush.qs.debounceMs", default: 180)
+
+        // Song Recognition
+        recognitionTimeoutSeconds = dbl("rush.rec.timeout", default: 12)
+        recognitionPauseMusic = bool("rush.rec.pauseMusic", default: true)
+        recognitionResumeOnNoMatch = bool("rush.rec.resumeOnNoMatch", default: true)
+        recognitionOnMatch = str("rush.rec.onMatch", .showCard)
+        recognitionAutoCopy = bool("rush.rec.autoCopy", default: false)
+        recognitionHUDPlacement = str("rush.rec.hudPlacement", .topCenter)
+
+        // Player, UI & Servers
+        showExplicitBadges = bool("rush.ui.showExplicitBadges", default: true)
+        showQuickActionsInSidebar = bool("rush.ui.showQuickActionsInSidebar", default: true)
+        skipStepSeconds = dbl("rush.playback.skipStepSeconds", default: 10)
+        miniPlayerAlwaysOnTop = bool("rush.mini.alwaysOnTop", default: true)
+        miniPlayerCompactDefault = bool("rush.mini.compactDefault", default: false)
+        miniPlayerSwipeToSkip = bool("rush.mini.swipeToSkip", default: true)
+        miniPlayerScrollVolume = bool("rush.mini.scrollVolume", default: true)
+        petShowsSongBubble = bool("rush.pet.showsSongBubble", default: true)
+        lockScreenDimStrength = dbl("rush.lockScreen.dimStrength", default: 0.25)
+        lockScreenShowsLyrics = bool("rush.lockScreen.showsLyrics", default: false)
+        subsonicMaxBitrate = int("rush.subsonic.maxBitrate", default: 0)
+        subsonicRecentAlbumsCount = int("rush.subsonic.recentAlbumsCount", default: 24)
+        globalShortcutsEnabled = bool("rush.shortcuts.enabled", default: false)
+    }
+
+    func resetNotchDefaults() {
+        notchDisplayMode = .auto
+        notchWidthMode = .autoFitPerSong
+        notchCustomWidth = 380
+        notchRestingStyle = .lyricsAndArtwork
+        notchSurfaceStyle = .pureBlack
+        notchCornerRadius = 16
+        notchShowsTranslation = false
+        notchExpandOnHover = true
+        notchShowProgressOnHover = true
+        notchShowLikeOnHover = true
+        notchSwipeToSkip = true
+        notchScrollForVolume = true
+        notchRevealAtTopEdge = true
+    }
+
+    private func save(_ value: Any, _ key: String) {
+        defaults.set(value, forKey: key)
+    }
+}

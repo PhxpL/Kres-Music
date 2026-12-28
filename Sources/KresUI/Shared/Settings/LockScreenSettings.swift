@@ -9,6 +9,7 @@ struct LockScreenSettings: View {
     var body: some View {
         @Bindable var state = appState
         @Bindable var extras = appState.extras
+        @Bindable var custom = appState.customization
 
         LockScreenThumbnail(isEmpty: !canPreview)
 
@@ -23,6 +24,20 @@ struct LockScreenSettings: View {
             SettingsChoice("Style", icon: "rectangle.inset.filled", options: LockScreenStyle.allCases, selection: $state.lockScreenStyle, name: \.name)
             SettingsChoice("Clock", icon: "clock", options: ClockStyle.allCases, selection: $extras.lockScreenClock, name: \.name)
             SettingsChoice("Visualizer", icon: "waveform", options: VisualizerStyle.allCases, selection: $extras.lockScreenVisualizer, name: \.name)
+            SettingsToggle(
+                "Show Synced Lyrics",
+                icon: "quote.bubble",
+                help: "Displays the active lyric line below the track title on the lock screen",
+                isOn: $custom.lockScreenShowsLyrics
+            )
+            SettingsSlider(
+                title: "Background Dimming",
+                value: Text(verbatim: custom.lockScreenDimStrength.formatted(.percent.precision(.fractionLength(0)))),
+                position: $custom.lockScreenDimStrength,
+                range: 0...0.7,
+                step: 0.05,
+                icon: "circle.lefthalf.filled"
+            )
             SettingsToggle(
                 "Playback Buttons",
                 icon: "play.circle",

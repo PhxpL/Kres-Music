@@ -83,7 +83,25 @@ final class AppState {
     @ObservationIgnored private var pagePosition = 0.0
     var navigationHistory: [SidebarDestination] = []
     var navigationForwardHistory: [SidebarDestination] = []
-    var isNowPlayingExpanded: Bool = false
+    var isNowPlayingExpanded: Bool = false {
+        didSet {
+            if !isNowPlayingExpanded && isCoverLyricsFullScreen {
+                isCoverLyricsFullScreen = false
+            }
+        }
+    }
+    /// Pure Zen Full-Screen mode inside Now Playing: folds away all chrome/controls, leaving only Cover + Lyrics (Esc exits).
+    var isCoverLyricsFullScreen: Bool = false
+
+    func enterCoverLyricsFullScreen() {
+        nowPlayingPane = .lyrics
+        isNowPlayingExpanded = true
+        isCoverLyricsFullScreen = true
+    }
+
+    func exitCoverLyricsFullScreen() {
+        isCoverLyricsFullScreen = false
+    }
     var nowPlayingPane = NowPlayingPane(saved: UserDefaults.standard.string(forKey: "rush.nowPlayingPane")) {
         didSet { UserDefaults.standard.set(nowPlayingPane.rawValue, forKey: "rush.nowPlayingPane") }
     }
@@ -99,6 +117,8 @@ final class AppState {
     /// Told in a small message over the page, after an action the page itself does not show.
     var actionNotice: ActionNotice?
     var isMiniPlayerVisible: Bool = false
+    var isQuickSearchVisible: Bool = false
+    var isSongRecognitionVisible: Bool = false
     var rustLibraryRefreshToken: Int = 0
     var sleepTimerSelection: Int = 0 // 0=Off, 15/30/60=minutes, -1=EndOfTrack
     var sleepTimerRemainingSecs: UInt64 = 0
@@ -226,6 +246,9 @@ final class AppState {
 
     /// Resumable first-run / onboarding setup assistant state.
     let setupFlow = SetupFlowStore()
+
+    /// Deep per-feature customization options exposed in Settings (no shortcuts required).
+    let customization = FeatureCustomizationStore()
 
     // Notch / Dynamic Island Player settings (100% free).
     var isNotchPlayerEnabled = UserDefaults.standard.bool(forKey: "rush.notchPlayerEnabled") {
@@ -458,6 +481,16 @@ final class AppState {
     var lastFmUsername: String {
         didSet { UserDefaults.standard.set(lastFmUsername, forKey: "rush.lastfmUser") }
     }
+    /// Optional AudD API token for song recognition fallback on ad-hoc / unsigned macOS builds.
+    var auddApiToken: String {
+        didSet {
+            guard !isHydratingSecrets, auddApiToken != oldValue else { return }
+            let value = auddApiToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            Task.detached(priority: .utility) {
+                KeychainStore.saveString(value, forAccount: "rush.auddToken")
+            }
+        }
+    }
 
     private var searchTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
@@ -604,6 +637,7 @@ final class AppState {
         self.lastFmApiSecret = ""
         self.lastFmSessionKey = ""
         self.lastFmUsername = UserDefaults.standard.string(forKey: "rush.lastfmUser") ?? ""
+        self.auddApiToken = ""
 
         engine.onTrackChanged = { [weak self] track in
             self?.handleTrackChanged(track)
@@ -633,7 +667,8 @@ final class AppState {
                 lbToken: KeychainStore.loadString(forAccount: "rush.lbToken") ?? "",
                 lastFmKey: KeychainStore.loadString(forAccount: "rush.lastfmKey") ?? "",
                 lastFmSecret: KeychainStore.loadString(forAccount: "rush.lastfmSecret") ?? "",
-                lastFmSession: KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? ""
+                lastFmSession: KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? "",
+                auddToken: KeychainStore.loadString(forAccount: "rush.auddToken") ?? ""
             )
         }.value
         isHydratingSecrets = true
@@ -641,6 +676,7 @@ final class AppState {
         if lastFmApiKey.isEmpty { lastFmApiKey = loaded.lastFmKey }
         if lastFmApiSecret.isEmpty { lastFmApiSecret = loaded.lastFmSecret }
         if lastFmSessionKey.isEmpty { lastFmSessionKey = loaded.lastFmSession }
+        if auddApiToken.isEmpty { auddApiToken = loaded.auddToken }
         isHydratingSecrets = false
     }
 
