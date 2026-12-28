@@ -72,7 +72,7 @@ SwiftUI + Rust · Liquid Glass · Word-synced lyrics · Unified Mac &amp; Smart 
   </tr>
 </table>
 
-- **Notch Player &amp; Quick Search** — Dynamic Island pill under your MacBook notch with word-synced lyrics, plus global Quick Search (`⌃⌥F`) over any full-screen app and ShazamKit Song Recognition (`⌃⌥⇧F`).
+- **Notch Player &amp; Quick Search** — Dynamic Island pill under your MacBook notch with word-synced lyrics, plus global Quick Search (`⌃⌥F`) over any full-screen app and Apple Shortcuts Song Recognition (`Recognize with KresMusic`, `⌃⌥⇧F` — free native ShazamKit, zero API key).
 - **Lyrics &amp; Sharing** — Word-synced lyrics, click any line to jump, on-device translation, floating &amp; behind-icons Wallpaper Desktop Lyrics, and shareable lyric cards.
 - **Native Mac Feel** — Colors adapt to every album cover, plus Turntable vinyl cover, Beat Visualizer, Desktop Pet, mini player, menu bar, widget &amp; Siri.
 - **Built-in Animated Guides** — Open **Settings › How to Use** for 12 interactive motion guides across Party Mode, Smart TV, Audio Labs, and Shortcuts.

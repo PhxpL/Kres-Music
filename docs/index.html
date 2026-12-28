@@ -11,7 +11,7 @@
   <link rel="icon" href="images/app-icon.png" />
   <style>
     :root {
-      --bg: #0b0807;
+      --bg: #0b0b0d;
       --surface: rgba(255, 226, 204, 0.045);
       --border: rgba(255, 214, 184, 0.13);
       --text: #faf6f2;
@@ -20,6 +20,17 @@
       --amber-soft: #ffd4b8;
     }
     * { box-sizing: border-box; }
+    a:focus-visible, summary:focus-visible, button:focus-visible {
+      outline: 2px solid var(--amber-soft);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
@@ -55,9 +66,15 @@
     }
     .stat {
       background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
-      padding: 14px 12px; backdrop-filter: blur(18px);
+      padding: 14px 12px;
     }
-    .stat strong { display: block; font-size: 22px; color: var(--amber-soft); letter-spacing: -0.02em; }
+    .stat strong {
+      display: block; font-size: 22px; color: var(--amber-soft); letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 480px) {
+      .stats { grid-template-columns: 1fr; }
+    }
     .stat span { font-size: 12.5px; color: var(--muted); }
     .hero-media {
       width: 100%; border-radius: 20px; margin-top: 34px; display: block;
@@ -70,7 +87,7 @@
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
     .card {
       background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
-      overflow: hidden; backdrop-filter: blur(18px);
+      overflow: hidden;
     }
     .card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-bottom: 1px solid var(--border); }
     .card-body { padding: 15px 17px; }
@@ -162,7 +179,7 @@
 
     <h2>Every Feature, Free for Everyone</h2>
     <section class="feature-list">
-      <div class="feature-item"><b>Notch Player &amp; Quick Search</b>Dynamic Island pill with word-synced lyrics, global Quick Search (⌃⌥F) over full-screen apps, and ShazamKit Song Recognition (⌃⌥⇧F).</div>
+      <div class="feature-item"><b>Notch Player &amp; Quick Search</b>Dynamic Island pill with word-synced lyrics, global Quick Search (⌃⌥F) over full-screen apps, and Apple Shortcuts Song Recognition (<code>Recognize with KresMusic</code>, ⌃⌥⇧F — free native ShazamKit, zero API key).</div>
       <div class="feature-item"><b>Visuals &amp; Wallpaper Lyrics</b>Beat-reactive Visualizer, spinning Turntable vinyl cover, dancing Desktop Pet, and behind-icons Wallpaper Desktop Lyrics.</div>
       <div class="feature-item"><b>Karaoke &amp; Party Mode</b>Live vocal reduction, pitch/key change, scoring, and big-screen Party Karaoke with phone guest queues.</div>
       <div class="feature-item"><b>Audio Labs</b>10-band EQ, AutoEq headphone correction profiles, Skip Silence, Crossfade, and Trackpad Bass haptics.</div>
