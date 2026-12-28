@@ -17,7 +17,8 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case update, account, general, appearance, playback, lyrics, notch, quickSearch, miniPlayer, desktopPet, lockScreen, privacy, shortcuts, remote, connections, network, support, howToUse
+    case update, account, general, appearance, playback, lyrics, notch, quickSearch, miniPlayer, desktopPet
+    case lockScreen, privacy, shortcuts, remote, connections, network, support, howToUse
 
     static let sidebarOrder: [SettingsPage] = [
         .update,
@@ -131,7 +132,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .update: ["Update Available", "Download Update", "Tell Me About New Versions"]
         case .account: ["Import from Apple Music or Spotify", "Channels", "Sign In with Google", "Sign In with a Cookie"]
         case .general:
-            ["Language", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio", "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions"]
+            ["Language", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio",
+             "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions"]
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .notch: only(.miniPlayer, ["Notch Player", "Dynamic Island", "Corner Roundness", "Lyrics"])
         case .quickSearch: only(.miniPlayer, ["Quick Search", "Spotlight", "Song Recognition", "Apple Shortcuts", "Recognize Music", "Shortcut"])
@@ -140,7 +142,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance:
             ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Explicit Badges"]
                 + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"])
-        case .playback: ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing", "Don't Repeat in Session", "AutoPlay", "Playback Speed", "Skip Step", "Time Display", "Audio Labs"]
+        case .playback:
+            ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing",
+             "Don't Repeat in Session", "AutoPlay", "Playback Speed", "Skip Step", "Time Display", "Audio Labs"]
         case .lyrics:
             ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"]
                 + only(.desktopLyrics, ["Desktop Lyrics", "Wallpaper Lyrics", "Let Clicks Through", "Font", "Shadow", "Color"])
@@ -151,7 +155,10 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .connections: ["ListenBrainz", "Last.fm", "Subsonic", "Navidrome"] + only(.discord, ["Show My Music on Discord"])
         case .network: ["Proxy"]
         case .support: ["Desktop Pet", "Turntable", "Karaoke & Key Change", "Artist Cards", "Time Machine", "Star on GitHub"]
-        case .howToUse: ["Sign In & Import", "Shortcuts", "Party Mode & QR", "Smart TV & Apple TV", "Karaoke Studio", "Dolby Atmos", "AutoEq & Feel the Bass", "Lyrics & Translation", "Turntable & Desktop Pet", "Lock Screen & Replay", "Phone Remote", "Discord & Backup"]
+        case .howToUse:
+            ["Sign In & Import", "Shortcuts", "Party Mode & QR", "Smart TV & Apple TV", "Karaoke Studio", "Dolby Atmos",
+             "AutoEq & Feel the Bass", "Lyrics & Translation", "Turntable & Desktop Pet", "Lock Screen & Replay",
+             "Phone Remote", "Discord & Backup"]
         }
     }
 
@@ -166,8 +173,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .miniPlayer: ["mini player", "floating", "pip", "trackpad", "haptic", "bass"]
         case .desktopPet: ["pet", "companion", "bubble", "cat", "dog"]
         case .appearance: ["theme", "background", "accessibility", "explicit", "glass", "visualizer", "turntable"]
-        case .playback: ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat", "equalizer", "eq", "speed", "headphones", "end time", "remaining", "autoplay", "skip"]
-        case .lyrics: ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation", "translate", "desktop", "wallpaper", "floating", "font", "shadow", "alignment", "opacity"]
+        case .playback:
+            ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat",
+             "equalizer", "eq", "speed", "headphones", "end time", "remaining", "autoplay", "skip"]
+        case .lyrics:
+            ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation", "translate",
+             "desktop", "wallpaper", "floating", "font", "shadow", "alignment", "opacity"]
         case .lockScreen: ["live wallpaper", "background", "unlock", "clock", "dim", "lyrics"]
         case .privacy: ["clear", "replay"]
         case .shortcuts: ["hotkey", "disable"]
