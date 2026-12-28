@@ -9,8 +9,8 @@ BIN_DIR="$1"
 CONFIGURATION="$2"
 APP_DIR="$3"
 
-VERSION="1.3.4"
-BUILD="16"
+VERSION="1.4.0"
+BUILD="17"
 BUNDLE_ID="${KRES_BUNDLE_ID:-com.kresmusic.player}"
 APP_NAME="${KRES_APP_NAME:-KresMusic}"
 
