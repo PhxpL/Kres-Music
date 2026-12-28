@@ -486,16 +486,6 @@ final class AppState {
     var lastFmUsername: String {
         didSet { UserDefaults.standard.set(lastFmUsername, forKey: "rush.lastfmUser") }
     }
-    /// Optional AudD API token for song recognition fallback on ad-hoc / unsigned macOS builds.
-    var auddApiToken: String {
-        didSet {
-            guard !isHydratingSecrets, auddApiToken != oldValue else { return }
-            let value = auddApiToken.trimmingCharacters(in: .whitespacesAndNewlines)
-            Task.detached(priority: .utility) {
-                KeychainStore.saveString(value, forAccount: "rush.auddToken")
-            }
-        }
-    }
 
     private var searchTask: Task<Void, Never>?
     private var updateTask: Task<Void, Never>?
@@ -636,7 +626,6 @@ final class AppState {
         self.lastFmApiSecret = ""
         self.lastFmSessionKey = ""
         self.lastFmUsername = UserDefaults.standard.string(forKey: "rush.lastfmUser") ?? ""
-        self.auddApiToken = ""
 
         engine.onTrackChanged = { [weak self] track in
             self?.handleTrackChanged(track)
@@ -682,7 +671,6 @@ final class AppState {
                 lastFmKey: KeychainStore.loadString(forAccount: "rush.lastfmKey") ?? "",
                 lastFmSecret: KeychainStore.loadString(forAccount: "rush.lastfmSecret") ?? "",
                 lastFmSession: KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? "",
-                auddToken: KeychainStore.loadString(forAccount: "rush.auddToken") ?? "",
                 remoteToken: remoteToken
             )
         }.value
@@ -691,7 +679,6 @@ final class AppState {
         if lastFmApiKey.isEmpty { lastFmApiKey = loaded.lastFmKey }
         if lastFmApiSecret.isEmpty { lastFmApiSecret = loaded.lastFmSecret }
         if lastFmSessionKey.isEmpty { lastFmSessionKey = loaded.lastFmSession }
-        if auddApiToken.isEmpty { auddApiToken = loaded.auddToken }
         if remotePairingToken.isEmpty { remotePairingToken = loaded.remoteToken }
         isHydratingSecrets = false
     }
@@ -1821,9 +1808,10 @@ final class AppState {
         guard anyIntegrationActive || hadActiveIntegrations else { return }
         hadActiveIntegrations = anyIntegrationActive
 
-        let previous = integrationsTask
+        // Cancel superseded presence updates so slow IPC/network never builds an unbounded Task chain.
+        integrationsTask?.cancel()
         integrationsTask = Task.detached(priority: .utility) {
-            _ = await previous?.value
+            guard !Task.isCancelled else { return }
             await DiscordIPCClient.shared.updatePresence(
                 track: track,
                 isPlaying: isPlaying,
@@ -1833,6 +1821,7 @@ final class AppState {
                 applicationId: dAppId,
                 statusDisplay: dStatusDisplay
             )
+            guard !Task.isCancelled else { return }
             await ScrobbleService.shared.onPlaybackStateChanged(
                 track: track,
                 isPlaying: isPlaying,

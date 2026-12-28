@@ -1,10 +1,10 @@
-import AVFoundation
+#if os(macOS)
+import AppKit
+#endif
 import Foundation
 import Observation
-import os
-import ShazamKit
 
-/// A song identified via Apple's native ShazamKit (`SHSession`) or optional AudD API fallback.
+/// A song identified via Apple Shortcuts (`Recognize Music` action).
 public struct RecognizedSong: Sendable, Equatable, Identifiable {
     public let id: String
     public let title: String
@@ -34,9 +34,8 @@ public struct RecognizedSong: Sendable, Equatable, Identifiable {
     }
 }
 
-/// Captures microphone audio and matches it with Apple ShazamKit (`SHSession`).
-/// If ShazamKit fails with error 202 (typical on ad-hoc signed macOS builds without the
-/// ShazamKit App Service capability), seamlessly falls back to AudD when an API token is configured.
+/// Runs Apple's built-in `Recognize Music` (Shazam) silently in the background via `/usr/bin/shortcuts run`.
+/// 100% free ($0), no API tokens, no third-party servers, and no Developer ID required.
 @MainActor
 @Observable
 public final class SongRecognizer: NSObject {
@@ -48,85 +47,77 @@ public final class SongRecognizer: NSObject {
         case failed(String)
     }
 
-    /// Set this to your deployed Cloudflare Worker URL (e.g. `https://kresmusic-recognize-proxy.<subdomain>.workers.dev`)
-    /// so every KresMusic user gets zero-config song recognition on ad-hoc builds without entering a token.
-    public static let defaultProxyURL: String = "https://kresmusic-recognize-proxy.psph268.workers.dev"
+    /// Default name of the Apple Shortcut installed on the user's Mac.
+    nonisolated public static let defaultShortcutName = "Recognize with KresMusic"
+
+    /// iCloud Shortcut share link opened automatically when the Shortcut is not yet installed.
+    /// Paste your updated iCloud link after renaming & fixing the Title/Artist variables.
+    nonisolated public static let shortcutInstallURLString = "https://www.icloud.com/shortcuts/50298c3eb68143c89f32c8190333dc9f"
 
     public private(set) var status: Status = .idle
     public private(set) var inputLevel: Float = 0
 
-    private var audioEngine: AVAudioEngine?
-    private var audioRecorder: AVAudioRecorder?
-    private var recordingURL: URL?
-    private var meterTask: Task<Void, Never>?
-    private var auddTask: Task<Void, Never>?
-    private var session: SHSession?
-    private var timeoutTask: Task<Void, Never>?
-    private var pendingAuddToken: String = ""
-    private var pendingProxyURL: URL?
-    private var activeTimeoutSeconds: TimeInterval = 12
-    private var didTryAuddFallback = false
+    private var runTask: Task<Void, Never>?
 
     public override init() {
         super.init()
     }
 
-    public func startListening(timeoutSeconds: TimeInterval = 12, auddToken: String = "", proxyURL: String? = nil) {
-        stopListening()
-        status = .listening
-        inputLevel = 0
-        pendingAuddToken = auddToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawProxy = (proxyURL ?? UserDefaults.standard.string(forKey: "rush.recognize.proxyURL") ?? Self.defaultProxyURL)
-        pendingProxyURL = Self.validatedProxyURL(rawProxy)
-        activeTimeoutSeconds = timeoutSeconds
-        didTryAuddFallback = false
+    public func startListening(timeoutSeconds: TimeInterval = 12, shortcutName: String? = nil) {
+        runTask?.cancel()
+        let resolvedName = (shortcutName ?? UserDefaults.standard.string(forKey: "rush.recognize.shortcutName") ?? Self.defaultShortcutName)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !resolvedName.isEmpty else {
+            status = .failed(String(localized: "Invalid Shortcut name. Check Settings › Quick Search."))
+            return
+        }
 
-        Task { [weak self] in
-            let granted = await AVCaptureDevice.requestAccess(for: .audio)
-            guard let self else { return }
-            guard granted else {
-                self.status = .failed(String(localized: "Microphone access is required to recognize songs."))
+        status = .listening
+        inputLevel = 0.5
+
+        #if os(macOS)
+        runTask = Task { [weak self] in
+            let installed = await Self.isShortcutInstalled(named: resolvedName)
+            guard !Task.isCancelled, let self else { return }
+
+            if !installed {
+                self.inputLevel = 0
+                if let installURL = Self.installShortcutURL() ?? URL(string: "shortcuts://gallery") {
+                    NSWorkspace.shared.open(installURL)
+                }
+                self.status = .failed(
+                    String(localized: "Click \"Add Shortcut\" once to install \"\(resolvedName)\", then try again.")
+                )
                 return
             }
-            if !self.pendingAuddToken.isEmpty {
-                // When user configured a personal AudD token, run AudD directly for instant reliability.
-                self.beginRemoteRecognition(token: self.pendingAuddToken, proxyURL: nil, timeoutSeconds: timeoutSeconds)
-            } else {
-                self.beginCapture(timeoutSeconds: timeoutSeconds)
+
+            let output = await Self.runShortcutSilently(named: resolvedName, timeoutSeconds: timeoutSeconds)
+            guard !Task.isCancelled else { return }
+
+            switch output {
+            case .success(let text):
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    self.deliverRecognizedQuery(trimmed)
+                } else if case .listening = self.status {
+                    // Shortcut may have delivered via `kresmusic://recognize?q=...` instead of stdout.
+                    self.inputLevel = 0
+                    self.status = .idle
+                }
+            case .failure(let error):
+                self.inputLevel = 0
+                self.status = .failed(error.localizedDescription)
             }
         }
+        #else
+        status = .failed(String(localized: "Song recognition via Apple Shortcuts is available on macOS."))
+        inputLevel = 0
+        #endif
     }
 
-    public func stopListening() {
-        stopListening(resetStatus: true)
-    }
-
-    private func stopListening(resetStatus: Bool) {
-        timeoutTask?.cancel()
-        timeoutTask = nil
-        meterTask?.cancel()
-        meterTask = nil
-        auddTask?.cancel()
-        auddTask = nil
-
-        if let audioEngine {
-            audioEngine.inputNode.removeTap(onBus: 0)
-            audioEngine.stop()
-        }
-        audioEngine = nil
-
-        if let audioRecorder {
-            audioRecorder.stop()
-        }
-        audioRecorder = nil
-
-        if let url = recordingURL {
-            try? FileManager.default.removeItem(at: url)
-            recordingURL = nil
-        }
-
-        session?.delegate = nil
-        session = nil
+    public func stopListening(resetStatus: Bool = true) {
+        runTask?.cancel()
+        runTask = nil
         inputLevel = 0
         if resetStatus, case .listening = status {
             status = .idle
@@ -134,374 +125,124 @@ public final class SongRecognizer: NSObject {
     }
 
     public func reset() {
-        stopListening()
+        runTask?.cancel()
+        runTask = nil
+        inputLevel = 0
         status = .idle
     }
 
-    private func beginCapture(timeoutSeconds: TimeInterval) {
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        let format = inputNode.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            status = .failed(String(localized: "No audio input device available."))
+    /// Called when the Apple Shortcut returns a recognized song via `kresmusic://recognize?q=...` or stdout.
+    public func deliverRecognizedQuery(_ rawQuery: String) {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            status = .noMatch
+            inputLevel = 0
             return
         }
-
-        let shSession = SHSession()
-        shSession.delegate = self
-        self.session = shSession
-        self.audioEngine = engine
-
-        // Install via a `nonisolated` helper so Swift 6 does not assert `@MainActor`
-        // isolation on AVFAudio's realtime `RealtimeMessenger.mServiceQueue`.
-        Self.installAudioTap(
-            on: inputNode,
-            format: format,
-            session: shSession
-        ) { [weak self] level in
-            Task { @MainActor [weak self] in
-                guard let self, case .listening = self.status else { return }
-                self.inputLevel = level
-            }
-        }
-
-        do {
-            engine.prepare()
-            try engine.start()
-        } catch {
-            stopListening()
-            status = .failed(error.localizedDescription)
-            return
-        }
-
-        timeoutTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(timeoutSeconds))
-            guard !Task.isCancelled, let self else { return }
-            if case .listening = self.status {
-                self.stopListening()
-                self.status = .noMatch
-            }
-        }
+        let parts = trimmed.split(separator: "—", maxSplits: 1, omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let title = parts.first ?? trimmed
+        let artist = parts.count > 1 ? parts[1] : ""
+        inputLevel = 0
+        status = .matched(RecognizedSong(title: title, artist: artist))
     }
 
-    private func beginRemoteRecognition(token: String?, proxyURL: URL?, timeoutSeconds: TimeInterval) {
-        didTryAuddFallback = true
-        let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("kres_recognize_\(UUID().uuidString).m4a")
-        recordingURL = tempURL
+    nonisolated public static func runShortcutURL(name: String) -> URL? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var components = URLComponents()
+        components.scheme = "shortcuts"
+        components.host = "run-shortcut"
+        components.queryItems = [URLQueryItem(name: "name", value: trimmed)]
+        return components.url
+    }
 
-        let settings: [String: Any] = [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 44100.0,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
-        ]
-
-        do {
-            let recorder = try AVAudioRecorder(url: tempURL, settings: settings)
-            recorder.isMeteringEnabled = true
-            guard recorder.record() else {
-                stopListening()
-                status = .failed(String(localized: "Could not start microphone recording."))
-                return
-            }
-            self.audioRecorder = recorder
-        } catch {
-            stopListening()
-            status = .failed(error.localizedDescription)
-            return
+    nonisolated public static func installShortcutURL(from raw: String = shortcutInstallURLString) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https",
+              let host = url.host?.lowercased(),
+              !host.isEmpty else {
+            return nil
         }
+        return url
+    }
 
-        let recordDuration = min(max(timeoutSeconds * 0.5, 5.0), 6.5)
+    nonisolated public static func parseCallbackQuery(_ url: URL) -> String? {
+        guard url.scheme?.lowercased() == "kresmusic" else { return nil }
+        let action = (url.host ?? "").lowercased()
+        guard action == "recognize" || action == "search" else { return nil }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        let q = items?.first(where: { $0.name == "q" || $0.name == "query" })?.value?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (q?.isEmpty == false) ? q : nil
+    }
 
-        meterTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(80))
-                guard !Task.isCancelled, let self, let recorder = self.audioRecorder else { break }
-                recorder.updateMeters()
-                let power = recorder.averagePower(forChannel: 0) // -160...0 dB
-                let normalized = max(0, min(1, (power + 52) / 52))
-                self.inputLevel = normalized
-            }
-        }
-
-        auddTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(recordDuration))
-            guard !Task.isCancelled, let self else { return }
-            guard let recorder = self.audioRecorder, let url = self.recordingURL else { return }
-
-            self.meterTask?.cancel()
-            self.meterTask = nil
-            recorder.stop()
-            self.audioRecorder = nil
-            self.inputLevel = 0.25
-
+    #if os(macOS)
+    nonisolated private static func isShortcutInstalled(named name: String) async -> Bool {
+        await Task.detached(priority: .utility) {
+            let process = Process()
+            let pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+            process.arguments = ["list"]
+            process.standardOutput = pipe
+            process.standardError = Pipe()
             do {
-                let data = try Data(contentsOf: url)
-                try? FileManager.default.removeItem(at: url)
-                self.recordingURL = nil
-
-                let result = try await Self.recognizeRemotely(audioData: data, token: token, proxyURL: proxyURL)
-                guard !Task.isCancelled else { return }
-                if let song = result {
-                    self.stopListening()
-                    self.status = .matched(song)
-                } else {
-                    self.stopListening()
-                    self.status = .noMatch
+                try process.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                guard process.terminationStatus == 0 else { return false }
+                let list = String(decoding: data, as: UTF8.self)
+                return list.split(whereSeparator: \.isNewline).contains {
+                    $0.trimmingCharacters(in: .whitespacesAndNewlines) == name
                 }
             } catch {
-                guard !Task.isCancelled else { return }
-                self.stopListening()
-                self.status = .failed(error.localizedDescription)
+                return false
             }
-        }
+        }.value
     }
 
-    private func handleShazamError(_ error: any Error) {
-        let nsError = error as NSError
-        let isEntitlementError = nsError.domain == SHError.errorDomain
-            && nsError.code == SHError.Code.matchAttemptFailed.rawValue
+    nonisolated private static func runShortcutSilently(
+        named name: String,
+        timeoutSeconds: TimeInterval
+    ) async -> Result<String, Error> {
+        await Task.detached(priority: .userInitiated) {
+            let process = Process()
+            let outPipe = Pipe()
+            let errPipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+            process.arguments = ["run", name]
+            process.standardOutput = outPipe
+            process.standardError = errPipe
 
-        if isEntitlementError && !didTryAuddFallback {
-            if !pendingAuddToken.isEmpty {
-                let token = pendingAuddToken
-                let timeout = activeTimeoutSeconds
-                stopListening(resetStatus: false)
-                beginRemoteRecognition(token: token, proxyURL: nil, timeoutSeconds: timeout)
-                return
+            do {
+                try process.run()
+            } catch {
+                return .failure(error)
             }
-            if let proxyURL = pendingProxyURL {
-                let timeout = activeTimeoutSeconds
-                stopListening(resetStatus: false)
-                beginRemoteRecognition(token: nil, proxyURL: proxyURL, timeoutSeconds: timeout)
-                return
+
+            let timeoutWork = DispatchWorkItem {
+                if process.isRunning {
+                    process.terminate()
+                }
             }
-        }
+            DispatchQueue.global().asyncAfter(deadline: .now() + max(timeoutSeconds, 6), execute: timeoutWork)
 
-        stopListening()
-        if isEntitlementError {
-            status = .failed(
-                String(localized: "ShazamKit needs a signed Apple Developer build. Add a free AudD API token in Settings › Quick Search.")
-            )
-        } else {
-            status = .failed(error.localizedDescription)
-        }
-    }
+            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            timeoutWork.cancel()
 
-    /// Allows `https://` proxy URLs anywhere, and `http://` only for loopback hosts.
-    nonisolated static func validatedProxyURL(_ raw: String?) -> URL? {
-        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !trimmed.isEmpty,
-              let components = URLComponents(string: trimmed),
-              let scheme = components.scheme?.lowercased(),
-              let rawHost = components.host?.lowercased(),
-              !rawHost.isEmpty else {
-            return nil
-        }
-        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        if scheme == "https" {
-            return components.url
-        }
-        if scheme == "http" && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
-            return components.url
-        }
-        return nil
-    }
-
-    nonisolated private static let levelReportInterval: CFAbsoluteTime = 1.0 / 15.0
-
-    nonisolated private static func installAudioTap(
-        on inputNode: AVAudioInputNode,
-        format: AVAudioFormat,
-        session: SHSession,
-        onLevel: @escaping @Sendable (Float) -> Void
-    ) {
-        let lastReport = OSAllocatedUnfairLock<CFAbsoluteTime>(initialState: 0)
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak session] buffer, time in
-            session?.matchStreamingBuffer(buffer, at: time)
-            let now = CFAbsoluteTimeGetCurrent()
-            let shouldReport = lastReport.withLock { prev in
-                guard now - prev >= levelReportInterval else { return false }
-                prev = now
-                return true
+            if process.terminationStatus == 0 {
+                return .success(String(decoding: outData, as: UTF8.self))
             }
-            guard shouldReport else { return }
-            let rms = rmsLevel(of: buffer)
-            onLevel(min(1, rms * 6))
-        }
+            let errText = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            let message = errText.isEmpty
+                ? String(localized: "Shortcuts could not recognize the song. Check Microphone permission for Shortcuts.")
+                : errText
+            return .failure(NSError(domain: "KresMusic.Shortcuts", code: Int(process.terminationStatus), userInfo: [NSLocalizedDescriptionKey: message]))
+        }.value
     }
-
-    nonisolated private static func rmsLevel(of buffer: AVAudioPCMBuffer) -> Float {
-        guard let channel = buffer.floatChannelData?[0] else { return 0 }
-        let frameCount = Int(buffer.frameLength)
-        guard frameCount > 0 else { return 0 }
-        var sum: Float = 0
-        for i in 0..<frameCount {
-            let s = channel[i]
-            sum += s * s
-        }
-        return sqrt(sum / Float(frameCount))
-    }
-
-    nonisolated private static func recognizeRemotely(audioData: Data, token: String?, proxyURL: URL?) async throws -> RecognizedSong? {
-        let endpoint: URL
-        if let proxyURL {
-            guard let validProxy = Self.validatedProxyURL(proxyURL.absoluteString) else {
-                throw NSError(
-                    domain: "KresMusic.AudD",
-                    code: -1,
-                    userInfo: [NSLocalizedDescriptionKey: String(localized: "Invalid recognition proxy URL. Use HTTPS (or HTTP on localhost).")]
-                )
-            }
-            endpoint = validProxy.path.hasSuffix("/recognize") ? validProxy : validProxy.appendingPathComponent("recognize")
-        } else if let auddURL = URL(string: "https://api.audd.io/") {
-            endpoint = auddURL
-        } else {
-            return nil
-        }
-
-        let boundary = "KresMusicBoundary-\(UUID().uuidString)"
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 18
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-
-        var body = Data()
-        func appendField(name: String, value: String) {
-            body.append(Data("--\(boundary)\r\n".utf8))
-            body.append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
-            body.append(Data("\(value)\r\n".utf8))
-        }
-
-        if let token, !token.isEmpty {
-            appendField(name: "api_token", value: token)
-            appendField(name: "return", value: "apple_music")
-        }
-
-        body.append(Data("--\(boundary)\r\n".utf8))
-        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"sample.m4a\"\r\n".utf8))
-        body.append(Data("Content-Type: audio/mp4\r\n\r\n".utf8))
-        body.append(audioData)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-        request.httpBody = body
-
-        let (data, response) = try await ProxiedSession.shared.data(for: request)
-        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
-        let usingProxy = proxyURL != nil
-
-        if let errorMessage = Self.parseRemoteError(data: data, statusCode: statusCode, usingProxy: usingProxy) {
-            throw NSError(
-                domain: "KresMusic.AudD",
-                code: statusCode,
-                userInfo: [NSLocalizedDescriptionKey: errorMessage]
-            )
-        }
-
-        guard (200...299).contains(statusCode),
-              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw NSError(
-                domain: "KresMusic.AudD",
-                code: statusCode,
-                userInfo: [NSLocalizedDescriptionKey: String(localized: "Could not reach song recognition service.")]
-            )
-        }
-
-        guard let result = json["result"] as? [String: Any],
-              let title = result["title"] as? String, !title.isEmpty else {
-            return nil
-        }
-
-        let artist = (result["artist"] as? String) ?? ""
-        let appleMusic = result["apple_music"] as? [String: Any]
-        let artworkURLString: String? = {
-            if let artwork = appleMusic?["artwork"] as? [String: Any],
-               let rawURL = artwork["url"] as? String {
-                return rawURL
-                    .replacingOccurrences(of: "{w}", with: "300")
-                    .replacingOccurrences(of: "{h}", with: "300")
-            }
-            return nil
-        }()
-        let appleMusicURL = (appleMusic?["url"] as? String).flatMap(URL.init(string:))
-        let isrc = (appleMusic?["isrc"] as? String) ?? (result["isrc"] as? String)
-
-        return RecognizedSong(
-            id: isrc ?? UUID().uuidString,
-            title: title,
-            artist: artist,
-            artworkURL: artworkURLString.flatMap(URL.init(string:)),
-            appleMusicURL: appleMusicURL,
-            isrc: isrc
-        )
-    }
-
-    nonisolated static func parseRemoteError(data: Data, statusCode: Int, usingProxy: Bool) -> String? {
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        let apiStatus = json?["status"] as? String
-        let isErrorStatus = !(200...299).contains(statusCode) || apiStatus == "error"
-        guard isErrorStatus else { return nil }
-
-        let errorObj = json?["error"] as? [String: Any]
-        let errorCode = errorObj?["error_code"] as? Int
-        let rawMessage = (errorObj?["error_message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let lower = rawMessage.lowercased()
-
-        if errorCode == 900 || lower.contains("api_token") || lower.contains("authorization failed") {
-            if usingProxy {
-                return String(localized: "Recognition service needs a valid API token. Add yours in Settings › Quick Search.")
-            } else {
-                return String(localized: "Your AudD API token is invalid or expired. Update or clear it in Settings › Quick Search.")
-            }
-        }
-
-        if statusCode == 413 {
-            return rawMessage.isEmpty
-                ? String(localized: "Audio sample too large (max 2 MB).")
-                : rawMessage
-        }
-
-        if errorCode == 901 || statusCode == 429
-            || lower.contains("rate limit")
-            || lower.contains("limit reached")
-            || lower.contains("daily limit")
-            || lower.contains("monthly limit") {
-            return String(localized: "Recognition limit reached. Try again later or add your own AudD token in Settings.")
-        }
-
-        if !rawMessage.isEmpty {
-            return rawMessage
-        }
-
-        return String(localized: "Could not reach song recognition service.")
-    }
-}
-
-extension SongRecognizer: SHSessionDelegate {
-    nonisolated public func session(_ session: SHSession, didFind match: SHMatch) {
-        guard let item = match.mediaItems.first else { return }
-        let recognized = RecognizedSong(
-            id: item.shazamID ?? UUID().uuidString,
-            title: item.title ?? String(localized: "Unknown Song"),
-            artist: item.artist ?? String(localized: "Unknown Artist"),
-            artworkURL: item.artworkURL,
-            appleMusicURL: item.appleMusicURL,
-            isrc: item.isrc
-        )
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.stopListening()
-            self.status = .matched(recognized)
-        }
-    }
-
-    nonisolated public func session(_ session: SHSession, didNotFindMatchFor signature: SHSignature, error: (any Error)?) {
-        Task { @MainActor [weak self] in
-            guard let self, case .listening = self.status else { return }
-            if let error {
-                self.handleShazamError(error)
-            }
-        }
-    }
+    #endif
 }

@@ -134,7 +134,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             ["Language", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio", "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions"]
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .notch: only(.miniPlayer, ["Notch Player", "Dynamic Island", "Corner Roundness", "Lyrics"])
-        case .quickSearch: only(.miniPlayer, ["Quick Search", "Spotlight", "Song Recognition", "ShazamKit", "AudD", "Shortcut"])
+        case .quickSearch: only(.miniPlayer, ["Quick Search", "Spotlight", "Song Recognition", "Apple Shortcuts", "Recognize Music", "Shortcut"])
         case .miniPlayer: only(.miniPlayer, ["Mini Player", "Always Keep Above"]) + only(.trackpadBass, ["Feel the Bass", "Trackpad"])
         case .desktopPet: only(.desktopPet, ["Desktop Pet", "Pet Size", "Song Name Bubble"])
         case .appearance:
@@ -162,7 +162,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
         case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake", "setup", "onboarding"]
         case .notch: ["notch", "dynamic island", "camera", "pill", "menu bar"]
-        case .quickSearch: ["spotlight", "quick search", "shazam", "recognize", "audd", "listen", "shortcut"]
+        case .quickSearch: ["spotlight", "quick search", "shazam", "recognize", "shortcuts", "listen", "shortcut"]
         case .miniPlayer: ["mini player", "floating", "pip", "trackpad", "haptic", "bass"]
         case .desktopPet: ["pet", "companion", "bubble", "cat", "dog"]
         case .appearance: ["theme", "background", "accessibility", "explicit", "glass", "visualizer", "turntable"]
@@ -233,7 +233,6 @@ struct SettingsView: View {
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
     private var visiblePages: [SettingsPage] {
         SettingsPage.available(hasUpdate: appState.availableUpdate != nil)
-            .filter { !$0.isLocked(signedIn: appState.isSignedIn, inUse: isInUse($0)) }
     }
     private var pages: [SettingsPage] { visiblePages.filter { $0.matches(query) } }
 
@@ -555,7 +554,7 @@ struct SettingsView: View {
                     Spacer(minLength: 4)
                     if isUpdateItem, let update = appState.availableUpdate {
                         Text(verbatim: "v\(update.version)")
-                            .font(.kres(10, weight: .bold))
+                            .font(.kres(11, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(appState.onAccent)
                             .padding(.horizontal, 6)

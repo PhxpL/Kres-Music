@@ -913,7 +913,10 @@ struct DesktopLyricsSettingsView: View {
 
                         SettingsSlider(
                             title: "Text Opacity",
-                            value: Text(verbatim: appState.desktopLyricsSettings.textOpacity.formatted(.percent.precision(.fractionLength(0)))),
+                            value: Text(
+                                verbatim: appState.desktopLyricsSettings.textOpacity
+                                    .formatted(.percent.precision(.fractionLength(0)))
+                            ),
                             position: lyricSettings.textOpacity,
                             range: 0.5...1.0,
                             step: 0.05,
@@ -1178,9 +1181,23 @@ struct QuickSearchSettings: View {
                     SettingsToggle("Pause Playback While Listening", icon: "pause.circle", isOn: custom.recognitionPauseMusic)
                     SettingsToggle("Resume Playback If No Match", icon: "play.circle", isOn: custom.recognitionResumeOnNoMatch)
                     SettingsToggle("Auto-Copy Matched Title & Artist", icon: "doc.on.doc", isOn: custom.recognitionAutoCopy)
-                    SettingsRow("AudD API Token", subtitle: "Optional free fallback for ad-hoc builds", icon: "key.fill") {
-                        SettingsField("Token from dashboard.audd.io", text: $state.auddApiToken, isSecret: true)
-                            .frame(width: 220)
+                    SettingsRow("Apple Shortcut", subtitle: "Uses macOS Recognize Music (free, no token)", icon: "wand.and.stars") {
+                        HStack(spacing: 8) {
+                            #if os(macOS)
+                            Button("Add Shortcut…") {
+                                if let url = SongRecognizer.installShortcutURL() ?? URL(string: "shortcuts://gallery") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            .controlSize(.small)
+                            Button("Run") {
+                                if let url = SongRecognizer.runShortcutURL(name: SongRecognizer.defaultShortcutName) {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            .controlSize(.small)
+                            #endif
+                        }
                     }
                     SettingsRow("Maximum Results", icon: "list.number") {
                         Picker("Maximum Results", selection: custom.quickSearchMaxResults) {
