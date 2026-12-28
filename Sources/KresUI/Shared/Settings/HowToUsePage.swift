@@ -505,10 +505,13 @@ private struct GuideMotionArtwork: View {
         let wave = reduceMotion ? 0.6 : (sin(time * 2.5) * 0.5 + 0.5)
 
         ZStack {
-            Circle()
-                .fill(accent.opacity(0.15 + wave * 0.06))
-                .frame(width: 150, height: 150)
-                .blur(radius: 36)
+            RadialGradient(
+                colors: [accent.opacity(0.22 + wave * 0.08), accent.opacity(0.0)],
+                center: .center,
+                startRadius: 4,
+                endRadius: 96
+            )
+            .frame(width: 192, height: 192)
 
             switch topic {
             case .signInImport: signInScene(phase: phase, wave: wave)

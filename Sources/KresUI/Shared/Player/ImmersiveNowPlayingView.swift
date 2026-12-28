@@ -274,92 +274,19 @@ struct ImmersiveNowPlayingView: View {
                 .frame(width: side(34), height: side(34))
                 .iconHelp(SystemDevice.isTouch ? "Close" : "Close (Esc)")
 
-                // Understated audio quality indicator (tapping opens Stats for Nerds popover)
+                // Understated audio quality indicator (isolated so live codec/rate changes don't re-render the full player).
                 if !showsOnlyCover, !layout.compactChrome, let asset = engine.currentAsset {
-                    let ext = asset.url.pathExtension.uppercased()
-                    let fallbackCodec = asset.isLocalFile ? (ext.isEmpty ? "LOCAL" : ext) : "AAC"
-                    let fmt = engine.liveAudioFormat
-                    let codecLabel = fmt?.codecName ?? fallbackCodec
-                    let isAtmos = fmt?.isDolbyAtmos == true
-                    let shortCodec = isAtmos ? "Dolby Atmos" : (fmt?.isLossless == true ? (fmt?.codecName ?? fallbackCodec) : fallbackCodec)
-                    let pillText = isAtmos
-                        ? "Dolby Atmos"
-                        : (asset.bitrateKbps > 0 ? "\(shortCodec) · \(asset.bitrateKbps) kbps" : shortCodec)
-                    let sampleRateText = engine.liveSampleRateHz > 0
-                        ? String(format: "%.1f kHz", engine.liveSampleRateHz / 1000)
-                        : "–"
-                    if appState.showStatsForNerds || isAtmos {
-                    Button {
-                        showStatsPopover.toggle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: isAtmos ? "dot.radiowaves.left.and.right" : "waveform")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(appState.accent)
-                            Text(pillText)
-                                .font(.kres(11, weight: isAtmos ? .bold : .medium))
-                                .monospacedDigit()
-                                .foregroundStyle(.white.opacity(isAtmos ? 0.96 : 0.84))
-                        }
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 7)
-                        .frame(minHeight: SystemDevice.isTouch ? 44 : nil)
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(RushPressStyle(pressedScale: 0.97))
-                    .accessibilityLabel("Stats for nerds")
-                    .accessibilityValue(pillText)
-                    .rustGlassMaterial(
-                        .clear,
-                        in: Capsule(),
-                        tint: chromeTint,
-                        interactive: true,
+                    AudioQualityPillView(
+                        appState: appState,
+                        engine: engine,
+                        rustCore: rustCore,
+                        asset: asset,
+                        chromeTint: chromeTint,
                         reduceTransparency: reduceTransparency,
-                        castsShadow: false
+                        hasMovingCover: movingCover != nil,
+                        showStatsPopover: $showStatsPopover,
+                        displaySource: Self.displaySource(for:)
                     )
-                    .popover(isPresented: $showStatsPopover, arrowEdge: SystemDevice.isTouch ? .top : .bottom) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Stats for nerds")
-                                .font(.kres(13, weight: .semibold))
-                                .foregroundStyle(.primary)
-                            Divider()
-                            statRow("Source", asset.isLocalFile ? String(localized: "Local File") : Self.displaySource(for: asset.clientName))
-                            statRow("Codec", codecLabel)
-                            statRow("Channels", fmt?.channelLabel ?? String(localized: "Stereo"))
-                            if asset.bitrateKbps > 0 {
-                                statRow("Bitrate", "\(asset.bitrateKbps) kbps")
-                            }
-                            statRow("Sample rate", sampleRateText)
-                            statRow(
-                                "Spatial Audio",
-                                fmt?.isSpatialPassthrough == true
-                                    ? String(localized: "Atmos Passthrough")
-                                    : String(localized: String.LocalizationValue(engine.dolbyAtmosMode.rawValue))
-                            )
-                            statRow("Speed", String(format: "%.2g×", engine.playbackRate))
-                            statRow("Loudness", engine.loudnessNormalization ? String(localized: "Normalized") : String(localized: "Off"))
-                            statRow(
-                                "Skip silence",
-                                engine.isSkippingSilence
-                                    ? String(localized: "Skipping 2.5×")
-                                    : (engine.skipSilence ? String(localized: "On") : String(localized: "Off"))
-                            )
-                            statRow(
-                                "Audio DSP",
-                                fmt?.isSpatialPassthrough == true
-                                    ? String(localized: "Bypassed (Atmos)")
-                                    : (engine.dspSettings.isAnyProcessingActive ? String(localized: "Active") : String(localized: "Bypass"))
-                            )
-                            statRow("Proxy route", rustCore.proxyProtocol == .off ? String(localized: "Off") : "\(rustCore.proxyProtocol)")
-                            if !reduceMotion {
-                                statRow("Canvas", movingCover == nil ? "–" : "✓")
-                            }
-                        }
-                        .padding(14)
-                        .frame(width: 280)
-                    }
-                    .help("Stats for nerds · \(asset.isLocalFile ? "Local File" : Self.displaySource(for: asset.clientName)) · \(pillText)")
-                    }
                 }
 
                 Spacer()
@@ -509,7 +436,11 @@ struct ImmersiveNowPlayingView: View {
 
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL ?? engine.currentTrack?.highResArtworkURL, cornerRadius: 12, targetSize: 72)
+                ArtworkImage(
+                    url: engine.currentTrack?.mediumArtworkURL ?? engine.currentTrack?.highResArtworkURL,
+                    cornerRadius: 12,
+                    targetSize: 72
+                )
                     .frame(width: 68, height: 68)
                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
 
@@ -536,14 +467,15 @@ struct ImmersiveNowPlayingView: View {
                         RushHoldSeekButton(
                             helpText: "Previous (Hold to Rewind)",
                             onTap: { engine.previous() },
-                            onHoldStep: { engine.seekBy(-4) }
-                        ) {
-                            Image(systemName: "backward.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 34, height: 34)
-                                .contentShape(Circle())
-                        }
+                            onHoldStep: { engine.seekBy(-4) },
+                            label: {
+                                Image(systemName: "backward.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 34, height: 34)
+                                    .contentShape(Circle())
+                            }
+                        )
 
                         RustGlassInnerButton(
                             kind: .prominent(hasTrack ? appState.accentFill : Color.white.opacity(0.22)),
@@ -568,14 +500,15 @@ struct ImmersiveNowPlayingView: View {
                         RushHoldSeekButton(
                             helpText: "Next (Hold to Fast-Forward)",
                             onTap: { engine.next() },
-                            onHoldStep: { engine.seekBy(4) }
-                        ) {
-                            Image(systemName: "forward.fill")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 34, height: 34)
-                                .contentShape(Circle())
-                        }
+                            onHoldStep: { engine.seekBy(4) },
+                            label: {
+                                Image(systemName: "forward.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 34, height: 34)
+                                    .contentShape(Circle())
+                            }
+                        )
                     }
                     .environment(\.layoutDirection, .leftToRight)
                 }
@@ -615,7 +548,9 @@ struct ImmersiveNowPlayingView: View {
             Spacer(minLength: 0)
 
             // Hero Artwork Card (double-click to play/pause, two-finger horizontal swipe to skip)
-            let poseScale: CGFloat = reduceMotion ? 1.0 : (artworkPulse ? 0.955 : (isDraggingSeek ? 0.965 : (engine.isPlaying ? 1.0 : 0.935)))
+            let poseScale: CGFloat = reduceMotion
+                ? 1.0
+                : (artworkPulse ? 0.955 : (isDraggingSeek ? 0.965 : (engine.isPlaying ? 1.0 : 0.935)))
             let artShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
             if AppFeature.turntable.isAvailable(), appState.extras.coverStyle == .turntable {
@@ -877,14 +812,15 @@ struct ImmersiveNowPlayingView: View {
                 RushHoldSeekButton(
                     helpText: "Previous (Hold to Rewind)",
                     onTap: { engine.previous() },
-                    onHoldStep: { engine.seekBy(-4) }
-                ) {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
+                    onHoldStep: { engine.seekBy(-4) },
+                    label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                )
 
                 RustGlassInnerButton(
                     kind: .prominent(hasTrack ? appState.accentFill : Color.white.opacity(0.22)),
@@ -911,14 +847,15 @@ struct ImmersiveNowPlayingView: View {
                 RushHoldSeekButton(
                     helpText: "Next (Hold to Fast-Forward)",
                     onTap: { engine.next() },
-                    onHoldStep: { engine.seekBy(4) }
-                ) {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                }
+                    onHoldStep: { engine.seekBy(4) },
+                    label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                )
 
                 RustGlassInnerButton(
                     kind: .choice(isOn: engine.repeatMode != .off, accent: appState.accentFill),

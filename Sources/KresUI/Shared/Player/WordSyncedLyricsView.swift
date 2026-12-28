@@ -52,7 +52,11 @@ struct WordSyncedLyricsView: View {
                 ContentUnavailableView(
                     "No lyrics available",
                     systemImage: "quote.bubble",
-                    description: Text(appState.engine.currentTrack == nil ? "Play a song to see lyrics" : "No lyrics were found for this song.")
+                    description: Text(
+                        appState.engine.currentTrack == nil
+                            ? "Play a song to see lyrics"
+                            : "No lyrics were found for this song."
+                    )
                 )
                 .readableNotice()
                 Spacer()
@@ -583,15 +587,58 @@ extension HorizontalAlignment {
 }
 
 extension View {
-    /// Keeps `index` on the line being sung. The word sweep redraws every frame inside that line;
-    /// what is around it only has to change with the line, which a 10Hz clock watches for.
+    /// Keeps `index` on the line being sung using a one-shot wake task scheduled for the next line boundary,
+    /// avoiding continuous 10 Hz polling while holding on a line.
     func trackingActiveLine(of doc: LyricDocument, appState: AppState, index: Binding<Int?>) -> some View {
-        background {
-            TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: !appState.engine.isPlaying)) { context in
-                let position = appState.engine.interpolatedPosition(at: context.date) + appState.sungOffsetSeconds
-                let active = WordSyncedLyricsView.activeLineIndex(in: doc.lines, atMs: Int((position * 1000.0).rounded()))
-                Color.clear
-                    .onChange(of: active, initial: true) { _, new in index.wrappedValue = new }
+        modifier(ActiveLineTracker(doc: doc, appState: appState, index: index))
+    }
+}
+
+private struct ActiveLineTracker: ViewModifier {
+    let doc: LyricDocument
+    let appState: AppState
+    @Binding var index: Int?
+
+    private struct SyncKey: Equatable {
+        let lineCount: Int
+        let isPlaying: Bool
+        let positionBucketMs: Int
+        let offsetMs: Int
+        let rateHundredths: Int
+    }
+
+    func body(content: Content) -> some View {
+        let position = appState.engine.position + appState.sungOffsetSeconds
+        let key = SyncKey(
+            lineCount: doc.lines.count,
+            isPlaying: appState.engine.isPlaying,
+            positionBucketMs: Int((position * 10.0).rounded()) * 100,
+            offsetMs: Int((appState.sungOffsetSeconds * 1000.0).rounded()),
+            rateHundredths: Int((appState.engine.playbackRate * 100.0).rounded())
+        )
+        content.task(id: key) {
+            while !Task.isCancelled {
+                let nowPos = appState.engine.interpolatedPosition(at: Date()) + appState.sungOffsetSeconds
+                let nowMs = Int((nowPos * 1000.0).rounded())
+                let active = WordSyncedLyricsView.activeLineIndex(in: doc.lines, atMs: nowMs)
+                if index != active {
+                    index = active
+                }
+                guard appState.engine.isPlaying else { return }
+
+                let nextIndex: Int
+                if let active {
+                    nextIndex = active + 1
+                } else if let first = doc.lines.firstIndex(where: { $0.startMs > nowMs }) {
+                    nextIndex = first
+                } else {
+                    return
+                }
+                guard doc.lines.indices.contains(nextIndex) else { return }
+
+                let rate = max(0.25, Double(appState.engine.playbackRate))
+                let deltaSeconds = max(0.05, Double(doc.lines[nextIndex].startMs - nowMs) / 1000.0 / rate)
+                try? await Task.sleep(for: .seconds(min(deltaSeconds, 10.0)))
             }
         }
     }
