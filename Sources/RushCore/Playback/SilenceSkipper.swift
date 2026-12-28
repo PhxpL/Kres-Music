@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 /// Lock-free, allocation-free silence detector for playback "Skip Silence".
@@ -28,11 +29,9 @@ public struct SilenceSkipper: Sendable {
 
     /// Analyzes a PCM buffer without allocating or locking.
     public mutating func analyze(samples: UnsafeBufferPointer<Float>, sampleRate: Double) -> Action {
-        guard !samples.isEmpty, sampleRate > 0 else { return .normal }
+        guard let baseAddress = samples.baseAddress, !samples.isEmpty, sampleRate > 0 else { return .normal }
         var sumSquares: Float = 0
-        for sample in samples {
-            sumSquares += sample * sample
-        }
+        vDSP_svesq(baseAddress, 1, &sumSquares, vDSP_Length(samples.count))
         let rms = sqrt(sumSquares / Float(samples.count))
         let db = 20 * log10(max(rms, 1e-7))
         let blockDuration = Double(samples.count) / sampleRate

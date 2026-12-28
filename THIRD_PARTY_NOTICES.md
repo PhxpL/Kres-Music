@@ -1,6 +1,6 @@
 # Third-party notices
 
-KresMusic is proprietary software (see [LICENSE](LICENSE)). It contains code adapted from the projects below, which stays under its own license.
+KresMusic is open-source software licensed under the MIT License (see [LICENSE](LICENSE)). It contains code adapted from the projects below, which stays under its own license.
 
 Rust packages used by the app are listed in [rust/Cargo.lock](rust/Cargo.lock), each under its own license.
 

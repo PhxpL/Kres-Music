@@ -45,13 +45,15 @@ public struct ImportedTrack: Sendable, Hashable {
     public let album: String
     public let durationSeconds: TimeInterval?
     public let isExplicit: Bool
+    public let isrc: String?
 
-    public init(title: String, artist: String, album: String, durationSeconds: TimeInterval?, isExplicit: Bool) {
+    public init(title: String, artist: String, album: String, durationSeconds: TimeInterval?, isExplicit: Bool, isrc: String? = nil) {
         self.title = title
         self.artist = artist
         self.album = album
         self.durationSeconds = durationSeconds
         self.isExplicit = isExplicit
+        self.isrc = isrc
     }
 }
 
@@ -102,19 +104,26 @@ public struct AppleMusicCatalog: Sendable {
     public func album(for link: AppleMusicLink) async throws -> ImportedAlbum {
         if link.kind == .playlist { return try await playlist(for: link) }
 
-        var components = URLComponents(string: "https://itunes.apple.com/lookup")!
+        guard var components = URLComponents(string: "https://itunes.apple.com/lookup") else {
+            throw AlbumImportError.unreadablePage
+        }
         components.queryItems = [
             URLQueryItem(name: "id", value: link.id),
             URLQueryItem(name: "entity", value: "song"),
             URLQueryItem(name: "country", value: link.storefront),
             URLQueryItem(name: "limit", value: "200")
         ]
-        return try Self.parse(try await data(from: components.url!))
+        guard let url = components.url else {
+            throw AlbumImportError.unreadablePage
+        }
+        return try Self.parse(try await data(from: url))
     }
 
     private func playlist(for link: AppleMusicLink) async throws -> ImportedAlbum {
         // The name in the path is ignored by Apple, so any will do.
-        let url = URL(string: "https://music.apple.com/\(link.storefront)/playlist/x/\(link.id)")!
+        guard let url = URL(string: "https://music.apple.com/\(link.storefront)/playlist/x/\(link.id)") else {
+            throw AlbumImportError.unreadablePage
+        }
         return try Self.parsePage(String(decoding: try await data(from: url), as: UTF8.self))
     }
 

@@ -45,31 +45,37 @@ final class RustCoreBridge {
         let dbPath = AppFolder.url.appendingPathComponent("kres.db").path
 
         openTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let secretStore = KeychainSecretStore()
             do {
                 let core = try KresCoreHandle.open(
                     dbPath: dbPath,
-                    secretStore: KeychainSecretStore()
+                    secretStore: secretStore
                 )
                 let status = (try? core.ping()) ?? "Connected"
                 let cfg = try? core.getProxyConfig()
+                let proxyPassword = (cfg?.username != nil)
+                    ? secretStore.getSecret(key: "network.proxy.password")
+                    : nil
+                let mirrored = cfg == nil ? Self.loadMirroredProxy(secretStore: secretStore) : nil
                 await MainActor.run {
                     guard let self else { return }
                     self.handle = core
                     self.coreStatus = status
                     if let cfg {
-                        self.applyLoaded(cfg)
+                        self.applyLoaded(cfg, password: proxyPassword)
                     } else {
-                        self.applyMirroredProxy()
+                        self.applyRoute(mirrored)
                     }
                 }
                 return core
             } catch {
                 let message = "Rust core init failed: \(error.localizedDescription)"
+                let mirrored = Self.loadMirroredProxy(secretStore: secretStore)
                 await MainActor.run {
                     guard let self else { return }
                     self.handle = nil
                     self.coreStatus = message
-                    self.applyMirroredProxy()
+                    self.applyRoute(mirrored)
                 }
                 return nil
             }
@@ -81,19 +87,19 @@ final class RustCoreBridge {
         return await openTask?.value
     }
 
-    private func applyLoaded(_ cfg: FfiProxyConfig) {
+    private func applyLoaded(_ cfg: FfiProxyConfig, password: String?) {
         proxyProtocol = cfg.protocol
         proxyHost = cfg.host
         proxyPort = cfg.port > 0 ? String(cfg.port) : ""
         proxyUsername = cfg.username ?? ""
         proxyHasPassword = cfg.hasPassword
-        routeSwiftTraffic(cfg)
+        routeSwiftTraffic(cfg, password: password)
     }
 
-    private static let proxyMirrorKey = "rush.proxyMirror"
+    private nonisolated static let proxyMirrorKey = "rush.proxyMirror"
 
     /// Applies the Rust core's proxy to every Swift connection too.
-    private func routeSwiftTraffic(_ cfg: FfiProxyConfig) {
+    private func routeSwiftTraffic(_ cfg: FfiProxyConfig, password: String?) {
         var settings: ProxySettings?
         if cfg.protocol != .off {
             settings = ProxySettings(
@@ -105,20 +111,23 @@ final class RustCoreBridge {
         }
         // Password-free copy, used only if the Rust core cannot be opened.
         UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: Self.proxyMirrorKey)
+        if settings?.username != nil {
+            settings?.password = password
+        }
         applyRoute(settings)
     }
 
-    private func applyMirroredProxy() {
+    private nonisolated static func loadMirroredProxy(secretStore: KeychainSecretStore) -> ProxySettings? {
         let mirrored = UserDefaults.standard.data(forKey: Self.proxyMirrorKey)
             .flatMap { try? JSONDecoder().decode(ProxySettings?.self, from: $0) }
-        applyRoute(mirrored ?? nil)
+        var settings = mirrored ?? nil
+        if settings?.username != nil {
+            settings?.password = secretStore.getSecret(key: "network.proxy.password")
+        }
+        return settings
     }
 
     private func applyRoute(_ settings: ProxySettings?) {
-        var settings = settings
-        if settings?.username != nil {
-            settings?.password = KeychainSecretStore().getSecret(key: "network.proxy.password")
-        }
         if AppNetwork.shared.configure(settings) {
             DualDeckAudioEngine.shared.networkRouteChanged()
         }
@@ -144,7 +153,7 @@ final class RustCoreBridge {
 
         Task { [weak self] in
             guard let self, let handle = await self.resolveHandle() else { return }
-            let result: Result<(FfiProxyConfig, String?), Error> = await Task.detached(priority: .userInitiated) {
+            let result: Result<(FfiProxyConfig, String?, String?), Error> = await Task.detached(priority: .userInitiated) {
                 do {
                     let saved = try handle.saveProxyConfig(
                         protocol: proto,
@@ -155,15 +164,18 @@ final class RustCoreBridge {
                         clearPassword: clearPassword
                     )
                     let status = try? handle.ping()
-                    return .success((saved, status))
+                    let proxyPassword = (saved.username != nil)
+                        ? KeychainSecretStore().getSecret(key: "network.proxy.password")
+                        : nil
+                    return .success((saved, proxyPassword, status))
                 } catch {
                     return .failure(error)
                 }
             }.value
 
             switch result {
-            case .success(let (saved, status)):
-                self.applyLoaded(saved)
+            case .success(let (saved, proxyPassword, status)):
+                self.applyLoaded(saved, password: proxyPassword)
                 self.proxyTestOK = true
                 self.proxyTestStatus = String(localized: "Saved proxy settings.")
                 if let status {

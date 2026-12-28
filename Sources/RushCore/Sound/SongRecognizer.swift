@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
+import os
 import ShazamKit
 
 /// A song identified via Apple's native ShazamKit (`SHSession`) or optional AudD API fallback.
@@ -76,8 +77,7 @@ public final class SongRecognizer: NSObject {
         inputLevel = 0
         pendingAuddToken = auddToken.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawProxy = (proxyURL ?? UserDefaults.standard.string(forKey: "rush.recognize.proxyURL") ?? Self.defaultProxyURL)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        pendingProxyURL = rawProxy.isEmpty ? nil : URL(string: rawProxy)
+        pendingProxyURL = Self.validatedProxyURL(rawProxy)
         activeTimeoutSeconds = timeoutSeconds
         didTryAuddFallback = false
 
@@ -98,6 +98,10 @@ public final class SongRecognizer: NSObject {
     }
 
     public func stopListening() {
+        stopListening(resetStatus: true)
+    }
+
+    private func stopListening(resetStatus: Bool) {
         timeoutTask?.cancel()
         timeoutTask = nil
         meterTask?.cancel()
@@ -124,7 +128,7 @@ public final class SongRecognizer: NSObject {
         session?.delegate = nil
         session = nil
         inputLevel = 0
-        if case .listening = status {
+        if resetStatus, case .listening = status {
             status = .idle
         }
     }
@@ -263,15 +267,13 @@ public final class SongRecognizer: NSObject {
             if !pendingAuddToken.isEmpty {
                 let token = pendingAuddToken
                 let timeout = activeTimeoutSeconds
-                stopListening()
-                status = .listening
+                stopListening(resetStatus: false)
                 beginRemoteRecognition(token: token, proxyURL: nil, timeoutSeconds: timeout)
                 return
             }
             if let proxyURL = pendingProxyURL {
                 let timeout = activeTimeoutSeconds
-                stopListening()
-                status = .listening
+                stopListening(resetStatus: false)
                 beginRemoteRecognition(token: nil, proxyURL: proxyURL, timeoutSeconds: timeout)
                 return
             }
@@ -280,12 +282,34 @@ public final class SongRecognizer: NSObject {
         stopListening()
         if isEntitlementError {
             status = .failed(
-                String(localized: "ShazamKit needs a signed Apple Developer build. Add a free AudD API token in Settings › Overlays & Tools.")
+                String(localized: "ShazamKit needs a signed Apple Developer build. Add a free AudD API token in Settings › Quick Search.")
             )
         } else {
             status = .failed(error.localizedDescription)
         }
     }
+
+    /// Allows `https://` proxy URLs anywhere, and `http://` only for loopback hosts.
+    nonisolated static func validatedProxyURL(_ raw: String?) -> URL? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              let rawHost = components.host?.lowercased(),
+              !rawHost.isEmpty else {
+            return nil
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if scheme == "https" {
+            return components.url
+        }
+        if scheme == "http" && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+            return components.url
+        }
+        return nil
+    }
+
+    nonisolated private static let levelReportInterval: CFAbsoluteTime = 1.0 / 15.0
 
     nonisolated private static func installAudioTap(
         on inputNode: AVAudioInputNode,
@@ -293,9 +317,17 @@ public final class SongRecognizer: NSObject {
         session: SHSession,
         onLevel: @escaping @Sendable (Float) -> Void
     ) {
+        let lastReport = OSAllocatedUnfairLock<CFAbsoluteTime>(initialState: 0)
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak session] buffer, time in
             session?.matchStreamingBuffer(buffer, at: time)
+            let now = CFAbsoluteTimeGetCurrent()
+            let shouldReport = lastReport.withLock { prev in
+                guard now - prev >= levelReportInterval else { return false }
+                prev = now
+                return true
+            }
+            guard shouldReport else { return }
             let rms = rmsLevel(of: buffer)
             onLevel(min(1, rms * 6))
         }
@@ -316,7 +348,14 @@ public final class SongRecognizer: NSObject {
     nonisolated private static func recognizeRemotely(audioData: Data, token: String?, proxyURL: URL?) async throws -> RecognizedSong? {
         let endpoint: URL
         if let proxyURL {
-            endpoint = proxyURL.path.hasSuffix("/recognize") ? proxyURL : proxyURL.appendingPathComponent("recognize")
+            guard let validProxy = Self.validatedProxyURL(proxyURL.absoluteString) else {
+                throw NSError(
+                    domain: "KresMusic.AudD",
+                    code: -1,
+                    userInfo: [NSLocalizedDescriptionKey: String(localized: "Invalid recognition proxy URL. Use HTTPS (or HTTP on localhost).")]
+                )
+            }
+            endpoint = validProxy.path.hasSuffix("/recognize") ? validProxy : validProxy.appendingPathComponent("recognize")
         } else if let auddURL = URL(string: "https://api.audd.io/") {
             endpoint = auddURL
         } else {
@@ -348,26 +387,24 @@ public final class SongRecognizer: NSObject {
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         request.httpBody = body
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+        let (data, response) = try await ProxiedSession.shared.data(for: request)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? -1
+        let usingProxy = proxyURL != nil
+
+        if let errorMessage = Self.parseRemoteError(data: data, statusCode: statusCode, usingProxy: usingProxy) {
             throw NSError(
                 domain: "KresMusic.AudD",
-                code: (response as? HTTPURLResponse)?.statusCode ?? -1,
-                userInfo: [NSLocalizedDescriptionKey: String(localized: "Could not reach AudD recognition service.")]
+                code: statusCode,
+                userInfo: [NSLocalizedDescriptionKey: errorMessage]
             )
         }
 
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-
-        if let apiStatus = json["status"] as? String, apiStatus == "error" {
-            let message = (json["error"] as? [String: Any])?["error_message"] as? String
-                ?? String(localized: "AudD rejected the API token.")
+        guard (200...299).contains(statusCode),
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NSError(
                 domain: "KresMusic.AudD",
-                code: -2,
-                userInfo: [NSLocalizedDescriptionKey: message]
+                code: statusCode,
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Could not reach song recognition service.")]
             )
         }
 
@@ -398,6 +435,46 @@ public final class SongRecognizer: NSObject {
             appleMusicURL: appleMusicURL,
             isrc: isrc
         )
+    }
+
+    nonisolated static func parseRemoteError(data: Data, statusCode: Int, usingProxy: Bool) -> String? {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let apiStatus = json?["status"] as? String
+        let isErrorStatus = !(200...299).contains(statusCode) || apiStatus == "error"
+        guard isErrorStatus else { return nil }
+
+        let errorObj = json?["error"] as? [String: Any]
+        let errorCode = errorObj?["error_code"] as? Int
+        let rawMessage = (errorObj?["error_message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let lower = rawMessage.lowercased()
+
+        if errorCode == 900 || lower.contains("api_token") || lower.contains("authorization failed") {
+            if usingProxy {
+                return String(localized: "Recognition service needs a valid API token. Add yours in Settings › Quick Search.")
+            } else {
+                return String(localized: "Your AudD API token is invalid or expired. Update or clear it in Settings › Quick Search.")
+            }
+        }
+
+        if statusCode == 413 {
+            return rawMessage.isEmpty
+                ? String(localized: "Audio sample too large (max 2 MB).")
+                : rawMessage
+        }
+
+        if errorCode == 901 || statusCode == 429
+            || lower.contains("rate limit")
+            || lower.contains("limit reached")
+            || lower.contains("daily limit")
+            || lower.contains("monthly limit") {
+            return String(localized: "Recognition limit reached. Try again later or add your own AudD token in Settings.")
+        }
+
+        if !rawMessage.isEmpty {
+            return rawMessage
+        }
+
+        return String(localized: "Could not reach song recognition service.")
     }
 }
 

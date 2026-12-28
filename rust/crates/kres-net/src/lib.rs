@@ -130,7 +130,7 @@ pub fn build_client(config: &ProxyConfig) -> Result<Client, CoreError> {
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
         .pool_idle_timeout(Duration::from_secs(60))
-        .user_agent("KresMusic/1.2 (macOS; arm64)");
+        .user_agent("KresMusic/1.3 (macOS; arm64)");
 
     match config.protocol {
         ProxyProtocol::Off => {

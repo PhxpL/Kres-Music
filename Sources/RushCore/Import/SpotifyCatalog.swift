@@ -90,7 +90,8 @@ public struct SpotifyCatalog: Sendable {
     }
 
     private func page(_ address: String) async throws -> String {
-        let (data, response) = try await load(URL(string: address)!)
+        guard let url = URL(string: address) else { throw SpotifyImportError.unreadablePage }
+        let (data, response) = try await load(url)
         if let status = (response as? HTTPURLResponse)?.statusCode, status != 200 {
             throw status == 404 ? SpotifyImportError.notFound : .requestFailed(status)
         }

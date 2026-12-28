@@ -13,7 +13,7 @@
     --glass-fill-hover: rgba(255, 255, 255, 0.14);
     --glass-border: rgba(255, 255, 255, 0.22);
     --glass-rim: rgba(255, 255, 255, 0.42);
-    --accent: #fa2d48;
+    --accent: #d11a34;
     --text: #ffffff;
     --muted: rgba(255, 255, 255, 0.66);
     --spring: cubic-bezier(0.22, 1.32, 0.36, 1);
@@ -78,7 +78,7 @@
     backdrop-filter: blur(16px);
   }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: #ff453a; }
-  .dot.ok { background: #30d158; box-shadow: 0 0 8px #30d158; }
+  .dot.ok { background: #30d158; box-shadow: 0 0 0 2px rgba(48,209,88,0.22); }
 
   /* GlassTabs (Travel lens) */
   .glass-tabs {
@@ -133,10 +133,10 @@
   .glass-btn:hover { background: var(--glass-fill-hover); transform: scale(1.06); }
   .glass-btn:active { transform: scale(0.93); }
   .glass-btn.prominent {
-    background: var(--accent); border-color: rgba(255,255,255,0.38);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), 0 10px 26px rgba(250,45,72,0.42);
+    background: var(--accent); border-color: rgba(255,255,255,0.34);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.42), 0 10px 26px rgba(0,0,0,0.42);
   }
-  .glass-btn.active { color: var(--accent); background: rgba(250,45,72,0.20); border-color: rgba(250,45,72,0.5); }
+  .glass-btn.active { color: #ff8a9b; background: rgba(209,26,52,0.24); border-color: rgba(209,26,52,0.56); }
 
   .transport {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -510,9 +510,10 @@
       const row = document.createElement('div');
       row.className = 'q-item' + (it.isCurrent ? ' current' : '');
       row.dataset.idx = String(it.index);
-      if (it.artworkURL) {
+      const artUrl = safeArtURL(it.artworkURL);
+      if (artUrl) {
         const img = document.createElement('img');
-        img.src = it.artworkURL;
+        img.src = artUrl;
         img.alt = '';
         row.appendChild(img);
       }
@@ -825,9 +826,10 @@
       const wrap = document.createElement('div');
       wrap.className = 'q-item' + (className ? ' ' + className : '');
       if (qIndex !== undefined) wrap.dataset.qIndex = String(qIndex);
-      if (song.artworkURL) {
+      const artUrl = safeArtURL(song.artworkURL);
+      if (artUrl) {
         const img = document.createElement('img');
-        img.src = song.artworkURL;
+        img.src = artUrl;
         img.alt = '';
         wrap.appendChild(img);
       }

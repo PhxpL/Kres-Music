@@ -386,8 +386,13 @@ final class AppState {
     }
     var remotePairingToken: String {
         didSet {
-            UserDefaults.standard.set(remotePairingToken, forKey: "rush.remoteToken")
+            guard remotePairingToken != oldValue else { return }
             let tok = remotePairingToken
+            if !isHydratingSecrets {
+                Task.detached(priority: .utility) {
+                    KeychainStore.saveString(tok, forAccount: "rush.remoteToken")
+                }
+            }
             Task { await RemoteControlServer.shared.updatePIN(tok) }
         }
     }
@@ -616,13 +621,7 @@ final class AppState {
         self.filterNonMusicLocalAudio = UserDefaults.standard.bool(forKey: "rush.filterNonMusicLocalAudio")
         self.remoteServerEnabled = UserDefaults.standard.bool(forKey: "rush.remoteEnabled")
         self.remoteServerAllowLAN = UserDefaults.standard.bool(forKey: "rush.remoteAllowLAN")
-        let savedToken = UserDefaults.standard.string(forKey: "rush.remoteToken")
-        let pairingToken = savedToken ?? RemoteControlServer.generateToken()
-        // didSet does not fire during init, so persist a freshly generated PIN here.
-        if savedToken == nil {
-            UserDefaults.standard.set(pairingToken, forKey: "rush.remoteToken")
-        }
-        self.remotePairingToken = pairingToken
+        self.remotePairingToken = ""
         self.pairedPhones = UserDefaults.standard.data(forKey: "rush.pairedPhones")
             .flatMap { try? JSONDecoder().decode([PairedPhone].self, from: $0) } ?? []
 
@@ -663,12 +662,28 @@ final class AppState {
 
     private func hydrateKeychainSecrets() async {
         let loaded = await Task.detached(priority: .utility) {
-            (
+            let remoteToken: String = {
+                if let existing = KeychainStore.loadString(forAccount: "rush.remoteToken"), !existing.isEmpty {
+                    UserDefaults.standard.removeObject(forKey: "rush.remoteToken")
+                    return existing
+                }
+                if let legacy = UserDefaults.standard.string(forKey: "rush.remoteToken"), !legacy.isEmpty {
+                    if KeychainStore.saveData(Data(legacy.utf8), forAccount: "rush.remoteToken") {
+                        UserDefaults.standard.removeObject(forKey: "rush.remoteToken")
+                    }
+                    return legacy
+                }
+                let fresh = RemoteControlServer.generateToken()
+                KeychainStore.saveString(fresh, forAccount: "rush.remoteToken")
+                return fresh
+            }()
+            return (
                 lbToken: KeychainStore.loadString(forAccount: "rush.lbToken") ?? "",
                 lastFmKey: KeychainStore.loadString(forAccount: "rush.lastfmKey") ?? "",
                 lastFmSecret: KeychainStore.loadString(forAccount: "rush.lastfmSecret") ?? "",
                 lastFmSession: KeychainStore.loadString(forAccount: "rush.lastfmSession") ?? "",
-                auddToken: KeychainStore.loadString(forAccount: "rush.auddToken") ?? ""
+                auddToken: KeychainStore.loadString(forAccount: "rush.auddToken") ?? "",
+                remoteToken: remoteToken
             )
         }.value
         isHydratingSecrets = true
@@ -677,6 +692,7 @@ final class AppState {
         if lastFmApiSecret.isEmpty { lastFmApiSecret = loaded.lastFmSecret }
         if lastFmSessionKey.isEmpty { lastFmSessionKey = loaded.lastFmSession }
         if auddApiToken.isEmpty { auddApiToken = loaded.auddToken }
+        if remotePairingToken.isEmpty { remotePairingToken = loaded.remoteToken }
         isHydratingSecrets = false
     }
 

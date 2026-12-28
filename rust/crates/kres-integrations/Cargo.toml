@@ -8,3 +8,7 @@ license.workspace = true
 kres-domain = { path = "../kres-domain" }
 kres-net = { path = "../kres-net" }
 serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio.workspace = true

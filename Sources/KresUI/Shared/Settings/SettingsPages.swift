@@ -798,6 +798,8 @@ struct LyricsSettings: View {
                 isOn: $extras.staysOnDevice
             )
         }
+
+        DesktopLyricsSettingsView()
     }
 }
 
@@ -811,7 +813,6 @@ struct DesktopLyricsSettingsView: View {
 
         if AppFeature.desktopLyrics.isAvailable() {
             let lyricSettings = Bindable(appState.desktopLyricsSettings)
-            DesktopLyricsPreviewCard()
             SettingsGroup {
                 SettingsToggle("Desktop Lyrics", icon: "captions.bubble", isOn: $state.isDesktopLyricsVisible)
                 if state.isDesktopLyricsVisible {
@@ -980,8 +981,6 @@ struct NotchPlayerSettings: View {
         let custom = Bindable(appState.customization)
 
         if !SystemDevice.isTouch {
-            NotchPreviewCard()
-
             SettingsGroup {
                 SettingsToggle("Notch Player", icon: "macbook", isOn: $state.isNotchPlayerEnabled)
                 if appState.isNotchPlayerEnabled {
@@ -1008,11 +1007,76 @@ struct NotchPlayerSettings: View {
                         selection: custom.notchSurfaceStyle,
                         name: \.label
                     )
+                    SettingsRow("Accent Color", icon: "paintpalette") {
+                        Picker("Accent Color", selection: custom.notchAccentColorMode) {
+                            ForEach(NotchAccentColorMode.allCases) { mode in
+                                Text(mode.label).tag(mode)
+                            }
+                        }
+                        .controlSize(.regular)
+                        .tint(.white)
+                    }
                     SettingsToggle("Show Synced Lyrics", icon: "quote.bubble", isOn: $state.notchShowsLyrics)
                     SettingsToggle("Show Album Art", icon: "photo", isOn: $state.notchShowsArtwork)
                     SettingsToggle("Show Song-Colored Equalizer", icon: "waveform", isOn: $state.notchShowsEqualizer)
-                    SettingsDisclosure(title: "Advanced Notch Customization", subtitle: "Width, corner radius, hover controls, and gestures", icon: "slider.horizontal.3") {
-                        SettingsRow("Width Behavior", icon: "arrow.left.and.right") {
+                    SettingsDisclosure(title: "Size, Motion & Glow", subtitle: "Width, height, artwork size, spring feel, and glow", icon: "slider.horizontal.3") {
+                        SettingsSlider(
+                            title: "Expanded Width",
+                            value: Text(verbatim: "\(Int(appState.customization.notchExpandedWidth)) pt"),
+                            position: custom.notchExpandedWidth,
+                            range: 320...520,
+                            step: 4,
+                            icon: "arrow.left.and.right"
+                        )
+                        SettingsSlider(
+                            title: "Expanded Height",
+                            value: Text(verbatim: "\(Int(appState.customization.notchExpandedHeight)) pt"),
+                            position: custom.notchExpandedHeight,
+                            range: 108...168,
+                            step: 2,
+                            icon: "arrow.up.and.down"
+                        )
+                        SettingsSlider(
+                            title: "Artwork Size",
+                            value: Text(verbatim: "\(Int(appState.customization.notchArtworkSize)) pt"),
+                            position: custom.notchArtworkSize,
+                            range: 38...64,
+                            step: 2,
+                            icon: "photo"
+                        )
+                        SettingsSlider(
+                            title: "Spring Speed",
+                            value: Text(verbatim: String(format: "%.2fs", appState.customization.notchSpringResponse)),
+                            position: custom.notchSpringResponse,
+                            range: 0.18...0.60,
+                            step: 0.02,
+                            icon: "hare"
+                        )
+                        SettingsSlider(
+                            title: "Spring Smoothness",
+                            value: Text(verbatim: String(format: "%.2f", appState.customization.notchSpringDamping)),
+                            position: custom.notchSpringDamping,
+                            range: 0.55...1.00,
+                            step: 0.01,
+                            icon: "waveform.path.ecg"
+                        )
+                        SettingsSlider(
+                            title: "Artwork Glow",
+                            value: Text(verbatim: "\(Int(appState.customization.notchGlowIntensity * 100))%"),
+                            position: custom.notchGlowIntensity,
+                            range: 0.0...0.65,
+                            step: 0.05,
+                            icon: "sparkles"
+                        )
+                        SettingsSlider(
+                            title: "Corner Roundness",
+                            value: Text(verbatim: "\(Int(appState.customization.notchCornerRadius)) pt"),
+                            position: custom.notchCornerRadius,
+                            range: 10...24,
+                            step: 1,
+                            icon: "square.on.circle"
+                        )
+                        SettingsRow("Width Behavior", icon: "ruler") {
                             Picker("Width Behavior", selection: custom.notchWidthMode) {
                                 ForEach(NotchWidthMode.allCases) { mode in
                                     Text(mode.label).tag(mode)
@@ -1023,7 +1087,7 @@ struct NotchPlayerSettings: View {
                         }
                         if appState.customization.notchWidthMode == .custom {
                             SettingsSlider(
-                                title: "Custom Width",
+                                title: "Custom Resting Width",
                                 value: Text(verbatim: "\(Int(appState.customization.notchCustomWidth)) pt"),
                                 position: custom.notchCustomWidth,
                                 range: 260...560,
@@ -1031,14 +1095,6 @@ struct NotchPlayerSettings: View {
                                 icon: "ruler"
                             )
                         }
-                        SettingsSlider(
-                            title: "Corner Roundness",
-                            value: Text(verbatim: "\(Int(appState.customization.notchCornerRadius)) pt"),
-                            position: custom.notchCornerRadius,
-                            range: 10...24,
-                            step: 1,
-                            icon: "square.on.circle"
-                        )
                         SettingsToggle("Show Lyric Translation", icon: "character.book.closed", isOn: custom.notchShowsTranslation)
                         SettingsToggle("Expand Controls on Hover", icon: "cursorarrow.motionlines", isOn: custom.notchExpandOnHover)
                         SettingsToggle("Show Progress Bar on Hover", icon: "minus.rectangle", isOn: custom.notchShowProgressOnHover)
@@ -1157,192 +1213,6 @@ struct QuickSearchSettings: View {
                 }
             }
         }
-    }
-}
-
-/// Live opaque preview stage showing how Notch Player looks with the user's current customization.
-private struct NotchPreviewCard: View {
-    @Environment(AppState.self) private var appState
-
-    private var custom: FeatureCustomizationStore { appState.customization }
-
-    var body: some View {
-        let bottomRadius = CGFloat(custom.notchCornerRadius)
-        let attachesTop = custom.notchDisplayMode != .alwaysUnderMenuBar
-        let pillShape = UnevenRoundedRectangle(
-            topLeadingRadius: attachesTop ? 0 : min(14, bottomRadius),
-            bottomLeadingRadius: bottomRadius,
-            bottomTrailingRadius: bottomRadius,
-            topTrailingRadius: attachesTop ? 0 : min(14, bottomRadius),
-            style: .continuous
-        )
-        let sampleTitle = appState.engine.currentTrack?.title ?? "Swallow the glass!"
-        let sampleArtist = appState.engine.currentTrack?.artistDisplay ?? "beach scum"
-
-        ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous)
-                .fill(RushTheme.stageBackdrop)
-
-            // Simulated macOS menu bar strip
-            HStack {
-                HStack(spacing: 8) {
-                    Image(systemName: "apple.logo")
-                    Text("KresMusic").fontWeight(.semibold)
-                    Text("Playback").foregroundStyle(.white.opacity(0.62))
-                }
-                Spacer()
-                HStack(spacing: 8) {
-                    Image(systemName: "wifi")
-                    Text("9:41").monospacedDigit()
-                }
-            }
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(.white.opacity(0.76))
-            .padding(.horizontal, 14)
-            .frame(height: 24)
-            .background(Color.white.opacity(0.06))
-
-            // Simulated Notch pill
-            HStack(spacing: 9) {
-                if appState.notchShowsArtwork {
-                    ArtworkImage(url: appState.engine.currentTrack?.mediumArtworkURL, cornerRadius: 5, targetSize: 20)
-                        .frame(width: 20, height: 20)
-                }
-
-                if custom.notchRestingStyle != .minimalEqualizer {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: custom.notchRestingStyle == .lyricsAndArtwork && appState.notchShowsLyrics
-                             ? "See all the scars, you live inside of them"
-                             : "\(sampleTitle) · \(sampleArtist)")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if custom.notchShowsTranslation && custom.notchRestingStyle == .lyricsAndArtwork && appState.notchShowsLyrics {
-                            Text("Live lyric translation preview")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.62))
-                                .lineLimit(1)
-                        }
-                    }
-                }
-
-                if appState.notchShowsEqualizer {
-                    HStack(alignment: .center, spacing: 2) {
-                        Capsule().fill(appState.accent).frame(width: 2.5, height: 9)
-                        Capsule().fill(appState.accent).frame(width: 2.5, height: 13)
-                        Capsule().fill(appState.accent.opacity(0.8)).frame(width: 2.5, height: 7)
-                    }
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background {
-                switch custom.notchSurfaceStyle {
-                case .pureBlack:
-                    pillShape.fill(Color.black)
-                case .liquidGlass:
-                    pillShape
-                        .fill(Color.white.opacity(0.14))
-                        .overlay(pillShape.fill(appState.accent.opacity(0.16)))
-                }
-            }
-            .overlay {
-                pillShape.strokeBorder(.white.opacity(custom.notchSurfaceStyle == .pureBlack ? 0.12 : 0.24), lineWidth: RushTheme.hairlineWidth)
-            }
-            .padding(.top, attachesTop ? 0 : 28)
-            .opacity(appState.isNotchPlayerEnabled ? 1.0 : 0.45)
-        }
-        .frame(height: 96)
-        .clipShape(RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous))
-        .rushHairlineBorder(RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous))
-        .accessibilityHidden(true)
-    }
-}
-
-/// Live opaque preview stage showing Desktop & Wallpaper Lyrics typography, color, shadow, and placement.
-private struct DesktopLyricsPreviewCard: View {
-    @Environment(AppState.self) private var appState
-
-    private var settings: DesktopLyricsSettings { appState.desktopLyricsSettings }
-
-    private var previewColor: Color {
-        switch settings.colorMode {
-        case .white: .white
-        case .songColor: appState.accent
-        case .warmGold: Color(red: 1.0, green: 0.89, blue: 0.65)
-        case .iceBlue: Color(red: 0.76, green: 0.91, blue: 1.0)
-        case .softMint: Color(red: 0.72, green: 0.96, blue: 0.84)
-        case .rose: Color(red: 1.0, green: 0.76, blue: 0.84)
-        }
-    }
-
-    private var secondLinePreview: String? {
-        switch settings.secondLineMode {
-        case .none: nil
-        case .nextLine: "Swallow the glass, then break it all away"
-        case .translation: "มองเห็นรอยแผลทั้งหมดที่เธออาศัยอยู่ข้างใน"
-        case .reading: "shī ōru za sukāzu"
-        }
-    }
-
-    var body: some View {
-        let previewFontSize = min(max(CGFloat(settings.fontSize) * 0.56, 15), 28)
-        let shadowRadius = settings.shadowStrength.radius * 0.7
-        let shadowOpacity = settings.shadowStrength.opacity
-
-        ZStack {
-            RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous)
-                .fill(RushTheme.stageBackdrop)
-
-            if settings.placement == .wallpaper {
-                // Subtle desktop icon silhouettes sitting ABOVE wallpaper lyrics
-                HStack {
-                    Spacer()
-                    VStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.14)).frame(width: 22, height: 22)
-                        RoundedRectangle(cornerRadius: 5).fill(.white.opacity(0.14)).frame(width: 22, height: 22)
-                    }
-                    .padding(.trailing, 16)
-                }
-            }
-
-            VStack(alignment: settings.textAlignment.horizontalAlignment, spacing: 4) {
-                Text("See all the scars, you live inside of them")
-                    .font(.system(size: previewFontSize, weight: settings.fontWeight.swiftUIWeight, design: settings.fontDesign.swiftUIDesign))
-                    .foregroundStyle(previewColor)
-                    .multilineTextAlignment(settings.textAlignment.swiftUITextAlignment)
-                    .lineLimit(1)
-                    .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: 1.5)
-
-                if let secondLinePreview {
-                    Text(verbatim: secondLinePreview)
-                        .font(.system(size: max(11.5, previewFontSize * 0.62), weight: .semibold, design: settings.fontDesign.swiftUIDesign))
-                        .foregroundStyle(previewColor.opacity(0.66))
-                        .multilineTextAlignment(settings.textAlignment.swiftUITextAlignment)
-                        .lineLimit(1)
-                        .shadow(color: .black.opacity(shadowOpacity * 0.8), radius: shadowRadius * 0.6, y: 1)
-                }
-            }
-            .opacity(settings.textOpacity)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .frame(maxWidth: settings.placement == .wallpaper ? .infinity : nil, alignment: Alignment(horizontal: settings.textAlignment.horizontalAlignment, vertical: .center))
-            .background {
-                if settings.placement == .floatingGlass {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.white.opacity(0.10))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(.white.opacity(0.18), lineWidth: RushTheme.hairlineWidth)
-                        }
-                }
-            }
-            .padding(.horizontal, 16)
-        }
-        .frame(height: 108)
-        .clipShape(RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous))
-        .rushHairlineBorder(RoundedRectangle(cornerRadius: RushTheme.radiusLG, style: .continuous))
-        .accessibilityHidden(true)
     }
 }
 

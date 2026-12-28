@@ -102,6 +102,29 @@ public actor RemoteControlServer {
 
     private static let headerTerminator = Data("\r\n\r\n".utf8)
     private static let maxWebSocketPayloadBytes = 1_048_576
+    static let maxConcurrentConnections = 64
+    private static let httpHeaderTimeoutSeconds: TimeInterval = 5
+    public nonisolated static let contentSecurityPolicy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; connect-src 'self' ws: wss:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"
+
+    /// Sliding 1-second window limiting WebSocket messages per connection.
+    struct WebSocketRateLimiter: Sendable {
+        static let maxMessagesPerSecond = 30
+        private var windowStart: Date = .distantPast
+        private var count: Int = 0
+
+        mutating func allow(at now: Date = .now) -> Bool {
+            if now.timeIntervalSince(windowStart) >= 1.0 {
+                windowStart = now
+                count = 1
+                return true
+            }
+            if count >= Self.maxMessagesPerSecond {
+                return false
+            }
+            count += 1
+            return true
+        }
+    }
 
     private struct StateEnvelope: Encodable {
         let status = 0
@@ -153,6 +176,9 @@ public actor RemoteControlServer {
     var webSockets: [ObjectIdentifier: NWConnection] = [:]
     /// How each connection got in. A connection without an entry may do nothing.
     var webSocketAccess: [ObjectIdentifier: RemotePairing.Access] = [:]
+    private var webSocketRateLimiters: [ObjectIdentifier: WebSocketRateLimiter] = [:]
+    private var allConnections: [ObjectIdentifier: NWConnection] = [:]
+    private var tvWebSocketIsLoopback: [ObjectIdentifier: Bool] = [:]
     private var latestSnapshot: RemotePlaybackSnapshot?
     private var latestQueue: (tracks: [Track], currentIndex: Int, owners: [String: PartyGuest]) = ([], 0, [:])
     private var latestLyricsJSON: [String: Any] = [:]
@@ -160,10 +186,34 @@ public actor RemoteControlServer {
     private var webRemoteHTML: Data?
     private var tvStageHTML: Data?
     var tvPartyInfo: (joinLink: String?, guestCount: Int, qrPNG: Data?) = (nil, 0, nil)
+    /// Separate rotatable token for remote LAN Smart TV browsers (`/ws/tv`, `/api/party/qr.png`).
+    var tvToken: String = RemoteControlServer.generateTVToken()
 
     public static func generateToken() -> String {
         let digits = (0..<6).map { _ in String(Int.random(in: 0...9)) }.joined()
         return digits
+    }
+
+    public static func generateTVToken() -> String {
+        RemotePairing.randomText(bytes: 16)
+    }
+
+    public func currentTVToken() -> String {
+        tvToken
+    }
+
+    /// Rotates the TV browser token and disconnects any remote LAN TV WebSockets authenticated with the old token.
+    @discardableResult
+    public func rotateTVToken() -> String {
+        tvToken = Self.generateTVToken()
+        let toClose = webSocketAccess.compactMap { id, access -> ObjectIdentifier? in
+            guard case .tvStage = access, tvWebSocketIsLoopback[id] != true else { return nil }
+            return id
+        }
+        for id in toClose {
+            removeWebSocket(id: id)
+        }
+        return tvToken
     }
 
     public func configure(
@@ -449,26 +499,64 @@ public actor RemoteControlServer {
         for (_, conn) in webSockets {
             conn.cancel()
         }
+        for (_, conn) in allConnections {
+            conn.cancel()
+        }
         webSockets.removeAll()
         webSocketAccess.removeAll()
+        webSocketRateLimiters.removeAll()
+        tvWebSocketIsLoopback.removeAll()
+        allConnections.removeAll()
     }
 
     // MARK: - Connection Handling (HTTP + RFC 6455 WebSocket Upgrade)
 
     private func handleConnection(_ conn: NWConnection) {
+        let id = ObjectIdentifier(conn)
+        guard allConnections.count < Self.maxConcurrentConnections else {
+            conn.cancel()
+            return
+        }
+        allConnections[id] = conn
+        conn.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .cancelled, .failed:
+                Task { await self?.releaseConnection(id: id) }
+            default:
+                break
+            }
+        }
         conn.start(queue: queue)
-        readHTTPRequest(conn: conn, buffer: Data())
+        let deadline = Task { [weak conn] in
+            do {
+                try await Task.sleep(for: .seconds(Self.httpHeaderTimeoutSeconds))
+            } catch {
+                return
+            }
+            conn?.cancel()
+        }
+        readHTTPRequest(conn: conn, buffer: Data(), headerDeadline: deadline)
     }
 
-    private nonisolated func readHTTPRequest(conn: NWConnection, buffer: Data) {
+    private func releaseConnection(id: ObjectIdentifier) {
+        allConnections.removeValue(forKey: id)
+        webSockets.removeValue(forKey: id)
+        webSocketAccess.removeValue(forKey: id)
+        webSocketRateLimiters.removeValue(forKey: id)
+        tvWebSocketIsLoopback.removeValue(forKey: id)
+    }
+
+    private nonisolated func readHTTPRequest(conn: NWConnection, buffer: Data, headerDeadline: Task<Void, Never>) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, isComplete, error in
             guard let self else {
+                headerDeadline.cancel()
                 conn.cancel()
                 return
             }
             var acc = buffer
             if let data { acc.append(data) }
             if let headerEnd = acc.range(of: Self.headerTerminator) {
+                headerDeadline.cancel()
                 let headerData = acc[..<headerEnd.lowerBound]
                 let leftover = headerEnd.upperBound < acc.endIndex ? Data(acc[headerEnd.upperBound...]) : Data()
                 if let headerText = String(data: headerData, encoding: .utf8) {
@@ -479,10 +567,11 @@ public actor RemoteControlServer {
                 return
             }
             if isComplete || error != nil || acc.count > 32_768 {
+                headerDeadline.cancel()
                 conn.cancel()
                 return
             }
-            self.readHTTPRequest(conn: conn, buffer: acc)
+            self.readHTTPRequest(conn: conn, buffer: acc, headerDeadline: headerDeadline)
         }
     }
 
@@ -519,7 +608,13 @@ public actor RemoteControlServer {
                     sendUnauthorized(conn)
                     return
                 }
-                webSocketAccess[ObjectIdentifier(conn)] = .tvStage
+                guard isAuthorizedForTV(rawPath: rawPath, headers: headers, conn: conn) else {
+                    sendUnauthorized(conn)
+                    return
+                }
+                let id = ObjectIdentifier(conn)
+                webSocketAccess[id] = .tvStage
+                tvWebSocketIsLoopback[id] = Self.isThisMac(conn)
                 completeWebSocketHandshake(conn: conn, wsKey: wsKey, initialBuffer: leftover)
                 return
             }
@@ -542,6 +637,10 @@ public actor RemoteControlServer {
         if rawPath == "/api/party/qr.png" || rawPath.hasPrefix("/api/party/qr.png?") {
             guard config.isParty, let png = tvPartyInfo.qrPNG else {
                 sendHTTP(conn: conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+                return
+            }
+            guard isAuthorizedForTV(rawPath: rawPath, headers: headers, conn: conn) else {
+                sendUnauthorized(conn)
                 return
             }
             sendHTTP(conn: conn, status: "200 OK", contentType: "image/png", body: png)
@@ -586,28 +685,92 @@ public actor RemoteControlServer {
         sendHTTP(conn: conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
     }
 
-    /// Blocks other websites from driving the player through the user's browser: the `Origin`,
-    /// when sent, must be this server, and `Host` must be an address or local name (anti DNS rebinding).
+    /// Blocks other websites from driving the player through the user's browser: `Host` must be
+    /// present and an address or local name (anti DNS rebinding), and `Origin`, when sent, must be this server.
     public nonisolated static func isTrustedRequest(host: String?, origin: String?) -> Bool {
-        let host = host?.lowercased()
-        if let host {
-            let name: Substring
-            if host.hasPrefix("[") {
-                name = host.dropFirst().prefix { $0 != "]" }
-            } else {
-                name = host.prefix { $0 != ":" }
-            }
-            let isLocalName = name == "localhost" || name.hasSuffix(".localhost") || name.hasSuffix(".local")
-            guard isLocalName || IPv4Address(String(name)) != nil || IPv6Address(String(name)) != nil else {
-                return false
-            }
+        guard let host = host?.trimmingCharacters(in: .whitespaces).lowercased(), !host.isEmpty else {
+            return false
+        }
+        let name: Substring
+        if host.hasPrefix("[") {
+            name = host.dropFirst().prefix { $0 != "]" }
+        } else {
+            name = host.prefix { $0 != ":" }
+        }
+        let isLocalName = name == "localhost" || name.hasSuffix(".localhost") || name.hasSuffix(".local")
+        guard isLocalName || IPv4Address(String(name)) != nil || IPv6Address(String(name)) != nil else {
+            return false
         }
         guard let origin else { return true }
-        guard let host, let components = URLComponents(string: origin.lowercased()), let originHost = components.host else {
+        guard let components = URLComponents(string: origin.lowercased()), let originHost = components.host else {
             return false
         }
         let originAuthority = components.port.map { "\(originHost):\($0)" } ?? originHost
         return originAuthority == host
+    }
+
+    /// Authorizes `/ws/tv` and `/api/party/qr.png` via loopback OR valid `?tv=`/`X-KresMusic-TV-Token` (constant-time).
+    public nonisolated static func isAuthorizedTVToken(
+        _ offered: String?,
+        expected: String?,
+        isLoopback: Bool
+    ) -> Bool {
+        if isLoopback { return true }
+        guard let offered, !offered.isEmpty,
+              let expected, !expected.isEmpty else {
+            return false
+        }
+        return constantTimeEqual(offered, expected)
+    }
+
+    private nonisolated static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
+        let a = Array(lhs.utf8)
+        let b = Array(rhs.utf8)
+        let maxLen = max(a.count, b.count)
+        var diff: UInt8 = a.count == b.count ? 0 : 1
+        for i in 0..<maxLen {
+            let x: UInt8 = i < a.count ? a[i] : 0
+            let y: UInt8 = i < b.count ? b[i] : 0
+            diff |= x ^ y
+        }
+        return diff == 0
+    }
+
+    private func isAuthorizedForTV(rawPath: String, headers: [String: String], conn: NWConnection) -> Bool {
+        if Self.isThisMac(conn) { return true }
+        let host = Self.address(of: conn)
+        guard !guesses.isLocked(host) else { return false }
+
+        let components = URLComponents(string: "http://localhost\(rawPath)")
+        let queryTV = components?.queryItems?.first(where: { $0.name == "tv" })?.value
+        let headerTV = headers["x-kresmusic-tv-token"]
+        let offeredTV = [headerTV, queryTV].compactMap { $0 }.filter { !$0.isEmpty }
+        if offeredTV.contains(where: { Self.isAuthorizedTVToken($0, expected: tvToken, isLoopback: false) }) {
+            guesses.recordSuccess(from: host)
+            return true
+        }
+
+        // Also allow paired phone / PIN auth header or token query parameter.
+        let queryToken = components?.queryItems?.first(where: { $0.name == "token" })?.value
+        let offeredPair = [headers["x-kresmusic-token"], queryToken].compactMap { $0 }.filter { !$0.isEmpty }
+        if config.acceptsPhones, offeredPair.contains(where: {
+            if let acc = pairing.access(with: $0) {
+                switch acc {
+                case .phone, .pin: return true
+                case .guest, .tvStage, .thisMac: return false
+                }
+            }
+            return false
+        }) {
+            guesses.recordSuccess(from: host)
+            return true
+        }
+
+        let allOffered = offeredTV + offeredPair
+        if !allOffered.isEmpty {
+            guesses.recordFailure(from: host, offered: allOffered)
+        }
+        return false
     }
 
     /// Swaps the code from the QR picture, or the PIN, for a key that belongs to this phone.
@@ -666,7 +829,7 @@ public actor RemoteControlServer {
     }
 
     func sendHTTP(conn: NWConnection, status: String, contentType: String, body: Data) {
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nContent-Security-Policy: \(Self.contentSecurityPolicy)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
         var payload = Data(header.utf8)
         payload.append(body)
         conn.send(content: payload, completion: .contentProcessed { _ in
@@ -727,10 +890,21 @@ public actor RemoteControlServer {
         sendJSON(to: conn, object: Self.object(type: "lyrics", data: latestLyricsJSON))
     }
 
+    func detachWebSocketForDrain(id: ObjectIdentifier) -> NWConnection? {
+        webSocketAccess[id] = nil
+        webSocketRateLimiters.removeValue(forKey: id)
+        tvWebSocketIsLoopback.removeValue(forKey: id)
+        allConnections.removeValue(forKey: id)
+        return webSockets.removeValue(forKey: id)
+    }
+
     private func removeWebSocket(id: ObjectIdentifier) {
         webSockets[id]?.cancel()
         webSockets.removeValue(forKey: id)
         webSocketAccess.removeValue(forKey: id)
+        webSocketRateLimiters.removeValue(forKey: id)
+        tvWebSocketIsLoopback.removeValue(forKey: id)
+        allConnections.removeValue(forKey: id)
     }
 
     private nonisolated func readWebSocketFrame(conn: NWConnection, id: ObjectIdentifier, buffer: Data) {
@@ -813,13 +987,19 @@ public actor RemoteControlServer {
     }
 
     private func handleWebSocketText(_ text: String, conn: NWConnection) async {
+        let connId = ObjectIdentifier(conn)
+        var limiter = webSocketRateLimiters[connId] ?? WebSocketRateLimiter()
+        let allowed = limiter.allow()
+        webSocketRateLimiters[connId] = limiter
+        guard allowed else { return }
+
         guard let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let action = (json["action"] as? String)?.lowercased() else {
             return
         }
         // Asked again for every message: the sender may have been removed since the last one.
-        let access = webSocketAccess[ObjectIdentifier(conn)]
+        let access = webSocketAccess[connId]
         guard Self.isAllowed(action, for: access, guestCanControl: isGuestAllowedControl(access)) else { return }
         if case .guest(let id) = access, let request = Self.guestRequest(from: json) {
             await handleGuestRequest(request, from: id, conn: conn)

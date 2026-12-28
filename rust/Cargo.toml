@@ -31,10 +31,10 @@ uniffi = "0.29"
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 panic = "unwind"
-strip = "debuginfo"
+strip = "symbols"
 
 [profile.profiling]
 inherits = "release"

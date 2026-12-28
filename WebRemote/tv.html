@@ -542,7 +542,7 @@
   }
   .live-dot.offline { background: #f59e0b; }
   .party-label {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 800;
     letter-spacing: 0.12em;
     color: var(--muted);
@@ -550,7 +550,7 @@
   }
   .guest-badge {
     margin-left: auto;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--text);
@@ -598,7 +598,7 @@
     text-align: center;
   }
   .qr-sub {
-    font-size: 11.5px;
+    font-size: 13px;
     color: var(--muted);
     text-align: center;
   }
@@ -661,7 +661,7 @@
     text-overflow: ellipsis;
   }
   .q-owner {
-    font-size: 11.5px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--accent);
     line-height: 1.3;
@@ -670,12 +670,10 @@
     text-overflow: ellipsis;
   }
   .q-empty {
-    font-size: 12.5px;
+    font-size: 13.5px;
     color: var(--muted);
     text-align: center;
-    padding: 18px 12px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.06);
+    padding: 18px 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -935,6 +933,29 @@
     liveDot.classList.remove("offline");
   }
 
+  const tvToken = (() => {
+    const query = new URLSearchParams(location.search).get("tv");
+    const hash = new URLSearchParams(location.hash.replace(/^#/, "")).get("tv");
+    const found = (query || hash || "").trim();
+    if (found) {
+      try { sessionStorage.setItem("kresmusic_tv_token", found); } catch {}
+      return found;
+    }
+    try { return sessionStorage.getItem("kresmusic_tv_token") || ""; } catch { return ""; }
+  })();
+
+  function safeArtURL(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    if (/["'()\\]/.test(raw)) return "";
+    try {
+      const parsed = new URL(raw, location.href);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+      return parsed.href;
+    } catch {
+      return "";
+    }
+  }
+
   let ws = null;
   let retryTimer = null;
   let hintTimer = null;
@@ -1040,7 +1061,7 @@
   }
 
   function applyArtwork(url) {
-    const clean = (url || "").trim();
+    const clean = safeArtURL((url || "").trim());
     if (clean === currentArtwork) return;
     currentArtwork = clean;
     if (!clean) {
@@ -1179,7 +1200,8 @@
       art.className = "q-art";
       art.alt = "";
       art.onerror = () => { art.style.visibility = "hidden"; };
-      if (item.artworkURL) art.src = item.artworkURL;
+      const safeQueueArt = safeArtURL(item.artworkURL);
+      if (safeQueueArt) art.src = safeQueueArt;
       else art.style.visibility = "hidden";
 
       const meta = document.createElement("div");
@@ -1207,7 +1229,7 @@
   function updatePartyInfo(info) {
     const count = Number.isFinite(info?.guestCount) ? info.guestCount : 0;
     guestBadge.textContent = count === 1 ? "1 guest" : `${count} guests`;
-    if (info && info.qrDataURL) {
+    if (isHost && info && typeof info.qrDataURL === "string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(info.qrDataURL)) {
       qrImg.onload = () => {
         qrImg.style.display = "block";
         qrPlaceholder.style.display = "none";
@@ -1228,7 +1250,8 @@
           qrImg.style.display = "none";
           qrPlaceholder.style.display = "block";
         };
-        qrImg.src = `/api/party/qr.png?v=${encodeURIComponent(joinLink.slice(-12))}`;
+        const tvParam = tvToken ? `&tv=${encodeURIComponent(tvToken)}` : "";
+        qrImg.src = `/api/party/qr.png?v=${encodeURIComponent(joinLink.slice(-12))}${tvParam}`;
       }
     } else if (!info?.qrDataURL) {
       lastQRVersion = "";
@@ -1290,7 +1313,8 @@
     if (isHost) return;
     clearTimeout(retryTimer);
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${location.host}/ws/tv`;
+    const query = tvToken ? `?tv=${encodeURIComponent(tvToken)}` : "";
+    const url = `${proto}//${location.host}/ws/tv${query}`;
     waitingPill.textContent = "Connecting…";
 
     try {

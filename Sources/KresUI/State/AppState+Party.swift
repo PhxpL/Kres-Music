@@ -1,6 +1,12 @@
 import Foundation
 import RushCore
 
+/// Holds the active rotatable TV stage token outside `AppState.swift` so we don't store it in `UserDefaults`.
+@MainActor
+private enum PartyTVTokenState {
+    static var active: String?
+}
+
 /// Party Mode: guests add songs from their phones, without control over the player.
 extension AppState {
     private static let maxPartyResults = 25
@@ -17,7 +23,19 @@ extension AppState {
 
     var partyTVLink: String? {
         guard let remoteLANIP else { return nil }
+        // Read `partyCode` so SwiftUI invalidates this link when a party starts or ends.
+        if partyCode != nil, let tvToken = PartyTVTokenState.active, !tvToken.isEmpty {
+            return "http://\(remoteLANIP):\(Self.remotePort)/tv?tv=\(tvToken)"
+        }
         return "http://\(remoteLANIP):\(Self.remotePort)/tv"
+    }
+
+    func rotatePartyTVToken() async {
+        guard isPartyActive else { return }
+        PartyTVTokenState.active = await RemoteControlServer.shared.rotateTVToken()
+        // Re-trigger observation for views displaying `partyTVLink`.
+        let code = partyCode
+        partyCode = code
     }
 
     func syncPartyTVInfo() {
@@ -42,12 +60,14 @@ extension AppState {
         removedPartyGuests = []
         syncIntegrations()
 
-        partyCode = await RemoteControlServer.shared.startParty(
+        let code = await RemoteControlServer.shared.startParty(
             onGuestsChanged: { [weak self] guests in await self?.partyGuestsChanged(guests) },
             onRequest: { [weak self] guest, request in
                 await self?.answer(request, from: guest) ?? .refused(.unknownSong)
             }
         )
+        PartyTVTokenState.active = await RemoteControlServer.shared.currentTVToken()
+        partyCode = code
         remoteLANIP = await RemoteControlServer.shared.localLANIPAddress()
         syncRemoteServer()
         syncPartyTVInfo()
@@ -65,6 +85,7 @@ extension AppState {
         partyNetworkTask = nil
         party = nil
         partyGuests = []
+        PartyTVTokenState.active = nil
         partyCode = nil
         engine.heldTrackIds = []
         syncRemoteServer()

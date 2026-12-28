@@ -17,7 +17,7 @@ SwiftUI + Rust · Liquid Glass · Word-synced lyrics · Unified Mac &amp; Smart 
 
 <a href="https://github.com/PhxpL/Kres-Music/releases/latest/download/KresMusic.dmg"><img src="docs/images/download.svg" height="48" alt="Download for Mac"></a>
 
-<sub><b>12 MB DMG · 35 MB Native App</b> · Apple Silicon (M1+) · macOS 26+ · MIT License · Unofficial app</sub>
+<sub><b>13 MB DMG · 39 MB Native App</b> · Apple Silicon (M1+) · macOS 26+ · MIT License · Unofficial app</sub>
 
 </div>
 
@@ -43,7 +43,7 @@ SwiftUI + Rust · Liquid Glass · Word-synced lyrics · Unified Mac &amp; Smart 
 | | KresMusic | Typical Electron / Web Wrappers |
 |---|---|---|
 | **Architecture** | Native **SwiftUI + Rust** | Embedded Chromium browser |
-| **App / Installer Size** | **35 MB** app (**12 MB** DMG) | Usually 150–300+ MB |
+| **App / Installer Size** | **39 MB** app (**13 MB** DMG) | Usually 150–300+ MB |
 | **Design** | macOS 26 **Liquid Glass** &amp; album-reactive colors | Restyled web page |
 | **Karaoke &amp; Smart TV** | Built-in **Mac + `/tv` web stage** with TV remote `OK` toggle | Not built in |
 | **Party Mode &amp; Remote** | Separate **Guest QR queue** &amp; **6-digit PIN Remote** (no app needed) | Usually none or basic remote |
@@ -78,13 +78,20 @@ SwiftUI + Rust · Liquid Glass · Word-synced lyrics · Unified Mac &amp; Smart 
 - **Built-in Animated Guides** — Open **Settings › How to Use** for 12 interactive motion guides across Party Mode, Smart TV, Audio Labs, and Shortcuts.
 - **Audio Labs** — 10-band EQ, AutoEq headphone profiles, Skip Silence, Crossfade, loudness normalization, and Trackpad Bass haptics.
 - **Lock Screen &amp; Replay** — Live album Lock Screen wallpaper with controls, plus Time Machine, Habits, and shareable Artist Cards.
-- **Integrations, Servers &amp; Import** — Free Discord Rich Presence, Last.fm, ListenBrainz, Subsonic / Navidrome (Beta), local files, and Apple Music / Spotify playlist import.
+- **Integrations, Servers &amp; Import** — Free Discord Rich Presence, Last.fm, ListenBrainz, Subsonic / Navidrome (Beta), local files, and Apple Music / Spotify playlist import (plus Exportify CSV, M3U, and M3U8 for private Spotify playlists).
 
 ## Install
 
-1. **[Download KresMusic.dmg](https://github.com/PhxpL/Kres-Music/releases/latest/download/KresMusic.dmg)** (`12 MB`, Apple Silicon M1+, macOS 26+)
+1. **[Download KresMusic.dmg](https://github.com/PhxpL/Kres-Music/releases/latest/download/KresMusic.dmg)** (`13 MB`, Apple Silicon M1+, macOS 26+)
 2. Drag **KresMusic** into **Applications** and open it.
-3. On first launch, go to **System Settings › Privacy &amp; Security › Open Anyway**.
+3. On first launch, go to **System Settings › Privacy &amp; Security › Open Anyway** (or run `xattr -cr /Applications/KresMusic.app` in Terminal).
+
+Or install via Homebrew using the cask in [`Casks/kresmusic.rb`](Casks/kresmusic.rb):
+
+```bash
+brew tap phxpl/kres-music https://github.com/PhxpL/Kres-Music
+brew install --cask phxpl/kres-music/kresmusic
+```
 
 ## Support KresMusic (Optional Donation)
 
@@ -103,7 +110,7 @@ No. Search, play, and use every visual/audio/karaoke feature right away. Sign in
 
 <details>
 <summary><b>Why does macOS show a warning?</b></summary>
-KresMusic is not yet notarized by Apple. Always download from <code>PhxpL/Kres-Music</code> or build from source in this repo.
+KresMusic is not yet notarized by Apple. Always download from <a href="https://github.com/PhxpL/Kres-Music/releases/latest">PhxpL/Kres-Music Releases</a> or build from source in this repo.
 </details>
 
 <details>

@@ -638,6 +638,69 @@ impl KresStore {
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Storage(e.to_string()))
     }
+
+    /// Reads cached lyrics if present and no older than `max_age_secs`.
+    pub fn get_cached_lyrics(
+        &self,
+        cache_key: &str,
+        max_age_secs: i64,
+    ) -> Result<Option<CachedLyricsRecord>, CoreError> {
+        let min_fetched_at = now_unix().saturating_sub(max_age_secs.max(0));
+        let conn = self.lock_read_conn()?;
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT cache_key, provider, format, payload, fetched_at
+                 FROM lyrics_cache WHERE cache_key = ?1 AND fetched_at >= ?2",
+            )
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        stmt.query_row(params![cache_key, min_fetched_at], |r| {
+            Ok(CachedLyricsRecord {
+                cache_key: r.get(0)?,
+                provider: r.get(1)?,
+                format: r.get(2)?,
+                payload: r.get(3)?,
+                fetched_at: r.get(4)?,
+            })
+        })
+        .optional()
+        .map_err(|e| CoreError::Storage(e.to_string()))
+    }
+
+    /// Inserts or replaces a cached lyrics entry in `lyrics_cache`.
+    pub fn put_cached_lyrics(&self, rec: &CachedLyricsRecord) -> Result<(), CoreError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn
+            .prepare_cached(
+                "INSERT INTO lyrics_cache (cache_key, provider, format, payload, fetched_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(cache_key) DO UPDATE SET
+                   provider = excluded.provider,
+                   format = excluded.format,
+                   payload = excluded.payload,
+                   fetched_at = excluded.fetched_at",
+            )
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        stmt.execute(params![
+            rec.cache_key,
+            rec.provider,
+            rec.format,
+            rec.payload,
+            rec.fetched_at
+        ])
+        .map_err(|e| CoreError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Deletes cached lyrics older than `max_age_secs` and returns the number of rows removed.
+    pub fn prune_expired_lyrics(&self, max_age_secs: i64) -> Result<usize, CoreError> {
+        let cutoff = now_unix().saturating_sub(max_age_secs.max(0));
+        let conn = self.lock_conn()?;
+        let mut stmt = conn
+            .prepare_cached("DELETE FROM lyrics_cache WHERE fetched_at < ?1")
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+        stmt.execute(params![cutoff])
+            .map_err(|e| CoreError::Storage(e.to_string()))
+    }
 }
 
 fn saturating_i64(value: u64) -> i64 {
@@ -684,6 +747,15 @@ pub struct PlayEventRecord {
     pub started_at: i64,
     pub listened_ms: u64,
     pub completed: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct CachedLyricsRecord {
+    pub cache_key: String,
+    pub provider: String,
+    pub format: String,
+    pub payload: String,
+    pub fetched_at: i64,
 }
 
 pub fn now_unix_secs() -> i64 {
@@ -848,5 +920,47 @@ mod tests {
             .unwrap();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0], ("t1".into(), "Song".into(), Some("Art".into()), 45_000));
+    }
+
+    #[test]
+    fn lyrics_cache_roundtrip_upsert_ttl_and_prune() {
+        let store = KresStore::open_in_memory().unwrap();
+        let now = now_unix_secs();
+
+        let fresh = CachedLyricsRecord {
+            cache_key: "track:fresh".into(),
+            provider: "lrc.red".into(),
+            format: "ttml".into(),
+            payload: "<tt/>".into(),
+            fetched_at: now,
+        };
+        let expired = CachedLyricsRecord {
+            cache_key: "track:old".into(),
+            provider: "LRCLIB".into(),
+            format: "lrc".into(),
+            payload: "[00:01.00]old".into(),
+            fetched_at: now - 7_200,
+        };
+
+        store.put_cached_lyrics(&fresh).unwrap();
+        store.put_cached_lyrics(&expired).unwrap();
+
+        assert_eq!(store.get_cached_lyrics("track:fresh", 3_600).unwrap(), Some(fresh.clone()));
+        assert_eq!(store.get_cached_lyrics("track:old", 3_600).unwrap(), None);
+        assert_eq!(store.get_cached_lyrics("track:missing", 3_600).unwrap(), None);
+
+        // Overwrite existing entry via upsert.
+        let updated = CachedLyricsRecord {
+            provider: "BetterLyrics".into(),
+            payload: "<tt>updated</tt>".into(),
+            ..fresh
+        };
+        store.put_cached_lyrics(&updated).unwrap();
+        assert_eq!(store.get_cached_lyrics("track:fresh", 3_600).unwrap(), Some(updated.clone()));
+
+        // Prune removes only the expired entry.
+        assert_eq!(store.prune_expired_lyrics(3_600).unwrap(), 1);
+        assert_eq!(store.get_cached_lyrics("track:old", 86_400).unwrap(), None);
+        assert_eq!(store.get_cached_lyrics("track:fresh", 3_600).unwrap(), Some(updated));
     }
 }

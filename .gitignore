@@ -13,6 +13,8 @@ rust/target/
 # AI tools and editor settings
 .agents/
 /agent/
+.github/agents/
+.github/skills/
 skills-lock.json
 .vscode/
 

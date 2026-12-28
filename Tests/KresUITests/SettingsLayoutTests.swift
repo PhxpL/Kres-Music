@@ -35,7 +35,7 @@ struct SettingsLayoutTests {
             .update,
             .account,
             .support, .howToUse,
-            .playback, .appearance, .lyrics, .desktopLyrics, .notch, .quickSearch, .miniPlayer, .desktopPet, .lockScreen,
+            .playback, .appearance, .lyrics, .notch, .quickSearch, .miniPlayer, .desktopPet, .lockScreen,
             .connections, .remote, .shortcuts,
             .general, .privacy, .network
         ])
@@ -46,7 +46,7 @@ struct SettingsLayoutTests {
         #expect(SettingsPage.notch.matches("notch", on: .mac))
         #expect(SettingsPage.quickSearch.matches("shazam", on: .mac))
         #expect(SettingsPage.quickSearch.matches("quick search", on: .mac))
-        #expect(SettingsPage.desktopLyrics.matches("wallpaper", on: .mac))
+        #expect(SettingsPage.lyrics.matches("wallpaper", on: .mac))
         #expect(SettingsPage.desktopPet.matches("pet", on: .mac))
         #expect(SettingsPage.miniPlayer.matches("mini player", on: .mac))
     }

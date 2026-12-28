@@ -66,6 +66,35 @@ enum NotchSurfaceStyle: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
+enum NotchAccentColorMode: String, CaseIterable, Codable, Identifiable, Sendable {
+    case albumAdaptive
+    case pureWhite
+    case warmAmber
+    case softMint
+    case skyBlue
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .albumAdaptive: "Album Color"
+        case .pureWhite: "White"
+        case .warmAmber: "Amber"
+        case .softMint: "Mint"
+        case .skyBlue: "Sky"
+        }
+    }
+
+    func resolvedColor(albumAccent: Color) -> Color {
+        switch self {
+        case .albumAdaptive: albumAccent
+        case .pureWhite: .white
+        case .warmAmber: Color(red: 0.949, green: 0.604, blue: 0.380)
+        case .softMint: Color(red: 0.38, green: 0.89, blue: 0.69)
+        case .skyBlue: Color(red: 0.42, green: 0.72, blue: 1.0)
+        }
+    }
+}
+
 // MARK: - Quick Search Customization
 
 enum QuickSearchPlacement: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -186,6 +215,51 @@ final class FeatureCustomizationStore {
     }
     var notchRevealAtTopEdge: Bool {
         didSet { save(notchRevealAtTopEdge, "rush.notch.revealAtTopEdge"); onNotchChange?() }
+    }
+    var notchExpandedWidth: Double {
+        didSet {
+            let clamped = min(max(notchExpandedWidth, 320), 520)
+            if clamped != notchExpandedWidth { notchExpandedWidth = clamped; return }
+            save(notchExpandedWidth, "rush.notch.expandedWidth"); onNotchChange?()
+        }
+    }
+    var notchExpandedHeight: Double {
+        didSet {
+            let clamped = min(max(notchExpandedHeight, 108), 168)
+            if clamped != notchExpandedHeight { notchExpandedHeight = clamped; return }
+            save(notchExpandedHeight, "rush.notch.expandedHeight"); onNotchChange?()
+        }
+    }
+    var notchArtworkSize: Double {
+        didSet {
+            let clamped = min(max(notchArtworkSize, 38), 64)
+            if clamped != notchArtworkSize { notchArtworkSize = clamped; return }
+            save(notchArtworkSize, "rush.notch.artworkSize"); onNotchChange?()
+        }
+    }
+    var notchSpringResponse: Double {
+        didSet {
+            let clamped = min(max(notchSpringResponse, 0.18), 0.60)
+            if clamped != notchSpringResponse { notchSpringResponse = clamped; return }
+            save(notchSpringResponse, "rush.notch.springResponse"); onNotchChange?()
+        }
+    }
+    var notchSpringDamping: Double {
+        didSet {
+            let clamped = min(max(notchSpringDamping, 0.55), 1.00)
+            if clamped != notchSpringDamping { notchSpringDamping = clamped; return }
+            save(notchSpringDamping, "rush.notch.springDamping"); onNotchChange?()
+        }
+    }
+    var notchAccentColorMode: NotchAccentColorMode {
+        didSet { save(notchAccentColorMode.rawValue, "rush.notch.accentColorMode"); onNotchChange?() }
+    }
+    var notchGlowIntensity: Double {
+        didSet {
+            let clamped = min(max(notchGlowIntensity, 0.0), 0.65)
+            if clamped != notchGlowIntensity { notchGlowIntensity = clamped; return }
+            save(notchGlowIntensity, "rush.notch.glowIntensity"); onNotchChange?()
+        }
     }
 
     // MARK: Quick Search
@@ -340,6 +414,13 @@ final class FeatureCustomizationStore {
         notchSwipeToSkip = bool("rush.notch.swipeToSkip", default: true)
         notchScrollForVolume = bool("rush.notch.scrollForVolume", default: true)
         notchRevealAtTopEdge = bool("rush.notch.revealAtTopEdge", default: true)
+        notchExpandedWidth = dbl("rush.notch.expandedWidth", default: 364)
+        notchExpandedHeight = dbl("rush.notch.expandedHeight", default: 124)
+        notchArtworkSize = dbl("rush.notch.artworkSize", default: 48)
+        notchSpringResponse = dbl("rush.notch.springResponse", default: 0.36)
+        notchSpringDamping = dbl("rush.notch.springDamping", default: 0.78)
+        notchAccentColorMode = str("rush.notch.accentColorMode", .albumAdaptive)
+        notchGlowIntensity = dbl("rush.notch.glowIntensity", default: 0.30)
 
         // Quick Search
         quickSearchPlacement = str("rush.qs.placement", .topSpotlight)
@@ -393,6 +474,13 @@ final class FeatureCustomizationStore {
         notchSwipeToSkip = true
         notchScrollForVolume = true
         notchRevealAtTopEdge = true
+        notchExpandedWidth = 364
+        notchExpandedHeight = 124
+        notchArtworkSize = 48
+        notchSpringResponse = 0.36
+        notchSpringDamping = 0.78
+        notchAccentColorMode = .albumAdaptive
+        notchGlowIntensity = 0.30
     }
 
     private func save(_ value: Any, _ key: String) {

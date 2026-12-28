@@ -1,5 +1,6 @@
 import RushCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Paste an Apple Music or Spotify album or playlist link, check the matches, and save them as a YouTube Music playlist.
 struct AlbumImportSheet: View {
@@ -21,18 +22,29 @@ struct AlbumImportSheet: View {
     @State private var errorMessage: String?
     @State private var task: Task<Void, Never>?
     @State private var isSigningIn = false
+    @State private var isImportingFile = false
 
     /// Where the songs being shown came from; the text may have changed since.
-    @State private var service = ImportLink.Service.appleMusic
+    @State private var sourceName = ImportLink.Service.appleMusic.rawValue
+
+    private static let importContentTypes: [UTType] = {
+        var types: [UTType] = [.commaSeparatedText, .plainText, .xml]
+        for ext in ["m3u", "m3u8", "pls", "xspf"] {
+            if let type = UTType(filenameExtension: ext) {
+                types.append(type)
+            }
+        }
+        return types
+    }()
 
     private var link: ImportLink? { ImportLink(linkText) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Import from Apple Music or Spotify")
+            Text("Import from Apple Music, Spotify, or File")
                 .font(.kres(17, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            Text("Paste an album or playlist link. KresMusic finds each song on YouTube Music and saves them as a private playlist.")
+            Text("Paste an album or playlist link, or import an Exportify CSV, M3U/M3U8, PLS, or XSPF file. KresMusic finds each song on YouTube Music and saves them as a private playlist.")
                 .font(.kres(12))
                 .foregroundStyle(RushTheme.secondaryText)
 
@@ -44,6 +56,21 @@ struct AlbumImportSheet: View {
                     .onChange(of: linkText) { errorMessage = nil }
                 Button("Find Songs", action: find)
                     .disabled(link == nil || (phase != .link && phase != .review))
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    isImportingFile = true
+                } label: {
+                    Label("Import CSV / M3U File…", systemImage: "doc.badge.plus")
+                }
+                .disabled(phase != .link && phase != .review)
+                .help("Import Exportify CSV, M3U, M3U8, PLS, or XSPF playlist files")
+                Text("Breaks Spotify’s 100-song limit and works for private playlists.")
+                    .font(.kres(11))
+                    .foregroundStyle(RushTheme.secondaryText)
+                    .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                Spacer()
             }
 
             if !linkText.isEmpty && link == nil {
@@ -71,6 +98,12 @@ struct AlbumImportSheet: View {
             .environment(appState)
             .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
         }
+        .fileImporter(
+            isPresented: $isImportingFile,
+            allowedContentTypes: Self.importContentTypes,
+            allowsMultipleSelection: false,
+            onCompletion: handleFileImport
+        )
         .onDisappear {
             if phase != .creating { task?.cancel() }
         }
@@ -89,7 +122,7 @@ struct AlbumImportSheet: View {
             Color.clear
         case .matching(let done, let total):
             if total == 0 {
-                ProgressView("Reading from \(service.rawValue)…")
+                ProgressView("Reading from \(sourceName)…")
             } else {
                 ProgressView("Finding songs… \(done) of \(total)", value: Double(done), total: Double(total))
                     .padding(.horizontal, 40)
@@ -125,7 +158,7 @@ struct AlbumImportSheet: View {
         var parts = [String(localized: "\(draft.videoIds.count) of \(draft.imports.count) songs ready")]
         if draft.reviewCount > 0 { parts.append(String(localized: "\(draft.reviewCount) to check")) }
         if draft.notFoundCount > 0 { parts.append(String(localized: "\(draft.notFoundCount) not found")) }
-        if draft.album.missingTrackCount > 0 { parts.append(String(localized: "\(draft.album.missingTrackCount) not listed by \(service.rawValue)")) }
+        if draft.album.missingTrackCount > 0 { parts.append(String(localized: "\(draft.album.missingTrackCount) not listed by \(sourceName)")) }
         return parts.joined(separator: " • ")
     }
 
@@ -211,22 +244,65 @@ struct AlbumImportSheet: View {
         draft = nil
         errorMessage = nil
         phase = .matching(done: 0, total: 0)
-        service = link.service
+        sourceName = link.service.rawValue
         task = Task {
             do {
                 let album = try await link.album()
-                phase = .matching(done: 0, total: album.tracks.count)
-                let imports = try await AlbumMatcher().match(album) { done in
-                    await MainActor.run { phase = .matching(done: done, total: album.tracks.count) }
-                }
-                guard !Task.isCancelled else { return }
-                draft = AlbumImportDraft(album: album, imports: imports)
-                phase = .review
+                await matchAlbum(album)
             } catch {
                 guard !Task.isCancelled else { return }
                 errorMessage = error.localizedDescription
                 phase = .link
             }
+        }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        guard phase == .link || phase == .review else { return }
+        switch result {
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            task?.cancel()
+            draft = nil
+            errorMessage = nil
+            sourceName = "File"
+            phase = .matching(done: 0, total: 0)
+            task = Task {
+                do {
+                    let parsed = try await Task.detached(priority: .userInitiated) {
+                        let accessed = url.startAccessingSecurityScopedResource()
+                        defer {
+                            if accessed { url.stopAccessingSecurityScopedResource() }
+                        }
+                        return try PlaylistFileParser.parse(url: url)
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    sourceName = parsed.format.displayName
+                    await matchAlbum(parsed.album)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    errorMessage = error.localizedDescription
+                    phase = .link
+                }
+            }
+        }
+    }
+
+    private func matchAlbum(_ album: ImportedAlbum) async {
+        do {
+            phase = .matching(done: 0, total: album.tracks.count)
+            let imports = try await AlbumMatcher().match(album) { done in
+                await MainActor.run { phase = .matching(done: done, total: album.tracks.count) }
+            }
+            guard !Task.isCancelled else { return }
+            draft = AlbumImportDraft(album: album, imports: imports)
+            phase = .review
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = error.localizedDescription
+            phase = .link
         }
     }
 
@@ -240,7 +316,7 @@ struct AlbumImportSheet: View {
             do {
                 let id = try await InnerTubeClient.shared.createPlaylist(
                     title: draft.album.title,
-                    description: "\(draft.album.artist) — imported from \(service.rawValue)",
+                    description: "\(draft.album.artist) — imported from \(sourceName)",
                     videoIds: draft.videoIds
                 )
                 // The playlist exists now, so nothing from here may offer to create it again.

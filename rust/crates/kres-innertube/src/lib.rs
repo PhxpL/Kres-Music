@@ -170,7 +170,7 @@ impl InnerTubeClient {
             context: SearchContext {
                 client: SearchClientInfo {
                     client_name: "WEB_REMIX",
-                    client_version: "1.20250101.01.00",
+                    client_version: "1.20260707.12.00",
                     hl: "en",
                     gl: "US",
                 },

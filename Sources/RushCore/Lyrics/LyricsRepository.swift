@@ -71,7 +71,7 @@ public actor LyricsRepository {
         let task = Task<LyricDocument?, Never> {
             guard !Task.isCancelled else { return nil }
 
-            // Fetch top 3 providers concurrently, returning in strict priority order so
+            // Fetch top 4 providers concurrently, returning in strict priority order so
             // structured concurrency cancels remaining lower-priority requests on hit.
             async let betterDoc = Self.fetchBetterLyrics(
                 title: title,
@@ -84,6 +84,10 @@ public actor LyricsRepository {
                 title: title,
                 artists: artistNames,
                 durationSec: durationSec,
+                session: session
+            )
+            async let simpMusicDoc = Self.fetchSimpMusic(
+                trackId: trackId,
                 session: session
             )
             async let lrclibDoc = Self.fetchLRCLib(
@@ -102,12 +106,16 @@ public actor LyricsRepository {
                 return doc
             }
             guard !Task.isCancelled else { return nil }
+            if let doc = await simpMusicDoc {
+                return doc
+            }
+            guard !Task.isCancelled else { return nil }
             if let doc = await lrclibDoc {
                 return doc
             }
             guard !Task.isCancelled else { return nil }
 
-            // 4. YouTube Music native lyrics fallback
+            // 5. YouTube Music native lyrics fallback
             return await self.untimedLyrics(videoId: trackId)
         }
 
@@ -246,6 +254,38 @@ public actor LyricsRepository {
             .filter { $0.isLetter || $0.isNumber })
     }
 
+    private nonisolated static func fetchSimpMusic(
+        trackId: String,
+        session: ProxiedSession
+    ) async -> LyricDocument? {
+        let trimmed = trackId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.hasPrefix(LocalFiles.idPrefix),
+              let base = URL(string: "https://api-lyrics.simpmusic.org/v1/") else {
+            return nil
+        }
+        let url = base.appendingPathComponent(trimmed)
+        guard let data = await getData(url, session: session),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = json["data"] as? [[String: Any]],
+              let first = items.first else {
+            return nil
+        }
+        if let synced = first["syncedLyrics"] as? String {
+            let lines = LRCParser.parse(synced)
+            if !lines.isEmpty {
+                return LyricDocument(source: .simpMusic, lines: lines, isSynced: true)
+            }
+        }
+        if let plain = first["plainLyrics"] as? String {
+            let lines = LRCParser.parsePlain(plain)
+            if !lines.isEmpty {
+                return LyricDocument(source: .simpMusic, lines: lines, isSynced: false)
+            }
+        }
+        return nil
+    }
+
     private nonisolated static func fetchLRCLib(
         title: String,
         artist: String,
@@ -262,12 +302,101 @@ public actor LyricsRepository {
         if let album, !album.isEmpty { items.append(URLQueryItem(name: "album_name", value: album)) }
         comps?.queryItems = items
 
+        if let url = comps?.url,
+           let data = await getData(url, session: session),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let doc = parseLRCLibItem(json) {
+            return doc
+        }
+
+        guard !Task.isCancelled else { return nil }
+        return await fetchLRCLibSearch(title: title, artist: artist, durationSec: durationSec, session: session)
+    }
+
+    private nonisolated static func fetchLRCLibSearch(
+        title: String,
+        artist: String,
+        durationSec: Int,
+        session: ProxiedSession
+    ) async -> LyricDocument? {
+        var comps = URLComponents(string: "https://lrclib.net/api/search")
+        var items = [URLQueryItem(name: "track_name", value: title)]
+        if !artist.isEmpty {
+            items.append(URLQueryItem(name: "artist_name", value: artist))
+        }
+        comps?.queryItems = items
+
         guard let url = comps?.url,
               let data = await getData(url, session: session),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+              let results = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil
         }
 
+        guard let best = bestLRCLibSearchHit(results, title: title, artist: artist, durationSec: durationSec) else {
+            return nil
+        }
+        return parseLRCLibItem(best)
+    }
+
+    private nonisolated static func bestLRCLibSearchHit(
+        _ hits: [[String: Any]],
+        title: String,
+        artist: String,
+        durationSec: Int
+    ) -> [String: Any]? {
+        let wantedTitle = matchKey(title)
+        let wantedArtist = matchKey(artist)
+        guard !wantedTitle.isEmpty else { return nil }
+
+        func overlaps(_ lhs: String, _ rhs: String) -> Bool {
+            !lhs.isEmpty && !rhs.isEmpty && (lhs.contains(rhs) || rhs.contains(lhs))
+        }
+
+        var bestHit: [String: Any]?
+        var bestScore: (Int, Int, Int, Double)?
+
+        for hit in hits {
+            if (hit["instrumental"] as? Bool) == true { continue }
+            let hasSynced = (hit["syncedLyrics"] as? String).map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+            let hasPlain = (hit["plainLyrics"] as? String).map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+            guard hasSynced || hasPlain else { continue }
+
+            let hitTitle = matchKey(hit["trackName"] as? String ?? hit["name"] as? String ?? "")
+            let hitArtist = matchKey(hit["artistName"] as? String ?? "")
+            guard overlaps(hitTitle, wantedTitle) else { continue }
+            if !wantedArtist.isEmpty && !hitArtist.isEmpty && !overlaps(hitArtist, wantedArtist) {
+                continue
+            }
+
+            let hitDuration = (hit["duration"] as? Double) ?? Double(hit["duration"] as? Int ?? 0)
+            let gap: Double
+            if durationSec > 0 && hitDuration > 0 {
+                gap = abs(hitDuration - Double(durationSec))
+                if gap > 15 { continue }
+            } else {
+                gap = durationSec > 0 ? 10 : 0
+            }
+
+            let score = (
+                hitTitle == wantedTitle ? 0 : 1,
+                hasSynced ? 0 : 1,
+                gap <= 4 ? 0 : 1,
+                gap
+            )
+            if let current = bestScore {
+                if score < current {
+                    bestScore = score
+                    bestHit = hit
+                }
+            } else {
+                bestScore = score
+                bestHit = hit
+            }
+        }
+        return bestHit
+    }
+
+    private nonisolated static func parseLRCLibItem(_ json: [String: Any]) -> LyricDocument? {
         if let synced = json["syncedLyrics"] as? String {
             let lines = LRCParser.parse(synced)
             if !lines.isEmpty {
@@ -286,7 +415,7 @@ public actor LyricsRepository {
     private nonisolated static func getData(_ url: URL, session: ProxiedSession) async -> Data? {
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
-        req.setValue("Rush/1.0 (macOS)", forHTTPHeaderField: "User-Agent")
+        req.setValue("KresMusic/1.3 (macOS)", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await session.data(for: req),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode) else {

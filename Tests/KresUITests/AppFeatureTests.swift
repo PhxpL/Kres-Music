@@ -39,8 +39,8 @@ struct AppFeatureTests {
 
     @Test("Settings search does not lead to a switch that is not there")
     func searchOnAPhone() {
-        #expect(!SettingsPage.desktopLyrics.matches("Desktop Lyrics", on: .mobile))
-        #expect(SettingsPage.desktopLyrics.matches("Desktop Lyrics", on: .mac))
+        #expect(!SettingsPage.lyrics.matches("Desktop Lyrics", on: .mobile))
+        #expect(SettingsPage.lyrics.matches("Desktop Lyrics", on: .mac))
         #expect(!SettingsPage.lockScreen.matches("Music Wallpaper", on: .mobile))
         #expect(SettingsPage.lockScreen.matches("Music Wallpaper", on: .mac))
         #expect(!SettingsPage.connections.matches("Discord", on: .mobile))

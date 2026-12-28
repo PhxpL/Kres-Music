@@ -35,7 +35,7 @@ The iPhone and iPad app is no longer developed. It is kept on the [`archive/ios`
 | `kres-lyrics` | Lyrics providers, parsing and translation |
 | `kres-canvas` | Animated album art lookup |
 | `kres-innertube` | YouTube Music requests |
-| `kres-integrations` | Discord, scrobbling and remote control code |
+| `kres-integrations` | ListenBrainz scrobbling client (`ListenBrainzClient`); Discord, Last.fm, and remote control live in Swift `Sources/RushCore/Integrations/` |
 
 Some crates hold more than the app calls. Playback, YouTube Music browsing, lyrics fetching, Discord and the Web Remote still run in Swift.
 

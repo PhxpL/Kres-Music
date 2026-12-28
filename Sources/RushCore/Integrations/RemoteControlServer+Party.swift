@@ -113,6 +113,7 @@ extension RemoteControlServer {
     ) -> String {
         let party = Party(onGuestsChanged: onGuestsChanged, onRequest: onRequest)
         self.party = party
+        tvToken = Self.generateTVToken()
         return party.guests.code
     }
 
@@ -142,6 +143,7 @@ extension RemoteControlServer {
     public func endParty() {
         party = nil
         tvPartyInfo = (nil, 0, nil)
+        tvToken = Self.generateTVToken()
         dismissGuests(message: "party-over") {
             switch $0 {
             case .guest, .tvStage: true
@@ -154,8 +156,7 @@ extension RemoteControlServer {
     private func dismissGuests(message: String, where matches: (RemotePairing.Access) -> Bool) {
         let goodbye = try? JSONSerialization.data(withJSONObject: ["status": 0, "type": message])
         for (id, access) in webSocketAccess where matches(access) {
-            webSocketAccess[id] = nil
-            guard let conn = webSockets.removeValue(forKey: id) else { continue }
+            guard let conn = detachWebSocketForDrain(id: id) else { continue }
             var frames = Self.encodeWebSocketFrame(opcode: 0x1, payload: goodbye ?? Data())
             frames.append(Self.encodeWebSocketFrame(opcode: 0x8, payload: Data()))
             conn.send(content: frames, completion: .contentProcessed { _ in conn.cancel() })

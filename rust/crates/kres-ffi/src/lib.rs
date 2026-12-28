@@ -275,6 +275,17 @@ pub struct KresCoreHandle {
     rt: Runtime,
 }
 
+fn open_startup_network(
+    store: &KresStore,
+    secrets: &dyn SecretStore,
+) -> Result<NetworkClient, CoreError> {
+    let mut proxy_cfg = store.load_proxy_config_non_secret()?;
+    if proxy_cfg.protocol != ProxyProtocol::Off {
+        proxy_cfg.password = secrets.get(PROXY_PASSWORD_SECRET_KEY)?;
+    }
+    NetworkClient::new(proxy_cfg)
+}
+
 #[uniffi::export]
 impl KresCoreHandle {
     #[uniffi::constructor]
@@ -285,12 +296,8 @@ impl KresCoreHandle {
         let store = KresStore::open(db_path)?;
         let secrets: Arc<dyn SecretStore> = Arc::new(SecretStoreAdapter(Arc::from(secret_store)));
 
-        let mut proxy_cfg = store.load_proxy_config_non_secret().unwrap_or_default();
-        if proxy_cfg.protocol != ProxyProtocol::Off {
-            proxy_cfg.password = secrets.get(PROXY_PASSWORD_SECRET_KEY).ok().flatten();
-        }
-        let net = NetworkClient::new(proxy_cfg)
-            .or_else(|_| NetworkClient::new(ProxyConfig::disabled()))?;
+        // Fail closed: never fall back to a direct connection if an enabled proxy fails to load or build.
+        let net = open_startup_network(&store, secrets.as_ref())?;
 
         let rt = RuntimeBuilder::new_multi_thread()
             .worker_threads(2)
@@ -878,6 +885,84 @@ mod tests {
         handle.set_sleep_timer(FfiSleepTimerMode::EndOfTrack);
         assert!(handle.sleep_timer_on_track_ended());
         assert!(!handle.sleep_timer_on_track_ended());
+
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(db_path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn startup_fails_closed_on_invalid_stored_proxy_config() {
+        let db_path = temp_db_path();
+        {
+            let store = KresStore::open(&db_path).unwrap();
+            store
+                .save_proxy_config_non_secret(&ProxyConfig {
+                    protocol: ProxyProtocol::Socks5,
+                    host: "socks5://bad-host".into(),
+                    port: 0,
+                    username: None,
+                    password: None,
+                })
+                .unwrap();
+        }
+
+        let res = KresCoreHandle::open(
+            db_path.to_string_lossy().into_owned(),
+            Box::new(MockSecretStore::default()),
+        );
+        assert!(res.is_err(), "invalid stored proxy must not fail open to direct");
+
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(db_path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn startup_fails_closed_on_corrupt_stored_proxy_json() {
+        let db_path = temp_db_path();
+        {
+            let store = KresStore::open(&db_path).unwrap();
+            store.set_setting("network.proxy", "{not valid json").unwrap();
+        }
+
+        let res = KresCoreHandle::open(
+            db_path.to_string_lossy().into_owned(),
+            Box::new(MockSecretStore::default()),
+        );
+        assert!(res.is_err(), "corrupt proxy config must not fail open to direct");
+
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(db_path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn startup_loads_valid_stored_proxy_and_password() {
+        let db_path = temp_db_path();
+        {
+            let store = KresStore::open(&db_path).unwrap();
+            store
+                .save_proxy_config_non_secret(&ProxyConfig {
+                    protocol: ProxyProtocol::Http,
+                    host: "127.0.0.1".into(),
+                    port: 8888,
+                    username: Some("alice".into()),
+                    password: None,
+                })
+                .unwrap();
+        }
+
+        let secrets = MockSecretStore::default();
+        secrets.set_secret(PROXY_PASSWORD_SECRET_KEY.into(), "pw123".into());
+
+        let handle = KresCoreHandle::open(
+            db_path.to_string_lossy().into_owned(),
+            Box::new(secrets),
+        )
+        .unwrap();
+        assert_eq!(handle.net.current_proxy().password.as_deref(), Some("pw123"));
+        assert!(handle.ping().unwrap().contains("http://127.0.0.1:8888"));
 
         let _ = std::fs::remove_file(&db_path);
         let _ = std::fs::remove_file(db_path.with_extension("db-wal"));

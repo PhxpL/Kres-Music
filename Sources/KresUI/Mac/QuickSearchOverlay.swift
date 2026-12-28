@@ -55,7 +55,7 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
     func show(appState: AppState, startRecognition: Bool = false) {
         self.appState = appState
         model.reset()
-        recognizer.stopListening()
+        recognizer.reset()
         let custom = appState.customization
         if !startRecognition && custom.quickSearchShowQueueWhenEmpty {
             model.tracks = Array(appState.engine.queue.prefix(min(6, custom.quickSearchMaxResults)))
@@ -107,9 +107,15 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         wasPlayingBeforeListen = false
     }
 
+    func clearRecognition(resumePreviousPlayback: Bool = false) {
+        stopListening(resumePreviousPlayback: resumePreviousPlayback)
+        recognizer.reset()
+    }
+
     func hide(resumePreviousPlayback: Bool = true) {
         removeKeyMonitor()
         stopListening(resumePreviousPlayback: resumePreviousPlayback)
+        recognizer.reset()
         panel?.orderOut(nil)
         appState?.isQuickSearchVisible = false
         appState?.isSongRecognitionVisible = false
@@ -138,7 +144,7 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
                 }
             },
             onRetryListen: { [weak self] in self?.startListening() },
-            onClearRecognition: { [weak self] resume in self?.stopListening(resumePreviousPlayback: resume) },
+            onClearRecognition: { [weak self] resume in self?.clearRecognition(resumePreviousPlayback: resume) },
             onDismiss: { [weak self] resume in self?.hide(resumePreviousPlayback: resume) }
         )
         .environment(appState)
@@ -295,6 +301,8 @@ private struct QuickSearchContentView: View {
     @State private var resolvedTrack: Track?
     @State private var isResolvingTrack = false
     @State private var isLogoHovered = false
+    @State private var searchMorphed = false
+    @State private var nowPlayingMorphed = false
 
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -328,45 +336,73 @@ private struct QuickSearchContentView: View {
         let cornerRadius: CGFloat = isExpanded ? 26 : 32
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
-        VStack(spacing: 0) {
-            spotlightBar
+        VStack(spacing: 10) {
+            VStack(spacing: 0) {
+                spotlightBar
 
-            if hasRecognitionCard {
-                RushHairline()
-                recognitionDrawer
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            } else if hasSearchDrawer {
-                RushHairline()
-                resultsBody
+                if hasRecognitionCard {
+                    RushHairline()
+                    recognitionDrawer
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                } else if hasSearchDrawer {
+                    RushHairline()
+                    resultsBody
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .frame(maxWidth: searchMorphed ? 568 : 64)
+            .clipShape(shape)
+            .rustGlassMaterial(
+                .regular,
+                in: shape,
+                tint: isListening ? appState.accent.opacity(0.14) : appState.palette.subtleGlassTint,
+                interactive: false,
+                reduceTransparency: reduceTransparency,
+                castsShadow: true
+            )
+            .overlay {
+                shape
+                    .strokeBorder(
+                        isListening ? appState.accent.opacity(0.32) : Color.white.opacity(0.16),
+                        lineWidth: RushTheme.hairlineWidth
+                    )
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(searchMorphed ? 1.0 : 0.78)
+            .opacity(searchMorphed ? 1.0 : 0.0)
+
+            if !isExpanded, let track = appState.engine.currentTrack {
+                nowPlayingBar(track: track)
+                    .frame(maxWidth: nowPlayingMorphed ? 568 : 60)
+                    .scaleEffect(nowPlayingMorphed ? 1.0 : 0.78)
+                    .opacity(nowPlayingMorphed ? 1.0 : 0.0)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .frame(maxWidth: 568)
-        .rustGlassMaterial(
-            .regular,
-            in: shape,
-            tint: isListening ? appState.accent.opacity(0.14) : appState.palette.subtleGlassTint,
-            interactive: false,
-            reduceTransparency: reduceTransparency,
-            castsShadow: true
-        )
-        .overlay {
-            shape
-                .strokeBorder(
-                    isListening ? appState.accent.opacity(0.32) : Color.white.opacity(0.16),
-                    lineWidth: RushTheme.hairlineWidth
-                )
-                .allowsHitTesting(false)
-        }
         .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.34, dampingFraction: 0.84), value: isExpanded)
         .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.32, dampingFraction: 0.82), value: isListening)
+        .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.32, dampingFraction: 0.82), value: appState.engine.currentTrack?.id)
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
-            DispatchQueue.main.async {
+            triggerOpenMorph()
+            Task { @MainActor in
                 if !isListening {
                     isSearchFocused = true
                 }
+            }
+        }
+        .onChange(of: appState.isQuickSearchVisible) { _, visible in
+            if visible {
+                triggerOpenMorph()
+                Task { @MainActor in
+                    if !isListening {
+                        isSearchFocused = true
+                    }
+                }
+            } else {
+                searchMorphed = false
+                nowPlayingMorphed = false
             }
         }
         .onChange(of: recognizer.status) { _, newStatus in
@@ -386,7 +422,7 @@ private struct QuickSearchContentView: View {
                 appState.isSongRecognitionVisible = false
                 resolvedTrack = nil
                 isResolvingTrack = false
-                DispatchQueue.main.async {
+                Task { @MainActor in
                     isSearchFocused = true
                 }
             case .listening:
@@ -398,64 +434,193 @@ private struct QuickSearchContentView: View {
         }
     }
 
+    private func triggerOpenMorph() {
+        if reduceMotion {
+            searchMorphed = true
+            nowPlayingMorphed = true
+            return
+        }
+        searchMorphed = false
+        nowPlayingMorphed = false
+        // Wait one tick so the 64×64 circular droplet renders before springing open symmetrically.
+        Task { @MainActor in
+            await Task.yield()
+            guard appState.isQuickSearchVisible else { return }
+            withAnimation(.spring(response: 0.44, dampingFraction: 0.74)) {
+                searchMorphed = true
+            }
+            if !isListening {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard appState.isQuickSearchVisible, !isListening else { return }
+                isSearchFocused = true
+            }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard appState.isQuickSearchVisible else { return }
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.76)) {
+                nowPlayingMorphed = true
+            }
+        }
+    }
+
+    // MARK: - Now Playing Capsule Bar (below Quick Search)
+
+    private func nowPlayingBar(track: Track) -> some View {
+        let engine = appState.engine
+        let capsuleShape = Capsule(style: .continuous)
+
+        return HStack(spacing: nowPlayingMorphed ? 14 : 0) {
+            // Circular player picture (stays centered as a droplet before stretching into capsule)
+            ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 21, targetSize: 42)
+                .frame(width: 42, height: 42)
+                .clipShape(Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: RushTheme.hairlineWidth)
+                }
+                .onTapGesture {
+                    MainWindow.show()
+                    onDismiss(false)
+                }
+
+            if nowPlayingMorphed {
+                // Music info (title + artist)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(track.title)
+                            .font(.kres(15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        if track.isExplicit && custom.showExplicitBadges {
+                            ExplicitBadge(style: .compact)
+                        }
+                    }
+                    Text(track.artistDisplay)
+                        .font(.kres(12.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.64))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    MainWindow.show()
+                    onDismiss(false)
+                }
+                .transition(.opacity)
+
+                // Compact transport controls
+                HStack(spacing: 6) {
+                    quickTransportButton("backward.fill", help: "Previous") {
+                        engine.previous()
+                    }
+                    quickTransportButton(engine.isPlaying ? "pause.fill" : "play.fill", prominent: true, help: engine.isPlaying ? "Pause" : "Play") {
+                        engine.togglePlayPause()
+                    }
+                    quickTransportButton("forward.fill", help: "Next") {
+                        engine.next()
+                    }
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .transition(.opacity)
+            }
+        }
+        .padding(.leading, nowPlayingMorphed ? 10 : 9)
+        .padding(.trailing, nowPlayingMorphed ? 12 : 9)
+        .frame(height: 60)
+        .clipShape(capsuleShape)
+        .rustGlassMaterial(
+            .regular,
+            in: capsuleShape,
+            tint: appState.palette.subtleGlassTint,
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            castsShadow: true
+        )
+        .overlay {
+            capsuleShape
+                .strokeBorder(Color.white.opacity(0.16), lineWidth: RushTheme.hairlineWidth)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func quickTransportButton(_ symbol: String, prominent: Bool = false, help: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: prominent ? 14 : 12.5, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: prominent ? 34 : 28, height: prominent ? 34 : 28)
+                .background(
+                    prominent ? Color.white.opacity(0.18) : Color.white.opacity(0.08),
+                    in: Circle()
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
     // MARK: - Unified Spotlight Capsule Bar
 
     private var spotlightBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: searchMorphed ? 14 : 0) {
             recognizeLogoButton
 
-            ZStack(alignment: .leading) {
-                if isListening {
-                    AnimatedListeningText(accent: appState.accent, reduceMotion: reduceMotion)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            if searchMorphed {
+                ZStack(alignment: .leading) {
+                    if isListening {
+                        AnimatedListeningText(accent: appState.accent, reduceMotion: reduceMotion)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .transition(
+                                .asymmetric(
+                                    insertion: .opacity.combined(with: .offset(y: 7)).combined(with: .scale(scale: 0.97, anchor: .leading)),
+                                    removal: .opacity.combined(with: .offset(y: -7)).combined(with: .scale(scale: 0.97, anchor: .leading))
+                                )
+                            )
+                    } else {
+                        ZStack(alignment: .leading) {
+                            if model.query.isEmpty {
+                                Text("Quick Search")
+                                    .font(.kres(20, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.46))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .allowsHitTesting(false)
+                            }
+
+                            TextField(
+                                "",
+                                text: Binding(
+                                    get: { model.query },
+                                    set: { newValue in
+                                        if hasRecognitionCard {
+                                            onClearRecognition(false)
+                                        }
+                                        model.updateQuery(newValue, appState: appState)
+                                    }
+                                )
+                            )
+                            .textFieldStyle(.plain)
+                            .font(.kres(20, weight: .medium))
+                            .foregroundStyle(.white)
+                            .focused($isSearchFocused)
+                            .accessibilityLabel("Quick Search")
+                        }
                         .transition(
                             .asymmetric(
-                                insertion: .opacity.combined(with: .offset(y: 7)).combined(with: .scale(scale: 0.97, anchor: .leading)),
-                                removal: .opacity.combined(with: .offset(y: -7)).combined(with: .scale(scale: 0.97, anchor: .leading))
+                                insertion: .opacity.combined(with: .offset(y: -6)),
+                                removal: .opacity.combined(with: .offset(y: 6))
                             )
                         )
-                } else {
-                    ZStack(alignment: .leading) {
-                        if model.query.isEmpty {
-                            Text("Quick Search")
-                                .font(.kres(20, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.46))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .allowsHitTesting(false)
-                        }
-
-                        TextField(
-                            "",
-                            text: Binding(
-                                get: { model.query },
-                                set: { newValue in
-                                    if hasRecognitionCard {
-                                        onClearRecognition(false)
-                                    }
-                                    model.updateQuery(newValue, appState: appState)
-                                }
-                            )
-                        )
-                        .textFieldStyle(.plain)
-                        .font(.kres(20, weight: .medium))
-                        .foregroundStyle(.white)
-                        .focused($isSearchFocused)
-                        .accessibilityLabel("Quick Search")
                     }
-                    .transition(
-                        .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: -6)),
-                            removal: .opacity.combined(with: .offset(y: 6))
-                        )
-                    )
                 }
-            }
-            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                .transition(.opacity)
 
-            trailingAccessory
+                trailingAccessory
+                    .transition(.opacity)
+            }
         }
         .padding(.leading, 10)
-        .padding(.trailing, 14)
+        .padding(.trailing, searchMorphed ? 14 : 10)
         .frame(height: 64)
     }
 
@@ -782,7 +947,8 @@ private struct QuickSearchContentView: View {
                 Text(subtitle)
                     .font(.kres(12))
                     .foregroundStyle(.white.opacity(0.66))
-                    .lineLimit(2)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()

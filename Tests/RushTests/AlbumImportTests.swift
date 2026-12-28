@@ -190,7 +190,7 @@ struct AlbumImportTests {
         )
         let results = try await matcher.match(album)
 
-        #expect(await queries.values == ["First My Artist", "Second My Artist", "Second My Artist My Album"])
+        #expect(Set(await queries.values) == Set(["First My Artist", "Second My Artist", "Second My Artist My Album"]))
         #expect(results.map(\.source.title) == ["First (Remastered)", "Second"])
         #expect(results.map(\.match) == [.matched(hit), .notFound])
     }

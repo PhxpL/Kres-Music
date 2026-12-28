@@ -74,11 +74,13 @@ public struct TrackImport: Sendable, Hashable {
     public let match: TrackMatch
 }
 
-/// Looks up every song of an imported album on YouTube Music, one search at a time.
+/// Looks up every song of an imported album on YouTube Music with bounded concurrency.
 public struct AlbumMatcher: Sendable {
     public typealias Search = @Sendable (String) async throws -> [Track]
 
     public typealias LocalSearch = @Sendable (_ query: String, _ language: String) async throws -> [Track]
+
+    public static let maxConcurrentSearches = 4
 
     private let search: Search
     private let localSearch: LocalSearch
@@ -93,13 +95,47 @@ public struct AlbumMatcher: Sendable {
         _ album: ImportedAlbum,
         onProgress: (@Sendable (Int) async -> Void)? = nil
     ) async throws -> [TrackImport] {
-        var imports: [TrackImport] = []
-        for source in album.tracks {
+        let tracks = album.tracks
+        guard !tracks.isEmpty else { return [] }
+        if tracks.count == 1 {
             try Task.checkCancellation()
-            imports.append(TrackImport(source: source, match: try await match(source)))
-            await onProgress?(imports.count)
+            let item = TrackImport(source: tracks[0], match: try await match(tracks[0]))
+            await onProgress?(1)
+            return [item]
         }
-        return imports
+
+        let maxInFlight = min(Self.maxConcurrentSearches, tracks.count)
+        var results = Array<TrackImport?>(repeating: nil, count: tracks.count)
+        var nextIndex = 0
+        var completed = 0
+
+        try await withThrowingTaskGroup(of: (Int, TrackImport).self) { group in
+            func enqueueNext() {
+                guard nextIndex < tracks.count else { return }
+                let index = nextIndex
+                let source = tracks[index]
+                nextIndex += 1
+                group.addTask {
+                    try Task.checkCancellation()
+                    let matchResult = try await self.match(source)
+                    return (index, TrackImport(source: source, match: matchResult))
+                }
+            }
+
+            for _ in 0..<maxInFlight {
+                enqueueNext()
+            }
+
+            while let (index, item) = try await group.next() {
+                try Task.checkCancellation()
+                results[index] = item
+                completed += 1
+                await onProgress?(completed)
+                enqueueNext()
+            }
+        }
+
+        return results.compactMap { $0 }
     }
 
     private func match(_ source: ImportedTrack) async throws -> TrackMatch {

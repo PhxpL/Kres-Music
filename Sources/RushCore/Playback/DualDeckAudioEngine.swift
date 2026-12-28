@@ -129,6 +129,9 @@ public final class DualDeckAudioEngine {
                 let passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: dolbyAtmosMode, format: liveAudioFormat)
                 self.liveAudioFormat = liveAudioFormat.withSpatialPassthrough(passthrough)
             }
+            if let standby = standbyAudioFormat {
+                standbyAudioFormat = standby.applyingAtmosMode(dolbyAtmosMode)
+            }
         }
     }
     public private(set) var liveAudioFormat: LiveAudioFormat?
@@ -141,6 +144,7 @@ public final class DualDeckAudioEngine {
     @ObservationIgnored private var sessionPlayedIds: Set<String> = []
     public private(set) var isSkippingSilence: Bool = false
     public private(set) var liveSampleRateHz: Double = 0
+    @ObservationIgnored internal private(set) var standbyAudioFormat: PendingAudioFormat?
     @ObservationIgnored private var silenceSkipper = SilenceSkipper()
     @ObservationIgnored private var silenceProbeBuffer = [Float](repeating: 0, count: 4096)
     public var audioQuality: AudioQuality = .high {
@@ -296,7 +300,43 @@ public final class DualDeckAudioEngine {
         return duration > 0 ? min(est, duration) : est
     }
 
-    private func makePlayerItem(playbackURL: URL, asset: StreamAsset) async -> AVPlayerItem {
+    /// Deferred codec/sample-rate metadata produced while building an `AVPlayerItem` so
+    /// standby prefetching never overwrites the currently playing track's format badge.
+    struct PendingAudioFormat: Equatable, Sendable {
+        let format: LiveAudioFormat?
+        let sampleRateHz: Double?
+
+        static let empty = PendingAudioFormat(format: nil, sampleRateHz: nil)
+
+        static func from(inspected: LiveAudioFormat?, passthrough: Bool) -> PendingAudioFormat {
+            guard let inspected else { return .empty }
+            return PendingAudioFormat(
+                format: inspected.withSpatialPassthrough(passthrough),
+                sampleRateHz: inspected.sampleRateHz > 0 ? inspected.sampleRateHz : nil
+            )
+        }
+
+        func applyingAtmosMode(_ mode: DolbyAtmosMode) -> PendingAudioFormat {
+            guard let format else { return self }
+            let passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: mode, format: format)
+            return PendingAudioFormat(
+                format: format.withSpatialPassthrough(passthrough),
+                sampleRateHz: sampleRateHz
+            )
+        }
+    }
+
+    private func commitAudioFormat(_ pending: PendingAudioFormat) {
+        liveAudioFormat = pending.format
+        if let rate = pending.sampleRateHz, rate > 0 {
+            liveSampleRateHz = rate
+        }
+    }
+
+    private func makePlayerItem(
+        playbackURL: URL,
+        asset: StreamAsset
+    ) async -> (item: AVPlayerItem, pendingFormat: PendingAudioFormat) {
         let item: AVPlayerItem
         let inspected: LiveAudioFormat?
         let passthrough: Bool
@@ -316,12 +356,7 @@ public final class DualDeckAudioEngine {
             }
         }
         item.allowedAudioSpatializationFormats = dolbyAtmosMode.spatializationFormats
-        if let inspected {
-            liveAudioFormat = inspected.withSpatialPassthrough(passthrough)
-            if inspected.sampleRateHz > 0 { liveSampleRateHz = inspected.sampleRateHz }
-        } else {
-            liveAudioFormat = nil
-        }
+        let pendingFormat = PendingAudioFormat.from(inspected: inspected, passthrough: passthrough)
         if asset.isHLS {
             item.preferredPeakBitRate = audioQuality.hlsPeakBitRate
         }
@@ -330,7 +365,7 @@ public final class DualDeckAudioEngine {
         if let seconds = asset.durationSeconds {
             item.forwardPlaybackEndTime = CMTime(seconds: seconds, preferredTimescale: 600)
         }
-        return item
+        return (item, pendingFormat)
     }
 
     public func play(track: Track, inQueue newQueue: [Track]? = nil) {
@@ -975,8 +1010,9 @@ public final class DualDeckAudioEngine {
             let playbackURL = await RangeProxyServer.shared.proxiedURL(for: asset)
             guard generation == loadGeneration, !Task.isCancelled else { return }
 
-            let item = await makePlayerItem(playbackURL: playbackURL, asset: asset)
+            let prepared = await makePlayerItem(playbackURL: playbackURL, asset: asset)
             guard generation == loadGeneration, !Task.isCancelled else { return }
+            let item = prepared.item
 
             cleanupActiveObservers()
             cancelMicroFades()
@@ -984,6 +1020,7 @@ public final class DualDeckAudioEngine {
             activeDeckIsRetired = false
             activeLoudnessDb = asset.loudnessDb
             currentAsset = asset
+            commitAudioFormat(prepared.pendingFormat)
 
             let targetVol = outputVolume * EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
             let fadeIn = wasPlayingPrevious && playWhenReady
@@ -1070,8 +1107,9 @@ public final class DualDeckAudioEngine {
         let playbackURL = await RangeProxyServer.shared.proxiedURL(for: asset)
         guard generation == loadGeneration, !Task.isCancelled else { return }
 
-        let item = await makePlayerItem(playbackURL: playbackURL, asset: asset)
+        let prepared = await makePlayerItem(playbackURL: playbackURL, asset: asset)
         guard generation == loadGeneration, !Task.isCancelled else { return }
+        let item = prepared.item
 
         cancelCrossfade()
         invalidateStandby()
@@ -1080,6 +1118,7 @@ public final class DualDeckAudioEngine {
         activeDeckIsRetired = false
         activeLoudnessDb = asset.loudnessDb
         currentAsset = asset
+        commitAudioFormat(prepared.pendingFormat)
         applyDeckVolumes()
         attachObservers(to: activeDeck, item: item)
         if resumeAt > 0.5 {
@@ -1153,6 +1192,7 @@ public final class DualDeckAudioEngine {
         standbyTrack = nil
         standbyAsset = nil
         standbyLoudnessDb = nil
+        standbyAudioFormat = nil
         standbyReady = false
     }
 
@@ -1176,8 +1216,9 @@ public final class DualDeckAudioEngine {
                 let url = await RangeProxyServer.shared.proxiedURL(for: asset)
                 guard self.standbyGeneration == gen, !Task.isCancelled else { return }
 
-                let item = await self.makePlayerItem(playbackURL: url, asset: asset)
+                let prepared = await self.makePlayerItem(playbackURL: url, asset: asset)
                 guard self.standbyGeneration == gen, !Task.isCancelled else { return }
+                let item = prepared.item
 
                 self.standbyDeck.pause()
                 self.standbyDeck.defaultRate = self.playbackRate
@@ -1186,6 +1227,7 @@ public final class DualDeckAudioEngine {
                 self.standbyTrack = nextTrack
                 self.standbyAsset = asset
                 self.standbyLoudnessDb = asset.loudnessDb
+                self.standbyAudioFormat = prepared.pendingFormat
                 self.standbyReady = false
 
                 let standbyItemId = ObjectIdentifier(item)
@@ -1290,7 +1332,9 @@ public final class DualDeckAudioEngine {
         swap(&activeDeck, &standbyDeck)
         activeDeckIsRetired = false
         activeLoudnessDb = standbyLoudnessDb
+        let promotedFormat = standbyAudioFormat
         standbyLoudnessDb = nil
+        standbyAudioFormat = nil
         standbyTrack = nil
         standbyAsset = nil
         standbyPreparedForTrackId = nil
@@ -1298,6 +1342,9 @@ public final class DualDeckAudioEngine {
 
         currentTrack = track
         currentAsset = asset
+        if let promotedFormat {
+            commitAudioFormat(promotedFormat)
+        }
         isLoading = false
         errorMessage = nil
         applyDeckVolumes()

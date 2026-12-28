@@ -20,6 +20,14 @@ struct FeatureCustomizationTests {
         store.notchWidthMode = .custom
         store.notchCustomWidth = 999 // clamped to 560
         #expect(store.notchCustomWidth == 560)
+        store.notchExpandedWidth = 440
+        store.notchExpandedHeight = 220 // clamped to 168
+        #expect(store.notchExpandedHeight == 168)
+        store.notchArtworkSize = 56
+        store.notchSpringResponse = 0.28
+        store.notchSpringDamping = 0.85
+        store.notchAccentColorMode = .warmAmber
+        store.notchGlowIntensity = 0.45
 
         store.quickSearchMaxResults = 15
         store.quickSearchDefaultAction = .playNext
@@ -32,6 +40,13 @@ struct FeatureCustomizationTests {
         #expect(reloaded.notchDisplayMode == .activeScreen)
         #expect(reloaded.notchWidthMode == .custom)
         #expect(reloaded.notchCustomWidth == 560)
+        #expect(reloaded.notchExpandedWidth == 440)
+        #expect(reloaded.notchExpandedHeight == 168)
+        #expect(reloaded.notchArtworkSize == 56)
+        #expect(reloaded.notchSpringResponse == 0.28)
+        #expect(reloaded.notchSpringDamping == 0.85)
+        #expect(reloaded.notchAccentColorMode == .warmAmber)
+        #expect(reloaded.notchGlowIntensity == 0.45)
         #expect(reloaded.quickSearchMaxResults == 15)
         #expect(reloaded.quickSearchDefaultAction == .playNext)
         #expect(reloaded.recognitionTimeoutSeconds == 18)
@@ -42,6 +57,12 @@ struct FeatureCustomizationTests {
         reloaded.resetNotchDefaults()
         #expect(reloaded.notchDisplayMode == .auto)
         #expect(reloaded.notchWidthMode == .autoFitPerSong)
+        #expect(reloaded.notchExpandedWidth == 364)
+        #expect(reloaded.notchExpandedHeight == 124)
+        #expect(reloaded.notchSpringResponse == 0.36)
+        #expect(reloaded.notchSpringDamping == 0.78)
+        #expect(reloaded.notchAccentColorMode == .albumAdaptive)
+        #expect(reloaded.notchGlowIntensity == 0.30)
     }
 
     @Test("DesktopLyricsSettings persists typography, alignment, shadow, and second-line options")

@@ -7,6 +7,7 @@ public enum LyricAlignment: String, Sendable, Hashable {
 public enum LyricSourceKind: String, Sendable, Hashable {
     case betterLyrics = "BetterLyrics"
     case lrcRed = "lrc.red"
+    case simpMusic = "SimpMusic"
     case lrclib = "LRCLIB"
     case youtubeMusic = "YouTube Music"
 }
