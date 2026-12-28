@@ -19,12 +19,12 @@ final class MusicPulse {
     /// Keeps the sound for as long as something that moves with it is turned on, also while it is not on
     /// screen. A song that streams in pieces has to load again to be heard here, and would stop for a
     /// moment each time the player opens or a song starts.
-    func follow(_ pro: ProSettings) {
+    func follow(_ extras: ExtraSettings) {
         following?.cancel()
-        isChosen = pro.movesWithSound
+        isChosen = extras.movesWithSound
         update()
         following = Task { [weak self] in
-            for await isChosen in Observations({ pro.movesWithSound }) {
+            for await isChosen in Observations({ extras.movesWithSound }) {
                 self?.isChosen = isChosen
                 self?.update()
             }

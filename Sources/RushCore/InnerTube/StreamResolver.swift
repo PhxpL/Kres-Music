@@ -83,6 +83,15 @@ public actor StreamResolver: StreamResolving {
                 clientName: "local", mediaHeaders: [:], expiresAt: .distantFuture, isHLS: false
             )
         }
+        if videoId.hasPrefix(SubsonicFiles.idPrefix) {
+            guard let streamURL = SubsonicFiles.url(for: videoId) else {
+                throw InnerTubeError.unplayable(String(localized: "Couldn't reach this server track"))
+            }
+            return StreamAsset(
+                videoId: videoId, url: streamURL, mimeType: "", bitrateKbps: 0, loudnessDb: nil,
+                clientName: "subsonic", mediaHeaders: [:], expiresAt: .distantFuture, isHLS: false
+            )
+        }
         if let cached = cachedAsset(videoId: videoId, quality: quality, preferProgressiveMP4: preferProgressiveMP4) {
             return cached
         }

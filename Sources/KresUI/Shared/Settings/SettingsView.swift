@@ -177,7 +177,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             case .lockScreen: AppFeature.lockScreen.isAvailable(on: platform)
             case .shortcuts: AppFeature.globalShortcuts.isAvailable(on: platform)
             case .remote: AppFeature.phoneRemote.isAvailable(on: platform)
-            case .support: AppFeature.pro.isAvailable(on: platform)
+            case .support: AppFeature.support.isAvailable(on: platform)
             default: true
             }
         }

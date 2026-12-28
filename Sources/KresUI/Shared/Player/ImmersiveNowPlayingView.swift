@@ -67,7 +67,7 @@ struct ImmersiveNowPlayingView: View {
 
         ZStack {
             if AppFeature.visualizer.isAvailable() {
-                Visualizer(style: appState.pro.visualizer).ignoresSafeArea()
+                Visualizer(style: appState.extras.visualizer).ignoresSafeArea()
             }
 
             VStack(spacing: 0) {
@@ -572,8 +572,8 @@ struct ImmersiveNowPlayingView: View {
             let poseScale: CGFloat = reduceMotion ? 1.0 : (artworkPulse ? 0.955 : (isDraggingSeek ? 0.965 : (engine.isPlaying ? 1.0 : 0.935)))
             let artShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
-            if AppFeature.turntable.isAvailable(), appState.pro.coverStyle == .turntable {
-                TurntableCover(size: layout.artSize, style: appState.pro.record)
+            if AppFeature.turntable.isAvailable(), appState.extras.coverStyle == .turntable {
+                TurntableCover(size: layout.artSize, style: appState.extras.record)
                     .trackpadSwipeSkip(
                         enabled: hasTrack,
                         reduceMotion: reduceMotion,
@@ -997,7 +997,6 @@ private struct ImmersiveScrubberCluster: View {
         VStack(spacing: 5) {
             let dur = max(1.0, engine.duration)
             let displayedPos = isDraggingSeek ? dragPosition : engine.position
-            let remaining = max(0, engine.duration - displayedPos)
 
             RustGlassDropletSlider(
                 value: Binding(
@@ -1027,7 +1026,12 @@ private struct ImmersiveScrubberCluster: View {
             HStack {
                 Text(formatTimeDuration(displayedPos))
                 Spacer()
-                Text(engine.duration > 0 ? "-\(formatTimeDuration(remaining))" : "--:--")
+                PlayerRemainingTimeButton(
+                    position: displayedPos,
+                    duration: engine.duration,
+                    playbackRate: Double(engine.playbackRate),
+                    foregroundColor: .white.opacity(0.68)
+                )
             }
             .font(.kres(11, weight: .medium))
             .monospacedDigit()

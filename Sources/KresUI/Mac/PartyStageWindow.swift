@@ -77,7 +77,7 @@ final class PartyStageWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler
         let track = engine.currentTrack
         let singerLabel: String = {
             if let track, let owner = appState.partyOwner(of: track) { return owner }
-            if appState.pro.karaokeDuet { return "Singer 1" }
+            if appState.extras.karaokeDuet { return "Singer 1" }
             return ""
         }()
 
@@ -121,7 +121,7 @@ final class PartyStageWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler
                 "keyShift": engine.dspSettings.keyShift,
                 "reducesVocals": engine.dspSettings.reducesVocals,
                 "scoreEnabled": appState.singing.isScoring,
-                "twoSingers": appState.pro.karaokeDuet,
+                "twoSingers": appState.extras.karaokeDuet,
                 "singerLabel": singerLabel
             ],
             "lyrics": lyricsObj,
@@ -159,7 +159,7 @@ final class PartyStageWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler
                 keyShift: engine.dspSettings.keyShift,
                 reducesVocals: engine.dspSettings.reducesVocals,
                 scoreEnabled: appState.singing.isScoring,
-                twoSingers: appState.pro.karaokeDuet,
+                twoSingers: appState.extras.karaokeDuet,
                 singerLabel: singerLabel
             )
         }
@@ -189,14 +189,14 @@ final class PartyStageWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler
             engine.dspSettings.reducesVocals.toggle()
         case "toggleScore":
             let next = !appState.singing.isScoring
-            appState.pro.karaokeScoring = next
+            appState.extras.karaokeScoring = next
             if next {
                 Task { await appState.singing.startMicrophone() }
             } else {
                 appState.singing.stopMicrophone()
             }
         case "toggleTwoSingers":
-            appState.pro.karaokeDuet.toggle()
+            appState.extras.karaokeDuet.toggle()
         default:
             break
         }

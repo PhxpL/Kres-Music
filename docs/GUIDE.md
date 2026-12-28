@@ -18,7 +18,9 @@ Only do this for apps you trust. The code is all here, so you can also read it o
 
 ## Everything it can do
 
-**Lyrics.** They light up word by word when a timed version exists, and line by line when it doesn't. Click a line to jump to it, show how a Japanese, Korean or Chinese song is pronounced and what it means, or float the current line over your other windows.
+**Lyrics.** They light up word by word when a timed version exists, and line by line when it doesn't. Click a line to jump to it, show how a Japanese, Korean or Chinese song is pronounced and what it means, float the current line over your other windows, or place lyrics directly on your desktop wallpaper behind your desktop icons.
+
+**Around your Mac.** A MacBook Notch / Dynamic Island player (`⌃⌥N`) with word-synced lyrics and song-colored equalizer, Global Quick Search (`⌃⌥F`) over any full-screen app, ShazamKit Song Recognition (`⌃⌥⇧F`), mini player, menu bar controls, Siri and Shortcuts, and a desktop widget.
 
 **Playing music.** No gaps between songs, crossfade up to 12 seconds, even volume, AirPlay and a sleep timer. A song that won't play is skipped, and your queue is still there after you quit.
 
@@ -30,7 +32,7 @@ Only do this for apps you trust. The code is all here, so you can also read it o
 
 **Your lock screen.** Fill the locked screen with the cover of your song, moving when the album has a moving one. Turn it on in **Settings › Lock Screen**. Any key brings back the password field.
 
-**Your library.** Playlists, liked music, several accounts and brand channels, songs from your own files, and Replay, a picture of your listening that you can share.
+**Your library.** Playlists, liked music, several accounts and brand channels, songs from your own files, Subsonic / Navidrome media servers (Beta), and Replay, a picture of your listening that you can share.
 
 **Look.** Colors taken from the cover, and switches for less motion and less transparency.
 
@@ -51,6 +53,9 @@ Only do this for apps you trust. The code is all here, so you can also read it o
 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>K</kbd> | Karaoke |
 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>D</kbd> | Desktop lyrics |
 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | Mini player |
+| <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>F</kbd> | Global Quick Search (over any app) |
+| <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>N</kbd> | Toggle Notch Player |
+| <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>F</kbd> | Recognize Song (ShazamKit) |
 | <kbd>⌘</kbd> <kbd>E</kbd> | Audio Labs |
 
 Global shortcuts, which work while you are in other apps, are set in **Settings**.

@@ -34,8 +34,7 @@ struct SettingsLayoutTests {
         #expect(SettingsPage.sidebarOrder == [
             .update,
             .account,
-            .support,
-            .howToUse,
+            .support, .howToUse,
             .playback, .appearance, .lyrics, .lockScreen,
             .connections, .remote, .shortcuts,
             .general, .privacy, .network

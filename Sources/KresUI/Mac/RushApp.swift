@@ -148,16 +148,28 @@ public struct RushApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
-                Button(appState.pro.isPetVisible ? "Hide Desktop Pet" : "Show Desktop Pet") {
-                    appState.pro.isPetVisible.toggle()
+                Button(appState.isNotchPlayerEnabled ? "Hide Notch Player" : "Show Notch Player") {
+                    AppState.surfaces?.toggleNotchPlayer(appState: appState)
                 }
 
-                Button(appState.pro.coverStyle == .turntable ? "Show Album Cover" : "Turntable Cover") {
-                    appState.pro.coverStyle = appState.pro.coverStyle == .turntable ? .cover : .turntable
+                Button("Quick Search…") {
+                    AppState.surfaces?.toggleQuickSearch(appState: appState)
                 }
 
-                Button(appState.pro.visualizer != .off ? "Hide Visualizer" : "Visualizer") {
-                    appState.pro.visualizer = appState.pro.visualizer == .off ? .bars : .off
+                Button("Recognize Song…") {
+                    AppState.surfaces?.toggleSongRecognition(appState: appState)
+                }
+
+                Button(appState.extras.isPetVisible ? "Hide Desktop Pet" : "Show Desktop Pet") {
+                    appState.extras.isPetVisible.toggle()
+                }
+
+                Button(appState.extras.coverStyle == .turntable ? "Show Album Cover" : "Turntable Cover") {
+                    appState.extras.coverStyle = appState.extras.coverStyle == .turntable ? .cover : .turntable
+                }
+
+                Button(appState.extras.visualizer != .off ? "Hide Visualizer" : "Visualizer") {
+                    appState.extras.visualizer = appState.extras.visualizer == .off ? .bars : .off
                 }
 
                 Button(appState.isKaraokeActive ? "Leave Karaoke" : "Start Karaoke") {
@@ -257,9 +269,14 @@ private struct MenuBarControllerView: View {
                 ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 8, targetSize: 44)
                     .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
-                        .font(.system(size: 13, weight: .bold))
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
+                            .font(.system(size: 13, weight: .bold))
+                            .lineLimit(1)
+                        if engine.currentTrack?.isExplicit == true {
+                            ExplicitBadge(style: .compact)
+                        }
+                    }
                     Text(engine.currentTrack?.artistDisplay ?? "KresMusic")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
@@ -299,11 +316,21 @@ private struct MenuBarControllerView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
-            Toggle("Desktop Pet", isOn: Bindable(appState.pro).isPetVisible)
+            Toggle("Notch Player", isOn: Bindable(appState).isNotchPlayerEnabled)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+            Toggle("Desktop Pet", isOn: Bindable(appState.extras).isPetVisible)
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
             HStack {
+                Button("Quick Search") {
+                    AppState.surfaces?.toggleQuickSearch(appState: appState)
+                }
+                .buttonStyle(.rush)
+                .controlSize(.small)
+
                 Button(appState.isMiniPlayerVisible ? "Hide Mini Player" : "Mini Player") {
                     appState.toggleMiniPlayer()
                 }

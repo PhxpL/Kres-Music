@@ -19,7 +19,7 @@ final class TrackpadBass {
         watching?.cancel()
         watching = Task { [weak self] in
             for await isOn in Observations({
-                appState.pro.trackpadBass
+                appState.extras.trackpadBass
                     && appState.engine.isPlaying
                     && !appState.reduceMotionOverride
                     && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -51,7 +51,7 @@ final class TrackpadBass {
             while !Task.isCancelled {
                 let moment = MusicPulse.shared.moment()
                 if let last = lastBeat, moment.beatCount > last {
-                    self?.tap(strength: appState.pro.trackpadBassStrength * (0.6 + 0.4 * Double(min(moment.bass, 1))))
+                    self?.tap(strength: appState.extras.trackpadBassStrength * (0.6 + 0.4 * Double(min(moment.bass, 1))))
                 }
                 lastBeat = moment.beatCount
                 try? await Task.sleep(for: .milliseconds(12))

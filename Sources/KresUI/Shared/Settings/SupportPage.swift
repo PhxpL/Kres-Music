@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Voluntary support & open-source feature explorer page in Settings.
-/// Every feature in KresMusic is free and open-source (MIT) with no paywall or trial.
+/// Every feature in KresMusic is 100% free and open-source (MIT).
 struct SupportPage: View {
     var onNavigate: (SettingsPage) -> Void = { _ in }
     var onOpenAudioLabs: () -> Void = {}
@@ -10,21 +10,20 @@ struct SupportPage: View {
 
     private static let termsURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/TERMS.md")!
     private static let privacyURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/PRIVACY.md")!
-    private static let refundURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/docs/REFUND_POLICY.md")!
     private static let licenseURL = URL(string: "https://github.com/PhxpL/Kres-Music/blob/main/LICENSE")!
 
     private static let features: [(symbol: String, name: LocalizedStringKey, note: LocalizedStringKey)] = [
+        ("macbook", "Notch Player", "Dynamic Island pill & word-synced lyrics"),
+        ("magnifyingglass", "Quick Search", "Spotlight for your music over any app"),
+        ("shazam.logo.fill", "Song Recognition", "Identify songs with ShazamKit"),
         ("dot.radiowaves.left.and.right", "Dolby Atmos", "Native Spatial Audio passthrough"),
         ("party.popper.fill", "Party Mode", "QR queue & live cheers on Wi-Fi"),
         ("hand.tap", "Feel the Bass", "Trackpad haptics synced to drums"),
         ("music.microphone", "Karaoke Studio", "Vocal cut, key shift & live score"),
         ("pawprint", "Desktop Pet", "Dances to every beat on screen"),
         ("lock.display", "Music Lock Screen", "Live album art & glass controls"),
-        ("quote.bubble", "Word-Synced Lyrics", "Live translation & pronunciation"),
-        ("headphones", "Headphones AutoEq", "Tuned for your exact model"),
-        ("record.circle", "Vinyl Turntable", "Interactive spinning record cover"),
-        ("iphone", "Phone Remote", "Control playback from any phone"),
-        ("waveform", "Audio Visualizer", "Beat-reactive bars, waves & glow"),
+        ("quote.bubble", "Wallpaper Lyrics", "Synced lyrics behind desktop icons"),
+        ("server.rack", "Subsonic / Navidrome", "Stream from your own music server"),
         ("clock.arrow.circlepath", "Replay & Time Machine", "Habits, history & artist cards")
     ]
 
@@ -32,14 +31,14 @@ struct SupportPage: View {
         heroCard
 
         SettingsGroup("Voluntary Support") {
-            if let supportURL = appState.proAccess.supportURL {
+            if let donateURL = appState.supportLinks.donateURL {
                 SettingsRow(
-                    "Support KresMusic",
-                    subtitle: "Optional tip via Card, Link, or PromptPay · Every feature stays free forever",
+                    "Donate to Support KresMusic",
+                    subtitle: "100% optional via Card, Link, or PromptPay · Every feature stays free forever",
                     icon: "heart.fill"
                 ) {
                     Button {
-                        openURL(supportURL)
+                        openURL(donateURL)
                     } label: {
                         Label("Donate…", systemImage: "heart.fill")
                     }
@@ -52,11 +51,11 @@ struct SupportPage: View {
                 help: "Open-source under the MIT License"
             ) {
                 Button {
-                    openURL(ProAccess.githubRepoURL)
+                    openURL(SupportLinks.githubRepoURL)
                 } label: {
                     Label("GitHub", systemImage: "star.fill")
                 }
-                .buttonStyle(appState.proAccess.supportURL == nil ? .rushProminent : .rush)
+                .buttonStyle(appState.supportLinks.donateURL == nil ? .rushProminent : .rush)
             }
             SettingsRow(
                 "Feedback & Bug Reports",
@@ -64,12 +63,12 @@ struct SupportPage: View {
                 help: "Suggest ideas or report issues on GitHub"
             ) {
                 Button("Report Issue…") {
-                    openURL(ProAccess.issuesURL)
+                    openURL(SupportLinks.issuesURL)
                 }
             }
         }
 
-        SettingsGroup("Crafted for Music Lovers") {
+        SettingsGroup("Everything Included — 100% Free") {
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 220), spacing: 10)],
                 alignment: .leading,
@@ -124,8 +123,6 @@ struct SupportPage: View {
             Link("Terms", destination: Self.termsURL)
             Text("·").foregroundStyle(RushTheme.tertiaryText)
             Link("Privacy", destination: Self.privacyURL)
-            Text("·").foregroundStyle(RushTheme.tertiaryText)
-            Link("Refunds", destination: Self.refundURL)
             Spacer(minLength: 0)
             Text("v\(AppState.version)")
                 .font(.kres(11.5))
@@ -155,7 +152,7 @@ struct SupportPage: View {
                         .padding(.vertical, 2)
                         .background(appState.accentFill, in: Capsule())
                 }
-                Text("Every visual, karaoke, audio, and Replay feature is unlocked for everyone — no trials, no license keys, no paywalls.")
+                Text("Every feature in KresMusic is completely free forever. Voluntary donations help support ongoing development.")
                     .font(.kres(12))
                     .foregroundStyle(.white.opacity(0.72))
                     .fixedSize(horizontal: false, vertical: true)
@@ -173,6 +170,10 @@ struct SupportPage: View {
 
     private func openFeature(symbol: String) {
         switch symbol {
+        case "macbook":
+            onNavigate(.general)
+        case "magnifyingglass", "shazam.logo.fill":
+            onNavigate(.shortcuts)
         case "pawprint", "record.circle", "waveform":
             onNavigate(.appearance)
         case "hand.tap", "dot.radiowaves.left.and.right":
@@ -189,8 +190,8 @@ struct SupportPage: View {
             MainWindow.show()
         case "music.microphone", "quote.bubble":
             onNavigate(.lyrics)
-        case "iphone":
-            onNavigate(.remote)
+        case "server.rack":
+            onNavigate(.connections)
         default:
             break
         }

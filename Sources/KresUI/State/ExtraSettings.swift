@@ -3,25 +3,25 @@ import Observation
 import RushCore
 import SwiftUI
 
-/// Settings of the features that belong to KresMusic Pro. Each is off, or as the app looks without it,
-/// until someone turns it on.
+/// Visual, haptic, desktop pet, and karaoke customization settings.
+/// Every option is free and unconditionally available to all users.
 @MainActor
 @Observable
-final class ProSettings {
-    // The full-screen player
+final class ExtraSettings {
+    // Full-screen player visuals
     var visualizer: VisualizerStyle { didSet { save(visualizer.rawValue, "rush.visualizer") } }
     var coverStyle: CoverStyle { didSet { save(coverStyle.rawValue, "rush.coverStyle") } }
     var record: RecordStyle { didSet { save(record.rawValue, "rush.record") } }
 
-    // The lock screen
+    // Lock screen
     var lockScreenClock: ClockStyle { didSet { save(lockScreenClock.rawValue, "rush.lockScreenClock") } }
     var lockScreenVisualizer: VisualizerStyle { didSet { save(lockScreenVisualizer.rawValue, "rush.lockScreenVisualizer") } }
 
-    // The trackpad
+    // Trackpad haptics
     var trackpadBass: Bool { didSet { save(trackpadBass, "rush.trackpadBass") } }
     var trackpadBassStrength: Double { didSet { save(trackpadBassStrength, "rush.trackpadBassStrength") } }
 
-    // The desktop pet
+    // Desktop pet
     var isPetVisible: Bool { didSet { save(isPetVisible, "rush.pet") } }
     var petSkin: PetSkin { didSet { save(petSkin.rawValue, "rush.petSkin") } }
     var petSize: Double { didSet { save(petSize, "rush.petSize") } }
@@ -34,9 +34,7 @@ final class ProSettings {
     @ObservationIgnored private let store: UserDefaults
     @ObservationIgnored private var isApplying = false
 
-    /// While Pro is not open nothing is read, so the app looks as it does without it, and the choices
-    /// someone made are still there once it is.
-    init(store: UserDefaults = .standard, isOpen: Bool = true) {
+    init(store: UserDefaults = .standard) {
         self.store = store
         visualizer = .off
         coverStyle = .cover
@@ -51,13 +49,12 @@ final class ProSettings {
         petName = ""
         karaokeScoring = false
         karaokeDuet = false
-        reload(isOpen: isOpen)
+        reload()
     }
 
-    func reload(isOpen: Bool) {
-        let source = isOpen ? store : UserDefaults(suiteName: "rush.closed") ?? store
+    func reload() {
         func choice<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
-            source.string(forKey: key).flatMap { T(rawValue: $0) } ?? fallback
+            store.string(forKey: key).flatMap { T(rawValue: $0) } ?? fallback
         }
         isApplying = true
         defer { isApplying = false }
@@ -66,17 +63,17 @@ final class ProSettings {
         record = choice("rush.record", .black)
         lockScreenClock = choice("rush.lockScreenClock", .standard)
         lockScreenVisualizer = choice("rush.lockScreenVisualizer", .off)
-        trackpadBass = source.bool(forKey: "rush.trackpadBass")
-        trackpadBassStrength = source.object(forKey: "rush.trackpadBassStrength") as? Double ?? 0.6
-        isPetVisible = source.bool(forKey: "rush.pet")
+        trackpadBass = store.bool(forKey: "rush.trackpadBass")
+        trackpadBassStrength = store.object(forKey: "rush.trackpadBassStrength") as? Double ?? 0.6
+        isPetVisible = store.bool(forKey: "rush.pet")
         petSkin = choice("rush.petSkin", .cream)
-        petSize = source.object(forKey: "rush.petSize") as? Double ?? 1
-        petName = source.string(forKey: "rush.petName") ?? ""
-        karaokeScoring = source.bool(forKey: "rush.karaokeScoring")
-        karaokeDuet = source.bool(forKey: "rush.karaokeDuet")
+        petSize = store.object(forKey: "rush.petSize") as? Double ?? 1
+        petName = store.string(forKey: "rush.petName") ?? ""
+        karaokeScoring = store.bool(forKey: "rush.karaokeScoring")
+        karaokeDuet = store.bool(forKey: "rush.karaokeDuet")
     }
 
-    /// Whether anything that is turned on needs to hear the song.
+    /// Whether any active visual or haptic feature needs live audio analysis.
     var movesWithSound: Bool {
         visualizer != .off || coverStyle == .turntable || lockScreenVisualizer != .off || trackpadBass || isPetVisible
     }

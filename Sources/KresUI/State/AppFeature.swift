@@ -20,7 +20,7 @@ enum AppFeature: CaseIterable {
     case desktopLyrics, lockScreen, miniPlayer, menuBarControls, globalShortcuts, discord
     case phoneRemote, songNotifications, downloads, localLibrary, seeThroughWindow
     case party
-    case visualizer, turntable, trackpadBass, desktopPet, karaokeScore, partyScreen, pro
+    case visualizer, turntable, trackpadBass, desktopPet, karaokeScore, partyScreen, support
 
     func isAvailable(on platform: AppPlatform = .current) -> Bool {
         switch self {

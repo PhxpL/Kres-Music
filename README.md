@@ -51,7 +51,7 @@ SwiftUI + Rust · Liquid Glass · Word-synced lyrics · Unified Mac &amp; Smart 
 
 ## Every Feature, Free for Everyone
 
-No subscriptions, no 7-day trials, no license keys, and no paywalls. Every single feature is unlocked out of the box:
+100% free and open source under the MIT License. Every single feature is included out of the box:
 
 <table>
   <tr>
@@ -72,12 +72,13 @@ No subscriptions, no 7-day trials, no license keys, and no paywalls. Every singl
   </tr>
 </table>
 
-- **Lyrics &amp; Sharing** — Word-synced lyrics, click any line to jump, on-device translation, desktop lyrics, and shareable lyric cards.
+- **Notch Player &amp; Quick Search** — Dynamic Island pill under your MacBook notch with word-synced lyrics, plus global Quick Search (`⌃⌥F`) over any full-screen app and ShazamKit Song Recognition (`⌃⌥⇧F`).
+- **Lyrics &amp; Sharing** — Word-synced lyrics, click any line to jump, on-device translation, floating &amp; behind-icons Wallpaper Desktop Lyrics, and shareable lyric cards.
 - **Native Mac Feel** — Colors adapt to every album cover, plus Turntable vinyl cover, Beat Visualizer, Desktop Pet, mini player, menu bar, widget &amp; Siri.
 - **Built-in Animated Guides** — Open **Settings › How to Use** for 12 interactive motion guides across Party Mode, Smart TV, Audio Labs, and Shortcuts.
 - **Audio Labs** — 10-band EQ, AutoEq headphone profiles, Skip Silence, Crossfade, loudness normalization, and Trackpad Bass haptics.
 - **Lock Screen &amp; Replay** — Live album Lock Screen wallpaper with controls, plus Time Machine, Habits, and shareable Artist Cards.
-- **Integrations &amp; Import** — Free Discord Rich Presence, Last.fm, ListenBrainz, and Apple Music / Spotify playlist import.
+- **Integrations, Servers &amp; Import** — Free Discord Rich Presence, Last.fm, ListenBrainz, Subsonic / Navidrome (Beta), local files, and Apple Music / Spotify playlist import.
 
 ## Install
 
@@ -85,11 +86,11 @@ No subscriptions, no 7-day trials, no license keys, and no paywalls. Every singl
 2. Drag **KresMusic** into **Applications** and open it.
 3. On first launch, go to **System Settings › Privacy &amp; Security › Open Anyway**.
 
-## Support KresMusic (Optional)
+## Support KresMusic (Optional Donation)
 
-KresMusic is **100% free and open source under the MIT License**. Every feature stays unlocked forever — no trial, no license key, and no paywall.
+KresMusic is **100% free and open source under the MIT License**. Every feature stays free forever — voluntary donations simply help support the creator.
 
-- **[Donate ฿99+ ($3+) to Support KresMusic Pro](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04)** — 100% optional via Stripe (Card, Link, and PromptPay)
+- **[Donate to Support KresMusic](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04)** — 100% optional via Stripe (Card, Link, and PromptPay)
 - Star [`PhxpL/Kres-Music`](https://github.com/PhxpL/Kres-Music) on GitHub
 - Share it with friends or open a pull request
 
@@ -107,7 +108,7 @@ KresMusic is not yet notarized by Apple. Always download from <code>PhxpL/Kres-M
 
 <details>
 <summary><b>Is it private?</b></summary>
-No analytics, telemetry, license checks, or tracking servers. Your sign-in, queue, and Replay history stay locally on your Mac.
+No analytics, telemetry, or tracking servers. Your sign-in, queue, and Replay history stay locally on your Mac.
 </details>
 
 <details>
@@ -122,7 +123,6 @@ KresMusic is unofficial and not approved by Google. Consider whether to sign in 
   <a href="https://github.com/PhxpL/Kres-Music/releases/latest">Changelog</a> ·
   <a href="https://github.com/PhxpL/Kres-Music/issues/new/choose">Report a bug</a> ·
   <a href="docs/TERMS.md">Terms</a> ·
-  <a href="docs/REFUND_POLICY.md">Support &amp; Refunds</a> ·
   <a href="docs/PRIVACY.md">Privacy</a> ·
   <a href="SECURITY.md">Security</a>
 </p>

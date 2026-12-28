@@ -71,7 +71,7 @@ struct KaraokeView: View {
         if let doc = appState.currentLyrics, doc.isSynced {
             let fontSize = min(84, max(34, width / 17))
             VStack(spacing: fontSize * 0.5) {
-                if AppFeature.karaokeScore.isAvailable(), appState.pro.karaokeDuet {
+                if AppFeature.karaokeScore.isAvailable(), appState.extras.karaokeDuet {
                     SingerName(singer: appState.singing.singer(of: activeIndex ?? 0))
                 }
                 ForEach(shownLines(in: doc), id: \.self) { index in

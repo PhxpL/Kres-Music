@@ -332,7 +332,7 @@ struct ReplayView: View {
     @State private var history: [HeardSong] = []
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var hasPages: Bool { AppFeature.pro.isAvailable() }
+    private var hasPages: Bool { AppFeature.support.isAvailable() }
 
     private var pagePicker: some View {
         Picker("Replay", selection: $page) {

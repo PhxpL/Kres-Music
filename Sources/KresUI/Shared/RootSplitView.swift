@@ -288,6 +288,20 @@ struct RootSplitView: View {
             .environment(\.rustGlassTintLevel, appState.glassTintLevel)
             .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
         }
+        .sheet(isPresented: Binding(
+            get: { appState.setupFlow.isPresented && acceptedTermsVersion >= FirstLaunchTermsSheet.currentVersion },
+            set: { if !$0 { appState.setupFlow.suspend() } }
+        )) {
+            SetupAssistantSheet(store: appState.setupFlow)
+                .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        }
+        .onAppear {
+            if acceptedTermsVersion >= FirstLaunchTermsSheet.currentVersion {
+                appState.setupFlow.resumeIfNeeded()
+            }
+        }
         // After the sheets, so their sliders follow the song's colour too.
         .tint(appState.accent)
         .onKeyPress(.escape) {
@@ -529,6 +543,9 @@ struct RootSplitView: View {
                         ForEach(SidebarDestination.libraryPages(), id: \.self) { page in
                             libraryNavButton(page, isExpanded: isExpanded)
                         }
+                        if appState.subsonicConfig != nil {
+                            sidebarNavButton(title: "Media Server", systemImage: "server.rack", destination: .mediaServer, isExpanded: isExpanded)
+                        }
                     }
 
                     if isExpanded {
@@ -656,6 +673,10 @@ struct RootSplitView: View {
         case .likedMusic: sidebarNavButton(title: "Liked Music", systemImage: "heart.fill", destination: page, isExpanded: isExpanded)
         case .downloads: sidebarNavButton(title: "Downloads", systemImage: "arrow.down.circle", destination: page, isExpanded: isExpanded)
         case .localLibrary: sidebarNavButton(title: "Local Library", systemImage: "folder", destination: page, isExpanded: isExpanded)
+        case .mediaServer:
+            if appState.subsonicConfig != nil {
+                sidebarNavButton(title: "Media Server", systemImage: "server.rack", destination: page, isExpanded: isExpanded)
+            }
         case .replay: sidebarNavButton(title: "Replay", systemImage: "chart.bar", destination: page, isExpanded: isExpanded)
         default: EmptyView()
         }
@@ -768,6 +789,8 @@ struct RootSplitView: View {
             DownloadsView()
         case .localLibrary:
             LocalLibraryView()
+        case .mediaServer:
+            SubsonicLibraryView()
         case .replay:
             ReplayView()
         case .party:

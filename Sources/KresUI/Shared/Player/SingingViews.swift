@@ -7,7 +7,7 @@ struct SingingControls: View {
 
     var body: some View {
         @Bindable var engine = appState.engine
-        @Bindable var pro = appState.pro
+        @Bindable var extras = appState.extras
         let singing = appState.singing
 
         VStack(spacing: 10) {
@@ -16,12 +16,12 @@ struct SingingControls: View {
                 Toggle("Score", isOn: Binding(
                     get: { singing.isScoring },
                     set: { isOn in
-                        pro.karaokeScoring = isOn
+                        extras.karaokeScoring = isOn
                         if isOn { Task { await singing.startMicrophone() } } else { singing.stopMicrophone() }
                     }
                 ))
                 .help("Gives points for singing along. The sound of the microphone stays on this Mac.")
-                Toggle("Two Singers", isOn: $pro.karaokeDuet)
+                Toggle("Two Singers", isOn: $extras.karaokeDuet)
                 if singing.isScoring { recordButton(singing) }
             }
             .toggleStyle(.switch)
@@ -33,7 +33,7 @@ struct SingingControls: View {
         .foregroundStyle(.white)
         .task {
             // Asks again only for someone who has used it before.
-            if pro.karaokeScoring { await singing.startMicrophone() }
+            if extras.karaokeScoring { await singing.startMicrophone() }
         }
     }
 
@@ -102,7 +102,7 @@ struct SingingScoreView: View {
             if singing.isScoring {
                 HStack(spacing: 14) {
                     MicrophoneLevel(level: CGFloat(singing.level))
-                    if appState.pro.karaokeDuet {
+                    if appState.extras.karaokeDuet {
                         ForEach(0..<2, id: \.self) { singer in
                             points(singing.score.total(singer: singer), color: SingerName.color(singer, in: appState.palette))
                         }
@@ -132,7 +132,7 @@ struct SingingScoreView: View {
     private func begin() {
         let track = appState.engine.currentTrack
         appState.singing.begin(
-            track, lyrics: appState.currentLyrics, isDuet: appState.pro.karaokeDuet, guest: track.flatMap(appState.partyOwner)
+            track, lyrics: appState.currentLyrics, isDuet: appState.extras.karaokeDuet, guest: track.flatMap(appState.partyOwner)
         )
     }
 
