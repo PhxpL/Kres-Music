@@ -10,6 +10,12 @@ import MediaPlayer
 @MainActor
 public final class NowPlayingBridge {
     public static let shared = NowPlayingBridge()
+    public nonisolated static let defaultSkipInterval: TimeInterval = 15
+    public nonisolated static let supportedPlaybackRates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+
+    public private(set) var currentRepeatMode: MPRepeatType = .off
+    public private(set) var currentShuffleMode: MPShuffleType = .off
+    public private(set) var isLiked: Bool = false
 
     private var artworkCache: [URL: MPMediaItemArtwork] = [:]
     private var artworkCacheOrder: [URL] = []
@@ -42,7 +48,13 @@ public final class NowPlayingBridge {
         onTogglePlayPause: @escaping @MainActor () -> Void,
         onNext: @escaping @MainActor () -> Void,
         onPrevious: @escaping @MainActor () -> Void,
-        onSeek: @escaping @MainActor (TimeInterval) -> Void
+        onSeek: @escaping @MainActor (TimeInterval) -> Void,
+        onSkipForward: (@MainActor (TimeInterval) -> Void)? = nil,
+        onSkipBackward: (@MainActor (TimeInterval) -> Void)? = nil,
+        onChangeRepeatMode: (@MainActor (MPRepeatType) -> Void)? = nil,
+        onChangeShuffleMode: (@MainActor (MPShuffleType) -> Void)? = nil,
+        onChangePlaybackRate: (@MainActor (Float) -> Void)? = nil,
+        onLike: (@MainActor () -> Void)? = nil
     ) {
         guard !configured else { return }
         configured = true
@@ -82,6 +94,15 @@ public final class NowPlayingBridge {
             Task { @MainActor in onSeek(pos) }
             return .success
         }
+        configureOptionalCommands(
+            on: center,
+            onSkipForward: onSkipForward,
+            onSkipBackward: onSkipBackward,
+            onChangeRepeatMode: onChangeRepeatMode,
+            onChangeShuffleMode: onChangeShuffleMode,
+            onChangePlaybackRate: onChangePlaybackRate,
+            onLike: onLike
+        )
     }
 
     public func update(
@@ -271,5 +292,96 @@ public final class NowPlayingBridge {
             return cgImage
         }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+}
+
+extension NowPlayingBridge {
+    /// Returns a positive, finite skip interval, falling back to `defaultSkipInterval`.
+    public nonisolated static func resolvedSkipInterval(_ interval: TimeInterval) -> TimeInterval {
+        interval.isFinite && interval > 0 ? interval : defaultSkipInterval
+    }
+
+    /// Filters playback rates to unique, finite, positive values sorted ascending.
+    public nonisolated static func normalizedPlaybackRates(_ rates: [Float]) -> [Float] {
+        Array(Set(rates.filter { $0.isFinite && $0 > 0 })).sorted()
+    }
+
+    public func updateRepeatMode(_ mode: MPRepeatType) {
+        currentRepeatMode = mode
+        MPRemoteCommandCenter.shared().changeRepeatModeCommand.currentRepeatType = mode
+    }
+
+    public func updateShuffleMode(_ mode: MPShuffleType) {
+        currentShuffleMode = mode
+        MPRemoteCommandCenter.shared().changeShuffleModeCommand.currentShuffleType = mode
+    }
+
+    public func updateLiked(_ liked: Bool) {
+        isLiked = liked
+        MPRemoteCommandCenter.shared().likeCommand.isActive = liked
+    }
+
+    func configureOptionalCommands(
+        on center: MPRemoteCommandCenter,
+        onSkipForward: (@MainActor (TimeInterval) -> Void)? = nil,
+        onSkipBackward: (@MainActor (TimeInterval) -> Void)? = nil,
+        onChangeRepeatMode: (@MainActor (MPRepeatType) -> Void)? = nil,
+        onChangeShuffleMode: (@MainActor (MPShuffleType) -> Void)? = nil,
+        onChangePlaybackRate: (@MainActor (Float) -> Void)? = nil,
+        onLike: (@MainActor () -> Void)? = nil
+    ) {
+        registerSkipCommand(center.skipForwardCommand, handler: onSkipForward)
+        registerSkipCommand(center.skipBackwardCommand, handler: onSkipBackward)
+        center.changeRepeatModeCommand.currentRepeatType = currentRepeatMode
+        center.changeRepeatModeCommand.isEnabled = onChangeRepeatMode != nil
+        if let onChangeRepeatMode {
+            center.changeRepeatModeCommand.addTarget { event in
+                guard let modeEvent = event as? MPChangeRepeatModeCommandEvent else { return .commandFailed }
+                let mode = modeEvent.repeatType
+                Task { @MainActor in onChangeRepeatMode(mode) }
+                return .success
+            }
+        }
+        center.changeShuffleModeCommand.currentShuffleType = currentShuffleMode
+        center.changeShuffleModeCommand.isEnabled = onChangeShuffleMode != nil
+        if let onChangeShuffleMode {
+            center.changeShuffleModeCommand.addTarget { event in
+                guard let modeEvent = event as? MPChangeShuffleModeCommandEvent else { return .commandFailed }
+                let mode = modeEvent.shuffleType
+                Task { @MainActor in onChangeShuffleMode(mode) }
+                return .success
+            }
+        }
+        center.changePlaybackRateCommand.supportedPlaybackRates = Self.supportedPlaybackRates.map(NSNumber.init(value:))
+        center.changePlaybackRateCommand.isEnabled = onChangePlaybackRate != nil
+        if let onChangePlaybackRate {
+            center.changePlaybackRateCommand.addTarget { event in
+                guard let rateEvent = event as? MPChangePlaybackRateCommandEvent,
+                      rateEvent.playbackRate.isFinite, rateEvent.playbackRate > 0 else { return .commandFailed }
+                let rate = rateEvent.playbackRate
+                Task { @MainActor in onChangePlaybackRate(rate) }
+                return .success
+            }
+        }
+        center.likeCommand.isActive = isLiked
+        center.likeCommand.isEnabled = onLike != nil
+        if let onLike {
+            center.likeCommand.addTarget { _ in
+                Task { @MainActor in onLike() }
+                return .success
+            }
+        }
+    }
+
+    private func registerSkipCommand(_ command: MPSkipIntervalCommand, handler: (@MainActor (TimeInterval) -> Void)?) {
+        command.preferredIntervals = [NSNumber(value: Self.defaultSkipInterval)]
+        command.isEnabled = handler != nil
+        guard let handler else { return }
+        command.addTarget { event in
+            guard let skipEvent = event as? MPSkipIntervalCommandEvent else { return .commandFailed }
+            let interval = Self.resolvedSkipInterval(skipEvent.interval)
+            Task { @MainActor in handler(interval) }
+            return .success
+        }
     }
 }
