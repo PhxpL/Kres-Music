@@ -50,6 +50,33 @@ public struct ArtworkPalette: Sendable, Equatable {
         accent.opacity(0.13)
     }
 
+    /// Perceptually interpolates `accent`, `secondaryAccent`, and `meshColors` toward `other`.
+    func interpolated(
+        to other: ArtworkPalette,
+        t: Double,
+        in space: MotionColorSpace = .oklch,
+        environment: EnvironmentValues = EnvironmentValues()
+    ) -> ArtworkPalette {
+        guard !t.isNaN, t > 0 else { return self }
+        if t >= 1 { return other }
+
+        let count = min(meshColors.count, other.meshColors.count)
+        let blendedMesh: [Color]
+        if count == 0 {
+            blendedMesh = other.meshColors
+        } else {
+            blendedMesh = (0..<count).map { index in
+                Color.lerp(meshColors[index], other.meshColors[index], t: t, in: space, environment: environment)
+            }
+        }
+
+        return ArtworkPalette(
+            accent: Color.lerp(accent, other.accent, t: t, in: space, environment: environment),
+            secondaryAccent: Color.lerp(secondaryAccent, other.secondaryAccent, t: t, in: space, environment: environment),
+            meshColors: blendedMesh
+        )
+    }
+
     public static let `default` = ArtworkPalette(
         accent: Color(red: 251.0 / 255.0, green: 74.0 / 255.0, blue: 98.0 / 255.0),
         secondaryAccent: Color(red: 132.0 / 255.0, green: 62.0 / 255.0, blue: 170.0 / 255.0),

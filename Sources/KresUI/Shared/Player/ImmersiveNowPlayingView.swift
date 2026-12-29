@@ -389,7 +389,13 @@ struct ImmersiveNowPlayingView: View {
             .onEnded { value in
                 guard isPulledDown else { return }
                 dismissThresholdCrossed = false
+                let projectedEnd = MotionStep.project(
+                    value: value.translation.height,
+                    velocity: value.velocity.height,
+                    decelerationRate: CGFloat(MotionDecay.defaultConstant)
+                )
                 if value.translation.height >= Self.dismissDistance
+                    || projectedEnd >= Self.dismissDistance * 2
                     || value.predictedEndTranslation.height >= Self.dismissDistance * 2 {
                     // It slides on from where it was let go.
                     appState.isNowPlayingExpanded = false

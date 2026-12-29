@@ -103,7 +103,7 @@ struct RushSwipeActionRow<Content: View>: View {
                 .offset(x: offsetX)
         }
         .clipped()
-        .trackpadRowSwipe(offset: $offsetX, onDrag: applyRawOffset, onEnd: commitIfCrossed, onCancel: snapBack)
+        .trackpadRowSwipe(offset: $offsetX, onDrag: applyRawOffset, onEnd: { commitIfCrossed(raw: $0) }, onCancel: snapBack)
         .simultaneousGesture(
             DragGesture(minimumDistance: 22, coordinateSpace: .local)
                 .updating($isDragging) { _, state, _ in state = true }
@@ -118,7 +118,7 @@ struct RushSwipeActionRow<Content: View>: View {
                     let dx = value.translation.width
                     let dy = value.translation.height
                     if abs(dx) > abs(dy) * 1.2 || offsetX != 0 {
-                        commitIfCrossed(raw: dx)
+                        commitIfCrossed(raw: dx, velocity: value.velocity.width)
                     }
                 }
         )
@@ -173,10 +173,13 @@ struct RushSwipeActionRow<Content: View>: View {
         }
     }
 
-    private func commitIfCrossed(raw: CGFloat) {
-        if raw >= triggerThreshold, let leading {
+    private func commitIfCrossed(raw: CGFloat, velocity: CGFloat = 0) {
+        let projected = velocity != 0
+            ? MotionStep.project(value: raw, velocity: velocity)
+            : raw
+        if (raw >= triggerThreshold || (raw > 0 && projected >= triggerThreshold)), let leading {
             leading.action()
-        } else if raw <= -triggerThreshold, let trailing {
+        } else if (raw <= -triggerThreshold || (raw < 0 && projected <= -triggerThreshold)), let trailing {
             trailing.action()
         }
         snapBack()
