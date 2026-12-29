@@ -12,14 +12,14 @@ public enum TrackMatch: Sendable, Hashable {
 public enum TrackMatcher {
     private static let lengthTolerance: TimeInterval = 3
 
-    private struct Rank: Comparable {
+    private struct MatchRank: Comparable {
         let titleMismatch: Int
         let artistMismatch: Int
         let albumMismatch: Int
         let explicitMismatch: Int
         let durationGap: TimeInterval
 
-        static func < (lhs: Rank, rhs: Rank) -> Bool {
+        static func < (lhs: MatchRank, rhs: MatchRank) -> Bool {
             if lhs.titleMismatch != rhs.titleMismatch { return lhs.titleMismatch < rhs.titleMismatch }
             if lhs.artistMismatch != rhs.artistMismatch { return lhs.artistMismatch < rhs.artistMismatch }
             if lhs.albumMismatch != rhs.albumMismatch { return lhs.albumMismatch < rhs.albumMismatch }
@@ -32,7 +32,7 @@ public enum TrackMatcher {
         let track: Track
         let isConfident: Bool
         /// Smaller is better: title, artist, album, explicit flag, then length.
-        let rank: Rank
+        let rank: MatchRank
     }
 
     public static func match(_ source: ImportedTrack, in results: [Track]) -> TrackMatch {
@@ -61,7 +61,7 @@ public enum TrackMatcher {
             return Candidate(
                 track: track,
                 isConfident: sameTitle && sameArtist && sameLength,
-                rank: Rank(
+                rank: MatchRank(
                     titleMismatch: sameTitle ? 0 : 1,
                     artistMismatch: sameArtist ? 0 : 1,
                     albumMismatch: track.album.map { MatchText.baseTitleKey($0.name) == album } == true ? 0 : 1,
@@ -119,7 +119,7 @@ public struct AlbumMatcher: Sendable {
         }
 
         let maxInFlight = min(Self.maxConcurrentSearches, tracks.count)
-        var results = Array<TrackImport?>(repeating: nil, count: tracks.count)
+        var results: [TrackImport?] = Array(repeating: nil, count: tracks.count)
         var nextIndex = 0
         var completed = 0
 

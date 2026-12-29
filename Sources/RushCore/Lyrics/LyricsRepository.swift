@@ -75,78 +75,53 @@ public actor LyricsRepository {
             return doc
         }
 
-        let trackId = track.id
+        let session = self.session
+        let task = Task<LyricDocument?, Never> {
+            await self.fetchFromProviders(for: track, session: session)
+        }
+
+        let token = UUID()
+        inFlight[track.id] = InFlightEntry(token: token, task: task, waiters: [waiterId])
+        let doc = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            Task { await self.releaseWaiter(trackId: track.id, token: token, waiterId: waiterId, cancelIfEmpty: true) }
+        }
+        releaseWaiter(trackId: track.id, token: token, waiterId: waiterId, cancelIfEmpty: false)
+        if let doc {
+            storeCache(doc, forKey: track.id)
+        }
+        return doc
+    }
+
+    private func fetchFromProviders(for track: Track, session: ProxiedSession) async -> LyricDocument? {
+        guard !Task.isCancelled else { return nil }
         let title = Self.cleanTitle(track.title)
         // Never search for the "Unknown Artist" placeholder.
         let artist = track.artists.first?.name ?? ""
         let artistNames = track.artists.map(\.name)
         let durationSec = Int((track.durationSeconds ?? 0).rounded())
         let album = track.album?.name
-        let session = self.session
 
-        let task = Task<LyricDocument?, Never> {
-            guard !Task.isCancelled else { return nil }
+        // Fetch top 4 providers concurrently, returning in strict priority order so
+        // structured concurrency cancels remaining lower-priority requests on hit.
+        async let betterDoc = Self.fetchBetterLyrics(
+            title: title, artist: artist, durationSec: durationSec, album: album, session: session
+        )
+        async let lrcRedDoc = Self.fetchLrcRed(
+            title: title, artists: artistNames, durationSec: durationSec, session: session
+        )
+        async let simpMusicDoc = Self.fetchSimpMusic(trackId: track.id, session: session)
+        async let lrclibDoc = Self.fetchLRCLib(
+            title: title, artist: artist, durationSec: durationSec, album: album, session: session
+        )
 
-            // Fetch top 4 providers concurrently, returning in strict priority order so
-            // structured concurrency cancels remaining lower-priority requests on hit.
-            async let betterDoc = Self.fetchBetterLyrics(
-                title: title,
-                artist: artist,
-                durationSec: durationSec,
-                album: album,
-                session: session
-            )
-            async let lrcRedDoc = Self.fetchLrcRed(
-                title: title,
-                artists: artistNames,
-                durationSec: durationSec,
-                session: session
-            )
-            async let simpMusicDoc = Self.fetchSimpMusic(
-                trackId: trackId,
-                session: session
-            )
-            async let lrclibDoc = Self.fetchLRCLib(
-                title: title,
-                artist: artist,
-                durationSec: durationSec,
-                album: album,
-                session: session
-            )
-
-            if let doc = await betterDoc {
-                return doc
-            }
+        for candidate in [await betterDoc, await lrcRedDoc, await simpMusicDoc, await lrclibDoc] {
+            if let doc = candidate { return doc }
             guard !Task.isCancelled else { return nil }
-            if let doc = await lrcRedDoc {
-                return doc
-            }
-            guard !Task.isCancelled else { return nil }
-            if let doc = await simpMusicDoc {
-                return doc
-            }
-            guard !Task.isCancelled else { return nil }
-            if let doc = await lrclibDoc {
-                return doc
-            }
-            guard !Task.isCancelled else { return nil }
-
-            // 5. YouTube Music native lyrics fallback
-            return await self.untimedLyrics(videoId: trackId)
         }
-
-        let token = UUID()
-        inFlight[trackId] = InFlightEntry(token: token, task: task, waiters: [waiterId])
-        let doc = await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            Task { await self.releaseWaiter(trackId: trackId, token: token, waiterId: waiterId, cancelIfEmpty: true) }
-        }
-        releaseWaiter(trackId: trackId, token: token, waiterId: waiterId, cancelIfEmpty: false)
-        if let doc {
-            storeCache(doc, forKey: trackId)
-        }
-        return doc
+        // 5. YouTube Music native lyrics fallback
+        return await untimedLyrics(videoId: track.id)
     }
 
     private func releaseWaiter(trackId: String, token: UUID, waiterId: UUID, cancelIfEmpty: Bool) {
@@ -180,8 +155,11 @@ public actor LyricsRepository {
             cache.removeValue(forKey: evicted)
         }
     }
+}
 
-    // MARK: - Providers
+// MARK: - Providers
+
+extension LyricsRepository {
 
     private nonisolated static func fetchBetterLyrics(
         title: String,
@@ -364,6 +342,20 @@ public actor LyricsRepository {
             return nil
         }
         return parseLRCLibItem(best)
+    }
+
+    private struct LRCLibHitScore: Comparable {
+        let titleMismatch: Int
+        let unsyncedPenalty: Int
+        let largeGapPenalty: Int
+        let durationGap: Double
+
+        static func < (lhs: LRCLibHitScore, rhs: LRCLibHitScore) -> Bool {
+            if lhs.titleMismatch != rhs.titleMismatch { return lhs.titleMismatch < rhs.titleMismatch }
+            if lhs.unsyncedPenalty != rhs.unsyncedPenalty { return lhs.unsyncedPenalty < rhs.unsyncedPenalty }
+            if lhs.largeGapPenalty != rhs.largeGapPenalty { return lhs.largeGapPenalty < rhs.largeGapPenalty }
+            return lhs.durationGap < rhs.durationGap
+        }
     }
 
     private nonisolated static func bestLRCLibSearchHit(

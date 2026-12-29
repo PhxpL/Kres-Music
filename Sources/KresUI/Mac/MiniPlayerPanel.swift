@@ -7,8 +7,18 @@ import SwiftUI
 final class MiniPlayerWindowController {
     static let shared = MiniPlayerWindowController()
 
-    private static let cardSize = NSSize(width: 284, height: 284)
-    private static let stripSize = NSSize(width: 356, height: 98)
+    // Window frames include 12pt margin on each side so soft drop shadows render cleanly
+    // inside a borderless transparent panel without macOS adding a system window bezel.
+    private static let shadowInset: CGFloat = 12
+    fileprivate static let cardBodySize = NSSize(width: 272, height: 272)
+    fileprivate static let stripBodySize = NSSize(width: 380, height: 72)
+
+    private static var cardPanelSize: NSSize {
+        NSSize(width: cardBodySize.width + shadowInset * 2, height: cardBodySize.height + shadowInset * 2)
+    }
+    private static var stripPanelSize: NSSize {
+        NSSize(width: stripBodySize.width + shadowInset * 2, height: stripBodySize.height + shadowInset * 2)
+    }
 
     private var panel: NSPanel?
 
@@ -33,36 +43,32 @@ final class MiniPlayerWindowController {
             return
         }
 
-        let initialSize = appState.customization.miniPlayerCompactDefault ? Self.stripSize : Self.cardSize
+        let initialSize = appState.customization.miniPlayerCompactDefault ? Self.stripPanelSize : Self.cardPanelSize
         let contentView = MiniPlayerRootView()
             .environment(appState)
             .preferredColorScheme(.dark)
 
         let hosting = NSHostingView(rootView: contentView)
+        // Borderless panel prevents macOS from drawing a metallic titled-window bezel around the card.
         let newPanel = NSPanel(
             contentRect: NSRect(origin: .zero, size: initialSize),
-            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
+            styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
         )
-        newPanel.titleVisibility = .hidden
-        newPanel.titlebarAppearsTransparent = true
         newPanel.isMovableByWindowBackground = true
         newPanel.isOpaque = false
         newPanel.backgroundColor = .clear
-        newPanel.hasShadow = true
+        newPanel.hasShadow = false
         newPanel.level = appState.customization.miniPlayerAlwaysOnTop ? .floating : .normal
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        newPanel.standardWindowButton(.closeButton)?.isHidden = true
-        newPanel.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        newPanel.standardWindowButton(.zoomButton)?.isHidden = true
         newPanel.contentView = hosting
 
         if let screen = NSScreen.main {
             let visible = screen.visibleFrame
             let origin = NSPoint(
-                x: visible.maxX - initialSize.width - 24,
-                y: visible.minY + 24
+                x: visible.maxX - initialSize.width - 16,
+                y: visible.minY + 16
             )
             newPanel.setFrameOrigin(origin)
         }
@@ -83,7 +89,7 @@ final class MiniPlayerWindowController {
 
     func updateCompactHeight(isCompact: Bool, animated: Bool) {
         guard let panel else { return }
-        let target = isCompact ? Self.stripSize : Self.cardSize
+        let target = isCompact ? Self.stripPanelSize : Self.cardPanelSize
         var frame = panel.frame
         guard abs(frame.size.width - target.width) > 0.5 || abs(frame.size.height - target.height) > 0.5 else { return }
         // Anchor the bottom-right corner so toggling modes feels stationary.
@@ -103,6 +109,8 @@ private struct MiniPlayerRootView: View {
         MiniPlayerContentView()
             .environment(\.rustGlassTintLevel, appState.glassTintLevel)
             .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+            .environment(\.rushDataSaver, appState.isDataSaverActive)
+            .environment(\.rushBatterySaver, appState.isBatterySaverActive)
     }
 }
 
@@ -128,6 +136,7 @@ private struct MiniPlayerContentView: View {
                 squareArtworkCard(engine: engine, hasTrack: hasTrack)
             }
         }
+        .padding(12)
         .trackpadSwipeSkip(
             enabled: hasTrack && appState.customization.miniPlayerSwipeToSkip,
             reduceMotion: reduceMotion,
@@ -150,19 +159,20 @@ private struct MiniPlayerContentView: View {
                 MiniPlayerWindowController.shared.updateCompactHeight(isCompact: true, animated: false)
             }
         }
-        .padding(6)
     }
 
     // MARK: - Square Artwork Card (272×272)
 
     private func squareArtworkCard(engine: DualDeckAudioEngine, hasTrack: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let size = MiniPlayerWindowController.cardBodySize
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let useArtTransition = appState.customization.artTransition && !reduceMotion
         let isPinned = appState.customization.miniPlayerAlwaysOnTop
 
         return ZStack {
-            // Base fill + full-bleed artwork with optional crossfade transition
-            RushTheme.baseBackground
+            Color(white: 0.06)
+
+            // Full-bleed edge-to-edge artwork with smooth crossfade on track change.
             ZStack {
                 ArtworkImage(
                     url: engine.currentTrack?.highResArtworkURL ?? engine.currentTrack?.mediumArtworkURL,
@@ -172,116 +182,103 @@ private struct MiniPlayerContentView: View {
                 .id(useArtTransition ? (engine.currentTrack?.id ?? "idle") : "static")
                 .transition(.opacity)
             }
-            .frame(width: 272, height: 272)
+            .frame(width: size.width, height: size.height)
             .clipped()
             .animation(useArtTransition ? .easeInOut(duration: 0.35) : nil, value: engine.currentTrack?.id)
 
-            // Top & bottom readability scrims
+            // Top and deep bottom readability scrims so white text reads clearly over bright covers.
             VStack(spacing: 0) {
                 LinearGradient(
-                    colors: [Color.black.opacity(0.46), Color.black.opacity(0.0)],
+                    colors: [Color.black.opacity(0.55), Color.black.opacity(0.0)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: 64)
+                .frame(height: 62)
 
                 Spacer(minLength: 0)
 
                 LinearGradient(
                     stops: [
                         .init(color: Color.black.opacity(0.0), location: 0.0),
-                        .init(color: Color.black.opacity(0.54), location: 0.28),
-                        .init(color: Color.black.opacity(0.84), location: 1.0)
+                        .init(color: Color.black.opacity(0.52), location: 0.24),
+                        .init(color: Color.black.opacity(0.84), location: 0.62),
+                        .init(color: Color.black.opacity(0.95), location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: 152)
+                .frame(height: 170)
             }
             .allowsHitTesting(false)
 
             // Foreground controls overlay
             VStack(spacing: 0) {
-                // Top bar
-                HStack(spacing: 5) {
-                    // Top-left capsule: Collapse strip | Pin Always On Top
-                    HStack(spacing: 1) {
-                        miniChromeButton(
-                            symbol: "rectangle.compress.vertical",
-                            help: "Compact Strip",
-                            isActive: false
-                        ) {
-                            toggleCompactStrip()
-                        }
-
-                        Rectangle()
-                            .fill(Color.white.opacity(0.18))
-                            .frame(width: 0.75, height: 12)
-
-                        miniChromeButton(
-                            symbol: isPinned ? "pin.fill" : "pin",
-                            help: isPinned ? "Unpin Mini Player" : "Keep Always on Top",
-                            isActive: isPinned
-                        ) {
-                            let next = !appState.customization.miniPlayerAlwaysOnTop
-                            appState.customization.miniPlayerAlwaysOnTop = next
-                            MiniPlayerWindowController.shared.updateAlwaysOnTop(next)
-                            RushHaptics.alignment()
-                        }
+                // Balanced 5-button top bar (28×28 circular hit targets)
+                HStack(spacing: 6) {
+                    miniCircleButton(
+                        symbol: "rectangle.compress.vertical",
+                        help: "Compact Strip",
+                        isActive: false
+                    ) {
+                        toggleCompactStrip()
                     }
-                    .padding(.horizontal, 3)
-                    .padding(.vertical, 2)
-                    .background(Color.black.opacity(0.28), in: Capsule())
-                    .rustGlassMaterial(.clear, in: Capsule(), tint: nil, interactive: false, reduceTransparency: reduceTransparency, castsShadow: false)
 
-                    Spacer(minLength: 4)
+                    miniCircleButton(
+                        symbol: isPinned ? "pin.fill" : "pin",
+                        help: isPinned ? "Unpin Mini Player" : "Keep Always on Top",
+                        isActive: isPinned
+                    ) {
+                        togglePin()
+                    }
 
-                    // Top-right grouped capsule: Lyrics | Queue | AirPlay | Volume
-                    HStack(spacing: 1) {
-                        miniChromeButton(
-                            symbol: "quote.bubble",
-                            help: "Lyrics",
-                            isActive: appState.sidePanel == .lyrics
-                        ) {
+                    Spacer(minLength: 8)
+
+                    Menu {
+                        if let track = engine.currentTrack {
+                            TrackContextMenu(track: track, queue: engine.queue)
+                            Divider()
+                        }
+                        Button("Lyrics", systemImage: "quote.bubble") {
                             MainWindow.show()
                             appState.toggleSidePanel(.lyrics)
                         }
-
-                        miniChromeButton(
-                            symbol: "list.bullet",
-                            help: "Queue",
-                            isActive: appState.sidePanel == .queue
-                        ) {
+                        Button("Queue", systemImage: "list.bullet") {
                             MainWindow.show()
                             appState.toggleSidePanel(.queue)
                         }
-
-                        AirPlayRoutePickerView(
-                            activeTint: appState.accent,
-                            buttonTint: .white.opacity(0.88)
-                        )
-                        .frame(width: 22, height: 22)
-                        .iconHelp("AirPlay Audio Output")
-
-                        miniChromeButton(
-                            symbol: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                            help: "Volume",
-                            isActive: showVolumePopover
-                        ) {
-                            showVolumePopover.toggle()
+                        Button("Show Main Window", systemImage: "macwindow") {
+                            MainWindow.show()
                         }
-                        .popover(isPresented: $showVolumePopover, arrowEdge: .bottom) {
-                            PlayerVolumePopover()
-                                .environment(appState)
-                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .frame(width: 28, height: 28)
+                            .background(Color.black.opacity(0.42), in: Circle())
+                            .overlay {
+                                Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                            }
+                            .contentShape(Circle())
                     }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 2)
-                    .background(Color.black.opacity(0.28), in: Capsule())
-                    .rustGlassMaterial(.clear, in: Capsule(), tint: nil, interactive: false, reduceTransparency: reduceTransparency, castsShadow: false)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .frame(width: 28, height: 28)
+                    .iconHelp("More Options")
 
-                    // Close button
-                    miniChromeButton(
+                    miniCircleButton(
+                        symbol: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                        help: "Volume",
+                        isActive: showVolumePopover
+                    ) {
+                        showVolumePopover.toggle()
+                    }
+                    .popover(isPresented: $showVolumePopover, arrowEdge: .bottom) {
+                        PlayerVolumePopover()
+                            .environment(appState)
+                    }
+
+                    miniCircleButton(
                         symbol: "xmark",
                         help: "Close Mini Player",
                         isActive: false,
@@ -289,22 +286,19 @@ private struct MiniPlayerContentView: View {
                     ) {
                         MiniPlayerWindowController.shared.hide(appState: appState)
                     }
-                    .frame(width: 26, height: 26)
-                    .background(Color.black.opacity(0.28), in: Circle())
-                    .rustGlassMaterial(.clear, in: Circle(), tint: nil, interactive: false, reduceTransparency: reduceTransparency, castsShadow: false)
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, 10)
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
 
                 Spacer(minLength: 0)
 
-                // Bottom scrim overlay: metadata + actions, scrubber, transport
-                VStack(spacing: 8) {
+                // Metadata, scrubber, and transport controls
+                VStack(spacing: 10) {
                     HStack(alignment: .center, spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 5) {
                                 Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
-                                    .font(.system(size: 13.5, weight: .bold))
+                                    .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
 
@@ -314,15 +308,15 @@ private struct MiniPlayerContentView: View {
 
                                 if appState.isPrivateSession {
                                     Image(systemName: "eye.slash.fill")
-                                        .font(.system(size: 9.5, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.76))
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.78))
                                         .help("Private Session Active")
                                 }
                             }
 
                             Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? "KresMusic")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.78))
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.80))
                                 .lineLimit(1)
                         }
 
@@ -335,56 +329,39 @@ private struct MiniPlayerContentView: View {
                                 RushHaptics.alignment()
                             } label: {
                                 Image(systemName: liked ? "heart.fill" : "heart")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(liked ? appState.accent : .white.opacity(0.86))
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(liked ? appState.accent : .white.opacity(0.88))
                                     .symbolEffect(.bounce, value: liked && !reduceMotion)
                                     .contentTransition(.symbolEffect(.replace))
-                                    .frame(width: 24, height: 24)
+                                    .frame(width: 28, height: 28)
                                     .contentShape(Circle())
                             }
-                            .buttonStyle(RushPressStyle(pressedScale: 0.92))
+                            .buttonStyle(RushPressStyle(pressedScale: 0.90))
                             .iconHelp(liked ? "Unlike" : "Like")
-
-                            Menu {
-                                TrackContextMenu(track: track, queue: engine.queue)
-                                Divider()
-                                Button("Show Main Window", systemImage: "macwindow") {
-                                    MainWindow.show()
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.86))
-                                    .frame(width: 24, height: 24)
-                                    .contentShape(Circle())
-                            }
-                            .menuStyle(.button)
-                            .buttonStyle(.plain)
-                            .menuIndicator(.hidden)
-                            .frame(width: 24, height: 24)
-                            .iconHelp("More Options")
                         }
                     }
 
-                    MiniPlayerScrubberRow(
-                        engine: engine,
-                        accent: hasTrack ? appState.accent : .white.opacity(0.75),
-                        reduceTransparencyOverride: appState.reduceTransparencyOverride,
-                        reduceMotionOverride: appState.reduceMotionOverride
-                    )
+                    // Gated on `isMiniPlayerVisible` so hidden panels stop 4Hz `engine.position` evaluation.
+                    if appState.isMiniPlayerVisible {
+                        MiniPlayerScrubberRow(
+                            engine: engine,
+                            accent: hasTrack ? appState.accent : .white.opacity(0.80),
+                            reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                            reduceMotionOverride: appState.reduceMotionOverride
+                        )
+                    }
 
-                    // Shuffle | Prev | Play/Pause | Next | Repeat
-                    HStack(spacing: 12) {
+                    HStack(spacing: 14) {
                         Button {
                             engine.toggleShuffle()
                         } label: {
                             Image(systemName: "shuffle")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(engine.isShuffleEnabled ? appState.accent : .white.opacity(0.78))
-                                .frame(width: 24, height: 24)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(engine.isShuffleEnabled ? appState.accent : .white.opacity(0.76))
+                                .frame(width: 28, height: 28)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(RushPressStyle(pressedScale: 0.92))
+                        .buttonStyle(RushPressStyle(pressedScale: 0.90))
                         .iconHelp("Shuffle")
                         .accessibilityAddTraits(engine.isShuffleEnabled ? .isSelected : [])
 
@@ -392,12 +369,12 @@ private struct MiniPlayerContentView: View {
                             engine.previous()
                         } label: {
                             Image(systemName: "backward.fill")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white)
-                                .frame(width: 28, height: 28)
+                                .frame(width: 32, height: 32)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(RushPressStyle(pressedScale: 0.92))
+                        .buttonStyle(RushPressStyle(pressedScale: 0.90))
                         .iconHelp("Previous")
 
                         Button {
@@ -405,20 +382,20 @@ private struct MiniPlayerContentView: View {
                         } label: {
                             Group {
                                 if engine.isLoading {
-                                    ProgressView().controlSize(.mini)
+                                    ProgressView().controlSize(.small)
                                 } else {
                                     Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                                        .font(.system(size: 15, weight: .bold))
+                                        .font(.system(size: 16, weight: .bold))
                                         .foregroundStyle(hasTrack ? appState.onAccent : .white)
                                         .contentTransition(.symbolEffect(.replace))
                                         .offset(x: engine.isPlaying ? 0 : 1)
                                 }
                             }
-                            .frame(width: 36, height: 36)
+                            .frame(width: 40, height: 40)
                             .background(hasTrack ? appState.accentFill : Color.white.opacity(0.24), in: Circle())
                             .contentShape(Circle())
                         }
-                        .buttonStyle(RushPressStyle(pressedScale: 0.93))
+                        .buttonStyle(RushPressStyle(pressedScale: 0.92))
                         .disabled(!hasTrack)
                         .iconHelp(engine.isPlaying ? "Pause" : "Play")
 
@@ -426,61 +403,68 @@ private struct MiniPlayerContentView: View {
                             engine.next()
                         } label: {
                             Image(systemName: "forward.fill")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white)
-                                .frame(width: 28, height: 28)
+                                .frame(width: 32, height: 32)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(RushPressStyle(pressedScale: 0.92))
+                        .buttonStyle(RushPressStyle(pressedScale: 0.90))
                         .iconHelp("Next")
 
                         Button {
                             engine.cycleRepeatMode()
                         } label: {
                             Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.78) : appState.accent)
-                                .frame(width: 24, height: 24)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.accent)
+                                .frame(width: 28, height: 28)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(RushPressStyle(pressedScale: 0.92))
+                        .buttonStyle(RushPressStyle(pressedScale: 0.90))
                         .iconHelp("Repeat")
                         .accessibilityValue(engine.repeatMode.spokenValue)
                     }
                     .environment(\.layoutDirection, .leftToRight)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
             }
         }
-        .frame(width: 272, height: 272)
+        .frame(width: size.width, height: size.height)
         .clipShape(shape)
-        .rushHairlineBorder(shape, color: RushTheme.strongHairline)
-        .shadow(color: .black.opacity(0.36), radius: 14, y: 6)
+        .overlay {
+            shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Mini Player")
     }
 
-    // MARK: - Compact Strip Mode (344×86)
+    // MARK: - Compact Strip Mode (380×72 single-line bar)
 
     private func compactStripView(engine: DualDeckAudioEngine, hasTrack: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let size = MiniPlayerWindowController.stripBodySize
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         let useArtTransition = appState.customization.artTransition && !reduceMotion
         let isPinned = appState.customization.miniPlayerAlwaysOnTop
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: 11) {
             ZStack {
-                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 12, targetSize: 56)
+                ArtworkImage(url: engine.currentTrack?.mediumArtworkURL, cornerRadius: 10, targetSize: 48)
                     .id(useArtTransition ? (engine.currentTrack?.id ?? "idle") : "static")
                     .transition(.opacity)
             }
-            .frame(width: 56, height: 56)
-            .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
-            .shadow(color: .black.opacity(0.32), radius: 6, y: 3)
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+            }
             .animation(useArtTransition ? .easeInOut(duration: 0.35) : nil, value: engine.currentTrack?.id)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
                     Text(engine.currentTrack?.title ?? String(localized: "Not Playing"))
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(.white)
@@ -492,111 +476,108 @@ private struct MiniPlayerContentView: View {
                 }
 
                 Text(engine.errorMessage ?? engine.currentTrack?.artistDisplay ?? "KresMusic")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 5) {
-                    HStack(spacing: 4) {
-                        RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Previous") {
-                            engine.previous()
-                        } label: {
-                            Image(systemName: "backward.fill")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Circle())
-                        }
+            HStack(spacing: 2) {
+                Button {
+                    engine.previous()
+                } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(RushPressStyle(pressedScale: 0.90))
+                .iconHelp("Previous")
 
-                        RustGlassInnerButton(
-                            kind: .prominent(hasTrack ? appState.accentFill : Color.white.opacity(0.22)),
-                            shape: .circle,
-                            help: engine.isPlaying ? "Pause" : "Play"
-                        ) {
-                            engine.togglePlayPause()
-                        } label: {
-                            Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(hasTrack ? appState.onAccent : .white)
-                                .contentTransition(.symbolEffect(.replace))
-                                .frame(width: 28, height: 28)
-                                .contentShape(Circle())
-                        }
+                Button {
+                    engine.togglePlayPause()
+                } label: {
+                    Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(hasTrack ? appState.onAccent : .white)
+                        .contentTransition(.symbolEffect(.replace))
+                        .offset(x: engine.isPlaying ? 0 : 1)
+                        .frame(width: 34, height: 34)
+                        .background(hasTrack ? appState.accentFill : Color.white.opacity(0.22), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(RushPressStyle(pressedScale: 0.92))
+                .disabled(!hasTrack)
+                .iconHelp(engine.isPlaying ? "Pause" : "Play")
 
-                        RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Next") {
-                            engine.next()
-                        } label: {
-                            Image(systemName: "forward.fill")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Circle())
-                        }
-                    }
-                    .environment(\.layoutDirection, .leftToRight)
+                Button {
+                    engine.next()
+                } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(RushPressStyle(pressedScale: 0.90))
+                .iconHelp("Next")
+            }
+            .environment(\.layoutDirection, .leftToRight)
 
-                    Spacer(minLength: 4)
+            Rectangle()
+                .fill(Color.white.opacity(0.14))
+                .frame(width: 0.75, height: 28)
 
-                    RustGlassInnerButton(
-                        kind: isPinned ? .filled : .subtle,
-                        shape: .circle,
-                        help: isPinned ? "Unpin Mini Player" : "Keep Always on Top"
-                    ) {
-                        let next = !appState.customization.miniPlayerAlwaysOnTop
-                        appState.customization.miniPlayerAlwaysOnTop = next
-                        MiniPlayerWindowController.shared.updateAlwaysOnTop(next)
-                        RushHaptics.alignment()
-                    } label: {
-                        Image(systemName: isPinned ? "pin.fill" : "pin")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(isPinned ? appState.accent : .white.opacity(0.82))
-                            .frame(width: 24, height: 24)
-                            .contentShape(Circle())
-                    }
+            HStack(spacing: 2) {
+                stripIconButton(
+                    symbol: isPinned ? "pin.fill" : "pin",
+                    help: isPinned ? "Unpin Mini Player" : "Keep Always on Top",
+                    isActive: isPinned
+                ) {
+                    togglePin()
+                }
 
-                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Expand Mini Player") {
-                        toggleCompactStrip()
-                    } label: {
-                        Image(systemName: "rectangle.expand.vertical")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.82))
-                            .frame(width: 24, height: 24)
-                            .contentShape(Circle())
-                    }
+                stripIconButton(
+                    symbol: "rectangle.expand.vertical",
+                    help: "Expand Mini Player",
+                    isActive: false
+                ) {
+                    toggleCompactStrip()
+                }
 
-                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Show Main Window") {
-                        MainWindow.show()
-                    } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.82))
-                            .frame(width: 24, height: 24)
-                            .contentShape(Circle())
-                    }
-
-                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Close Mini Player") {
-                        MiniPlayerWindowController.shared.hide(appState: appState)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.82))
-                            .frame(width: 24, height: 24)
-                            .contentShape(Circle())
-                    }
+                stripIconButton(
+                    symbol: "xmark",
+                    help: "Close Mini Player",
+                    isActive: false,
+                    weight: .bold
+                ) {
+                    MiniPlayerWindowController.shared.hide(appState: appState)
                 }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(width: 344, height: 86)
-        .rustGlassMaterial(
-            hasTrack ? .regular : .clear,
-            in: shape,
-            tint: hasTrack ? appState.palette.subtleGlassTint : nil,
-            interactive: false,
-            reduceTransparency: reduceTransparency,
-            castsShadow: true
-        )
+        .frame(width: size.width, height: size.height)
+        .background {
+            ZStack {
+                if reduceTransparency {
+                    Color(white: 0.11)
+                } else {
+                    Color(white: 0.10).opacity(0.84)
+                    if appState.followsSongColor {
+                        appState.palette.subtleGlassTint.opacity(0.35)
+                    }
+                }
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.42), radius: 10, y: 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Mini Player")
     }
 
     private func toggleCompactStrip() {
@@ -607,7 +588,14 @@ private struct MiniPlayerContentView: View {
         MiniPlayerWindowController.shared.updateCompactHeight(isCompact: nextCompact, animated: !reduceMotion)
     }
 
-    private func miniChromeButton(
+    private func togglePin() {
+        let next = !appState.customization.miniPlayerAlwaysOnTop
+        appState.customization.miniPlayerAlwaysOnTop = next
+        MiniPlayerWindowController.shared.updateAlwaysOnTop(next)
+        RushHaptics.alignment()
+    }
+
+    private func miniCircleButton(
         symbol: String,
         help: LocalizedStringKey,
         isActive: Bool,
@@ -616,9 +604,38 @@ private struct MiniPlayerContentView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 10.5, weight: weight))
-                .foregroundStyle(isActive ? appState.accent : .white.opacity(0.90))
-                .frame(width: 22, height: 22)
+                .font(.system(size: 11.5, weight: weight))
+                .foregroundStyle(isActive ? appState.onAccent : .white.opacity(0.92))
+                .frame(width: 28, height: 28)
+                .background(
+                    isActive ? appState.accentFill : Color.black.opacity(0.42),
+                    in: Circle()
+                )
+                .overlay {
+                    Circle().strokeBorder(Color.white.opacity(isActive ? 0.24 : 0.14), lineWidth: 0.5)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(RushPressStyle(pressedScale: 0.90))
+        .iconHelp(help)
+    }
+
+    private func stripIconButton(
+        symbol: String,
+        help: LocalizedStringKey,
+        isActive: Bool,
+        weight: Font.Weight = .semibold,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: weight))
+                .foregroundStyle(isActive ? appState.accent : .white.opacity(0.76))
+                .frame(width: 26, height: 26)
+                .background(
+                    isActive ? appState.accent.opacity(0.18) : Color.clear,
+                    in: Circle()
+                )
                 .contentShape(Circle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.90))
@@ -638,11 +655,11 @@ private struct MiniPlayerScrubberRow: View {
     var body: some View {
         let dur = max(1.0, engine.duration)
         let displayedPos = isDraggingSeek ? dragPosition : engine.position
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             Text(formatTimeDuration(displayedPos))
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.76))
+                .foregroundStyle(.white.opacity(0.80))
 
             RustGlassDropletSlider(
                 value: Binding(
@@ -670,8 +687,8 @@ private struct MiniPlayerScrubberRow: View {
                 position: displayedPos,
                 duration: engine.duration,
                 playbackRate: Double(engine.playbackRate),
-                font: .system(size: 9.5, weight: .medium),
-                foregroundColor: .white.opacity(0.76)
+                font: .system(size: 10.5, weight: .medium),
+                foregroundColor: .white.opacity(0.80)
             )
         }
     }

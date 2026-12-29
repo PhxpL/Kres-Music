@@ -254,7 +254,7 @@
   <main class="shell">
     <div class="topbar">
       <div class="brand">KresMusic Remote</div>
-      <div class="glass-badge"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
+      <div class="glass-badge"><span class="dot" id="statusDot"></span><span id="statusText" role="status" aria-live="polite">Connecting…</span></div>
     </div>
 
     <div class="glass-card" id="pairCard" style="display:none;">
@@ -265,7 +265,7 @@
         <input id="pinInput" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6-digit PIN" aria-label="6-digit PIN">
         <button class="glass-btn prominent" style="padding:0 18px;" id="pinConnect">Connect</button>
       </form>
-      <div id="pairHint" role="status" style="font-size:12px;color:var(--muted);margin-top:8px;"></div>
+      <div id="pairHint" role="status" aria-live="polite" style="font-size:12px;color:var(--muted);margin-top:8px;"></div>
     </div>
 
     <div class="glass-tabs" role="tablist">
@@ -285,7 +285,7 @@
           <div class="track-title" id="trackTitle" dir="auto">Not Playing</div>
           <div class="track-artist" id="trackArtist" dir="auto">KresMusic</div>
         </div>
-        <button class="glass-btn btn-sm" id="likeBtn" title="Like" aria-label="Like">♥</button>
+        <button class="glass-btn btn-sm" id="likeBtn" title="Like" aria-label="Like" aria-pressed="false">♥</button>
       </div>
 
       <div class="slider-block" dir="ltr">
@@ -294,11 +294,11 @@
       </div>
 
       <div class="transport" dir="ltr">
-        <button class="glass-btn btn-sm" id="shuffleBtn" title="Shuffle" aria-label="Shuffle">⇄</button>
+        <button class="glass-btn btn-sm" id="shuffleBtn" title="Shuffle" aria-label="Shuffle" aria-pressed="false">⇄</button>
         <button class="glass-btn btn-md" id="prevBtn" title="Previous" aria-label="Previous">⏮</button>
         <button class="glass-btn btn-lg prominent" id="playBtn" title="Play/Pause" aria-label="Play or Pause">▶</button>
         <button class="glass-btn btn-md" id="nextBtn" title="Next" aria-label="Next">⏭</button>
-        <button class="glass-btn btn-sm" id="repeatBtn" title="Repeat" aria-label="Repeat">↻</button>
+        <button class="glass-btn btn-sm" id="repeatBtn" title="Repeat" aria-label="Repeat" aria-pressed="false">↻</button>
       </div>
 
       <div class="slider-block" style="margin-top:14px;">
@@ -324,7 +324,7 @@
     </div>
 
     <div class="glass-card" id="messageCard" style="display:none;">
-      <div id="messageText" role="status" style="font-size:16px;font-weight:600;line-height:1.4;"></div>
+      <div id="messageText" role="status" aria-live="polite" style="font-size:16px;font-weight:600;line-height:1.4;"></div>
       <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
         <button class="glass-btn prominent row-btn" id="asGuest" style="display:none;">Join as Guest</button>
         <button class="glass-btn row-btn" id="asRemote" style="display:none;">Open My Remote</button>
@@ -336,7 +336,7 @@
       <div class="hint" style="margin-bottom:12px;">Everyone at the party sees it next to your songs.</div>
       <input class="guest-field" id="nameInput" type="text" maxlength="20" autocomplete="given-name" placeholder="Your name" dir="auto">
       <button class="glass-btn prominent row-btn" id="joinButton" style="width:100%;">Join the Party</button>
-      <div class="hint" id="joinHint" role="status" style="margin-top:10px;"></div>
+      <div class="hint" id="joinHint" role="status" aria-live="polite" style="margin-top:10px;"></div>
     </form>
 
     <div id="party" style="display:none;flex-direction:column;gap:16px;">
@@ -366,7 +366,7 @@
 
       <div class="cheers" id="cheers" role="group" aria-label="Cheer"></div>
 
-      <div class="hint" id="guestStatus" role="status" style="min-height:16px;margin:-6px 0;text-align:center;"></div>
+      <div class="hint" id="guestStatus" role="status" aria-live="polite" style="min-height:16px;margin:-6px 0;text-align:center;"></div>
 
       <section class="glass-card pane active" id="pane-0">
         <input class="guest-field" id="searchInput" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search for a song" aria-label="Search for a song" dir="auto">
@@ -399,6 +399,7 @@
 
   const $ = id => document.getElementById(id);
   let lyrics = [];
+  let lastActiveLyricIdx = -1;
 
   // A party link opened in a tab that already shows this page changes only the part after the #.
   addEventListener('hashchange', () => {
@@ -482,9 +483,15 @@
     $('trackArtist').textContent = state.artist || 'KresMusic';
     $('playBtn').textContent = state.isPlaying ? '⏸' : '▶';
     $('artWrap').classList.toggle('paused', !state.isPlaying);
-    $('likeBtn').classList.toggle('active', !!state.isLiked);
-    $('shuffleBtn').classList.toggle('active', !!state.isShuffle);
-    $('repeatBtn').classList.toggle('active', state.repeatMode && state.repeatMode !== 'off');
+    const isLiked = !!state.isLiked;
+    const isShuffle = !!state.isShuffle;
+    const isRepeat = !!(state.repeatMode && state.repeatMode !== 'off');
+    $('likeBtn').classList.toggle('active', isLiked);
+    $('likeBtn').setAttribute('aria-pressed', String(isLiked));
+    $('shuffleBtn').classList.toggle('active', isShuffle);
+    $('shuffleBtn').setAttribute('aria-pressed', String(isShuffle));
+    $('repeatBtn').classList.toggle('active', isRepeat);
+    $('repeatBtn').setAttribute('aria-pressed', String(isRepeat));
 
     const artUrl = safeArtURL(state.artworkURL);
     if (artUrl) {
@@ -556,6 +563,7 @@
 
   function renderLyrics(data, position) {
     lyrics = (data && data.lines) ? data.lines : [];
+    lastActiveLyricIdx = -1;
     const el = $('lyricsList');
     el.replaceChildren();
     if (!lyrics.length) {
@@ -581,10 +589,16 @@
       if (pos >= lyrics[i].time) activeIdx = i;
       else break;
     }
-    lyrics.forEach((_, i) => {
-      const node = $(`ly-${i}`);
-      if (node) node.classList.toggle('active', i === activeIdx);
-    });
+    if (activeIdx === lastActiveLyricIdx) return;
+    if (lastActiveLyricIdx >= 0) {
+      const prev = $(`ly-${lastActiveLyricIdx}`);
+      if (prev) prev.classList.remove('active');
+    }
+    if (activeIdx >= 0) {
+      const next = $(`ly-${activeIdx}`);
+      if (next) next.classList.add('active');
+    }
+    lastActiveLyricIdx = activeIdx;
   }
 
   function escapeHtml(str) {

@@ -462,8 +462,11 @@ struct HomeAndExploreView: View {
                     }
                     .scrollDisabled(true)
                 }
+                .accessibilityHidden(true)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }
 
@@ -499,8 +502,9 @@ private struct HomeSectionView: View {
 
     var body: some View {
         let tracks = section.tracks
-        let isQuickPicks = isHome && tracks.count >= 4
-            && (isFirst || section.title.localizedCaseInsensitiveContains("quick") || section.title.localizedCaseInsensitiveContains("recent"))
+        let matchesQuickTitle = section.title.localizedCaseInsensitiveContains("quick")
+            || section.title.localizedCaseInsensitiveContains("recent")
+        let isQuickPicks = isHome && tracks.count >= 4 && (isFirst || matchesQuickTitle)
         let showsColumns = isQuickPicks ? appState.recentsAsList : (isHome && tracks.count >= 8)
 
         VStack(alignment: .leading, spacing: 12) {
@@ -598,6 +602,7 @@ private struct HomeSectionView: View {
                 .fingerSized()
         }
         .buttonStyle(RushPressStyle())
+        .iconHelp(isList ? "Show as List" : "Show as Grid")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

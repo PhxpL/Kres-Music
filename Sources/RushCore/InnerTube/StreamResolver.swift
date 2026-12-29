@@ -377,8 +377,10 @@ public actor StreamResolver: StreamResolving {
         let adaptive = streamingData?["adaptiveFormats"] as? [[String: Any]] ?? []
         let formats = streamingData?["formats"] as? [[String: Any]] ?? []
 
-        // Prefer native HLS for Apple clients unless progressive audio/mp4 is needed for real-time DSP tap
-        if !preferProgressiveMP4,
+        // Prefer native HLS for Apple clients on live streams (progressive live URLs hang on byte-range
+        // probes) and whenever progressive audio/mp4 is not needed for real-time DSP tap.
+        let isLive = (json["videoDetails"] as? [String: Any])?["isLive"] as? Bool == true
+        if (isLive || !preferProgressiveMP4),
            client.clientName == "IOS" || client.clientName == "VISIONOS",
            let hls = streamingData?["hlsManifestUrl"] as? String,
            let hlsURL = URL(string: hls) {
@@ -395,7 +397,8 @@ public actor StreamResolver: StreamResolving {
                 clientName: client.clientName,
                 mediaHeaders: client.mediaHeaders(),
                 expiresAt: expiresAt,
-                isHLS: true
+                isHLS: true,
+                isLive: isLive
             )
         }
 
@@ -474,7 +477,8 @@ public actor StreamResolver: StreamResolving {
                 clientName: client.clientName,
                 mediaHeaders: client.mediaHeaders(),
                 expiresAt: expiresAt,
-                isHLS: true
+                isHLS: true,
+                isLive: isLive
             )
         }
 

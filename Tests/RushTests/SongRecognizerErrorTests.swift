@@ -31,4 +31,23 @@ struct SongRecognizerShortcutsTests {
         let other = URL(string: "https://example.com/?q=Starboy")!
         #expect(SongRecognizer.parseCallbackQuery(other) == nil)
     }
+
+    @Test func parsesShortcutIdentifierHandlesDuplicatesAndFallback() {
+        let duplicateOutput = """
+        Other Shortcut (11111111-1111-1111-1111-111111111111)
+        Recognize with KresMusic (4D06EAA8-E91F-4096-A27C-B730D9F87924)
+        Recognize with KresMusic (C944C9C0-BA67-4AA5-92EE-EA1D50B0B7FA)
+        """
+        #expect(
+            SongRecognizer.parseShortcutIdentifier(from: duplicateOutput, matching: "Recognize with KresMusic")
+            == "4D06EAA8-E91F-4096-A27C-B730D9F87924"
+        )
+        #expect(
+            SongRecognizer.parseShortcutIdentifier(from: "Recognize with KresMusic\n", matching: "Recognize with KresMusic")
+            == "Recognize with KresMusic"
+        )
+        #expect(
+            SongRecognizer.parseShortcutIdentifier(from: duplicateOutput, matching: "Missing") == nil
+        )
+    }
 }

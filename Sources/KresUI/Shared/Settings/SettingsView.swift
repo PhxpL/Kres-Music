@@ -8,10 +8,10 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     var title: LocalizedStringResource {
         switch self {
         case .updates: "Software Update"
-        case .about: "Support"
-        case .listening: "Listening"
-        case .connected: "Connected"
-        case .system: "System"
+        case .about: "Guide & Support"
+        case .listening: "Audio & Display"
+        case .connected: "Connections & Controls"
+        case .system: "System & Power"
         }
     }
 }
@@ -48,7 +48,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .general: "Language, backup, updates"
         case .appearance: "Glass, colors, visuals"
         case .playback: "Quality, speed, audio"
-        case .lyrics: "Timing, translation & desktop"
+        case .lyrics: "Timing & translation"
         case .notch: "Dynamic Island player"
         case .quickSearch: "Spotlight & song recognition"
         case .miniPlayer: "Floating player & trackpad"
@@ -140,20 +140,28 @@ enum SettingsPage: String, CaseIterable, Identifiable {
              "Reset Settings", "Reset All App Data"]
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .notch: only(.miniPlayer, ["Notch Player", "Dynamic Island", "Corner Roundness", "Lyrics"])
-        case .quickSearch: only(.miniPlayer, ["Quick Search", "Spotlight", "Song Recognition", "Apple Shortcuts", "Recognize Music", "Shortcut"])
-        case .miniPlayer: only(.miniPlayer, ["Mini Player", "Always Keep Above"]) + only(.trackpadBass, ["Feel the Bass", "Trackpad"])
+        case .quickSearch:
+            only(.miniPlayer, ["Quick Search", "Spotlight", "Song Recognition", "Apple Shortcuts", "Recognize Music", "Shortcut"])
+        case .miniPlayer:
+            only(.miniPlayer, ["Mini Player", "Always Keep Above"]) + only(.trackpadBass, ["Feel the Bass", "Trackpad"])
         case .desktopPet: only(.desktopPet, ["Desktop Pet", "Pet Size", "Song Name Bubble"])
         case .appearance:
             ["Player Layout", "Classic", "Centered", "Art Transition", "Show Best Part",
              "Hide Volume Bar", "Hide Lyrics Preview", "Blur Unfocused Lyrics",
+             "Station Live Video Background",
              "Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Explicit Badges"]
                 + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"])
         case .playback:
-            ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing",
-             "Don't Repeat in Session", "AutoPlay", "Mix Album Tracks", "Playback Speed", "Skip Step", "Time Display", "Audio Labs"]
+            ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence",
+             "Fade Out Before Pausing", "Don't Repeat in Session", "AutoPlay", "Mix Album Tracks",
+             "Playback Speed", "Skip Step", "Time Display", "Audio Labs"]
         case .lyrics:
             ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google", "Blur Unfocused Lyrics"]
-        case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer", "Lock Screen Lyrics", "Dim Background"])
+        case .lockScreen:
+            only(.lockScreen, [
+                "Music Wallpaper", "Playback Buttons", "Keep the Screen On",
+                "Clock", "Visualizer", "Lock Screen Lyrics", "Dim Background"
+            ])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Enable Global Shortcuts", "Play/Pause", "Next Song", "Volume Up", "Quick Search", "Notch Player", "Recognize Song"]
         case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN", "Party Mode"]
@@ -172,18 +180,22 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .update: ["update", "upgrade", "release", "new version", "github", "download"]
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
-        case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake", "setup", "onboarding", "battery", "power", "saver", "data", "hotspot", "metered", "cellular", "internet", "home", "recents", "top picks", "mood", "chips", "videos", "reset", "factory", "wipe"]
+        case .general:
+            ["update", "translation", "backup", "restore", "export", "import", "json", "stats",
+             "queue", "history", "local", "awake", "setup", "onboarding",
+             "battery", "power", "saver", "data", "hotspot", "metered", "cellular", "internet",
+             "home", "recents", "top picks", "mood", "chips", "videos", "reset", "factory", "wipe"]
         case .notch: ["notch", "dynamic island", "camera", "pill", "menu bar"]
         case .quickSearch: ["spotlight", "quick search", "shazam", "recognize", "shortcuts", "listen", "shortcut"]
         case .miniPlayer: ["mini player", "floating", "pip", "trackpad", "haptic", "bass"]
         case .desktopPet: ["pet", "companion", "bubble", "cat", "dog"]
-        case .appearance: ["theme", "background", "accessibility", "explicit", "glass", "visualizer", "turntable", "player layout", "classic", "centered", "art transition", "best part", "volume bar", "lyrics preview", "blur"]
+        case .appearance: ["theme", "background", "accessibility", "explicit", "glass", "visualizer", "turntable", "player layout", "classic", "centered", "art transition", "best part", "volume bar", "lyrics preview", "blur", "station", "ambient", "video"]
         case .playback:
             ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat",
              "equalizer", "eq", "speed", "headphones", "end time", "remaining", "autoplay", "skip", "mix", "album"]
         case .lyrics:
             ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation", "translate",
-             "desktop", "wallpaper", "floating", "font", "shadow", "alignment", "opacity", "blur", "unfocused", "preview"]
+             "wallpaper", "blur", "unfocused", "preview"]
         case .lockScreen: ["live wallpaper", "background", "unlock", "clock", "dim", "lyrics"]
         case .privacy: ["clear", "replay"]
         case .shortcuts: ["hotkey", "disable"]
@@ -259,8 +271,18 @@ struct SettingsView: View {
         let currentVisible = visiblePages
         let matchingPages = currentVisible.filter { $0.matches(query) }
         HStack(spacing: 0) {
-            sidebar(matchingPages: matchingPages)
-                .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
+            SettingsSidebarView(
+                page: $page,
+                query: $query,
+                isSidebarFocused: $isSidebarFocused,
+                isNarrow: isNarrow,
+                isSearching: isSearching,
+                pages: matchingPages,
+                sidebarGroups: SettingsPage.sidebarSections(for: matchingPages),
+                reduceTransparency: reduceTransparency,
+                onMove: move
+            )
+            .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
             Color.white.opacity(0.10)
                 .frame(width: 0.5)
                 .ignoresSafeArea()
@@ -283,7 +305,7 @@ struct SettingsView: View {
             // The search field goes away, so what it hid must come back.
             if narrow { query = "" }
         }
-        .sheetSize(width: 780, height: 600)
+        .sheetSize(width: 860, height: 660)
         .background { SongReactiveTranslucentBackdrop().ignoresSafeArea() }
         .defaultFocus($isSidebarFocused, true)
         .onAppear {
@@ -386,30 +408,7 @@ struct SettingsView: View {
 
     private func section(_ item: SettingsPage) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: item.symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(appState.accent)
-                    .frame(width: 34, height: 34)
-                    .background(appState.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .stroke(appState.accent.opacity(0.24), lineWidth: RushTheme.hairlineWidth)
-                    }
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .font(RushTheme.pageTitle(22))
-                        .foregroundStyle(.white)
-                    Text(item.subtitle)
-                        .font(.kres(12.5))
-                        .foregroundStyle(.white.opacity(0.58))
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.bottom, 2)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+            SettingsSectionHeader(item: item)
             if item.isLocked(signedIn: appState.isSignedIn, inUse: isInUse(item)) {
                 if item == .connections {
                     SpotifyConnectionGroup()
@@ -433,210 +432,6 @@ struct SettingsView: View {
 
     private func show(_ item: SettingsPage) {
         page = item
-    }
-
-    private func sidebar(matchingPages: [SettingsPage]) -> some View {
-        let groups = SettingsPage.sidebarSections(for: matchingPages)
-        return VStack(alignment: .leading, spacing: 10) {
-            sidebarProfileHeader(dimmed: isSearching && !matchingPages.contains(.account))
-            if !isNarrow { searchField }
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(groups.enumerated()), id: \.element.category) { index, group in
-                        if index > 0 {
-                            if isNarrow {
-                                Color.white.opacity(0.10)
-                                    .frame(height: 0.5)
-                                    .padding(.vertical, 8)
-                                    .padding(.horizontal, 6)
-                            } else {
-                                Text(group.category.title)
-                                    .font(.kres(11.5, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.58))
-                                    .padding(.horizontal, 10)
-                                    .padding(.top, 14)
-                                    .padding(.bottom, 4)
-                            }
-                        } else if !isNarrow {
-                            Text(group.category.title)
-                                .font(.kres(11.5, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.58))
-                                .padding(.horizontal, 10)
-                                .padding(.top, 6)
-                                .padding(.bottom, 4)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(group.items) { item in
-                                sidebarRow(item)
-                            }
-                        }
-                    }
-                }
-            }
-            .focusable()
-            .focused($isSidebarFocused)
-            .focusEffectDisabled()
-            .arrowKeyMoves(move)
-
-            if matchingPages.isEmpty {
-                Text("No Results")
-                    .font(.kres(12))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .frame(maxWidth: .infinity)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.top, SystemDevice.isTouch ? 12 : 42)
-        .padding(.horizontal, isNarrow ? 6 : 12)
-        .padding(.bottom, 12)
-        .frame(width: isNarrow ? 56 : 224)
-        .background {
-            ZStack {
-                Color.black.opacity(reduceTransparency ? 0.36 : 0.18)
-                if appState.followsSongColor {
-                    appState.palette.subtleGlassTint.opacity(0.28)
-                }
-            }
-            .ignoresSafeArea()
-        }
-    }
-
-    private func sidebarProfileHeader(dimmed: Bool) -> some View {
-        let isSelected = page == .account
-        let avatarURL = appState.activeChannel?.avatarURL ?? appState.accountInfo?.avatarURL
-        let initial = appState.accountInfo?.name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() }
-        return Button {
-            show(.account)
-            isSidebarFocused = true
-        } label: {
-            HStack(spacing: 10) {
-                Group {
-                    if let url = avatarURL {
-                        ArtworkImage(url: url, cornerRadius: 10, targetSize: 36)
-                            .frame(width: 36, height: 36)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    } else {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(appState.accentFill)
-                            .frame(width: 36, height: 36)
-                            .overlay {
-                                if let initial {
-                                    Text(verbatim: initial)
-                                        .font(.kres(15, weight: .semibold))
-                                        .foregroundStyle(appState.onAccent)
-                                } else {
-                                    Image(systemName: "person.fill")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(appState.onAccent)
-                                }
-                            }
-                    }
-                }
-                .accessibilityHidden(true)
-                if !isNarrow {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: appState.accountInfo?.name ?? String(localized: "Guest"))
-                            .font(.kres(13.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(verbatim: appState.accountInfo?.email ?? appState.accountInfo?.handle ?? String(localized: "Sign in to sync"))
-                            .font(.kres(11.5))
-                            .foregroundStyle(.white.opacity(0.56))
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(.horizontal, isNarrow ? 2 : 8)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: isNarrow ? .center : .leading)
-            .background(
-                isSelected ? Color.white.opacity(0.10) : .clear,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(RushPressStyle(pressedScale: 0.98))
-        .opacity(dimmed ? 0.38 : 1)
-        .accessibilityLabel(Text(SettingsPage.account.title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(RushTheme.tertiaryText)
-            TextField("Search", text: $query)
-                .textFieldStyle(.plain)
-                .font(.kres(12.5))
-                .foregroundStyle(.white)
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.white.opacity(0.56))
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                        .fingerSized()
-                }
-                .buttonStyle(.plain)
-                .iconHelp("Clear Search")
-            }
-        }
-        .padding(.horizontal, 9)
-        .frame(height: 28)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .rushHairlineBorder(RoundedRectangle(cornerRadius: 8, style: .continuous), color: .white.opacity(0.07))
-    }
-
-    private func sidebarRow(_ item: SettingsPage) -> some View {
-        let isSelected = item == page
-        let isSupportItem = item == .support
-        let isUpdateItem = item == .update
-        return Button {
-            show(item)
-            isSidebarFocused = true
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: item.symbol)
-                    .font(.system(size: 14, weight: isUpdateItem ? .semibold : .regular))
-                    .foregroundStyle((isSupportItem || isUpdateItem) ? appState.accent : (isSelected ? .white : .white.opacity(0.56)))
-                    .frame(width: 20)
-                if !isNarrow {
-                    Text(item.title)
-                        .font(.kres(13.5, weight: (isSelected || isUpdateItem) ? .semibold : .regular))
-                        .foregroundStyle((isSelected || isUpdateItem) ? .white : .white.opacity(0.68))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if isUpdateItem, let update = appState.availableUpdate {
-                        Text(verbatim: "v\(update.version)")
-                            .font(.kres(11, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(appState.onAccent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(appState.accentFill, in: Capsule())
-                    }
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 36) : 32)
-            .background(
-                isSelected ? Color.white.opacity(0.11) : (isUpdateItem ? appState.accent.opacity(0.12) : .clear),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .overlay {
-                if isUpdateItem {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(appState.accent.opacity(0.35), lineWidth: RushTheme.hairlineWidth)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(RushPressStyle(pressedScale: 0.98))
-        .accessibilityLabel(Text(item.title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func move(by step: Int) {

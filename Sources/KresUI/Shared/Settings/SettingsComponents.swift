@@ -14,13 +14,13 @@ struct SettingsGroup<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if let title {
                 Text(title)
-                    .font(.kres(12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(contrast == .increased ? 0.82 : 0.64))
+                    .font(.kres(13.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(contrast == .increased ? 0.90 : 0.80))
                     .padding(.leading, 6)
-                    .padding(.top, 4)
+                    .padding(.top, 8)
                     .accessibilityAddTraits(.isHeader)
             }
             VStack(spacing: 0) {
@@ -28,26 +28,26 @@ struct SettingsGroup<Content: View>: View {
                     ForEach(rows) { row in
                         if row.id != rows.first?.id {
                             RushHairline()
-                                .padding(.leading, 36)
+                                .padding(.leading, 48)
                         }
                         row
-                            .padding(.vertical, 9.5)
+                            .padding(.vertical, 11)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 1)
-            .background(Color.white.opacity(contrast == .increased ? 0.08 : 0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 2)
+            .background(Color.white.opacity(contrast == .increased ? 0.09 : 0.065), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(.white.opacity(contrast == .increased ? 0.22 : 0.09), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(.white.opacity(contrast == .increased ? 0.24 : 0.11), lineWidth: 0.75)
                     .allowsHitTesting(false)
             }
             if let footer {
                 Text(footer)
-                    .font(.kres(11.5))
-                    .foregroundStyle(RushTheme.tertiaryText(contrast: contrast))
+                    .font(.kres(12.5))
+                    .foregroundStyle(.white.opacity(contrast == .increased ? 0.78 : 0.62))
                     .padding(.horizontal, 6)
                     .padding(.top, 2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -62,13 +62,13 @@ private struct SettingsRowIcon: View {
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.system(size: 12.5, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(appState.accent)
-            .frame(width: 26, height: 26)
-            .background(appState.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+            .frame(width: 30, height: 30)
+            .background(appState.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                    .stroke(appState.accent.opacity(0.20), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(appState.accent.opacity(0.22), lineWidth: 0.5)
             }
             .accessibilityHidden(true)
     }
@@ -123,23 +123,23 @@ struct SettingsRow<Control: View>: View {
     private var fixedControl: some View {
         control
             .labelsHidden()
-            .controlSize(.small)
+            .controlSize(.regular)
             .fixedSize()
     }
 
     private var names: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 12) {
             if let icon {
                 SettingsRowIcon(systemImage: icon)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.kres(13, weight: .medium))
+                    .font(.kres(14.5, weight: .semibold))
                     .foregroundStyle(.white)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.kres(11.5))
-                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.84 : 0.66))
+                        .font(.kres(12.5))
+                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.86 : 0.72))
                 }
             }
         }
@@ -234,7 +234,7 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
                         namesLabel
                         Spacer(minLength: 8)
                         pillStrip
-                            .controlSize(.small)
+                            .controlSize(.regular)
                             .fixedSize()
                     }
                     .frame(minHeight: 24)
@@ -293,18 +293,18 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
     }
 
     private var namesLabel: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 12) {
             if let icon {
                 SettingsRowIcon(systemImage: icon)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.kres(13, weight: .medium))
+                    .font(.kres(14.5, weight: .semibold))
                     .foregroundStyle(.white)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.kres(11.5))
-                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.84 : 0.66))
+                        .font(.kres(12.5))
+                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.86 : 0.72))
                 }
             }
         }
@@ -331,13 +331,13 @@ struct SettingsSlider<Accessory: View>: View {
                     SettingsRowIcon(systemImage: icon)
                 }
                 Text(title)
-                    .font(.kres(13, weight: .medium))
+                    .font(.kres(14.5, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
                 value
-                    .font(.kres(12, weight: .semibold))
+                    .font(.kres(13, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(contrast == .increased ? 0.82 : 0.62))
+                    .foregroundStyle(.white.opacity(contrast == .increased ? 0.86 : 0.72))
                 accessory
                     .controlSize(.small)
             }

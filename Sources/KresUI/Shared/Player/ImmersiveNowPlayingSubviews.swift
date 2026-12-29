@@ -337,6 +337,7 @@ struct ImmersiveMoreMenu: View {
     let compactChrome: Bool
     let reduceMotion: Bool
     let reduceTransparency: Bool
+    var onEnterMinimalFullScreen: (() -> Void)? = nil
     @Environment(AppState.self) private var appState
 
     var body: some View {
@@ -351,6 +352,13 @@ struct ImmersiveMoreMenu: View {
                 Button("Audio Labs", systemImage: "slider.horizontal.3") {
                     appState.showAudioLabsSheet = true
                 }
+                #if os(macOS)
+                if let onEnterMinimalFullScreen {
+                    Button("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+                        onEnterMinimalFullScreen()
+                    }
+                }
+                #endif
                 if let asset = engine.currentAsset, !asset.isLocalFile {
                     Text("AAC · \(asset.bitrateKbps) kbps")
                 }

@@ -984,6 +984,8 @@
   let currentArtwork = "";
   let lastQRVersion = "";
   let lastActiveIndex = -999;
+  let lastRenderedLyricsKey = "";
+  let lyricsRevision = 0;
 
   let state = {
     title: "",
@@ -1144,7 +1146,19 @@
       singerPill.classList.remove("visible");
     }
     renderControls();
-    renderLyricsWindow(true);
+    renderLyricsWindow(false);
+  }
+
+  function lyricsEqual(a, b) {
+    if (!!a?.isSynced !== !!b?.isSynced) return false;
+    const la = Array.isArray(a?.lines) ? a.lines : [];
+    const lb = Array.isArray(b?.lines) ? b.lines : [];
+    if (la.length !== lb.length) return false;
+    for (let i = 0; i < la.length; i++) {
+      if ((la[i]?.text || "") !== (lb[i]?.text || "")) return false;
+      if (Number(la[i]?.time || 0) !== Number(lb[i]?.time || 0)) return false;
+    }
+    return true;
   }
 
   // Focused 4-line window matching Mac KaraokeView (previous, active, next 2)
@@ -1154,6 +1168,8 @@
     if (!hasTrack || !lines.length) {
       lyricsWindow.style.display = "none";
       heroFallback.classList.add("visible");
+      lastActiveIndex = -999;
+      lastRenderedLyricsKey = "";
       return;
     }
 
@@ -1171,8 +1187,10 @@
       activeIdx = 0;
     }
 
-    if (activeIdx === lastActiveIndex && !force) return;
+    const lyricsKey = `${state.title || ""}|${state.artist || ""}|${lyrics.isSynced ? 1 : 0}|${lyricsRevision}`;
+    if (activeIdx === lastActiveIndex && lyricsKey === lastRenderedLyricsKey && !force) return;
     lastActiveIndex = activeIdx;
+    lastRenderedLyricsKey = lyricsKey;
 
     const start = Math.max(0, activeIdx - 1);
     const end = Math.min(lines.length - 1, activeIdx + 2);
@@ -1252,11 +1270,14 @@
     const count = Number.isFinite(info?.guestCount) ? info.guestCount : 0;
     guestBadge.textContent = count === 1 ? "1 guest" : `${count} guests`;
     if (isHost && info && typeof info.qrDataURL === "string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(info.qrDataURL)) {
-      qrImg.onload = () => {
-        qrImg.style.display = "block";
-        qrPlaceholder.style.display = "none";
-      };
-      qrImg.src = info.qrDataURL;
+      if (info.qrDataURL !== lastQRVersion) {
+        lastQRVersion = info.qrDataURL;
+        qrImg.onload = () => {
+          qrImg.style.display = "block";
+          qrPlaceholder.style.display = "none";
+        };
+        qrImg.src = info.qrDataURL;
+      }
       return;
     }
     const joinLink = info?.joinLink || "";
@@ -1309,6 +1330,8 @@
   // Host push bridge for Mac WKWebView
   window.kresHostUpdate = (payload) => {
     if (!payload) return;
+    const prevTitle = state.title || "";
+    const prevArtist = state.artist || "";
     if (payload.state) {
       state = {
         ...state,
@@ -1316,9 +1339,19 @@
         syncedAt: Date.now()
       };
     }
+    const trackChanged = prevTitle !== (state.title || "") || prevArtist !== (state.artist || "");
     if (payload.lyrics) {
+      const sameLyrics = !trackChanged && lyricsEqual(lyrics, payload.lyrics);
       lyrics = payload.lyrics;
+      if (!sameLyrics) {
+        lyricsRevision += 1;
+        lastActiveIndex = -999;
+        lastRenderedLyricsKey = "";
+      }
+    } else if (trackChanged) {
+      lyricsRevision += 1;
       lastActiveIndex = -999;
+      lastRenderedLyricsKey = "";
     }
     if (Array.isArray(payload.queue)) {
       queue = payload.queue;
@@ -1377,11 +1410,17 @@
           renderQueue();
           renderHeaderAndHero();
           break;
-        case "lyrics":
-          lyrics = msg.data || { isSynced: false, lines: [] };
+        case "lyrics": {
+          const nextLyrics = msg.data || { isSynced: false, lines: [] };
+          if (!lyricsEqual(lyrics, nextLyrics)) {
+            lyricsRevision += 1;
+          }
+          lyrics = nextLyrics;
           lastActiveIndex = -999;
+          lastRenderedLyricsKey = "";
           renderLyricsWindow(true);
           break;
+        }
         case "tv-party-info":
           updatePartyInfo(msg.data || {});
           break;
