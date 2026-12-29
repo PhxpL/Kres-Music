@@ -442,6 +442,8 @@ extension AppState {
         await YouTubeAuthManager.shared.signOutAll()
         await signOutSpotify()
         await HomeFeedCache.shared.wipe()
+        await TrackMomentsStore.shared.wipeAll()
+        await QueueSnapshotStore.shared.wipeAll()
         resetHomeStateForAuthChange()
         if sessionExpired { sessionExpired = false }
         let auth = await fetchAndApplyAuthSnapshot()
