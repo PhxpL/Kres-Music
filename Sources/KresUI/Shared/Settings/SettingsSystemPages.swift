@@ -224,11 +224,51 @@ struct RemoteSettings: View {
 
 // MARK: - Connections
 
-struct ConnectionSettings: View {
+struct SpotifyConnectionGroup: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
+        SettingsGroup(
+            "Spotify",
+            footer: "Loads your playlists and Liked Songs for import. Playback uses YouTube Music."
+        ) {
+            if appState.isSpotifyConnected {
+                let title: LocalizedStringKey = if let name = appState.spotifyDisplayName, !name.isEmpty {
+                    "Signed in as \(name)"
+                } else {
+                    "Spotify Connected"
+                }
+                SettingsRow(title, icon: "music.note.list") {
+                    Button("Sign Out", role: .destructive) {
+                        Task { await appState.signOutSpotify() }
+                    }
+                }
+            } else {
+                SettingsRow(
+                    "Spotify Library",
+                    subtitle: "Connect to browse playlists and Liked Songs",
+                    icon: "music.note.list"
+                ) {
+                    Button("Connect Spotify") {
+                        appState.showSpotifyLoginSheet = true
+                    }
+                    .buttonStyle(.rushProminent)
+                }
+            }
+        }
+    }
+}
+
+struct ConnectionSettings: View {
+    @Environment(AppState.self) private var appState
+    var showSpotify: Bool = true
+
+    var body: some View {
         @Bindable var state = appState
+
+        if showSpotify {
+            SpotifyConnectionGroup()
+        }
 
         if AppFeature.discord.isAvailable() {
             let resolvedId = DiscordAppConfig.resolvedApplicationId(userOverride: state.discordAppId)

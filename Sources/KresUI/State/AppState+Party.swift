@@ -1,10 +1,21 @@
 import Foundation
 import RushCore
 
-/// Holds the active rotatable TV stage token outside `AppState.swift` so we don't store it in `UserDefaults`.
+/// Holds the active rotatable TV stage token and derived QR/LAN cache outside `AppState.swift`
+/// so we don't store tokens in `UserDefaults` or regenerate unchanged QR PNGs on guest churn.
 @MainActor
 private enum PartyTVTokenState {
     static var active: String?
+    static var cachedQRLink: String?
+    static var cachedQRPNG: Data?
+    static var lastLANCheckAt: ContinuousClock.Instant?
+    static let lanCheckTTL: Duration = .seconds(10)
+
+    static func clearCaches() {
+        cachedQRLink = nil
+        cachedQRPNG = nil
+        lastLANCheckAt = nil
+    }
 }
 
 /// Party Mode: guests add songs from their phones, without control over the player.
@@ -41,7 +52,21 @@ extension AppState {
     func syncPartyTVInfo() {
         let link = partyLink
         let count = partyGuests.count
-        let png = link.flatMap { QRCodeView.pngData(for: $0) }
+        let png: Data?
+        if let link {
+            if PartyTVTokenState.cachedQRLink == link {
+                png = PartyTVTokenState.cachedQRPNG
+            } else {
+                let generated = QRCodeView.pngData(for: link)
+                PartyTVTokenState.cachedQRLink = link
+                PartyTVTokenState.cachedQRPNG = generated
+                png = generated
+            }
+        } else {
+            PartyTVTokenState.cachedQRLink = nil
+            PartyTVTokenState.cachedQRPNG = nil
+            png = nil
+        }
         Task {
             await RemoteControlServer.shared.updatePartyTVInfo(joinLink: link, guestCount: count, qrPNG: png)
         }
@@ -69,6 +94,7 @@ extension AppState {
         PartyTVTokenState.active = await RemoteControlServer.shared.currentTVToken()
         partyCode = code
         remoteLANIP = await RemoteControlServer.shared.localLANIPAddress()
+        PartyTVTokenState.lastLANCheckAt = .now
         syncRemoteServer()
         syncPartyTVInfo()
         followNetworkDuringParty()
@@ -86,6 +112,7 @@ extension AppState {
         party = nil
         partyGuests = []
         PartyTVTokenState.active = nil
+        PartyTVTokenState.clearCaches()
         partyCode = nil
         engine.heldTrackIds = []
         syncRemoteServer()
@@ -122,8 +149,18 @@ extension AppState {
     }
 
     /// Refreshes the local Wi-Fi IP so the Party screen can show network readiness before starting.
-    func refreshPartyNetwork() async {
+    /// Avoids redundant checks on every mount while the LAN IP is fresh or actively monitored.
+    func refreshPartyNetwork(force: Bool = false) async {
+        if !force, remoteLANIP != nil {
+            if isPartyActive && partyNetworkTask != nil {
+                return
+            }
+            if let last = PartyTVTokenState.lastLANCheckAt, last.duration(to: .now) < PartyTVTokenState.lanCheckTTL {
+                return
+            }
+        }
         let address = await RemoteControlServer.shared.localLANIPAddress()
+        PartyTVTokenState.lastLANCheckAt = .now
         if remoteLANIP != address { remoteLANIP = address }
     }
 
@@ -177,6 +214,7 @@ extension AppState {
                 try? await Task.sleep(for: .seconds(5))
                 let address = await RemoteControlServer.shared.localLANIPAddress()
                 guard let self, !Task.isCancelled else { return }
+                PartyTVTokenState.lastLANCheckAt = .now
                 if remoteLANIP != address {
                     remoteLANIP = address
                     syncPartyTVInfo()

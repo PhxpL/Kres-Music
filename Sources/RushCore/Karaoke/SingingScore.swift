@@ -54,17 +54,20 @@ public struct SingingScore: Sendable, Equatable {
         }
         guard var take, time <= take.end else { return }
         take.frames += 1
-        if let note {
+        let validNote = note.flatMap { ($0.isFinite && $0 > 0) ? $0 : nil }
+        if let note = validNote {
             take.voiced += 1
             if take.firstVoice == nil { take.firstVoice = time }
-            if let last = take.lastNote {
+            if let last = take.lastNote, last.isFinite, last > 0 {
                 let semitones = abs(12 * log2(note / last))
-                take.compared += 1
-                // Staying on a note or moving cleanly to another counts; wavering in between does not.
-                if semitones < 0.45 || abs(semitones - semitones.rounded()) < 0.18 { take.steady += 1 }
+                if semitones.isFinite {
+                    take.compared += 1
+                    // Staying on a note or moving cleanly to another counts; wavering in between does not.
+                    if semitones < 0.45 || abs(semitones - semitones.rounded()) < 0.18 { take.steady += 1 }
+                }
             }
         }
-        take.lastNote = note
+        take.lastNote = validNote
         self.take = take
     }
 

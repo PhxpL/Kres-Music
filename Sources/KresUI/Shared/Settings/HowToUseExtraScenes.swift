@@ -97,7 +97,7 @@ extension GuideMotionArtwork {
                         }
                         .padding(10)
                     }
-                Text("Floating Desktop Lyrics")
+                Text("Cover & Lyrics Full Screen")
                     .font(.kres(12.5, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 7)

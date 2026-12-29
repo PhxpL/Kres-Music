@@ -1,6 +1,20 @@
 import RushCore
 import SwiftUI
 
+/// Tracks the last snapshot used to build `AppState.songIndex` so revisiting Search
+/// does not re-query Rust SQLite or rebuild the index when nothing changed.
+@MainActor
+private enum SearchIndexSync {
+    struct Key: Equatable {
+        let token: Int
+        let likedCount: Int
+        let signedIn: Bool
+        let owner: String
+    }
+
+    static var lastKey: Key?
+}
+
 struct SearchView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
@@ -12,6 +26,16 @@ struct SearchView: View {
 
     private var hasSongColor: Bool {
         appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
+    }
+
+    private var songIndexSyncKey: SearchIndexSync.Key {
+        let owner = appState.accountInfo.map { "\($0.id)/\($0.activeChannelId ?? "")" } ?? ""
+        return SearchIndexSync.Key(
+            token: appState.rustLibraryRefreshToken,
+            likedCount: appState.likedTrackIds.count,
+            signedIn: appState.isSignedIn,
+            owner: owner
+        )
     }
 
     var body: some View {
@@ -192,7 +216,13 @@ struct SearchView: View {
         .background(Color.clear)
         // A phone's keyboard would cover the recent searches, so only a Mac starts in the field.
         .task { if !SystemDevice.isTouch { searchFieldFocused = true } }
-        .task(id: appState.rustLibraryRefreshToken) { await appState.refreshSongIndex() }
+        .task(id: songIndexSyncKey) {
+            let key = songIndexSyncKey
+            guard SearchIndexSync.lastKey != key else { return }
+            await appState.refreshSongIndex()
+            guard !Task.isCancelled else { return }
+            SearchIndexSync.lastKey = key
+        }
         .onChange(of: appState.searchFocusRequest) {
             if !SystemDevice.isTouch { searchFieldFocused = true }
         }
@@ -388,7 +418,8 @@ struct SearchView: View {
                 .padding(.horizontal, RushTheme.pageGutter)
         }
 
-        if !onlineTracks.isEmpty {
+        let online = onlineTracks
+        if !online.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Songs")
                     .font(RushTheme.sectionTitle(20))
@@ -397,13 +428,13 @@ struct SearchView: View {
                     .padding(.horizontal, RushTheme.pageGutter)
 
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(onlineTracks.enumerated()), id: \.element.id) { idx, track in
+                    ForEach(Array(online.enumerated()), id: \.element.id) { idx, track in
                         TrackRowView(
                             track: track,
-                            queue: onlineTracks,
+                            queue: online,
                             index: nil,
                             showZebra: true,
-                            showHairline: idx < onlineTracks.count - 1
+                            showHairline: idx < online.count - 1
                         )
                     }
                 }

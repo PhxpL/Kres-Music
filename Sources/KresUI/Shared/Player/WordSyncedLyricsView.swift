@@ -108,6 +108,7 @@ struct WordSyncedLyricsView: View {
     @ViewBuilder
     private func lyricsScrollContent(doc: LyricDocument, activeIndex: Int?, offsetSeconds: Double, isPlaying: Bool) -> some View {
         let extraLines = extras.lines(for: doc)
+        let shouldBlurUnfocused = appState.customization.blurUnfocusedLyrics && doc.isSynced && !reduceMotion && !appState.isBatterySaverActive
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: compact ? 16 : 24) {
@@ -129,7 +130,8 @@ struct WordSyncedLyricsView: View {
                             isPlaying: isPlaying,
                             isSynced: doc.isSynced,
                             compact: compact,
-                            reduceMotion: reduceMotion
+                            reduceMotion: reduceMotion,
+                            blurUnfocused: shouldBlurUnfocused
                         )
                         .id(line.id)
                         .contentShape(Rectangle())
@@ -154,7 +156,7 @@ struct WordSyncedLyricsView: View {
                 }
                 .padding(.horizontal, compact ? 4 : 0)
             }
-            // Smooth Apple Music scroll-edge dissolve so lyrics never clip sharply
+            // Smooth scroll-edge dissolve so lyrics never clip sharply
             .mask(
                 LinearGradient(
                     stops: [
@@ -183,18 +185,19 @@ struct WordSyncedLyricsView: View {
 
     /// The long footer where it fits, and the short one where it would make the player wider than the screen.
     private func fittedFooter(for doc: LyricDocument) -> some View {
-        ViewThatFits(in: .horizontal) {
+        let canRead = LyricReading.canRead(doc.lines.map(\.text))
+        return ViewThatFits(in: .horizontal) {
             if !compact {
-                lyricsFooter(for: doc, short: false)
+                lyricsFooter(for: doc, short: false, canRead: canRead)
             }
-            lyricsFooter(for: doc, short: true)
+            lyricsFooter(for: doc, short: true, canRead: canRead)
             // Rather no source name than one letter of it.
-            lyricsFooter(for: doc, short: true, showsSource: false)
+            lyricsFooter(for: doc, short: true, showsSource: false, canRead: canRead)
         }
     }
 
     @ViewBuilder
-    private func lyricsFooter(for doc: LyricDocument, short: Bool, showsSource: Bool = true) -> some View {
+    private func lyricsFooter(for doc: LyricDocument, short: Bool, showsSource: Bool = true, canRead: Bool) -> some View {
         let tint = appState.palette.subtleGlassTint
         let hasOffset = abs(appState.lyricsOffsetSeconds) >= 0.05
 
@@ -238,7 +241,7 @@ struct WordSyncedLyricsView: View {
                             .contentShape(Circle())
                     }
 
-                    if LyricReading.canRead(doc.lines.map(\.text)) {
+                    if canRead {
                         RustGlassInnerButton(
                             kind: extras.showsReading ? .filled : .subtle,
                             shape: .circle,
@@ -279,15 +282,15 @@ struct WordSyncedLyricsView: View {
                     } label: {
                         footerIcon("square.and.arrow.up", isOn: false)
                     }
-                    if doc.isSynced, AppFeature.desktopLyrics.isAvailable() {
+                    if AppFeature.miniPlayer.isAvailable() {
                         RustGlassInnerButton(
-                            kind: appState.isDesktopLyricsVisible ? .filled : .subtle,
+                            kind: appState.isMiniPlayerVisible ? .filled : .subtle,
                             shape: .circle,
-                            help: appState.isDesktopLyricsVisible ? "Hide Desktop Lyrics" : "Show Desktop Lyrics"
+                            help: appState.isMiniPlayerVisible ? "Hide Mini Player" : "Mini Player"
                         ) {
-                            appState.isDesktopLyricsVisible.toggle()
+                            appState.toggleMiniPlayer()
                         } label: {
-                            footerIcon("macwindow.on.rectangle", isOn: appState.isDesktopLyricsVisible)
+                            footerIcon("macwindow.on.rectangle", isOn: appState.isMiniPlayerVisible)
                         }
                     }
                 }

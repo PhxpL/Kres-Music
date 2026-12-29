@@ -81,44 +81,58 @@ enum HangulReading {
     private static func join(_ index: Int, _ final: Final, _ next: Syllable) -> (end: String, start: String) {
         let onset = onsets[next.onset]
         guard index != 0 else { return ("", onset) }
-
         if next.onset == Onset.silent {
-            // 같이 is "gachi" and 굳이 is "guji".
-            if next.vowel == vowelI {
-                if index == 7 { return ("", "j") }
-                if index == 25 { return ("", "ch") }
-                if index == 13 { return ("l", "ch") }
-            }
-            return (final.stays, final.moves)
+            return joinSilentOnset(index: index, final: final, nextVowel: next.vowel)
         }
-
-        if final.hasH {
-            let end = final.closed
-            switch next.onset {
-            case Onset.g: return (end, "k")
-            case Onset.d: return (end, "t")
-            case Onset.j: return (end, "ch")
-            case Onset.s: return (end, "ss")
-            case Onset.n where end.isEmpty: return ("n", "n")
-            case Onset.h where end.isEmpty: return ("", "h")
-            default: break
-            }
+        if final.hasH, let aspirated = joinFinalH(final: final, nextOnset: next.onset) {
+            return aspirated
         }
-
-        if next.onset == Onset.h {
-            switch final.closed {
-            case "k": return (final.stays, "k")
-            case "p": return (final.stays, "p")
-            // 못해 is "motae", and 잊혀 is "ichyeo".
-            case "t": return ("", index == 22 || index == 23 || (index == 7 && next.vowel == vowelI) ? "ch" : "t")
-            default: break
-            }
+        if next.onset == Onset.h, let aspirated = joinNextH(index: index, final: final, nextVowel: next.vowel) {
+            return aspirated
         }
+        return joinNasalOrLiquid(final: final, nextOnset: next.onset, onset: onset)
+    }
 
+    private static func joinSilentOnset(index: Int, final: Final, nextVowel: Int) -> (end: String, start: String) {
+        // 같이 is "gachi" and 굳이 is "guji".
+        if nextVowel == vowelI {
+            if index == 7 { return ("", "j") }
+            if index == 25 { return ("", "ch") }
+            if index == 13 { return ("l", "ch") }
+        }
+        return (final.stays, final.moves)
+    }
+
+    private static func joinFinalH(final: Final, nextOnset: Int) -> (end: String, start: String)? {
+        let end = final.closed
+        switch nextOnset {
+        case Onset.g: return (end, "k")
+        case Onset.d: return (end, "t")
+        case Onset.j: return (end, "ch")
+        case Onset.s: return (end, "ss")
+        case Onset.n where end.isEmpty: return ("n", "n")
+        case Onset.h where end.isEmpty: return ("", "h")
+        default: return nil
+        }
+    }
+
+    private static func joinNextH(index: Int, final: Final, nextVowel: Int) -> (end: String, start: String)? {
+        switch final.closed {
+        case "k": return (final.stays, "k")
+        case "p": return (final.stays, "p")
+        // 못해 is "motae", and 잊혀 is "ichyeo".
+        case "t":
+            let aspirated = index == 22 || index == 23 || (index == 7 && nextVowel == vowelI)
+            return ("", aspirated ? "ch" : "t")
+        default: return nil
+        }
+    }
+
+    private static func joinNasalOrLiquid(final: Final, nextOnset: Int, onset: String) -> (end: String, start: String) {
         let nasal = ["k": "ng", "t": "n", "p": "m"][final.closed]
-        switch next.onset {
+        switch nextOnset {
         case Onset.n, Onset.m:
-            if final.closed == "l", next.onset == Onset.n { return ("l", "l") }
+            if final.closed == "l", nextOnset == Onset.n { return ("l", "l") }
             return (nasal ?? final.closed, onset)
         case Onset.r:
             if final.closed == "l" || final.closed == "n" { return ("l", "l") }

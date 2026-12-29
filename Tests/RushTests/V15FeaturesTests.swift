@@ -22,12 +22,12 @@ struct SponsorBlockClientTests {
     func decodesAndCaches() async {
         actor Counter { var calls = 0; func inc() { calls += 1 } }
         let counter = Counter()
-        let payload = """
+        let payload = Data("""
         [
           {"UUID":"b","category":"outro","segment":[100.0,120.0]},
           {"UUID":"a","category":"intro","segment":[0.0,12.5]}
         ]
-        """.data(using: .utf8)!
+        """.utf8)
         let client = SponsorBlockClient { request in
             await counter.inc()
             let resp = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
@@ -118,7 +118,58 @@ struct SubsonicOfflineCacheTests {
         _ = try await cache.download(config: config, songId: "2")
 
         #expect(await cache.totalCachedBytes() <= 12)
-        #expect(await cache.cachedFileURL(for: SubsonicFiles.trackId(serverId: "srv1", songId: "2")) != nil)
+        let latest = await cache.cachedFileURL(for: SubsonicFiles.trackId(serverId: "srv1", songId: "2"))
+        #expect(latest != nil)
+        if let latest {
+            let excluded = try latest.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+            #expect(excluded == true)
+        }
+        #expect(SubsonicServerConfig(baseURL: "http://172.18.0.5:4533", username: "u", password: "p").isValid)
+        #expect(!SubsonicServerConfig(baseURL: "http://172.32.0.5:4533", username: "u", password: "p").isValid)
+        #expect(!SubsonicServerConfig(baseURL: "http://music.example.com", username: "u", password: "p").isValid)
+        #expect(SubsonicServerConfig(baseURL: "https://music.example.com", username: "u", password: "p").isValid)
+    }
+
+    @Test("Rejects text/plain error payloads and single files larger than maxBytes")
+    func rejectsTextPlainAndOversizedFiles() async {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let plainCache = SubsonicOfflineCache(directory: dir) { req in
+            let resp = HTTPURLResponse(
+                url: req.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "text/plain"]
+            )!
+            return (Data("error".utf8), resp)
+        }
+        do {
+            _ = try await plainCache.download(config: config, songId: "99")
+            Issue.record("Expected unexpectedContentType for text/plain")
+        } catch SubsonicOfflineCache.CacheError.unexpectedContentType {
+            // expected
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+
+        let smallCache = SubsonicOfflineCache(directory: dir, maxBytes: 8) { req in
+            let resp = HTTPURLResponse(
+                url: req.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "audio/mpeg"]
+            )!
+            return (Data(repeating: 0x11, count: 16), resp)
+        }
+        do {
+            _ = try await smallCache.download(config: config, songId: "100")
+            Issue.record("Expected payloadTooLarge error")
+        } catch SubsonicOfflineCache.CacheError.payloadTooLarge(let bytes) {
+            #expect(bytes == 16)
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
     }
 }
 
@@ -170,5 +221,70 @@ struct YouTubeCookieRetryTests {
             Issue.record("Unexpected error: \(error)")
         }
         #expect(await counter.calls == 2)
+    }
+}
+
+@Suite("SongRecognizer callback hygiene")
+struct SongRecognizerCallbackTests {
+    @Test("Caps kresmusic:// callback query length to maxCallbackQueryLength")
+    func capsCallbackQueryLength() throws {
+        let longQuery = String(repeating: "a", count: SongRecognizer.maxCallbackQueryLength + 120)
+        let url = try #require(URL(string: "kresmusic://recognize?q=\(longQuery)"))
+        let parsed = SongRecognizer.parseCallbackQuery(url)
+        #expect(parsed?.count == SongRecognizer.maxCallbackQueryLength)
+    }
+
+    @Test("TTMLParser rejects DOCTYPE/ENTITY and oversized payloads")
+    func ttmlRejectsUnsafePayloads() {
+        let xxe = """
+        <?xml version="1.0"?>
+        <!DOCTYPE tt [<!ENTITY lol "lol">]>
+        <tt><body><div><p begin="0:01.0" end="0:02.0">&lol;</p></div></body></tt>
+        """
+        #expect(TTMLParser.parse(xxe).isEmpty)
+        let huge = String(repeating: " ", count: TTMLParser.maxPayloadBytes + 1)
+        #expect(TTMLParser.parse(huge).isEmpty)
+    }
+
+    @Test("parsePlayerCommand clamps volume/rate and rejects negative indices/seek")
+    func remoteCommandBounds() {
+        #expect(RemoteControlServer.parsePlayerCommand(action: "seek", json: ["time": -5.0]) == nil)
+        #expect(RemoteControlServer.parsePlayerCommand(action: "play-queue-index", json: ["index": -1]) == nil)
+        #expect(RemoteControlServer.parsePlayerCommand(action: "queue-remove", json: ["index": -2]) == nil)
+        #expect(RemoteControlServer.parsePlayerCommand(action: "queue-move", json: ["from": -1, "to": 2]) == nil)
+        if case .setVolume(let vol) = RemoteControlServer.parsePlayerCommand(action: "volume", json: ["volume": 9.0]) {
+            #expect(vol == 1.0)
+        } else {
+            Issue.record("Expected clamped setVolume")
+        }
+        if case .setPlaybackRate(let rate) = RemoteControlServer.parsePlayerCommand(action: "rate", json: ["rate": 0.1]) {
+            #expect(rate == 0.5)
+        } else {
+            Issue.record("Expected clamped setPlaybackRate")
+        }
+    }
+
+    @Test("SingingScore ignores zero, negative, and non-finite frequencies")
+    func singingScoreIgnoresInvalidNotes() {
+        var score = SingingScore()
+        let line = LyricLine(id: 0, startMs: 0, endMs: 5_000, text: "Test")
+        score.hear(note: 0, at: 0.1, line: line, index: 0, singer: 0)
+        score.hear(note: -440, at: 0.2, line: line, index: 0, singer: 0)
+        score.hear(note: .nan, at: 0.3, line: line, index: 0, singer: 0)
+        score.hear(note: 440, at: 0.4, line: line, index: 0, singer: 0)
+        score.hear(note: 440, at: 0.5, line: line, index: 0, singer: 0)
+        score.finishLine()
+        if let total = score.total(singer: 0) {
+            #expect((0...100).contains(total))
+        } else {
+            Issue.record("Expected valid line score in 0...100")
+        }
+    }
+
+    @Test("YouTubeAuthManager.parseCookies strips bare carriage returns")
+    func cookieStripsBareCR() {
+        let jar = YouTubeAuthManager.parseCookies(from: "SAPISID=abc\rX-Evil=1\nSID=xyz")
+        #expect(jar["SAPISID"] == "abc")
+        #expect(jar["SID"] == "xyz")
     }
 }

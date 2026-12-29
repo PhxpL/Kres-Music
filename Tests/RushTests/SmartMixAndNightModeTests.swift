@@ -99,4 +99,17 @@ struct SmartMixAndNightModeTests {
         #expect(left == origL)
         #expect(right == origR)
     }
+
+    @Test("Late-Night Mode handles mono buffers (right: nil) and limits peaks")
+    func testNightModeMonoLiftAndLimit() {
+        var drc = NightModeDynamics()
+        let frames = 2048
+        var quiet = [Float](repeating: 0.05, count: frames)
+        drc.process(left: &quiet, right: nil, frames: frames, preset: .lateNight, sampleRate: 48_000)
+        #expect(quiet[frames - 1] > 0.08)
+
+        var hot = [Float](repeating: 2.0, count: frames)
+        drc.process(left: &hot, right: nil, frames: frames, preset: .lateNight, sampleRate: 48_000)
+        #expect(abs(hot[frames - 1]) <= NightModeDynamics.ceilingLinear + 0.0001)
+    }
 }

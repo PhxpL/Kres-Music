@@ -39,7 +39,7 @@ struct TrackRowView: View {
     /// Beside a cover the number only counts the rows. Without one it is the song's place on the album.
     private var showsNumber: Bool { !(isNarrow && showArtwork) }
 
-    private var pillRoom: CGFloat { PlayerPill.rowRoom(isSmall: appState.isPlayerBarSmall) }
+    private var pillRoom: CGFloat { SystemDevice.isTouch ? PlayerPill.rowRoom(isSmall: appState.isPlayerBarSmall) : 0 }
 
     @Environment(\.dynamicTypeSize) private var textSize
     private var nameLines: Int { textSize.isAccessibilitySize ? 3 : 1 }
@@ -264,7 +264,7 @@ struct CompactTrackRowView: View {
 
     @ScaledMetric(relativeTo: .body) private var textPercent: CGFloat = 100
     private var height: CGFloat { Self.height(for: textSize) * max(1, textPercent / 100) }
-    private var pillRoom: CGFloat { PlayerPill.rowRoom(isSmall: appState.isPlayerBarSmall) }
+    private var pillRoom: CGFloat { SystemDevice.isTouch ? PlayerPill.rowRoom(isSmall: appState.isPlayerBarSmall) : 0 }
     @Environment(\.dynamicTypeSize) private var textSize
 
     let track: Track
@@ -460,6 +460,27 @@ struct TrackContextMenu: View {
             let liked = appState.isTrackLiked(track.id)
             Button(liked ? "Unlike" : "Like", systemImage: liked ? "heart.slash" : "heart") {
                 appState.toggleLike(track: track)
+            }
+        }
+        let disliked = appState.isTrackDisliked(track.id)
+        Button(disliked ? "Remove Dislike" : "Dislike", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown") {
+            appState.toggleDislike(track: track)
+        }
+        if track.isSubsonicTrack {
+            Button("Download for Offline", systemImage: "arrow.down.circle") {
+                let trackId = track.id
+                Task {
+                    guard let config = SubsonicStore.load() else { return }
+                    let prefix = "\(SubsonicFiles.idPrefix)\(config.id):"
+                    guard trackId.hasPrefix(prefix) else { return }
+                    let songId = String(trackId.dropFirst(prefix.count))
+                    guard !songId.isEmpty else { return }
+                    _ = try? await SubsonicOfflineCache.shared.download(
+                        config: config,
+                        songId: songId,
+                        trackId: trackId
+                    )
+                }
             }
         }
         Divider()

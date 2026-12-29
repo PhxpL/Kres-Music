@@ -169,6 +169,8 @@ public final class SongRecognizer: NSObject {
         return url
     }
 
+    nonisolated public static let maxCallbackQueryLength = 200
+
     nonisolated public static func parseCallbackQuery(_ url: URL) -> String? {
         guard url.scheme?.lowercased() == "kresmusic" else { return nil }
         let action = (url.host ?? "").lowercased()
@@ -176,24 +178,31 @@ public final class SongRecognizer: NSObject {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         let q = items?.first(where: { $0.name == "q" || $0.name == "query" })?.value?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return (q?.isEmpty == false) ? q : nil
+        guard let q, !q.isEmpty else { return nil }
+        return String(q.prefix(maxCallbackQueryLength))
     }
 
     #if os(macOS)
     nonisolated private static func isShortcutInstalled(named name: String) async -> Bool {
-        await Task.detached(priority: .utility) {
+        guard !name.isEmpty, !name.hasPrefix("-") else { return false }
+        return await Task.detached(priority: .utility) {
             let process = Process()
             let pipe = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
             process.arguments = ["list"]
             process.standardOutput = pipe
-            process.standardError = Pipe()
+            process.standardError = FileHandle.nullDevice
             do {
                 try process.run()
+                let timeoutWork = DispatchWorkItem {
+                    if process.isRunning { process.terminate() }
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: timeoutWork)
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
+                timeoutWork.cancel()
                 guard process.terminationStatus == 0 else { return false }
-                let list = String(decoding: data, as: UTF8.self)
+                let list = String(bytes: data, encoding: .utf8) ?? ""
                 return list.split(whereSeparator: \.isNewline).contains {
                     $0.trimmingCharacters(in: .whitespacesAndNewlines) == name
                 }
@@ -207,7 +216,14 @@ public final class SongRecognizer: NSObject {
         named name: String,
         timeoutSeconds: TimeInterval
     ) async -> Result<String, Error> {
-        await Task.detached(priority: .userInitiated) {
+        guard !name.isEmpty, !name.hasPrefix("-") else {
+            return .failure(NSError(
+                domain: "KresMusic.Shortcuts",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: String(localized: "Invalid shortcut name.")]
+            ))
+        }
+        return await Task.detached(priority: .userInitiated) {
             let process = Process()
             let outPipe = Pipe()
             let errPipe = Pipe()
@@ -229,15 +245,22 @@ public final class SongRecognizer: NSObject {
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + max(timeoutSeconds, 6), execute: timeoutWork)
 
-            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            // Drain stdout & stderr concurrently via structured concurrency so a chatty stderr
+            // cannot deadlock stdout waiting to close.
+            async let outDataTask: Data = Task.detached(priority: .utility) {
+                outPipe.fileHandleForReading.readDataToEndOfFile()
+            }.value
+            async let errDataTask: Data = Task.detached(priority: .utility) {
+                errPipe.fileHandleForReading.readDataToEndOfFile()
+            }.value
+            let (outData, errData) = await (outDataTask, errDataTask)
             process.waitUntilExit()
             timeoutWork.cancel()
 
             if process.terminationStatus == 0 {
-                return .success(String(decoding: outData, as: UTF8.self))
+                return .success(String(bytes: outData, encoding: .utf8) ?? "")
             }
-            let errText = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            let errText = (String(bytes: errData, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let message = errText.isEmpty
                 ? String(localized: "Shortcuts could not recognize the song. Check Microphone permission for Shortcuts.")
                 : errText

@@ -1,3 +1,4 @@
+import RushCore
 import SwiftUI
 
 struct ArtworkImage: View {
@@ -6,6 +7,7 @@ struct ArtworkImage: View {
     let targetSize: CGFloat?
 
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.rushDataSaver) private var isDataSaver
     @State private var measuredPointSide: CGFloat?
     @State private var loadedImage: PlatformImage?
     @State private var loadedKey: LoadKey?
@@ -33,7 +35,13 @@ struct ArtworkImage: View {
     }
 
     private var targetPixelSize: Int {
-        ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)
+        let base = ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)
+        return isDataSaver ? min(base, 256) : base
+    }
+
+    private var fetchURL: URL? {
+        guard isDataSaver, let url else { return url }
+        return ArtworkURLHelper.upgrade(url, size: 300) ?? url
     }
 
     private var currentKey: LoadKey {
@@ -42,7 +50,8 @@ struct ArtworkImage: View {
 
     var body: some View {
         let key = currentKey
-        let exactCached = ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize)
+        let fullCached = isDataSaver ? ImageCache.shared.cachedImage(for: url, maxPixelSize: ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)) : nil
+        let exactCached = fullCached ?? ImageCache.shared.cachedImage(for: fetchURL, maxPixelSize: key.pixelSize)
         // Hold the previous loadedImage briefly while the next song's cover fetches to avoid placeholder flashes.
         let activeImage = exactCached
             ?? (loadedKey == key ? loadedImage : nil)
@@ -82,14 +91,16 @@ struct ArtworkImage: View {
             }
             // Skip state writes when the memory cache already satisfied the frame synchronously,
             // avoiding redundant view invalidations during scrolling.
-            if ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize) != nil {
+            let targetURL = fetchURL ?? url
+            if ImageCache.shared.cachedImage(for: url, maxPixelSize: ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)) != nil
+                || ImageCache.shared.cachedImage(for: targetURL, maxPixelSize: key.pixelSize) != nil {
                 return
             }
             // Brief fling debounce: cards scrolled past in a fast flick cancel before hitting
             // disk, network, or the image decoder.
             try? await Task.sleep(for: .milliseconds(60))
             guard !Task.isCancelled else { return }
-            let fetched = await ImageCache.shared.image(for: url, maxPixelSize: key.pixelSize)
+            let fetched = await ImageCache.shared.image(for: targetURL, maxPixelSize: key.pixelSize)
             guard !Task.isCancelled else { return }
             loadedImage = fetched
             loadedKey = key

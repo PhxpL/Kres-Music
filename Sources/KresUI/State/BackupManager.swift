@@ -48,13 +48,38 @@ struct KresBackupPayload: Codable, Equatable {
     let preferences: [String: BackupValue]
 }
 
+enum BackupError: LocalizedError, Sendable {
+    case payloadTooLarge
+    case unsupportedSchemaVersion(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .payloadTooLarge:
+            return String(localized: "Backup file is too large (max 1 MB).")
+        case .unsupportedSchemaVersion(let version):
+            return String(localized: "Unsupported backup version (\(version)).")
+        }
+    }
+}
+
 /// Safe JSON backup & restore for non-secret KresMusic preferences.
 /// Cookies, tokens, passwords, and API keys are strictly excluded.
 enum BackupManager {
+    static let maxPayloadBytes = 1 * 1024 * 1024 // 1 MB
+    static let maxStringLength = 4_096
+    static let supportedSchemaVersion = 1
+
     static let allowedKeys: Set<String> = [
         "rush.audioQuality",
+        "rush.batterySaver.auto",
+        "rush.batterySaver.enabled",
+        "rush.dataSaver.auto",
+        "rush.dataSaver.enabled",
         "rush.crossfadeSeconds",
         "rush.smartMixEnabled",
+        "rush.smoothVolume",
+        "rush.sponsorBlock",
+        "rush.skipDisliked",
         "rush.loudnessNormalization",
         "rush.skipSilence",
         "rush.dolbyAtmosMode",
@@ -105,7 +130,6 @@ enum BackupManager {
         "rush.qs.showArtwork",
         "rush.qs.showDuration",
         "rush.qs.showSourceTags",
-        "rush.qs.showQueueWhenEmpty",
         "rush.qs.defaultAction",
         "rush.qs.autoClose",
         "rush.qs.debounceMs",
@@ -118,6 +142,18 @@ enum BackupManager {
         "rush.rec.hudPlacement",
         "rush.ui.showExplicitBadges",
         "rush.ui.showQuickActionsInSidebar",
+        "rush.home.hideRecents",
+        "rush.home.hideTopPicks",
+        "rush.home.hideFindYourMood",
+        "rush.home.hideCategoryChips",
+        "rush.home.hideVideosFromHome",
+        "rush.player.layout",
+        "rush.player.showBestPart",
+        "rush.player.artTransition",
+        "rush.player.hideVolumeBar",
+        "rush.player.hideLyricsPreview",
+        "rush.lyrics.blurUnfocused",
+        "rush.playback.mixAlbumTracks",
         "rush.playback.skipStepSeconds",
         "rush.mini.alwaysOnTop",
         "rush.mini.compactDefault",
@@ -128,24 +164,7 @@ enum BackupManager {
         "rush.lockScreen.showsLyrics",
         "rush.subsonic.maxBitrate",
         "rush.subsonic.recentAlbumsCount",
-        "rush.shortcuts.enabled",
-        "rush.desktopLyrics",
-        "rush.desktopLyricsIgnoreClicks",
-        "rush.desktopLyrics.placement",
-        "rush.desktopLyrics.fontDesign",
-        "rush.desktopLyrics.fontWeight",
-        "rush.desktopLyrics.fontSize",
-        "rush.desktopLyrics.textAlignment",
-        "rush.desktopLyrics.colorMode",
-        "rush.desktopLyrics.textOpacity",
-        "rush.desktopLyrics.shadowStrength",
-        "rush.desktopLyrics.secondLineMode",
-        "rush.desktopLyrics.wordByWord",
-        "rush.desktopLyrics.hideWhenPaused",
-        "rush.desktopLyrics.animation",
-        "rush.desktopLyrics.positionPreset",
-        "rush.desktopLyrics.verticalOffset",
-        "rush.desktopLyrics.maxWidth"
+        "rush.shortcuts.enabled"
     ]
 
     static func exportJSON(from defaults: UserDefaults = .standard) throws -> Data {
@@ -158,6 +177,7 @@ enum BackupManager {
                 } else {
                     let objCType = String(cString: num.objCType)
                     if objCType == "d" || objCType == "f" {
+                        guard num.doubleValue.isFinite else { continue }
                         prefs[key] = .double(num.doubleValue)
                     } else {
                         prefs[key] = .int(num.intValue)
@@ -176,16 +196,26 @@ enum BackupManager {
 
     @discardableResult
     static func importJSON(_ data: Data, into defaults: UserDefaults = .standard) throws -> Int {
+        guard data.count <= maxPayloadBytes else {
+            throw BackupError.payloadTooLarge
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let payload = try decoder.decode(KresBackupPayload.self, from: data)
+        guard payload.schemaVersion == supportedSchemaVersion else {
+            throw BackupError.unsupportedSchemaVersion(payload.schemaVersion)
+        }
         var restored = 0
         for (key, value) in payload.preferences where allowedKeys.contains(key) {
             switch value {
             case .bool(let v): defaults.set(v, forKey: key)
             case .int(let v): defaults.set(v, forKey: key)
-            case .double(let v): defaults.set(v, forKey: key)
-            case .string(let v): defaults.set(v, forKey: key)
+            case .double(let v):
+                guard v.isFinite else { continue }
+                defaults.set(v, forKey: key)
+            case .string(let v):
+                guard v.count <= maxStringLength else { continue }
+                defaults.set(v, forKey: key)
             }
             restored += 1
         }

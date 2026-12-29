@@ -35,7 +35,7 @@ struct LockScreenScene: View {
 
     private var track: Track? { appState.engine.currentTrack }
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var isMoving: Bool { isSeen && appState.engine.isPlaying && !reduceMotion }
+    private var isMoving: Bool { isSeen && appState.engine.isPlaying && !reduceMotion && !appState.isBatterySaverActive }
 
     private var loopKey: String? {
         guard findsMovingCover, appState.showsMovingCovers, !reduceMotion else { return nil }

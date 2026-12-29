@@ -220,6 +220,9 @@ private struct CookieSignIn: View {
 struct GeneralSettings: View {
     @Environment(AppState.self) private var appState
     @Environment(\.openURL) private var openURL
+    var resetMessage: LocalizedStringKey?
+    var onResetSettings: () -> Void = {}
+    var onResetAllAppData: () -> Void = {}
     @State private var language = AppLanguage.chosen
     @State private var isChecking = false
     @State private var updateMessage: LocalizedStringKey?
@@ -229,6 +232,7 @@ struct GeneralSettings: View {
 
     var body: some View {
         @Bindable var state = appState
+        @Bindable var custom = appState.customization
 
         if let update = appState.availableUpdate {
             SettingsGroup("Update Available") {
@@ -279,6 +283,16 @@ struct GeneralSettings: View {
                     isOn: $state.showMenuBarExtra
                 )
             }
+        }
+
+        PowerAndDataSettingsGroup()
+
+        SettingsGroup("Home & Content") {
+            SettingsToggle("Hide Category Chips", icon: "tag", isOn: $custom.hideCategoryChips)
+            SettingsToggle("Hide Top Picks for You", icon: "rectangle.portrait", isOn: $custom.hideTopPicks)
+            SettingsToggle("Hide Recents", icon: "clock", isOn: $custom.hideRecents)
+            SettingsToggle("Hide Find Your Mood", icon: "sparkles", isOn: $custom.hideFindYourMood)
+            SettingsToggle("Hide Videos from Home", icon: "video.slash", isOn: $custom.hideVideosFromHome)
         }
 
         SettingsGroup(
@@ -348,6 +362,24 @@ struct GeneralSettings: View {
                 }
             }
         }
+
+        SettingsGroup("Reset") {
+            SettingsRow(
+                "Reset Settings",
+                subtitle: resetMessage,
+                icon: "arrow.counterclockwise",
+                help: "Restores preferences to defaults while keeping accounts, playlists, history, and downloads"
+            ) {
+                Button("Reset…", action: onResetSettings)
+            }
+            SettingsRow(
+                "Reset All App Data",
+                icon: "trash",
+                help: "Signs out all accounts, resets preferences, wipes caches, and clears listening history"
+            ) {
+                Button("Reset All…", role: .destructive, action: onResetAllAppData)
+            }
+        }
     }
 
     private func checkForUpdates() {
@@ -395,11 +427,68 @@ struct GeneralSettings: View {
         do {
             let data = try Data(contentsOf: url)
             let count = try BackupManager.importJSON(data)
+            appState.powerAndData.reload()
+            appState.customization.reload()
             backupMessage = String(localized: "Restored \(count) settings — reopen app to apply all")
         } catch {
             backupMessage = String(localized: "Import failed: \(error.localizedDescription)")
         }
         #endif
+    }
+}
+
+// MARK: - Power & Data
+
+private struct PowerAndDataSettingsGroup: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        @Bindable var power = appState.powerAndData
+
+        SettingsGroup(
+            "Power & Data",
+            footer: "Battery Saver pauses visualizers, moving covers, and display sleep locks. Data Saver caps audio to 64–96 kbps, stops prefetching, lowers cover resolution, and disables moving covers."
+        ) {
+            SettingsToggle(
+                "Battery Saver",
+                subtitle: batterySubtitle,
+                icon: "battery.75percent",
+                isOn: $power.batterySaverManual
+            )
+            SettingsToggle(
+                "Auto-enable in Low Power Mode",
+                icon: "bolt.batteryblock",
+                isOn: $power.batterySaverAutoEnabled
+            )
+            SettingsToggle(
+                "Data Saver",
+                subtitle: dataSubtitle,
+                icon: "antenna.radiowaves.left.and.right",
+                isOn: $power.dataSaverManual
+            )
+            SettingsToggle(
+                "Auto-enable on Hotspot",
+                icon: "personalhotspot",
+                help: "Automatically turns on for Personal Hotspot and Low Data Mode networks",
+                isOn: $power.dataSaverAutoEnabled
+            )
+        }
+    }
+
+    private var batterySubtitle: LocalizedStringKey? {
+        if appState.powerAndData.isBatterySaverAutoActive {
+            return "Active (Low Power Mode)"
+        }
+        return appState.powerAndData.batterySaverManual ? "Active" : nil
+    }
+
+    private var dataSubtitle: LocalizedStringKey? {
+        if appState.powerAndData.isDataSaverAutoActive {
+            return appState.powerAndData.isNetworkExpensive
+                ? "Active (Hotspot detected)"
+                : "Active (Low Data Mode)"
+        }
+        return appState.powerAndData.dataSaverManual ? "Active" : nil
     }
 }
 
@@ -425,6 +514,15 @@ struct AppearanceSettings: View {
                     SettingsChoice("Record", icon: "opticaldisc", options: RecordStyle.allCases, selection: $extras.record, name: \.name)
                 }
             }
+        }
+
+        SettingsGroup("Player & Lyrics") {
+            SettingsChoice("Player Layout", icon: "rectangle.split.2x1", options: PlayerLayout.allCases, selection: $custom.playerLayout, name: \.label)
+            SettingsToggle("Art Transition", icon: "square.on.square", isOn: $custom.artTransition)
+            SettingsToggle("Show Best Part", icon: "star.circle", help: "Jump to the song's chorus or highlight from the cover", isOn: $custom.showBestPart)
+            SettingsToggle("Hide Volume Bar", icon: "speaker.slash", isOn: $custom.hideVolumeBar)
+            SettingsToggle("Hide Lyrics Preview", icon: "text.bubble", isOn: $custom.hideLyricsPreview)
+            SettingsToggle("Blur Unfocused Lyrics", icon: "drop", isOn: $custom.blurUnfocusedLyrics)
         }
 
         if !SystemDevice.isTouch {
@@ -568,24 +666,9 @@ struct PlaybackSettings: View {
                 .pickerStyle(.segmented)
                 .controlSize(.regular)
             }
-            SettingsToggle(
-                "Smooth Volume",
-                icon: "speaker.wave.2",
-                help: "Uses a perceptual curve for finer volume control at low levels",
-                isOn: $engine.isSmoothVolumeEnabled
-            )
-            SettingsToggle(
-                "SponsorBlock",
-                icon: "forward.end.alt",
-                help: "Skips intros, outros, and non-music segments using SponsorBlock",
-                isOn: $engine.isSponsorBlockEnabled
-            )
-            SettingsToggle(
-                "Skip Disliked Songs",
-                icon: "hand.thumbsdown",
-                help: "Automatically skips songs you disliked when advancing the queue",
-                isOn: $engine.isSkipDislikedEnabled
-            )
+            SettingsToggle("Smooth Volume", icon: "speaker.wave.2", help: "Finer volume control at low levels", isOn: $engine.isSmoothVolumeEnabled)
+            SettingsToggle("SponsorBlock", icon: "forward.end.alt", help: "Skips intros, outros, and non-music segments", isOn: $engine.isSponsorBlockEnabled)
+            SettingsToggle("Skip Disliked Songs", icon: "hand.thumbsdown", help: "Skips disliked songs when advancing", isOn: $engine.isSkipDislikedEnabled)
             SettingsRow(
                 "Dolby Atmos",
                 icon: "dot.radiowaves.left.and.right",
@@ -600,6 +683,7 @@ struct PlaybackSettings: View {
                 .controlSize(.regular)
             }
             SettingsToggle("AutoPlay Similar Songs", icon: "infinity", isOn: $engine.isAutoPlayEnabled)
+            SettingsToggle("Mix Album Tracks", icon: "shuffle.circle", isOn: $custom.mixAlbumTracks)
             SettingsToggle("Even Out Volume", icon: "speaker.wave.2", isOn: $engine.loudnessNormalization)
             SettingsToggle("Skip Silence", icon: "forward.end", help: "Speeds smoothly through quiet gaps", isOn: $engine.skipSilence)
             SettingsToggle("Fade Out Before Pausing", icon: "moon.zzz", help: "Smoothly lowers volume when pausing", isOn: $engine.fadeOutOnPause)

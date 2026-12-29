@@ -103,3 +103,62 @@ struct ActionNoticeView: View {
         }
     }
 }
+
+/// Interactive banner shown when Data Saver turns on automatically (e.g. Personal Hotspot).
+struct DataSaverBannerView: View {
+    let reduceMotion: Bool
+    let onOpenSettings: () -> Void
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        ZStack {
+            if let notice = appState.dataSaverNotice {
+                HStack(spacing: 10) {
+                    Image(systemName: notice.isHotspot ? "personalhotspot" : "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(appState.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: notice.title)
+                            .font(.kres(13, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text(verbatim: notice.subtitle)
+                            .font(.kres(11.5))
+                            .foregroundStyle(RushTheme.secondaryText)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 6)
+                    Button("Settings") {
+                        appState.dataSaverNotice = nil
+                        onOpenSettings()
+                    }
+                    .buttonStyle(.rushProminent)
+                    .controlSize(.small)
+                    Button {
+                        appState.dataSaverNotice = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(RushTheme.secondaryText)
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss")
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 10)
+                .padding(.vertical, 10)
+                .background(RushTheme.elevatedSurface, in: Capsule())
+                .rushHairlineBorder(Capsule(), color: RushTheme.strongHairline)
+                .shadow(color: .black.opacity(0.45), radius: 16, y: 6)
+                .frame(maxWidth: 480)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(RushMotion.ui(reduceMotion: reduceMotion), value: appState.dataSaverNotice)
+        .task(id: appState.dataSaverNotice?.id) {
+            guard appState.dataSaverNotice != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { appState.dataSaverNotice = nil }
+        }
+    }
+}

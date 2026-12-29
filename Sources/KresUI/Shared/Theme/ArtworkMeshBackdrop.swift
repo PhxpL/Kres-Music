@@ -9,8 +9,9 @@ struct ArtworkMeshBackdrop: View {
     var followsVideo = false
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
+    @Environment(\.rushBatterySaver) private var isBatterySaver
 
-    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride }
+    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride || isBatterySaver }
 
     var body: some View {
         ZStack {

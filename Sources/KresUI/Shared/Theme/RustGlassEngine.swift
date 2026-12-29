@@ -11,6 +11,14 @@ private struct RushReduceMotionOverrideKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
+private struct RushDataSaverKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+private struct RushBatterySaverKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     var rustGlassTintLevel: Double {
         get { self[RustGlassTintLevelKey.self] }
@@ -20,6 +28,16 @@ extension EnvironmentValues {
     var rushReduceMotionOverride: Bool {
         get { self[RushReduceMotionOverrideKey.self] }
         set { self[RushReduceMotionOverrideKey.self] = newValue }
+    }
+
+    var rushDataSaver: Bool {
+        get { self[RushDataSaverKey.self] }
+        set { self[RushDataSaverKey.self] = newValue }
+    }
+
+    var rushBatterySaver: Bool {
+        get { self[RushBatterySaverKey.self] }
+        set { self[RushBatterySaverKey.self] = newValue }
     }
 }
 
@@ -59,6 +77,16 @@ enum RustGlassTuning {
     /// `ThumbFlex::BLOB.settle` (0.20, 0.95) — Tab/segment blob settling without wobble.
     static func blobSettle(reduceMotion: Bool = false) -> Animation {
         reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.20, dampingFraction: 0.95)
+    }
+
+    /// Playful micro-interaction spring for toggles, hearts, and badges (never layout shifts).
+    static func pop(reduceMotion: Bool = false) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.10) : .spring(duration: 0.28, bounce: 0.30)
+    }
+
+    /// Fast interruptible tracking spring modeled on fluid gesture handoff.
+    static func interactive(reduceMotion: Bool = false) -> Animation {
+        reduceMotion ? .linear(duration: 0.08) : .interactiveSpring(response: 0.16, dampingFraction: 0.90)
     }
 
     /// Exact elastic boundary curve from `rust-glass-0.4.0/src/widgets/press.rs:11-14`.

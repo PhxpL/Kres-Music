@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import KresUI
 
-@Suite("Feature Customization & Desktop Lyrics Settings")
+@Suite("Feature Customization Settings")
 struct FeatureCustomizationTests {
     @Test("FeatureCustomizationStore defaults, clamping, persistence, and reset")
     @MainActor
@@ -63,38 +63,6 @@ struct FeatureCustomizationTests {
         #expect(reloaded.notchSpringDamping == 0.78)
         #expect(reloaded.notchAccentColorMode == .albumAdaptive)
         #expect(reloaded.notchGlowIntensity == 0.30)
-    }
-
-    @Test("DesktopLyricsSettings persists typography, alignment, shadow, and second-line options")
-    @MainActor
-    func desktopLyricsCustomization() {
-        let suiteName = "kres.test.dlyrics.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let settings = DesktopLyricsSettings(defaults: defaults)
-        settings.placement = .wallpaper
-        settings.fontDesign = .serif
-        settings.fontWeight = .heavy
-        settings.fontSize = 48
-        settings.textAlignment = .leading
-        settings.colorMode = .softMint
-        settings.shadowStrength = .subtle
-        settings.secondLineMode = .translation
-        settings.verticalOffset = 90
-        settings.maxWidth = 1040
-
-        let reloaded = DesktopLyricsSettings(defaults: defaults)
-        #expect(reloaded.placement == .wallpaper)
-        #expect(reloaded.fontDesign == .serif)
-        #expect(reloaded.fontWeight == .heavy)
-        #expect(reloaded.fontSize == 48)
-        #expect(reloaded.textAlignment == .leading)
-        #expect(reloaded.colorMode == .softMint)
-        #expect(reloaded.shadowStrength == .subtle)
-        #expect(reloaded.secondLineMode == .translation)
-        #expect(reloaded.verticalOffset == 90)
-        #expect(reloaded.maxWidth == 1040)
     }
 
     @Test("Cover & Lyrics Full Screen enters lyrics pane, collapses on Escape/exit, and resets when Now Playing closes")

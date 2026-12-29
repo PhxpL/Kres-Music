@@ -9,6 +9,7 @@ use tokio::io::{AsyncWriteExt, BufWriter};
 
 const SUPPORTED_EXTENSIONS: &[&str] = &["flac", "alac", "m4a", "mp3", "ogg", "opus", "wav"];
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024; // 512 MB safety ceiling per track
 
 /// Parameters for downloading an audio track to disk and indexing it in SQLite.
 #[derive(Debug, Clone, Copy)]
@@ -72,6 +73,11 @@ impl LibraryService {
                 .map_err(|e| CoreError::Network(format!("Failed reading download stream: {e}")))?
             {
                 size_bytes = size_bytes.saturating_add(chunk.len() as u64);
+                if size_bytes > MAX_DOWNLOAD_BYTES {
+                    return Err(CoreError::Storage(format!(
+                        "Download exceeded maximum allowed size ({MAX_DOWNLOAD_BYTES} bytes)"
+                    )));
+                }
                 writer
                     .write_all(&chunk)
                     .await
@@ -157,13 +163,9 @@ impl LibraryService {
         collect_audio_files(folder, &mut files);
 
         let mut total_found = 0usize;
-        let mut records = Vec::with_capacity(files.len());
+        let mut records = Vec::new();
         for path in files {
-            let Some(ext) = path
-                .extension()
-                .and_then(|s| s.to_str())
-                .map(str::to_ascii_lowercase)
-            else {
+            let Some(raw_ext) = path.extension().and_then(|s| s.to_str()) else {
                 continue;
             };
             total_found += 1;
@@ -179,16 +181,32 @@ impl LibraryService {
             {
                 continue;
             }
-            let title = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Unknown Track")
-                .to_string();
-            let artist = path
-                .parent()
-                .and_then(|p| p.file_name())
-                .and_then(|s| s.to_str())
-                .map(str::to_string);
+            let ext = raw_ext.to_ascii_lowercase();
+            let (tag_title, tag_artist, tag_album, duration_ms) = match tags::read_basic_tags(&path)
+            {
+                Some(t) => (
+                    t.title.filter(|s| !s.trim().is_empty()),
+                    t.artist.filter(|s| !s.trim().is_empty()),
+                    t.album.filter(|s| !s.trim().is_empty()),
+                    (t.duration_secs.is_finite() && t.duration_secs > 0.0)
+                        .then(|| (t.duration_secs * 1000.0).round() as u64)
+                        .filter(|ms| *ms > 0),
+                ),
+                None => (None, None, None, None),
+            };
+            let title = tag_title.unwrap_or_else(|| {
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Unknown Track")
+                    .to_string()
+            });
+            let artist = tag_artist.or_else(|| {
+                path.parent()
+                    .and_then(|p| p.file_name())
+                    .and_then(|s| s.to_str())
+                    .map(str::to_string)
+            });
+            let album = tag_album;
             let file_path_owned = file_path.into_owned();
             let id = format!("local:{:x}", stable_hash(&file_path_owned));
 
@@ -199,8 +217,8 @@ impl LibraryService {
                 mtime,
                 title,
                 artist,
-                album: None,
-                duration_ms: None,
+                album,
+                duration_ms,
                 codec: Some(ext),
                 sample_rate: None,
                 bit_depth: None,

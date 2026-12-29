@@ -126,4 +126,27 @@ struct RemotePairingTests {
         #expect(!limiter.isLocked("10.0.0.9", at: start + 301))
         #expect(!limiter.isLocked("10.0.0.10", at: start))
     }
+
+    @Test("Constant-time comparison matches exact strings and rejects length/byte differences")
+    func constantTimeComparison() {
+        #expect(RemotePairing.constantTimeEqual("123456", "123456"))
+        #expect(!RemotePairing.constantTimeEqual("123456", "123457"))
+        #expect(!RemotePairing.constantTimeEqual("123456", "12345"))
+        #expect(RemotePairing.constantTimeEqual("", ""))
+    }
+
+    @Test("Evicting unlocked hosts under table pressure preserves active lockouts")
+    func evictionPreservesLockouts() {
+        var limiter = GuessLimiter()
+        let attacker = "192.168.1.99"
+        for guess in 0..<10 {
+            limiter.recordFailure(from: attacker, offered: ["g-\(guess)"], at: start)
+        }
+        #expect(limiter.isLocked(attacker, at: start))
+        // Flood table with >256 unlocked hosts.
+        for idx in 0..<300 {
+            limiter.recordFailure(from: "10.0.1.\(idx)", offered: ["once"], at: start)
+        }
+        #expect(limiter.isLocked(attacker, at: start + 10))
+    }
 }

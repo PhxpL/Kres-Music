@@ -14,6 +14,7 @@ public actor SubsonicOfflineCache {
         case httpStatus(Int)
         case unexpectedContentType(String)
         case emptyPayload
+        case payloadTooLarge(Int64)
 
         public var errorDescription: String? {
             switch self {
@@ -25,6 +26,8 @@ public actor SubsonicOfflineCache {
                 return String(localized: "Server returned non-audio content (\(type)).")
             case .emptyPayload:
                 return String(localized: "Downloaded file was empty.")
+            case .payloadTooLarge(let bytes):
+                return String(localized: "Downloaded file exceeds cache limit (\(bytes) bytes).")
             }
         }
     }
@@ -79,17 +82,38 @@ public actor SubsonicOfflineCache {
             throw CacheError.httpStatus(http.statusCode)
         }
         let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
-        if contentType.contains("xml") || contentType.contains("json") || contentType.contains("text/html") {
+        if contentType.contains("xml")
+            || contentType.contains("json")
+            || contentType.contains("text/html")
+            || contentType.contains("text/plain") {
             throw CacheError.unexpectedContentType(contentType)
         }
         guard !data.isEmpty else {
             throw CacheError.emptyPayload
         }
+        guard Int64(data.count) <= maxBytes else {
+            throw CacheError.payloadTooLarge(Int64(data.count))
+        }
 
         let fm = FileManager.default
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        try fm.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: NSNumber(value: 0o700)]
+        )
+        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: directory.path)
+        var dirURL = directory
+        var dirValues = URLResourceValues()
+        dirValues.isExcludedFromBackup = true
+        try? dirURL.setResourceValues(dirValues)
+
         let destination = fileURL(for: resolvedTrackId)
         try data.write(to: destination, options: .atomic)
+        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: destination.path)
+        var fileURLToMark = destination
+        var fileValues = URLResourceValues()
+        fileValues.isExcludedFromBackup = true
+        try? fileURLToMark.setResourceValues(fileValues)
         evictIfNeeded()
         return destination
     }

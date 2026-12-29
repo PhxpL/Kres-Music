@@ -1,8 +1,15 @@
 import Foundation
 
 public enum TTMLParser {
+    public static let maxPayloadBytes = 2 * 1024 * 1024 // 2 MB
+
     public static func parse(_ ttml: String) -> [LyricLine] {
-        guard let data = ttml.data(using: .utf8) else { return [] }
+        guard ttml.utf8.count <= maxPayloadBytes else { return [] }
+        let upper = ttml.uppercased()
+        if upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY") {
+            return []
+        }
+        let data = Data(ttml.utf8)
         let delegate = ParserDelegate()
         let parser = XMLParser(data: data)
         parser.shouldProcessNamespaces = false

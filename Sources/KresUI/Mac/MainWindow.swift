@@ -45,7 +45,7 @@ struct MainWindowCommands: Commands {
 }
 
 /// A click on the Dock icon. macOS brings back a closed window only when no other window is showing,
-/// and it counts desktop lyrics and the mini player as windows.
+/// and it counts the mini player and notch player as windows.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         guard hasVisibleWindows, MainWindow.current == nil else { return true }

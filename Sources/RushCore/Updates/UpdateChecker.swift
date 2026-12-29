@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let updateLog = Logger(subsystem: "com.kresmusic", category: "UpdateChecker")
 
 public struct AppRelease: Sendable, Equatable {
     public let version: String
@@ -32,11 +35,22 @@ public struct UpdateChecker: Sendable {
         request.setValue("KresMusic", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await load(request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let answer = try? JSONDecoder().decode(Answer.self, from: data),
-              // The page is opened in the browser, so it has to be the project's own.
-              answer.page.scheme == "https", answer.page.host() == "github.com",
-              answer.page.path().hasPrefix(Self.releasePath) else { throw Failure.unavailable }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw Failure.unavailable
+        }
+        let answer: Answer
+        do {
+            answer = try JSONDecoder().decode(Answer.self, from: data)
+        } catch {
+            updateLog.debug("Failed to decode GitHub release payload: \(error.localizedDescription, privacy: .public)")
+            throw Failure.unavailable
+        }
+        // The page is opened in the browser, so it has to be the project's own.
+        guard answer.page.scheme == "https", answer.page.host() == "github.com",
+              answer.page.path().hasPrefix(Self.releasePath) else {
+            updateLog.debug("Rejected unexpected release URL host or path")
+            throw Failure.unavailable
+        }
 
         guard Self.isNewer(answer.tag, than: current) else { return nil }
         let version = answer.tag.hasPrefix("v") ? String(answer.tag.dropFirst()) : answer.tag

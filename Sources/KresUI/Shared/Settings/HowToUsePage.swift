@@ -266,7 +266,7 @@ enum GuideTopic: String, CaseIterable, Identifiable {
         case .karaokeStudio: "Lower vocals, shift key, sing in duet mode, and track live score."
         case .dolbyAtmos: "Native Spatial Audio passthrough for Atmos and multichannel tracks."
         case .audioLabsBass: "AutoEq headphone profiles plus trackpad haptics synced to bass."
-        case .lyricsTranslation: "Word-synced lines, live translation, pronunciation, and desktop lyrics."
+        case .lyricsTranslation: "Word-synced lines, live translation, pronunciation, and full-screen lyrics."
         case .visualsPet: "Spinning vinyl cover, beat-reactive visualizer, and dancing desktop pet."
         case .lockScreenReplay: "Live album art lock screen wallpaper, listening habits, and artist cards."
         case .phoneRemote: "Pair your phone with a 6-digit PIN or QR code to control playback."
@@ -336,7 +336,7 @@ enum GuideTopic: String, CaseIterable, Identifiable {
             [
                 ("1. Word Sync", "Follow every syllable live", "Synced lyrics highlight smoothly line by line and word by word in Now Playing and Karaoke."),
                 ("2. Translate", "Understand lyrics in your language", "Choose a target language in Settings → Lyrics to show translations and pronunciation guides."),
-                ("3. Desktop", "Float lyrics over your workspace", "Pin Desktop Lyrics cleanly above other windows and let clicks pass through while working.")
+                ("3. Full Screen", "Focus on cover and lyrics", "Expand Cover & Lyrics to fill your screen and press Esc anytime to return.")
             ]
         case .visualsPet:
             [

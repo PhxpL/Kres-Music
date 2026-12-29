@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let spotifyLog = Logger(subsystem: "com.kresmusic", category: "SpotifyCatalog")
 
 /// An album or playlist link copied from Spotify, as a web address or a `spotify:` one.
 public struct SpotifyLink: Sendable, Hashable {
@@ -55,10 +58,17 @@ public struct SpotifyCatalog: Sendable {
     /// Comes back in the same shape as an Apple Music import, so the same matching applies.
     public func album(for link: SpotifyLink) async throws -> ImportedAlbum {
         let html = try await page("https://open.spotify.com/embed/\(link.kind.rawValue)/\(link.id)")
-        guard let json = Self.pageData(in: html),
-              let props = try? JSONDecoder().decode(Page.self, from: Data(json.utf8)).props.pageProps else {
+        guard let json = Self.pageData(in: html) else {
             throw SpotifyImportError.unreadablePage
         }
+        let decodedPage: Page
+        do {
+            decodedPage = try JSONDecoder().decode(Page.self, from: Data(json.utf8))
+        } catch {
+            spotifyLog.debug("Failed to decode Spotify embed payload: \(error.localizedDescription, privacy: .public)")
+            throw SpotifyImportError.unreadablePage
+        }
+        let props = decodedPage.props.pageProps
         guard let list = props.state?.data.entity else {
             throw props.status == 404 ? SpotifyImportError.notFound : .unreadablePage
         }

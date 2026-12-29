@@ -5,6 +5,7 @@ public enum PlaylistFileFormat: String, Sendable, CaseIterable {
     case m3u
     case pls
     case xspf
+    case appleMusicXML
 
     public var displayName: String {
         switch self {
@@ -12,6 +13,7 @@ public enum PlaylistFileFormat: String, Sendable, CaseIterable {
         case .m3u: return "M3U"
         case .pls: return "PLS"
         case .xspf: return "XSPF"
+        case .appleMusicXML: return "Apple Music XML"
         }
     }
 
@@ -26,6 +28,9 @@ public enum PlaylistFileFormat: String, Sendable, CaseIterable {
         case "xspf":
             return .xspf
         case "xml":
+            if isAppleMusicXML(text) {
+                return .appleMusicXML
+            }
             if text.localizedCaseInsensitiveContains("<playlist") {
                 return .xspf
             }
@@ -45,8 +50,13 @@ public enum PlaylistFileFormat: String, Sendable, CaseIterable {
         if upperPrefix.hasPrefix("[PLAYLIST]") {
             return .pls
         }
-        if upperPrefix.hasPrefix("<?XML") || upperPrefix.hasPrefix("<PLAYLIST") {
-            return .xspf
+        if upperPrefix.hasPrefix("<?XML") || upperPrefix.hasPrefix("<PLIST") || upperPrefix.hasPrefix("<PLAYLIST") {
+            if isAppleMusicXML(trimmed) {
+                return .appleMusicXML
+            }
+            if upperPrefix.hasPrefix("<?XML") || upperPrefix.hasPrefix("<PLAYLIST") {
+                return .xspf
+            }
         }
         let firstLine = trimmed.split(whereSeparator: \.isNewline).first.map { String($0).lowercased() } ?? ""
         if firstLine.contains(","),
@@ -55,6 +65,11 @@ public enum PlaylistFileFormat: String, Sendable, CaseIterable {
         }
         return nil
     }
+
+    private static func isAppleMusicXML(_ text: String) -> Bool {
+        text.localizedCaseInsensitiveContains("<plist") &&
+            text.localizedCaseInsensitiveContains("<key>Tracks</key>")
+    }
 }
 
 public enum PlaylistFileImportError: Error, Equatable, LocalizedError {
@@ -62,6 +77,7 @@ public enum PlaylistFileImportError: Error, Equatable, LocalizedError {
     case unreadableEncoding
     case noSongs
     case malformedXML
+    case fileTooLarge(Int)
 
     public var errorDescription: String? {
         switch self {
@@ -75,7 +91,9 @@ public enum PlaylistFileImportError: Error, Equatable, LocalizedError {
         case .noSongs:
             return String(localized: "No songs were found in that playlist file.")
         case .malformedXML:
-            return String(localized: "The XSPF playlist file is malformed and could not be read.")
+            return String(localized: "The XML playlist file is malformed and could not be read.")
+        case .fileTooLarge(let bytes):
+            return String(localized: "The playlist file is too large (\(bytes) bytes).")
         }
     }
 }
@@ -92,8 +110,16 @@ public struct ParsedPlaylistFile: Sendable, Hashable {
 
 /// Pure-Swift parser for Exportify CSV, M3U/M3U8, PLS, and XSPF playlist files.
 public enum PlaylistFileParser {
+    public static let maxFileBytes = 5 * 1024 * 1024 // 5 MB
+
     public static func parse(url: URL) throws -> ParsedPlaylistFile {
+        if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > maxFileBytes {
+            throw PlaylistFileImportError.fileTooLarge(size)
+        }
         let data = try Data(contentsOf: url)
+        guard data.count <= maxFileBytes else {
+            throw PlaylistFileImportError.fileTooLarge(data.count)
+        }
         guard let text = decodeText(from: data) else {
             throw PlaylistFileImportError.unreadableEncoding
         }
@@ -125,6 +151,8 @@ public enum PlaylistFileParser {
             return try parsePLS(clean, title: title)
         case .xspf:
             return try parseXSPF(clean, title: title)
+        case .appleMusicXML:
+            return try parseAppleMusicXML(clean, title: title)
         }
     }
 
@@ -402,7 +430,12 @@ public enum PlaylistFileParser {
     // MARK: - XSPF
 
     public static func parseXSPF(_ text: String, title: String = "Imported Playlist") throws -> ImportedAlbum {
-        let data = Data(strippingBOM(text).utf8)
+        let stripped = strippingBOM(text)
+        let upper = stripped.uppercased()
+        if upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY") {
+            throw PlaylistFileImportError.malformedXML
+        }
+        let data = Data(stripped.utf8)
         let delegate = XSPFParserDelegate(defaultTitle: title)
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false
@@ -493,6 +526,103 @@ public enum PlaylistFileParser {
             }
             currentText = ""
         }
+    }
+
+    // MARK: - Apple Music Library XML
+
+    private static let safePlistDoctypePattern =
+        #"<!DOCTYPE\s+plist\s+PUBLIC\s+"-//Apple(?: Computer)?//DTD PLIST 1\.0//EN"\s+"https?://www\.apple\.com/DTDs/PropertyList-1\.0\.dtd"\s*>"#
+
+    public static func parseAppleMusicXML(_ text: String, title: String = "Apple Music Library") throws -> ImportedAlbum {
+        let stripped = strippingBOM(text)
+        let data = Data(stripped.utf8)
+        guard data.count <= maxFileBytes else {
+            throw PlaylistFileImportError.fileTooLarge(data.count)
+        }
+
+        let upper = stripped.uppercased()
+        // Always block entity expansion and internal DTD subsets (Billion Laughs).
+        if upper.contains("<!ENTITY") {
+            throw PlaylistFileImportError.malformedXML
+        }
+
+        var sanitizedXML = stripped
+        if let doctypeRange = sanitizedXML.range(of: "<!DOCTYPE", options: .caseInsensitive) {
+            guard let closeIndex = sanitizedXML[doctypeRange.lowerBound...].firstIndex(of: ">") else {
+                throw PlaylistFileImportError.malformedXML
+            }
+            let declaration = String(sanitizedXML[doctypeRange.lowerBound...closeIndex])
+            guard !declaration.contains("["),
+                  declaration.range(of: safePlistDoctypePattern, options: [.regularExpression, .caseInsensitive]) != nil
+            else {
+                throw PlaylistFileImportError.malformedXML
+            }
+            // Remove the validated safe plist DTD so no parser ever touches a DTD declaration.
+            sanitizedXML.removeSubrange(doctypeRange.lowerBound...closeIndex)
+            // Reject any second DOCTYPE declaration.
+            if sanitizedXML.range(of: "<!DOCTYPE", options: .caseInsensitive) != nil {
+                throw PlaylistFileImportError.malformedXML
+            }
+        }
+
+        let sanitizedData = Data(sanitizedXML.utf8)
+        let rawPlist: Any
+        do {
+            rawPlist = try PropertyListSerialization.propertyList(
+                from: sanitizedData,
+                options: [],
+                format: nil
+            )
+        } catch {
+            throw PlaylistFileImportError.malformedXML
+        }
+
+        guard let root = rawPlist as? [String: Any],
+              let tracksDict = root["Tracks"] as? [String: Any]
+        else {
+            throw PlaylistFileImportError.malformedXML
+        }
+
+        let sortedKeys = tracksDict.keys.sorted { lhs, rhs in
+            switch (Int(lhs), Int(rhs)) {
+            case let (l?, r?): return l < r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return lhs < rhs
+            }
+        }
+
+        var tracks: [ImportedTrack] = []
+        tracks.reserveCapacity(tracksDict.count)
+        for key in sortedKeys {
+            guard let entry = tracksDict[key] as? [String: Any] else { continue }
+            let trackTitle = (entry["Name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !trackTitle.isEmpty else { continue }
+            let artist = (entry["Artist"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let album = (entry["Album"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+            let durationSeconds: TimeInterval?
+            if let totalMs = entry["Total Time"] as? NSNumber, totalMs.doubleValue > 0 {
+                durationSeconds = totalMs.doubleValue / 1000.0
+            } else {
+                durationSeconds = nil
+            }
+
+            let isExplicit = (entry["Explicit"] as? Bool) ?? false
+
+            tracks.append(ImportedTrack(
+                title: trackTitle,
+                artist: artist,
+                album: album,
+                durationSeconds: durationSeconds,
+                isExplicit: isExplicit
+            ))
+        }
+
+        guard !tracks.isEmpty else {
+            throw PlaylistFileImportError.noSongs
+        }
+        return ImportedAlbum(title: title, artist: "Apple Music XML", tracks: tracks)
     }
 
     // MARK: - Helpers

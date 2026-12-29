@@ -13,7 +13,7 @@ struct Visualizer: View {
     /// Stays on for a moment after the song stops, so that everything sinks instead of freezing.
     @State private var isAwake = false
 
-    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride || appState.isBatterySaverActive }
 
     var body: some View {
         if style != .off, !reduceMotion {

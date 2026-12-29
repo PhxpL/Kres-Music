@@ -104,7 +104,16 @@ public actor RemoteControlServer {
     private static let maxWebSocketPayloadBytes = 1_048_576
     static let maxConcurrentConnections = 64
     private static let httpHeaderTimeoutSeconds: TimeInterval = 5
-    public nonisolated static let contentSecurityPolicy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data:; connect-src 'self' ws: wss:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"
+    public nonisolated static let contentSecurityPolicy = [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' https: http: data:",
+        "connect-src 'self' ws: wss:",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+        "object-src 'none'"
+    ].joined(separator: "; ")
 
     /// Sliding 1-second window limiting WebSocket messages per connection.
     struct WebSocketRateLimiter: Sendable {
@@ -730,16 +739,7 @@ public actor RemoteControlServer {
     }
 
     private nonisolated static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
-        let a = Array(lhs.utf8)
-        let b = Array(rhs.utf8)
-        let maxLen = max(a.count, b.count)
-        var diff: UInt8 = a.count == b.count ? 0 : 1
-        for i in 0..<maxLen {
-            let x: UInt8 = i < a.count ? a[i] : 0
-            let y: UInt8 = i < b.count ? b[i] : 0
-            diff |= x ^ y
-        }
-        return diff == 0
+        RemotePairing.constantTimeEqual(lhs, rhs)
     }
 
     private func isAuthorizedForTV(rawPath: String, headers: [String: String], conn: NWConnection) -> Bool {
@@ -792,7 +792,8 @@ public actor RemoteControlServer {
         }
         guesses.recordSuccess(from: host)
         reportPhones()
-        sendHTTP(conn: conn, status: "200 OK", contentType: "application/json", body: Data("{\"key\":\"\(key)\"}".utf8))
+        let body = (try? JSONSerialization.data(withJSONObject: ["key": key])) ?? Data("{}".utf8)
+        sendHTTP(conn: conn, status: "200 OK", contentType: "application/json", body: body)
     }
 
     private func access(rawPath: String, headers: [String: String], conn: NWConnection) -> RemotePairing.Access? {
@@ -835,7 +836,20 @@ public actor RemoteControlServer {
     }
 
     func sendHTTP(conn: NWConnection, status: String, contentType: String, body: Data) {
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nContent-Security-Policy: \(Self.contentSecurityPolicy)\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
+        let header = [
+            "HTTP/1.1 \(status)",
+            "Content-Type: \(contentType)",
+            "Content-Length: \(body.count)",
+            "Content-Security-Policy: \(Self.contentSecurityPolicy)",
+            "Permissions-Policy: camera=(), geolocation=()",
+            "Cache-Control: no-store",
+            "Referrer-Policy: no-referrer",
+            "X-Content-Type-Options: nosniff",
+            "X-Frame-Options: DENY",
+            "Connection: close",
+            "",
+            ""
+        ].joined(separator: "\r\n")
         var payload = Data(header.utf8)
         payload.append(body)
         conn.send(content: payload, completion: .contentProcessed { _ in
@@ -935,6 +949,11 @@ public actor RemoteControlServer {
                 let b1 = acc[acc.startIndex + 1]
                 let opcode = b0 & 0x0F
                 let isMasked = (b1 & 0x80) != 0
+                // RFC 6455 §5.1: clients MUST mask all frames sent to the server.
+                if !isMasked {
+                    Task { await self.removeWebSocket(id: id) }
+                    return
+                }
                 var payloadLen = Int(b1 & 0x7F)
                 var offset = 2
 
@@ -1012,49 +1031,11 @@ public actor RemoteControlServer {
             return
         }
 
+        if let command = Self.parsePlayerCommand(action: action, json: json) {
+            await commandHandler?(command)
+            return
+        }
         switch action {
-        case "play":
-            await commandHandler?(.play)
-        case "pause":
-            await commandHandler?(.pause)
-        case "playpause":
-            await commandHandler?(.playPause)
-        case "next":
-            await commandHandler?(.next)
-        case "previous":
-            await commandHandler?(.previous)
-        case "seek":
-            if let time = Self.jsonDouble(json["time"]), time.isFinite {
-                await commandHandler?(.seek(time))
-            }
-        case "volume":
-            if let vol = Self.jsonDouble(json["volume"]), vol.isFinite {
-                await commandHandler?(.setVolume(vol))
-            }
-        case "shuffle":
-            await commandHandler?(.toggleShuffle)
-        case "repeat":
-            await commandHandler?(.cycleRepeat)
-        case "like", "toggle-like":
-            await commandHandler?(.toggleLike)
-        case "private", "toggle-private":
-            await commandHandler?(.togglePrivateSession)
-        case "rate", "playback-rate":
-            if let rate = Self.jsonDouble(json["rate"]), rate.isFinite {
-                await commandHandler?(.setPlaybackRate(rate))
-            }
-        case "play-queue-index":
-            if let idx = Self.jsonInt(json["index"]) {
-                await commandHandler?(.playQueueIndex(idx))
-            }
-        case "queue-move":
-            if let from = Self.jsonInt(json["from"]), let to = Self.jsonInt(json["to"]), from != to {
-                await commandHandler?(.moveQueueItem(from: from, to: to))
-            }
-        case "queue-remove":
-            if let idx = Self.jsonInt(json["index"]) {
-                await commandHandler?(.removeQueueItem(at: idx))
-            }
         case "get-queue":
             sendJSON(to: conn, object: Self.object(type: "queue", data: queueJSON(for: access)))
         case "get-lyrics":
@@ -1063,6 +1044,41 @@ public actor RemoteControlServer {
             sendInitialState(to: conn)
         default:
             break
+        }
+    }
+
+    nonisolated static func parsePlayerCommand(action: String, json: [String: Any]) -> RemoteCommand? {
+        switch action {
+        case "play": return .play
+        case "pause": return .pause
+        case "playpause": return .playPause
+        case "next": return .next
+        case "previous": return .previous
+        case "shuffle": return .toggleShuffle
+        case "repeat": return .cycleRepeat
+        case "like", "toggle-like": return .toggleLike
+        case "private", "toggle-private": return .togglePrivateSession
+        case "seek":
+            guard let time = jsonDouble(json["time"]), time.isFinite, time >= 0 else { return nil }
+            return .seek(time)
+        case "volume":
+            guard let vol = jsonDouble(json["volume"]), vol.isFinite else { return nil }
+            return .setVolume(min(max(vol, 0), 1))
+        case "rate", "playback-rate":
+            guard let rate = jsonDouble(json["rate"]), rate.isFinite else { return nil }
+            return .setPlaybackRate(min(max(rate, 0.5), 2.0))
+        case "play-queue-index":
+            guard let idx = jsonInt(json["index"]), idx >= 0 else { return nil }
+            return .playQueueIndex(idx)
+        case "queue-move":
+            guard let from = jsonInt(json["from"]), let to = jsonInt(json["to"]),
+                  from >= 0, to >= 0, from != to else { return nil }
+            return .moveQueueItem(from: from, to: to)
+        case "queue-remove":
+            guard let idx = jsonInt(json["index"]), idx >= 0 else { return nil }
+            return .removeQueueItem(at: idx)
+        default:
+            return nil
         }
     }
 

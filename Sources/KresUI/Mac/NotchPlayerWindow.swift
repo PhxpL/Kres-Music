@@ -644,9 +644,7 @@ private struct NotchPlayerContentView: View {
                 onHitRectChanged(newRect)
             }
         }
-        .animation(isOpen ? openSpring : closeSpring, value: isOpen)
-        .animation(isPlayingNow ? openSpring : closeSpring, value: isPlayingNow)
-        .animation(closeSpring, value: showsLyricsChin)
+        .animation(isOpen || isPlayingNow ? openSpring : closeSpring, value: [isOpen, isPlayingNow, showsLyricsChin])
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Notch Player")
         .accessibilityAction(named: Text("Play or Pause")) { engine.togglePlayPause() }
@@ -696,7 +694,7 @@ private struct NotchPlayerContentView: View {
                 )
                 .opacity(glowOpacity)
                 .drawingGroup()
-                .animation(.easeInOut(duration: 0.45), value: appState.engine.isPlaying)
+                .animation(.easeOut(duration: 0.28), value: appState.engine.isPlaying)
                 .allowsHitTesting(false)
             }
         }
@@ -1006,12 +1004,6 @@ private struct NotchPlayerContentView: View {
         isPinnedExpanded = pinned
         onPinnedChanged(pinned)
     }
-
-    private func formatTime(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-        let total = Int(seconds)
-        return String(format: "%d:%02d", total / 60, total % 60)
-    }
 }
 
 private struct NotchScrubberView: View {
@@ -1024,7 +1016,7 @@ private struct NotchScrubberView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(formatTime(isScrubbing ? scrubFraction * engine.duration : engine.position))
+            Text(formatTimeDuration(isScrubbing ? scrubFraction * engine.duration : engine.position))
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.62))
                 .frame(width: 36, alignment: .leading)
@@ -1071,12 +1063,6 @@ private struct NotchScrubberView: View {
             )
             .frame(width: 40, alignment: .trailing)
         }
-    }
-
-    private func formatTime(_ seconds: Double) -> String {
-        guard seconds.isFinite && seconds > 0 else { return "0:00" }
-        let total = Int(seconds.rounded())
-        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
 

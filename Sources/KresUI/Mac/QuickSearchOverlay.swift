@@ -57,9 +57,6 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         model.reset()
         recognizer.reset()
         let custom = appState.customization
-        if !startRecognition && custom.quickSearchShowQueueWhenEmpty {
-            model.tracks = Array(appState.engine.queue.prefix(min(6, custom.quickSearchMaxResults)))
-        }
 
         let panel = self.panel ?? makePanel(appState: appState)
         self.panel = panel
@@ -78,7 +75,6 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         guard let appState else { return }
         let custom = appState.customization
         model.updateQuery("", appState: appState)
-        model.tracks = []
 
         if custom.recognitionPauseMusic && appState.engine.isPlaying {
             wasPlayingBeforeListen = true
@@ -755,7 +751,9 @@ private struct QuickSearchContentView: View {
 
             HStack(spacing: 14) {
                 Label(custom.quickSearchDefaultAction.label, systemImage: "return")
-                Label("Play Next", systemImage: "shift")
+                if custom.quickSearchDefaultAction != .playNext {
+                    Label("Play Next", systemImage: "shift")
+                }
                 Spacer()
                 Button("Close") { onDismiss(true) }
                     .buttonStyle(.plain)

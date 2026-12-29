@@ -49,10 +49,10 @@ public struct RemotePairing: Sendable {
 
     /// Swaps a scanned code or the PIN for a key. Nil when neither is right.
     public mutating func redeem(_ secret: String, name: String, at now: Date = .now) -> String? {
-        if let offer, offer.code == secret {
+        if let offer, Self.constantTimeEqual(offer.code, secret) {
             self.offer = nil
             guard now <= offer.expires else { return nil }
-        } else if secret != pin {
+        } else if !Self.constantTimeEqual(secret, pin) {
             return nil
         }
         let key = Self.randomText(bytes: 32)
@@ -64,9 +64,27 @@ public struct RemotePairing: Sendable {
     }
 
     public func access(with credential: String) -> Access? {
-        if credential == pin { return .pin }
+        if Self.constantTimeEqual(credential, pin) { return .pin }
         let hash = Self.hash(credential)
-        return phones.first { $0.keyHash == hash }.map { .phone($0.id) }
+        var matched: UUID?
+        for phone in phones where Self.constantTimeEqual(phone.keyHash, hash) {
+            matched = matched ?? phone.id
+        }
+        return matched.map { .phone($0) }
+    }
+
+    /// Constant-time UTF-8 string comparison to avoid timing side-channels on PINs and tokens.
+    public static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
+        let lhsBytes = Array(lhs.utf8)
+        let rhsBytes = Array(rhs.utf8)
+        let maxLen = max(lhsBytes.count, rhsBytes.count)
+        var diff: UInt8 = lhsBytes.count == rhsBytes.count ? 0 : 1
+        for idx in 0..<maxLen {
+            let leftByte: UInt8 = idx < lhsBytes.count ? lhsBytes[idx] : 0
+            let rightByte: UInt8 = idx < rhsBytes.count ? rhsBytes[idx] : 0
+            diff |= leftByte ^ rightByte
+        }
+        return diff == 0
     }
 
     public mutating func remove(_ id: UUID) {
@@ -106,19 +124,33 @@ public struct GuessLimiter: Sendable {
     }
 
     /// Only different guesses count, so a phone that keeps trying an old key is not locked out.
+    /// Offered strings are hashed with SHA-256 so arbitrarily large guesses never inflate memory.
     public mutating func recordFailure(from host: String, offered: [String], at now: Date = .now) {
         if records.count > 256 {
+            // Drop expired lockouts first so active lockouts stay enforced under memory pressure.
             records = records.filter { $0.value.lockedUntil.map { $0 > now } ?? true }
             if records.count >= 256 {
                 let excess = records.count - 255
-                for key in records.keys.prefix(excess) {
+                let unlockedKeys = records
+                    .filter { $0.value.lockedUntil == nil }
+                    .map(\.key)
+                    .prefix(excess)
+                for key in unlockedKeys {
                     records.removeValue(forKey: key)
+                }
+                if records.count >= 256 {
+                    let remaining = records.count - 255
+                    for key in records.keys.prefix(remaining) {
+                        records.removeValue(forKey: key)
+                    }
                 }
             }
         }
         var record = records[host] ?? ([], nil)
         if let lockedUntil = record.lockedUntil, lockedUntil <= now { record = ([], nil) }
-        record.guesses.formUnion(offered)
+        for guess in offered where !guess.isEmpty {
+            record.guesses.insert(RemotePairing.hash(guess))
+        }
         if record.guesses.count >= Self.maxGuesses { record.lockedUntil = now + Self.lockout }
         records[host] = record
     }

@@ -54,10 +54,24 @@ public enum KeychainStore {
                 logger.error("Failed to create temporary credential file")
                 return false
             }
-            if fm.fileExists(atPath: url.path) {
-                _ = try fm.replaceItemAt(url, withItemAt: tmp)
-            } else {
-                try fm.moveItem(at: tmp, to: url)
+            do {
+                if fm.fileExists(atPath: url.path) {
+                    _ = try fm.replaceItemAt(url, withItemAt: tmp)
+                } else {
+                    try fm.moveItem(at: tmp, to: url)
+                }
+            } catch {
+                try? fm.removeItem(at: tmp)
+                throw error
+            }
+            // Re-assert owner-only permissions after atomic replacement.
+            do {
+                try fm.setAttributes(
+                    [.posixPermissions: NSNumber(value: 0o600)],
+                    ofItemAtPath: url.path
+                )
+            } catch {
+                logger.warning("Failed to enforce 0600 permissions on credential file: \(error.localizedDescription, privacy: .public)")
             }
             var excludedURL = url
             var values = URLResourceValues()

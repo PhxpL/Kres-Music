@@ -84,7 +84,10 @@ struct ImmersiveNowPlayingView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                if layout.isStacked {
+                if appState.customization.playerLayout == .centered && !appState.isCoverLyricsFullScreen {
+                    centeredPlayerLayout(engine: engine, state: state)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if layout.isStacked {
                     VStack(spacing: 14) {
                         if !appState.isCoverLyricsFullScreen {
                             ImmersiveCompactHeader(
@@ -105,7 +108,7 @@ struct ImmersiveNowPlayingView: View {
                     .padding(.bottom, 18)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    // Balanced 2-column landscape layout (Apple Music macOS 26 proportions)
+                    // Balanced 2-column landscape layout
                     HStack(spacing: layout.columnSpacing) {
                         leftPlayerColumn(engine: engine)
                             .frame(width: max(layout.columnWidth, layout.artSize))
@@ -123,9 +126,9 @@ struct ImmersiveNowPlayingView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                // The three views are chosen at the bottom, aligned under the right column on wide layouts.
+                // The three views are chosen at the bottom, aligned under the right column on wide classic layouts.
                 if !appState.isCoverLyricsFullScreen {
-                    if !layout.isStacked && !showsOnlyCover {
+                    if appState.customization.playerLayout != .centered && !layout.isStacked && !showsOnlyCover {
                         HStack(spacing: layout.columnSpacing) {
                             Color.clear
                                 .frame(width: max(layout.columnWidth, layout.artSize), height: 1)
@@ -196,7 +199,7 @@ struct ImmersiveNowPlayingView: View {
         // The whole player follows the pointer, one point for one point.
         .offset(y: reduceMotion ? 0 : dismissDragOffset)
         .background {
-            if appState.keepScreenOnInNowPlaying || appState.isCoverLyricsFullScreen {
+            if (appState.keepScreenOnInNowPlaying || appState.isCoverLyricsFullScreen) && !appState.isBatterySaverActive {
                 Color.clear.staysAwakeWhileShown()
             }
             #if os(macOS)
@@ -301,6 +304,61 @@ struct ImmersiveNowPlayingView: View {
         .frame(maxWidth: 360)
     }
 
+    // MARK: - Centered Compact Layout
+
+    @ViewBuilder
+    private func centeredPlayerLayout(engine: DualDeckAudioEngine, state: AppState) -> some View {
+        let hasTrack = engine.currentTrack != nil
+        let targetWidth = min(showsOnlyCover ? 440 : 540, max(280, layout.columnWidth + 120))
+        let centeredArtSize = min(layout.artSize, showsOnlyCover ? 340 : 220)
+
+        VStack(spacing: showsOnlyCover ? 18 : 14) {
+            if showsOnlyCover {
+                Spacer(minLength: 0)
+                heroArtwork(engine: engine, hasTrack: hasTrack, sizeOverride: centeredArtSize)
+                trackMetadataRow(engine: engine)
+                    .frame(maxWidth: targetWidth)
+                inlineLyricsPreview(engine: engine)
+                    .frame(maxWidth: targetWidth)
+                ImmersiveScrubberCluster(
+                    engine: engine,
+                    hasTrack: hasTrack,
+                    accent: hasTrack ? appState.accent : .white.opacity(0.75),
+                    reduceTransparencyOverride: appState.reduceTransparencyOverride,
+                    reduceMotionOverride: appState.reduceMotionOverride,
+                    isDraggingSeek: $isDraggingSeek
+                )
+                .frame(maxWidth: targetWidth)
+                ImmersiveTransportControls(
+                    namespace: namespace,
+                    engine: engine,
+                    reduceTransparency: reduceTransparency
+                )
+                if layout.showsVolume && !appState.customization.hideVolumeBar {
+                    volumeRow(engine: engine)
+                }
+                Spacer(minLength: 0)
+            } else {
+                ImmersiveCompactHeader(
+                    namespace: namespace,
+                    engine: engine,
+                    showsOnlyCover: showsOnlyCover,
+                    compactChrome: layout.compactChrome,
+                    reduceMotion: reduceMotion,
+                    reduceTransparency: reduceTransparency,
+                    isDraggingSeek: $isDraggingSeek
+                )
+                .frame(maxWidth: targetWidth)
+
+                rightContentColumn(state: state)
+                    .frame(maxWidth: 680, maxHeight: .infinity)
+            }
+        }
+        .padding(.horizontal, layout.horizontalPadding)
+        .padding(.top, 8)
+        .padding(.bottom, 18)
+    }
+
     // MARK: - Left Player Column
 
     @ViewBuilder
@@ -313,6 +371,9 @@ struct ImmersiveNowPlayingView: View {
 
             if !appState.isCoverLyricsFullScreen {
                 trackMetadataRow(engine: engine)
+                    .frame(maxWidth: layout.columnWidth)
+
+                inlineLyricsPreview(engine: engine)
                     .frame(maxWidth: layout.columnWidth)
 
                 // Droplet Lens Scrubber with tabular elapsed / remaining (isolated child view for 4Hz position ticks)
@@ -332,7 +393,7 @@ struct ImmersiveNowPlayingView: View {
                     reduceTransparency: reduceTransparency
                 )
 
-                if layout.showsVolume {
+                if layout.showsVolume && !appState.customization.hideVolumeBar {
                     volumeRow(engine: engine)
                 }
             }
@@ -342,35 +403,69 @@ struct ImmersiveNowPlayingView: View {
     }
 
     @ViewBuilder
-    private func heroArtwork(engine: DualDeckAudioEngine, hasTrack: Bool) -> some View {
+    private func inlineLyricsPreview(engine: DualDeckAudioEngine) -> some View {
+        if !appState.customization.hideLyricsPreview, !appState.isCoverLyricsFullScreen {
+            let showPreview = appState.nowPlayingPane != .lyrics
+            ZStack(alignment: .center) {
+                if let doc = appState.currentLyrics, !doc.lines.isEmpty {
+                    ImmersiveLyricsPreviewLine(doc: doc, reduceMotion: reduceMotion) {
+                        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+                            appState.nowPlayingPane = .lyrics
+                        }
+                    }
+                    .opacity(showPreview ? 1 : 0)
+                    .allowsHitTesting(showPreview)
+                    .accessibilityHidden(!showPreview)
+                }
+            }
+            // Keep identical column height across Cover, Lyrics, and Queue so switching panes never jumps.
+            .frame(maxWidth: .infinity)
+            .frame(height: 22, alignment: .center)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showPreview)
+        }
+    }
+
+    @ViewBuilder
+    private func heroArtwork(engine: DualDeckAudioEngine, hasTrack: Bool, sizeOverride: CGFloat? = nil) -> some View {
         // Hero Artwork Card (double-click to play/pause, two-finger horizontal swipe to skip)
+        let artSize = sizeOverride ?? layout.artSize
         let poseScale: CGFloat = reduceMotion
             ? 1.0
             : (artworkPulse ? 0.955 : (isDraggingSeek ? 0.965 : (engine.isPlaying ? 1.0 : 0.935)))
         let artShape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let useArtTransition = appState.customization.artTransition && !reduceMotion
+        let bestPartTime = (appState.customization.showBestPart && hasTrack && !appState.isCoverLyricsFullScreen)
+            ? Self.bestPartTimestamp(lyrics: appState.currentLyrics, duration: engine.duration)
+            : nil
 
-        if AppFeature.turntable.isAvailable(), appState.extras.coverStyle == .turntable {
-            TurntableCover(size: layout.artSize, style: appState.extras.record)
-                .trackpadSwipeSkip(
-                    enabled: hasTrack,
-                    reduceMotion: reduceMotion,
-                    onNext: { engine.next() },
-                    onPrevious: { engine.previous() }
-                )
-        } else {
-            PlayerCover(
-                url: engine.currentTrack?.highResArtworkURL,
-                loop: movingCover,
-                size: layout.artSize,
-                isMoving: engine.isPlaying && !reduceMotion,
-                driftsWhenStill: showsOnlyCover && appState.movingCoversEnabled,
-                onLoopProgress: { progress in
-                    guard !coverColors.isEmpty else { return }
-                    // One ahead, to make up for the time the fade takes.
-                    let moment = (Int((progress * Double(coverColors.count)).rounded()) + 1) % coverColors.count
-                    if moment != coverMoment { coverMoment = moment }
+        Group {
+            if AppFeature.turntable.isAvailable(), appState.extras.coverStyle == .turntable {
+                TurntableCover(size: artSize, style: appState.extras.record)
+                    .trackpadSwipeSkip(
+                        enabled: hasTrack,
+                        reduceMotion: reduceMotion,
+                        onNext: { engine.next() },
+                        onPrevious: { engine.previous() }
+                    )
+            } else {
+                ZStack {
+                    PlayerCover(
+                        url: engine.currentTrack?.highResArtworkURL,
+                        loop: movingCover,
+                        size: artSize,
+                        isMoving: engine.isPlaying && !reduceMotion,
+                        driftsWhenStill: showsOnlyCover && appState.movingCoversEnabled,
+                        onLoopProgress: { progress in
+                            guard !coverColors.isEmpty else { return }
+                            // One ahead, to make up for the time the fade takes.
+                            let moment = (Int((progress * Double(coverColors.count)).rounded()) + 1) % coverColors.count
+                            if moment != coverMoment { coverMoment = moment }
+                        }
+                    )
+                    .id(useArtTransition ? (engine.currentTrack?.id ?? "idle") : "static")
+                    .transition(.opacity)
                 }
-            )
+                .animation(useArtTransition ? .easeInOut(duration: 0.38) : nil, value: engine.currentTrack?.id)
                 .scaleEffect(poseScale)
                 .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: engine.isPlaying)
                 .animation(RushMotion.press(reduceMotion: reduceMotion), value: isDraggingSeek)
@@ -392,7 +487,72 @@ struct ImmersiveNowPlayingView: View {
                     onPrevious: { engine.previous() }
                 )
                 .help("Double-click to Play/Pause · Two-finger swipe to Skip")
+            }
         }
+        .overlay(alignment: .bottom) {
+            if let bestPartTime {
+                Button {
+                    engine.seek(to: bestPartTime)
+                    RushHaptics.alignment()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("Best Part")
+                            .font(.kres(11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.95))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(RushPressStyle(pressedScale: 0.95))
+                .rustGlassMaterial(
+                    .regular,
+                    in: Capsule(),
+                    tint: appState.palette.subtleGlassTint,
+                    interactive: true,
+                    reduceTransparency: reduceTransparency,
+                    castsShadow: true
+                )
+                .padding(.bottom, 12)
+                .accessibilityHint("Jumps to the highlight section of the song")
+            }
+        }
+    }
+
+    /// Computes a local highlight timestamp from repeated synced chorus lines, falling back to `0.38 * duration`.
+    private static func bestPartTimestamp(lyrics: LyricDocument?, duration: TimeInterval) -> TimeInterval? {
+        guard duration >= 20 || (lyrics?.isSynced == true && (lyrics?.lines.count ?? 0) >= 6) else { return nil }
+        if let lyrics, lyrics.isSynced {
+            let minMs = 15_000
+            let maxMs = duration > 25 ? Int((duration - 8) * 1000) : Int.max
+            var counts: [String: Int] = [:]
+            var firstHit: [String: Int] = [:]
+            for line in lyrics.lines where line.alignment != .instrumental {
+                let normalized = line.text
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                guard normalized.count >= 6 else { continue }
+                counts[normalized, default: 0] += 1
+                if line.startMs >= minMs && line.startMs <= maxMs, firstHit[normalized] == nil {
+                    firstHit[normalized] = line.startMs
+                }
+            }
+            let repeated = firstHit
+                .compactMap { key, startMs -> (Int, Int)? in
+                    let count = counts[key, default: 0]
+                    return count >= 2 ? (count, startMs) : nil
+                }
+                .sorted { lhs, rhs in
+                    if lhs.0 != rhs.0 { return lhs.0 > rhs.0 }
+                    return lhs.1 < rhs.1
+                }
+            if let best = repeated.first {
+                return Double(best.1) / 1000.0
+            }
+        }
+        return duration >= 20 ? duration * 0.38 : nil
     }
 
     private func trackMetadataRow(engine: DualDeckAudioEngine) -> some View {
@@ -515,31 +675,118 @@ struct ImmersiveNowPlayingView: View {
 
     @ViewBuilder
     private func rightContentColumn(state: AppState) -> some View {
+        let paneTransition: AnyTransition = (reduceMotion || appState.isBatterySaverActive)
+            ? .opacity
+            : .opacity.combined(with: .scale(scale: 0.985))
         Group {
             switch state.nowPlayingPane {
             case .cover:
                 EmptyView()
             case .lyrics:
                 WordSyncedLyricsView(compact: false)
+                    .transition(paneTransition)
             case .queue:
                 ImmersiveQueuePane(reduceTransparency: reduceTransparency)
+                    .transition(paneTransition)
             }
         }
         .dynamicTypeSize(pageSize)
         .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: state.nowPlayingPane)
     }
+}
 
-    private func statRow(_ label: LocalizedStringKey, _ value: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.kres(11, weight: .medium))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .font(.kres(11, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-                .lineLimit(1)
+/// Isolated single-line clickable lyrics preview so active-line updates never invalidate `ImmersiveNowPlayingView`.
+private struct ImmersiveLyricsPreviewLine: View {
+    let doc: LyricDocument
+    let reduceMotion: Bool
+    let onOpenLyrics: () -> Void
+
+    @Environment(AppState.self) private var appState
+    @State private var activeLineIndex: Int?
+
+    private var previewText: String? {
+        if doc.isSynced {
+            guard let activeLineIndex, doc.lines.indices.contains(activeLineIndex) else {
+                return nil
+            }
+            let line = doc.lines[activeLineIndex]
+            let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.alignment != .instrumental, !trimmed.isEmpty else {
+                return nil
+            }
+            return trimmed
+        }
+        return doc.lines.first {
+            $0.alignment != .instrumental && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }?.text
+    }
+
+    var body: some View {
+        Button(action: onOpenLyrics) {
+            HStack(spacing: 6) {
+                if let text = previewText {
+                    Text(verbatim: text)
+                        .font(.kres(13, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.80))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else {
+                    InstrumentalNoteWave(
+                        isPlaying: appState.engine.isPlaying,
+                        reduceMotion: reduceMotion || appState.isBatterySaverActive
+                    )
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.56))
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: previewText)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(previewText ?? String(localized: "Instrumental"))
+        .accessibilityHint("Shows full lyrics")
+        .modifier(ConditionalActiveLineTracker(doc: doc, appState: appState, index: $activeLineIndex))
+    }
+}
+
+/// Three SF Symbol musical notes bouncing in a gentle sine wave during instrumental breaks.
+private struct InstrumentalNoteWave: View {
+    let isPlaying: Bool
+    let reduceMotion: Bool
+
+    private static let symbols = ["music.note", "music.quarternote.3", "music.note"]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<Self.symbols.count, id: \.self) { index in
+                    let phase = Double(index) * 0.9
+                    let wave = (isPlaying && !reduceMotion) ? sin(t * 4.2 - phase) : 0
+                    Image(systemName: Self.symbols[index])
+                        .font(.system(size: index == 1 ? 12.5 : 11.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(isPlaying ? 0.62 + 0.28 * ((wave + 1) * 0.5) : 0.52))
+                        .offset(y: CGFloat(-wave * 3.0))
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ConditionalActiveLineTracker: ViewModifier {
+    let doc: LyricDocument
+    let appState: AppState
+    @Binding var index: Int?
+
+    func body(content: Content) -> some View {
+        if doc.isSynced {
+            content.trackingActiveLine(of: doc, appState: appState, index: $index)
+        } else {
+            content
         }
     }
 }

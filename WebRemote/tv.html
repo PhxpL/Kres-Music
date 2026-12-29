@@ -954,11 +954,13 @@
   }
 
   const tvToken = (() => {
-    const query = new URLSearchParams(location.search).get("tv");
     const hash = new URLSearchParams(location.hash.replace(/^#/, "")).get("tv");
-    const found = (query || hash || "").trim();
+    const query = new URLSearchParams(location.search).get("tv");
+    const found = (hash || query || "").trim();
     if (found) {
       try { sessionStorage.setItem("kresmusic_tv_token", found); } catch {}
+      // Remove the token from the address bar and browser history immediately.
+      try { history.replaceState(null, "", location.pathname); } catch {}
       return found;
     }
     try { return sessionStorage.getItem("kresmusic_tv_token") || ""; } catch { return ""; }
@@ -1406,6 +1408,7 @@
       liveDot.classList.add("offline");
       waitingOverlay.classList.remove("hidden");
       if (event && (event.code === 1008 || event.code === 4401)) {
+        try { sessionStorage.removeItem("kresmusic_tv_token"); } catch {}
         waitingTitle.textContent = "TV Link Expired";
         waitingSub.textContent = "The Party TV link was rotated or revoked. Open the new link from KresMusic on your Mac.";
         waitingPill.textContent = "New link required";

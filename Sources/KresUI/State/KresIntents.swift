@@ -97,23 +97,6 @@ struct PrivateSessionIntent: AppIntent {
     }
 }
 
-#if os(macOS)
-struct DesktopLyricsIntent: AppIntent {
-    static let title: LocalizedStringResource = "Set Desktop Lyrics"
-    static let description = IntentDescription("Shows or hides the lyrics floating over other windows.")
-    static var parameterSummary: some ParameterSummary { Summary("Turn Desktop Lyrics \(\.$isOn)") }
-
-    @Parameter(title: "Desktop Lyrics", default: true)
-    var isOn: Bool
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        AppState.shared.isDesktopLyricsVisible = isOn
-        return .result()
-    }
-}
-#endif
-
 enum IntentFailure: Error, CustomLocalizedStringResourceConvertible {
     case nothingPlaying, notFound, notSignedIn
 
@@ -153,12 +136,5 @@ struct KresShortcuts: AppShortcutsProvider {
             phrases: ["Like this song on \(.applicationName)"],
             shortTitle: "Like Current Song", systemImageName: "heart.fill"
         )
-        #if os(macOS)
-        AppShortcut(
-            intent: DesktopLyricsIntent(),
-            phrases: ["Show lyrics from \(.applicationName)"],
-            shortTitle: "Set Desktop Lyrics", systemImageName: "quote.bubble"
-        )
-        #endif
     }
 }

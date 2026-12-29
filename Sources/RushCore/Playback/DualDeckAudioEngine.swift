@@ -158,12 +158,26 @@ public final class DualDeckAudioEngine {
         didSet {
             UserDefaults.standard.set(audioQuality.rawValue, forKey: "rush.audioQuality")
             guard audioQuality != oldValue else { return }
-            if currentAsset?.isHLS == true {
-                activeDeck.currentItem?.preferredPeakBitRate = audioQuality.hlsPeakBitRate
-            }
-            if standbyAsset?.isHLS == true {
-                standbyDeck.currentItem?.preferredPeakBitRate = audioQuality.hlsPeakBitRate
-            }
+            applyPeakBitRateLimit()
+        }
+    }
+    /// Runtime override driven by Data Saver mode; never overwrites saved ``audioQuality``.
+    public var dataSaverEnabled: Bool = false {
+        didSet {
+            guard dataSaverEnabled != oldValue else { return }
+            applyPeakBitRateLimit()
+        }
+    }
+    public var effectiveAudioQuality: AudioQuality {
+        dataSaverEnabled ? .low : audioQuality
+    }
+    private func applyPeakBitRateLimit() {
+        let peak = effectiveAudioQuality.hlsPeakBitRate
+        if currentAsset?.isHLS == true {
+            activeDeck.currentItem?.preferredPeakBitRate = peak
+        }
+        if standbyAsset?.isHLS == true {
+            standbyDeck.currentItem?.preferredPeakBitRate = peak
         }
     }
     public var repeatMode: RepeatMode = .off
@@ -429,7 +443,7 @@ public final class DualDeckAudioEngine {
         item.allowedAudioSpatializationFormats = dolbyAtmosMode.spatializationFormats
         let pendingFormat = PendingAudioFormat.from(inspected: inspected, passthrough: passthrough)
         if asset.isHLS {
-            item.preferredPeakBitRate = audioQuality.hlsPeakBitRate
+            item.preferredPeakBitRate = effectiveAudioQuality.hlsPeakBitRate
         }
         item.audioTimePitchAlgorithm = .spectral
         // AVPlayer reads YouTube's audio files as twice their length, then plays silence to the end.
@@ -1023,6 +1037,7 @@ public final class DualDeckAudioEngine {
             seek(to: 0)
             onPausedAtTrackEnd?()
         } else if repeatMode == .one {
+            skippedSponsorSegmentIDs.removeAll()
             seek(to: 0)
             resume()
             onTrackRepeated?()
@@ -1078,11 +1093,12 @@ public final class DualDeckAudioEngine {
         do {
             await AppNetwork.shared.waitUntilConfigured()
             let needMP4 = requiresProgressiveStream
-            var asset = try await streams.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: needMP4)
+            let quality = effectiveAudioQuality
+            var asset = try await streams.resolve(videoId: track.id, quality: quality, preferProgressiveMP4: needMP4)
             guard generation == loadGeneration, !Task.isCancelled else { return }
             if asset.isHLS && !needMP4 && dspSettings.needsTap {
                 // DSP was switched on while resolving; taps need a progressive stream.
-                asset = try await streams.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: true)
+                asset = try await streams.resolve(videoId: track.id, quality: quality, preferProgressiveMP4: true)
                 guard generation == loadGeneration, !Task.isCancelled else { return }
             }
 
@@ -1159,10 +1175,10 @@ public final class DualDeckAudioEngine {
                     }
                 }
             }
-        } else {
+        } else if !dataSaverEnabled {
             let upcoming = Array(queue.dropFirst(currentIndex + 1).prefix(2)).map(\.id)
             if !upcoming.isEmpty {
-                let quality = audioQuality
+                let quality = effectiveAudioQuality
                 Task(priority: .utility) {
                     await streams.prefetch(videoIds: upcoming, quality: quality, preferProgressiveMP4: needMP4)
                 }
@@ -1171,7 +1187,7 @@ public final class DualDeckAudioEngine {
     }
 
     private func reloadCurrentTrackForDSP(track: Track, resumeAt: TimeInterval, generation: UInt64) async {
-        guard let asset = try? await streams.resolve(videoId: track.id, quality: audioQuality, preferProgressiveMP4: true),
+        guard let asset = try? await streams.resolve(videoId: track.id, quality: effectiveAudioQuality, preferProgressiveMP4: true),
               !asset.isHLS,
               generation == loadGeneration,
               !Task.isCancelled,
@@ -1284,7 +1300,7 @@ public final class DualDeckAudioEngine {
         invalidateStandby()
         standbyPreparedForTrackId = nextTrack.id
         let gen = standbyGeneration
-        let quality = audioQuality
+        let quality = effectiveAudioQuality
         let needMP4 = requiresProgressiveStream
 
         standbyLoadTask = Task { [weak self, streams] in

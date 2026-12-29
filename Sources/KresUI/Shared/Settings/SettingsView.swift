@@ -132,27 +132,32 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .update: ["Update Available", "Download Update", "Tell Me About New Versions"]
         case .account: ["Import from Apple Music or Spotify", "Channels", "Sign In with Google", "Sign In with a Cookie"]
         case .general:
-            ["Language", "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio",
-             "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions"]
+            ["Language", "Battery Saver", "Data Saver", "Low Power Mode", "Hotspot",
+             "Home & Content", "Hide Category Chips", "Hide Top Picks for You", "Hide Recents",
+             "Hide Find Your Mood", "Hide Videos from Home",
+             "Keep Screen Awake in Now Playing", "Show Stats for Nerds", "Show Queue History", "Filter Non-Music Local Audio",
+             "Export Settings", "Import Settings", "Setup Assistant", "Tell Me About New Versions",
+             "Reset Settings", "Reset All App Data"]
                 + only(.songNotifications, ["Song Notifications"]) + only(.menuBarControls, ["Menu Bar Controls"])
         case .notch: only(.miniPlayer, ["Notch Player", "Dynamic Island", "Corner Roundness", "Lyrics"])
         case .quickSearch: only(.miniPlayer, ["Quick Search", "Spotlight", "Song Recognition", "Apple Shortcuts", "Recognize Music", "Shortcut"])
         case .miniPlayer: only(.miniPlayer, ["Mini Player", "Always Keep Above"]) + only(.trackpadBass, ["Feel the Bass", "Trackpad"])
         case .desktopPet: only(.desktopPet, ["Desktop Pet", "Pet Size", "Song Name Bubble"])
         case .appearance:
-            ["Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Explicit Badges"]
+            ["Player Layout", "Classic", "Centered", "Art Transition", "Show Best Part",
+             "Hide Volume Bar", "Hide Lyrics Preview", "Blur Unfocused Lyrics",
+             "Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Explicit Badges"]
                 + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"])
         case .playback:
             ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence", "Fade Out Before Pausing",
-             "Don't Repeat in Session", "AutoPlay", "Playback Speed", "Skip Step", "Time Display", "Audio Labs"]
+             "Don't Repeat in Session", "AutoPlay", "Mix Album Tracks", "Playback Speed", "Skip Step", "Time Display", "Audio Labs"]
         case .lyrics:
-            ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google"]
-                + only(.desktopLyrics, ["Desktop Lyrics", "Wallpaper Lyrics", "Let Clicks Through", "Font", "Shadow", "Color"])
+            ["Lyrics Timing", "Translate Lyrics Into", "Translate Without Google", "Blur Unfocused Lyrics"]
         case .lockScreen: only(.lockScreen, ["Music Wallpaper", "Playback Buttons", "Keep the Screen On", "Clock", "Visualizer", "Lock Screen Lyrics", "Dim Background"])
         case .privacy: ["Private Session", "Strict Private Session", "Listening History"]
         case .shortcuts: ["Enable Global Shortcuts", "Play/Pause", "Next Song", "Volume Up", "Quick Search", "Notch Player", "Recognize Song"]
         case .remote: ["Remote Control", "Allow Phones on My Wi-Fi", "Pairing PIN", "Party Mode"]
-        case .connections: ["ListenBrainz", "Last.fm", "Subsonic", "Navidrome"] + only(.discord, ["Show My Music on Discord"])
+        case .connections: ["Spotify", "Connect Spotify", "ListenBrainz", "Last.fm", "Subsonic", "Navidrome"] + only(.discord, ["Show My Music on Discord"])
         case .network: ["Proxy"]
         case .support: ["Desktop Pet", "Turntable", "Karaoke & Key Change", "Artist Cards", "Time Machine", "Star on GitHub"]
         case .howToUse:
@@ -167,23 +172,23 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .update: ["update", "upgrade", "release", "new version", "github", "download"]
         case .account: ["youtube", "brand", "liked", "sign out", "token", "playlist"]
-        case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake", "setup", "onboarding"]
+        case .general: ["update", "translation", "backup", "restore", "export", "import", "json", "stats", "queue", "history", "local", "awake", "setup", "onboarding", "battery", "power", "saver", "data", "hotspot", "metered", "cellular", "internet", "home", "recents", "top picks", "mood", "chips", "videos", "reset", "factory", "wipe"]
         case .notch: ["notch", "dynamic island", "camera", "pill", "menu bar"]
         case .quickSearch: ["spotlight", "quick search", "shazam", "recognize", "shortcuts", "listen", "shortcut"]
         case .miniPlayer: ["mini player", "floating", "pip", "trackpad", "haptic", "bass"]
         case .desktopPet: ["pet", "companion", "bubble", "cat", "dog"]
-        case .appearance: ["theme", "background", "accessibility", "explicit", "glass", "visualizer", "turntable"]
+        case .appearance: ["theme", "background", "accessibility", "explicit", "glass", "visualizer", "turntable", "player layout", "classic", "centered", "art transition", "best part", "volume bar", "lyrics preview", "blur"]
         case .playback:
             ["audio", "bitrate", "gapless", "loudness", "silence", "atmos", "spatial", "fade", "repeat",
-             "equalizer", "eq", "speed", "headphones", "end time", "remaining", "autoplay", "skip"]
+             "equalizer", "eq", "speed", "headphones", "end time", "remaining", "autoplay", "skip", "mix", "album"]
         case .lyrics:
             ["offset", "source", "karaoke", "romaji", "pinyin", "pronunciation", "translate",
-             "desktop", "wallpaper", "floating", "font", "shadow", "alignment", "opacity"]
+             "desktop", "wallpaper", "floating", "font", "shadow", "alignment", "opacity", "blur", "unfocused", "preview"]
         case .lockScreen: ["live wallpaper", "background", "unlock", "clock", "dim", "lyrics"]
         case .privacy: ["clear", "replay"]
         case .shortcuts: ["hotkey", "disable"]
         case .remote: ["websocket", "qr", "stream deck", "raycast", "lan", "party", "join", "create"]
-        case .connections: ["scrobble", "rich presence", "integrations", "subsonic", "navidrome", "server", "self-hosted"]
+        case .connections: ["spotify", "scrobble", "rich presence", "integrations", "subsonic", "navidrome", "server", "self-hosted"]
         case .network: ["http", "socks5"]
         case .support: ["donate", "sponsor", "support", "open source", "mit", "github", "free"]
         case .howToUse: ["how to", "guide", "tutorial", "help", "manual", "infographic", "learn", "tv", "karaoke", "party"]
@@ -236,7 +241,10 @@ struct SettingsView: View {
     @State private var isImportShown = false
     @State private var isAudioLabsShown = false
     @State private var isConfirmingClearHistory = false
+    @State private var isConfirmingResetSettings = false
+    @State private var isConfirmingResetAll = false
     @State private var historyMessage: LocalizedStringKey?
+    @State private var resetMessage: LocalizedStringKey?
     @FocusState private var isSidebarFocused: Bool
     /// On a phone the page list shows only its icons, as the main sidebar does.
     @State private var isNarrow = false
@@ -248,8 +256,10 @@ struct SettingsView: View {
     private var pages: [SettingsPage] { visiblePages.filter { $0.matches(query) } }
 
     var body: some View {
+        let currentVisible = visiblePages
+        let matchingPages = currentVisible.filter { $0.matches(query) }
         HStack(spacing: 0) {
-            sidebar
+            sidebar(matchingPages: matchingPages)
                 .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
             Color.white.opacity(0.10)
                 .frame(width: 0.5)
@@ -263,7 +273,7 @@ struct SettingsView: View {
                         .padding(.trailing, 24)
                         .padding(.top, 20)
                 }
-                sections
+                sections(visiblePages: currentVisible, matchingPages: matchingPages)
             }
         }
         .buttonStyle(.rush)
@@ -276,6 +286,18 @@ struct SettingsView: View {
         .sheetSize(width: 780, height: 600)
         .background { SongReactiveTranslucentBackdrop().ignoresSafeArea() }
         .defaultFocus($isSidebarFocused, true)
+        .onAppear {
+            if let requested = appState.requestedSettingsPage {
+                page = requested
+                appState.requestedSettingsPage = nil
+            }
+        }
+        .onChange(of: appState.requestedSettingsPage) {
+            if let requested = appState.requestedSettingsPage {
+                page = requested
+                appState.requestedSettingsPage = nil
+            }
+        }
         .onChange(of: query) {
             if !pages.contains(page), let first = pages.first { page = first }
         }
@@ -304,23 +326,37 @@ struct SettingsView: View {
         } message: {
             Text("Replay starts again from zero. This cannot be undone.")
         }
+        .alert("Reset settings to defaults?", isPresented: $isConfirmingResetSettings) {
+            Button("Reset Settings") {
+                appState.resetSettingsOnly()
+                resetMessage = "Settings reset to defaults"
+            }
+        } message: {
+            Text("Your accounts, playlists, listening history, and downloads will be kept.")
+        }
+        .alert("Reset all app data?", isPresented: $isConfirmingResetAll) {
+            Button("Reset All App Data", role: .destructive) {
+                Task {
+                    await appState.resetAllAppData()
+                    resetMessage = "All app data reset"
+                    historyMessage = "History cleared"
+                }
+            }
+        } message: {
+            Text("Signs out YouTube and Spotify, resets all settings, wipes caches, and clears your listening history. This cannot be undone.")
+        }
     }
 
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var displayedPages: [SettingsPage] {
-        if isSearching { return pages }
-        let active = visiblePages.contains(page) ? page : (visiblePages.first ?? .account)
-        return [active]
-    }
-    private var sidebarGroups: [(category: SettingsCategory, items: [SettingsPage])] {
-        SettingsPage.sidebarSections(for: pages)
-    }
 
     /// Shows the selected category cleanly; when searching, lists every matching page together.
-    private var sections: some View {
-        ScrollView {
+    private func sections(visiblePages: [SettingsPage], matchingPages: [SettingsPage]) -> some View {
+        let displayed = isSearching
+            ? matchingPages
+            : [visiblePages.contains(page) ? page : (visiblePages.first ?? .account)]
+        return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                if isSearching && pages.isEmpty {
+                if isSearching && matchingPages.isEmpty {
                     ContentUnavailableView(
                         "No Results",
                         systemImage: "magnifyingglass",
@@ -329,7 +365,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 80)
                 } else {
-                    ForEach(displayedPages) { item in
+                    ForEach(displayed) { item in
                         section(item)
                             .id(item)
                     }
@@ -375,10 +411,19 @@ struct SettingsView: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             if item.isLocked(signedIn: appState.isSignedIn, inUse: isInUse(item)) {
+                if item == .connections {
+                    SpotifyConnectionGroup()
+                }
                 SignInNotice()
-                VStack(alignment: .leading, spacing: 20) { content(of: item) }
-                    .disabled(true)
-                    .opacity(0.45)
+                VStack(alignment: .leading, spacing: 20) {
+                    if item == .connections {
+                        ConnectionSettings(showSpotify: false)
+                    } else {
+                        content(of: item)
+                    }
+                }
+                .disabled(true)
+                .opacity(0.45)
             } else {
                 content(of: item)
             }
@@ -390,14 +435,15 @@ struct SettingsView: View {
         page = item
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sidebarProfileHeader
+    private func sidebar(matchingPages: [SettingsPage]) -> some View {
+        let groups = SettingsPage.sidebarSections(for: matchingPages)
+        return VStack(alignment: .leading, spacing: 10) {
+            sidebarProfileHeader(dimmed: isSearching && !matchingPages.contains(.account))
             if !isNarrow { searchField }
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(sidebarGroups.enumerated()), id: \.element.category) { index, group in
+                    ForEach(Array(groups.enumerated()), id: \.element.category) { index, group in
                         if index > 0 {
                             if isNarrow {
                                 Color.white.opacity(0.10)
@@ -433,7 +479,7 @@ struct SettingsView: View {
             .focusEffectDisabled()
             .arrowKeyMoves(move)
 
-            if pages.isEmpty {
+            if matchingPages.isEmpty {
                 Text("No Results")
                     .font(.kres(12))
                     .foregroundStyle(.white.opacity(0.62))
@@ -456,7 +502,7 @@ struct SettingsView: View {
         }
     }
 
-    private var sidebarProfileHeader: some View {
+    private func sidebarProfileHeader(dimmed: Bool) -> some View {
         let isSelected = page == .account
         let avatarURL = appState.activeChannel?.avatarURL ?? appState.accountInfo?.avatarURL
         let initial = appState.accountInfo?.name.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() }
@@ -512,7 +558,7 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))
-        .opacity(isSearching && !pages.contains(.account) ? 0.38 : 1)
+        .opacity(dimmed ? 0.38 : 1)
         .accessibilityLabel(Text(SettingsPage.account.title))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -594,9 +640,10 @@ struct SettingsView: View {
     }
 
     private func move(by step: Int) {
+        let matching = pages
         var ordered: [SettingsPage] = []
-        if pages.contains(.account) { ordered.append(.account) }
-        for item in sidebarGroups.flatMap(\.items) where !ordered.contains(item) {
+        if matching.contains(.account) { ordered.append(.account) }
+        for item in SettingsPage.sidebarSections(for: matching).flatMap(\.items) where !ordered.contains(item) {
             ordered.append(item)
         }
         guard let index = ordered.firstIndex(of: page), ordered.indices.contains(index + step) else { return }
@@ -605,13 +652,12 @@ struct SettingsView: View {
 
     private func isInUse(_ item: SettingsPage) -> Bool {
         switch item {
-        case .lyrics: appState.isDesktopLyricsVisible
         case .notch: appState.isNotchPlayerEnabled
         case .desktopPet: appState.extras.isPetVisible
         case .lockScreen: appState.lockScreenWallpaper
         case .remote: appState.remoteServerEnabled
         case .connections:
-            appState.listenBrainzEnabled || appState.lastFmEnabled
+            appState.listenBrainzEnabled || appState.lastFmEnabled || appState.isSpotifyConnected
                 || (appState.discordEnabled && AppFeature.discord.isAvailable())
         default: false
         }
@@ -622,7 +668,12 @@ struct SettingsView: View {
         switch item {
         case .update: UpdateAvailableSettings()
         case .account: AccountSettings(onImport: { isImportShown = true })
-        case .general: GeneralSettings()
+        case .general:
+            GeneralSettings(
+                resetMessage: resetMessage,
+                onResetSettings: { isConfirmingResetSettings = true },
+                onResetAllAppData: { isConfirmingResetAll = true }
+            )
         case .appearance: AppearanceSettings()
         case .playback: PlaybackSettings(onOpenAudioLabs: { isAudioLabsShown = true })
         case .lyrics: LyricsSettings()

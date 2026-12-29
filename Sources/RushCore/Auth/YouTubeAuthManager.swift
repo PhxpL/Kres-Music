@@ -166,11 +166,37 @@ public enum YouTubeAuthError: Error, LocalizedError, Sendable, Equatable {
     }
 }
 
+public struct YouTubeAuthSnapshot: Sendable, Equatable {
+    public let isSignedIn: Bool
+    public let accountInfo: YouTubeAccountInfo?
+    public let accounts: [YouTubeAccountInfo]
+    public let authGeneration: UInt64
+
+    public init(
+        isSignedIn: Bool,
+        accountInfo: YouTubeAccountInfo?,
+        accounts: [YouTubeAccountInfo],
+        authGeneration: UInt64
+    ) {
+        self.isSignedIn = isSignedIn
+        self.accountInfo = accountInfo
+        self.accounts = accounts
+        self.authGeneration = authGeneration
+    }
+
+    /// Account + active channel identifier safe for non-secret cache keying.
+    public var cacheAccountId: String? {
+        guard isSignedIn, let accountInfo else { return nil }
+        return "\(accountInfo.id)/\(accountInfo.activeChannelId ?? "")"
+    }
+}
+
 // MARK: - Persisted State
 
 private struct PersistedAuthState: Codable {
     var accounts: [YouTubeAccountInfo]
     var activeAccountId: String?
+    var authGeneration: UInt64?
 }
 
 // MARK: - Auth Manager
@@ -196,6 +222,7 @@ public actor YouTubeAuthManager {
         if let state = KeychainStore.load(PersistedAuthState.self, forAccount: Self.accountsStateKey) {
             self.accounts = state.accounts
             self.activeAccountId = state.activeAccountId
+            self.authGeneration = state.authGeneration ?? 0
             var loadedCookies: [String: String] = [:]
             for account in state.accounts {
                 if let cookie = KeychainStore.loadString(forAccount: Self.cookieAccountKey(for: account.id)),
@@ -234,6 +261,10 @@ public actor YouTubeAuthManager {
             self.accounts = [account]
             self.activeAccountId = account.id
             self.cookiesByAccountId = [account.id: legacy.cookie]
+            // Migrate off the legacy duplicate cookie store immediately so only one copy exists on disk.
+            KeychainStore.saveString(legacy.cookie, forAccount: Self.cookieAccountKey(for: account.id))
+            KeychainStore.save(PersistedAuthState(accounts: self.accounts, activeAccountId: self.activeAccountId), forAccount: Self.accountsStateKey)
+            KeychainStore.delete(forAccount: Self.legacySessionAccount)
         }
         self.cachedSession = Self.buildActiveSession(
             accounts: self.accounts,
@@ -265,6 +296,19 @@ public actor YouTubeAuthManager {
 
     public func activeChannel() -> YouTubeChannel? {
         accountInfo()?.activeChannel
+    }
+
+    public func currentAuthGeneration() -> UInt64 {
+        authGeneration
+    }
+
+    public func snapshot() -> YouTubeAuthSnapshot {
+        YouTubeAuthSnapshot(
+            isSignedIn: cachedSession != nil,
+            accountInfo: accountInfo(),
+            accounts: accounts,
+            authGeneration: authGeneration
+        )
     }
 
     // MARK: - Public Async Auth APIs
@@ -366,6 +410,7 @@ public actor YouTubeAuthManager {
         )
 
         upsertAndActivate(account: newAccount, cookie: normalizedCookie)
+        await HomeFeedCache.shared.wipe()
         await InnerTubeClient.shared.adoptSessionScope(scope)
         return newAccount
     }
@@ -413,6 +458,7 @@ public actor YouTubeAuthManager {
         accounts[accountIndex] = account
         activeAccountId = account.id
         rebuildAndPersistState()
+        await HomeFeedCache.shared.wipe()
         await InnerTubeClient.shared.resetSessionCache()
         return account
     }
@@ -425,6 +471,7 @@ public actor YouTubeAuthManager {
         authGeneration &+= 1
         activeAccountId = account.id
         rebuildAndPersistState()
+        await HomeFeedCache.shared.wipe()
         await InnerTubeClient.shared.resetSessionCache()
         return account
     }
@@ -563,6 +610,7 @@ public actor YouTubeAuthManager {
         activeAccountId = checkpoint.activeAccountId
         cookiesByAccountId = checkpoint.cookiesByAccountId
         rebuildAndPersistState()
+        await HomeFeedCache.shared.wipe()
         await InnerTubeClient.shared.resetSessionCache()
     }
 
@@ -589,6 +637,7 @@ public actor YouTubeAuthManager {
         } else {
             rebuildAndPersistState()
         }
+        await HomeFeedCache.shared.wipe()
         await InnerTubeClient.shared.resetSessionCache()
     }
 
@@ -603,6 +652,7 @@ public actor YouTubeAuthManager {
         cachedSession = nil
         KeychainStore.delete(forAccount: Self.accountsStateKey)
         KeychainStore.delete(forAccount: Self.legacySessionAccount)
+        await HomeFeedCache.shared.wipe()
         await InnerTubeClient.shared.resetSessionCache()
     }
 
@@ -684,6 +734,7 @@ public actor YouTubeAuthManager {
     public nonisolated static func parseCookies(from cookieHeader: String) -> [String: String] {
         let cleaned = stripCookieHeaderPrefix(cookieHeader)
             .replacingOccurrences(of: "\r\n", with: "; ")
+            .replacingOccurrences(of: "\r", with: "; ")
             .replacingOccurrences(of: "\n", with: "; ")
 
         var jar: [String: String] = [:]
@@ -702,6 +753,7 @@ public actor YouTubeAuthManager {
     public nonisolated static func normalizeCookieHeader(_ raw: String) -> String {
         let cleaned = stripCookieHeaderPrefix(raw)
             .replacingOccurrences(of: "\r\n", with: "; ")
+            .replacingOccurrences(of: "\r", with: "; ")
             .replacingOccurrences(of: "\n", with: "; ")
 
         var orderedNames: [String] = []
@@ -818,16 +870,14 @@ public actor YouTubeAuthManager {
             activeAccountId: activeAccountId,
             cookiesByAccountId: cookiesByAccountId
         )
-        let state = PersistedAuthState(accounts: accounts, activeAccountId: activeAccountId)
+        let state = PersistedAuthState(
+            accounts: accounts,
+            activeAccountId: activeAccountId,
+            authGeneration: authGeneration
+        )
         KeychainStore.save(state, forAccount: Self.accountsStateKey)
-
-        if let cachedSession,
-           let data = try? JSONEncoder().encode(cachedSession),
-           let json = String(data: data, encoding: .utf8) {
-            KeychainStore.saveString(json, forAccount: Self.legacySessionAccount)
-        } else {
-            KeychainStore.delete(forAccount: Self.legacySessionAccount)
-        }
+        // Never keep a second plaintext copy of the active Google cookie under the legacy v1 key.
+        KeychainStore.delete(forAccount: Self.legacySessionAccount)
     }
 
     private nonisolated static func buildActiveSession(

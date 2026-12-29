@@ -14,6 +14,7 @@ public actor LyricsRepository {
     private struct InFlightEntry {
         let token: UUID
         let task: Task<LyricDocument?, Never>
+        var waiters: Set<UUID>
     }
 
     private let session: ProxiedSession
@@ -55,8 +56,23 @@ public actor LyricsRepository {
             // Not cached, so the timed version is still looked for next time.
             return await untimedLyrics(videoId: track.id)
         }
+        let waiterId = UUID()
         if let existing = inFlight[track.id], !existing.task.isCancelled {
-            return await existing.task.value
+            let token = existing.token
+            let task = existing.task
+            var updated = existing
+            updated.waiters.insert(waiterId)
+            inFlight[track.id] = updated
+            let doc = await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                Task { await self.releaseWaiter(trackId: track.id, token: token, waiterId: waiterId, cancelIfEmpty: true) }
+            }
+            releaseWaiter(trackId: track.id, token: token, waiterId: waiterId, cancelIfEmpty: false)
+            if let doc {
+                storeCache(doc, forKey: track.id)
+            }
+            return doc
         }
 
         let trackId = track.id
@@ -120,19 +136,30 @@ public actor LyricsRepository {
         }
 
         let token = UUID()
-        inFlight[trackId] = InFlightEntry(token: token, task: task)
+        inFlight[trackId] = InFlightEntry(token: token, task: task, waiters: [waiterId])
         let doc = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
-            task.cancel()
+            Task { await self.releaseWaiter(trackId: trackId, token: token, waiterId: waiterId, cancelIfEmpty: true) }
         }
-        if inFlight[trackId]?.token == token {
-            inFlight.removeValue(forKey: trackId)
-        }
+        releaseWaiter(trackId: trackId, token: token, waiterId: waiterId, cancelIfEmpty: false)
         if let doc {
             storeCache(doc, forKey: trackId)
         }
         return doc
+    }
+
+    private func releaseWaiter(trackId: String, token: UUID, waiterId: UUID, cancelIfEmpty: Bool) {
+        guard var entry = inFlight[trackId], entry.token == token else { return }
+        entry.waiters.remove(waiterId)
+        if entry.waiters.isEmpty {
+            inFlight.removeValue(forKey: trackId)
+            if cancelIfEmpty {
+                entry.task.cancel()
+            }
+        } else {
+            inFlight[trackId] = entry
+        }
     }
 
     private func touchCacheKey(_ key: String) {
@@ -353,8 +380,22 @@ public actor LyricsRepository {
             !lhs.isEmpty && !rhs.isEmpty && (lhs.contains(rhs) || rhs.contains(lhs))
         }
 
+        struct MatchScore: Comparable {
+            let titleMismatch: Int
+            let unsyncedPenalty: Int
+            let durationFarPenalty: Int
+            let durationGap: Double
+
+            static func < (lhs: MatchScore, rhs: MatchScore) -> Bool {
+                if lhs.titleMismatch != rhs.titleMismatch { return lhs.titleMismatch < rhs.titleMismatch }
+                if lhs.unsyncedPenalty != rhs.unsyncedPenalty { return lhs.unsyncedPenalty < rhs.unsyncedPenalty }
+                if lhs.durationFarPenalty != rhs.durationFarPenalty { return lhs.durationFarPenalty < rhs.durationFarPenalty }
+                return lhs.durationGap < rhs.durationGap
+            }
+        }
+
         var bestHit: [String: Any]?
-        var bestScore: (Int, Int, Int, Double)?
+        var bestScore: MatchScore?
 
         for hit in hits {
             if (hit["instrumental"] as? Bool) == true { continue }
@@ -378,11 +419,11 @@ public actor LyricsRepository {
                 gap = durationSec > 0 ? 10 : 0
             }
 
-            let score = (
-                hitTitle == wantedTitle ? 0 : 1,
-                hasSynced ? 0 : 1,
-                gap <= 4 ? 0 : 1,
-                gap
+            let score = MatchScore(
+                titleMismatch: hitTitle == wantedTitle ? 0 : 1,
+                unsyncedPenalty: hasSynced ? 0 : 1,
+                durationFarPenalty: gap <= 4 ? 0 : 1,
+                durationGap: gap
             )
             if let current = bestScore {
                 if score < current {

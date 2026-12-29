@@ -28,14 +28,28 @@ public struct SubsonicServerConfig: Codable, Equatable, Sendable {
         guard let url = URL(string: baseURL),
               let scheme = url.scheme?.lowercased(),
               let host = url.host?.lowercased(), !host.isEmpty else { return false }
-        let isLocal = host == "localhost"
-            || host == "127.0.0.1"
-            || host == "::1"
-            || host.hasSuffix(".local")
-            || host.hasPrefix("10.")
-            || host.hasPrefix("192.168.")
-        guard scheme == "https" || (scheme == "http" && isLocal) else { return false }
+        guard scheme == "https" || (scheme == "http" && Self.isPrivateOrLocalHost(host)) else { return false }
         return !username.isEmpty && !password.isEmpty
+    }
+
+    public static func isPrivateOrLocalHost(_ host: String) -> Bool {
+        let lower = host.lowercased()
+        if lower == "localhost"
+            || lower == "127.0.0.1"
+            || lower == "::1"
+            || lower.hasSuffix(".local")
+            || lower.hasPrefix("10.")
+            || lower.hasPrefix("192.168.") {
+            return true
+        }
+        // RFC 1918 172.16.0.0/12 (Docker / homelab LANs)
+        if lower.hasPrefix("172.") {
+            let octets = lower.split(separator: ".")
+            if octets.count == 4, let second = Int(octets[1]), (16...31).contains(second) {
+                return true
+            }
+        }
+        return false
     }
 }
 

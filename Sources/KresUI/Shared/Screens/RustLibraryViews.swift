@@ -36,6 +36,18 @@ private struct LazyOpaqueContentCard<Content: View>: View {
     }
 }
 
+/// Non-secret in-memory snapshots keyed by `AppState.rustLibraryRefreshToken` so revisiting
+/// Downloads, Local Library, or Replay doesn't re-query Rust SQLite on every appear.
+@MainActor
+private enum RustLibraryViewCache {
+    static var downloads: [FfiDownloadRecord]?
+    static var downloadsToken: Int?
+    static var localTracks: [FfiLocalTrack]?
+    static var localTracksToken: Int?
+    static var history: [HeardSong]?
+    static var historyToken: Int?
+}
+
 // MARK: - Downloads View
 
 struct DownloadsView: View {
@@ -58,8 +70,12 @@ struct DownloadsView: View {
                     }
                     Spacer()
                     Button {
+                        let token = appState.rustLibraryRefreshToken
                         Task {
-                            downloads = await rustCore.listDownloadsAsync()
+                            let loaded = await rustCore.listDownloadsAsync()
+                            downloads = loaded
+                            RustLibraryViewCache.downloads = loaded
+                            RustLibraryViewCache.downloadsToken = token
                         }
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
@@ -89,7 +105,16 @@ struct DownloadsView: View {
         }
         .shrinksPlayerBar()
         .task(id: appState.rustLibraryRefreshToken) {
-            downloads = await rustCore.listDownloadsAsync()
+            let token = appState.rustLibraryRefreshToken
+            if RustLibraryViewCache.downloadsToken == token, let cached = RustLibraryViewCache.downloads {
+                downloads = cached
+                return
+            }
+            let loaded = await rustCore.listDownloadsAsync()
+            guard !Task.isCancelled else { return }
+            downloads = loaded
+            RustLibraryViewCache.downloads = loaded
+            RustLibraryViewCache.downloadsToken = token
         }
     }
 
@@ -117,9 +142,13 @@ struct DownloadsView: View {
 
                 Button(role: .destructive) {
                     let targetId = item.trackId
+                    let token = appState.rustLibraryRefreshToken
                     Task {
                         await rustCore.deleteDownloadAsync(trackId: targetId)
-                        downloads = await rustCore.listDownloadsAsync()
+                        let loaded = await rustCore.listDownloadsAsync()
+                        downloads = loaded
+                        RustLibraryViewCache.downloads = loaded
+                        RustLibraryViewCache.downloadsToken = token
                     }
                 } label: {
                     Image(systemName: "trash")
@@ -224,7 +253,16 @@ struct LocalLibraryView: View {
         }
         .shrinksPlayerBar()
         .task(id: appState.rustLibraryRefreshToken) {
-            tracks = await rustCore.listLocalTracksAsync()
+            let token = appState.rustLibraryRefreshToken
+            if RustLibraryViewCache.localTracksToken == token, let cached = RustLibraryViewCache.localTracks {
+                tracks = cached
+                return
+            }
+            let loaded = await rustCore.listLocalTracksAsync()
+            guard !Task.isCancelled else { return }
+            tracks = loaded
+            RustLibraryViewCache.localTracks = loaded
+            RustLibraryViewCache.localTracksToken = token
         }
     }
 
@@ -307,11 +345,15 @@ struct LocalLibraryView: View {
         statusMessage = String(localized: "Scanning \(url.lastPathComponent)…")
         let folderPath = url.path
         let folderName = url.lastPathComponent
+        let token = appState.rustLibraryRefreshToken
         Task {
             defer { isScanning = false }
             do {
                 let count = try await rustCore.scanLocalFolderAsync(folderPath)
-                tracks = await rustCore.listLocalTracksAsync()
+                let loaded = await rustCore.listLocalTracksAsync()
+                tracks = loaded
+                RustLibraryViewCache.localTracks = loaded
+                RustLibraryViewCache.localTracksToken = token
                 statusMessage = String(localized: "Audio files found in \(folderName): \(count)")
             } catch {
                 statusMessage = String(localized: "Scan failed: \(error.localizedDescription)")
@@ -477,11 +519,22 @@ struct ReplayView: View {
         }
         .shrinksPlayerBar()
         .task(id: "\(windowDays)-\(appState.rustLibraryRefreshToken)") {
+            let token = appState.rustLibraryRefreshToken
             if hasPages {
-                // Everything there is: the time machine goes back for years.
-                history = await rustCore.recentPlaysAsync(days: 36_500).map(HeardSong.init)
+                if RustLibraryViewCache.historyToken == token, let cached = RustLibraryViewCache.history {
+                    history = cached
+                } else {
+                    // Everything there is: the time machine goes back for years.
+                    let loaded = await rustCore.recentPlaysAsync(days: 36_500).map(HeardSong.init)
+                    guard !Task.isCancelled else { return }
+                    history = loaded
+                    RustLibraryViewCache.history = loaded
+                    RustLibraryViewCache.historyToken = token
+                }
             }
-            summary = await rustCore.computeReplayAsync(days: windowDays, limit: 20)
+            let nextSummary = await rustCore.computeReplayAsync(days: windowDays, limit: 20)
+            guard !Task.isCancelled else { return }
+            summary = nextSummary
         }
         .sheet(isPresented: $isSharing) {
             if let summary {

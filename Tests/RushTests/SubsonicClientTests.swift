@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import RushCore
 
-@Suite("Subsonic / Navidrome Client")
+@Suite("Subsonic / Navidrome Client", .serialized)
 struct SubsonicClientTests {
     @Test("Builds salted MD5 OpenSubsonic REST URLs")
     func buildsAuthURL() throws {

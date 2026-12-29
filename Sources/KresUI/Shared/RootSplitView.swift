@@ -26,6 +26,7 @@ struct RootSplitView: View {
     /// The full-screen player is being dragged down, which shows the page behind it.
     @State private var isPlayerPulledDown = false
     @AppStorage(FirstLaunchTermsSheet.storageKey) private var acceptedTermsVersion = 0
+    @AppStorage(WelcomeOverlay.storageKey) private var hasSeenWelcome = false
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -211,6 +212,17 @@ struct RootSplitView: View {
                     .transition(.opacity)
             }
 
+            DataSaverBannerView(reduceMotion: reduceMotion) {
+                appState.requestedSettingsPage = .general
+                showAppSettings()
+            }
+            .chromeTextSize()
+            .padding(.horizontal, SystemDevice.isTouch ? 16 : 24)
+            .padding(.bottom, noticeGap + (appState.actionNotice == nil ? 0 : 48))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .zIndex(41)
+
             ActionNoticeView(reduceMotion: reduceMotion)
                 .chromeTextSize()
                 // Clear of the small player in the corner.
@@ -219,6 +231,15 @@ struct RootSplitView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .ignoresSafeArea(.keyboard, edges: .bottom)
                 .zIndex(40)
+
+            if acceptedTermsVersion >= FirstLaunchTermsSheet.currentVersion && !hasSeenWelcome {
+                WelcomeOverlay {
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                        hasSeenWelcome = true
+                    }
+                }
+                .zIndex(50)
+            }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
@@ -258,12 +279,24 @@ struct RootSplitView: View {
             }
             .environment(appState)
             .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        .environment(\.rushDataSaver, appState.isDataSaverActive)
+        .environment(\.rushBatterySaver, appState.isBatterySaverActive)
+        }
+        .sheet(isPresented: $state.showSpotifyLoginSheet) {
+            SpotifyLoginSheet()
+                .environment(appState)
+                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+                .environment(\.rushDataSaver, appState.isDataSaverActive)
+                .environment(\.rushBatterySaver, appState.isBatterySaverActive)
         }
         .sheet(isPresented: $state.showAudioLabsSheet) {
             AudioLabsSheet()
                 .environment(appState)
                 .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                 .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        .environment(\.rushDataSaver, appState.isDataSaverActive)
+        .environment(\.rushBatterySaver, appState.isBatterySaverActive)
         }
         .sheet(item: $state.lyricShare) { request in
             LyricShareSheet(request: request)
@@ -274,6 +307,8 @@ struct RootSplitView: View {
                     .environment(appState)
                     .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                     .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        .environment(\.rushDataSaver, appState.isDataSaverActive)
+        .environment(\.rushBatterySaver, appState.isBatterySaverActive)
                     .presentationDragIndicator(.visible)
             }
         }
@@ -287,6 +322,8 @@ struct RootSplitView: View {
             .environment(appState)
             .environment(\.rustGlassTintLevel, appState.glassTintLevel)
             .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        .environment(\.rushDataSaver, appState.isDataSaverActive)
+        .environment(\.rushBatterySaver, appState.isBatterySaverActive)
         }
         .sheet(isPresented: Binding(
             get: { appState.setupFlow.isPresented && acceptedTermsVersion >= FirstLaunchTermsSheet.currentVersion },
@@ -296,6 +333,8 @@ struct RootSplitView: View {
                 .environment(appState)
                 .environment(\.rustGlassTintLevel, appState.glassTintLevel)
                 .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        .environment(\.rushDataSaver, appState.isDataSaverActive)
+        .environment(\.rushBatterySaver, appState.isBatterySaverActive)
         }
         .onAppear {
             if acceptedTermsVersion >= FirstLaunchTermsSheet.currentVersion {
@@ -310,6 +349,12 @@ struct RootSplitView: View {
     }
 
     private func handleEscapeKey() -> Bool {
+        if acceptedTermsVersion >= FirstLaunchTermsSheet.currentVersion && !hasSeenWelcome {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                hasSeenWelcome = true
+            }
+            return true
+        }
         if appState.isCoverLyricsFullScreen {
             withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
                 appState.exitCoverLyricsFullScreen()

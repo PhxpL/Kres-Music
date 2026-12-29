@@ -14,7 +14,6 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
     case volumeUp = "kresmusic.volumeUp"
     case volumeDown = "kresmusic.volumeDown"
     case toggleLyrics = "kresmusic.toggleLyrics"
-    case toggleDesktopLyrics = "kresmusic.toggleDesktopLyrics"
     case quickSearch = "kresmusic.quickSearch"
     case toggleNotchPlayer = "kresmusic.toggleNotchPlayer"
     case recognizeSong = "kresmusic.recognizeSong"
@@ -31,7 +30,6 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
         case .volumeUp: return "Volume Up"
         case .volumeDown: return "Volume Down"
         case .toggleLyrics: return "Lyrics Panel"
-        case .toggleDesktopLyrics: return "Desktop Lyrics"
         case .quickSearch: return "Quick Search"
         case .toggleNotchPlayer: return "Notch Player"
         case .recognizeSong: return "Recognize Song"
@@ -48,7 +46,6 @@ enum GlobalShortcutAction: String, CaseIterable, Identifiable, Codable {
         case .volumeUp: return 6
         case .volumeDown: return 7
         case .toggleLyrics: return 8
-        case .toggleDesktopLyrics: return 9
         case .quickSearch: return 10
         case .toggleNotchPlayer: return 11
         case .recognizeSong: return 12
@@ -266,8 +263,6 @@ final class ShortcutManager {
             appState.engine.volumeDown()
         case .toggleLyrics:
             appState.toggleSidePanel(.lyrics)
-        case .toggleDesktopLyrics:
-            appState.isDesktopLyricsVisible.toggle()
         case .quickSearch:
             AppState.surfaces?.toggleQuickSearch(appState: appState)
         case .toggleNotchPlayer:

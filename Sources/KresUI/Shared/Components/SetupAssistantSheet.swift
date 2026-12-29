@@ -109,8 +109,6 @@ struct SetupAssistantSheet: View {
                             .toggleStyle(.switch)
                         Toggle("Notch / Dynamic Island Player", isOn: $state.isNotchPlayerEnabled)
                             .toggleStyle(.switch)
-                        Toggle("Desktop Lyrics", isOn: $state.isDesktopLyricsVisible)
-                            .toggleStyle(.switch)
                     }
 
                 case .shortcuts:

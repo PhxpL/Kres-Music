@@ -24,7 +24,10 @@ struct PlaylistDetailView: View {
     @State private var sortMode: PlaylistTrackSort = .defaultOrder
     @State private var isCompactHeader = false
     @State private var cachedFilteredTracks: [Track] = []
+    @State private var cachedHasActiveFilter = false
     @State private var cachedTotalSeconds: TimeInterval = 0
+    @State private var cachedHeroArtworkURL: URL?
+    @State private var cachedHeaderSubtitle: String?
     /// A song's place in the whole list, which it keeps while the list is filtered or sorted.
     @State private var songNumbers: [String: Int] = [:]
     @State private var didAddToQueue = false
@@ -52,7 +55,7 @@ struct PlaylistDetailView: View {
                         if isCompactHeader {
                             VStack(alignment: .leading, spacing: 14) {
                                 HStack(alignment: .center, spacing: 16) {
-                                    ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL ?? openedSummary?.artworkURL, size: 600), cornerRadius: 12, targetSize: 120)
+                                    ArtworkImage(url: cachedHeroArtworkURL, cornerRadius: 12, targetSize: 112)
                                         .frame(width: 112, height: 112)
                                         .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                         .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
@@ -64,7 +67,7 @@ struct PlaylistDetailView: View {
                             }
                         } else {
                             HStack(alignment: .bottom, spacing: 26) {
-                                ArtworkImage(url: ArtworkURLHelper.upgrade(detail.artworkURL ?? openedSummary?.artworkURL, size: 600), cornerRadius: 12, targetSize: 230)
+                                ArtworkImage(url: cachedHeroArtworkURL, cornerRadius: 12, targetSize: 230)
                                     .frame(width: 230, height: 230)
                                     .background(RushTheme.elevatedSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous), color: RushTheme.strongHairline)
@@ -126,7 +129,8 @@ struct PlaylistDetailView: View {
                     }
 
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(filteredTracks.enumerated()), id: \.offset) { idx, track in
+                        ForEach(filteredTracks.indices, id: \.self) { idx in
+                            let track = filteredTracks[idx]
                             TrackRowView(
                                 track: track,
                                 queue: filteredTracks,
@@ -182,22 +186,31 @@ struct PlaylistDetailView: View {
             isCompactHeader = compact
         }
         .onAppear {
-            recomputeTrackCaches()
+            recomputeDetailCaches()
         }
         .onChange(of: detail?.id) { _, _ in
             isFiltering = false
             filterText = ""
             sortMode = .defaultOrder
-            recomputeTrackCaches()
+            recomputeDetailCaches()
+        }
+        .onChange(of: detail?.artworkURL) { _, _ in
+            recomputeHeroArtwork()
+        }
+        .onChange(of: detail?.subtitle) { _, _ in
+            cachedHeaderSubtitle = headerSubtitle(detail?.subtitle)
+        }
+        .onChange(of: isAlbum) { _, _ in
+            cachedHeaderSubtitle = headerSubtitle(detail?.subtitle)
         }
         .onChange(of: detail?.tracks) { _, _ in
-            recomputeTrackCaches()
+            recomputeDetailCaches()
         }
         .onChange(of: filterText) { _, _ in
-            recomputeTrackCaches()
+            recomputeFilteredTracks()
         }
         .onChange(of: sortMode) { _, _ in
-            recomputeTrackCaches()
+            recomputeFilteredTracks()
         }
     }
 
@@ -218,19 +231,44 @@ struct PlaylistDetailView: View {
         return line.isEmpty ? nil : line
     }
 
-    private func recomputeTrackCaches() {
+    private func recomputeHeroArtwork() {
+        let summary = openedSummary
+        let rawArtwork = detail?.artworkURL ?? summary?.artworkURL
+        if let summary, rawArtwork == summary.artworkURL {
+            cachedHeroArtworkURL = summary.highResArtworkURL
+        } else {
+            cachedHeroArtworkURL = ArtworkURLHelper.upgrade(rawArtwork, size: 1200)
+        }
+    }
+
+    private func recomputeDetailCaches() {
+        recomputeHeroArtwork()
         guard let detail else {
+            cachedHeaderSubtitle = nil
             cachedFilteredTracks = []
+            cachedHasActiveFilter = false
             cachedTotalSeconds = 0
             songNumbers = [:]
             return
         }
-        cachedFilteredTracks = filteredTracks(in: detail.tracks)
+        cachedHeaderSubtitle = headerSubtitle(detail.subtitle)
         cachedTotalSeconds = detail.tracks.compactMap(\.durationSeconds).reduce(0, +)
         songNumbers = Dictionary(
             detail.tracks.enumerated().map { ($0.element.id, $0.offset + 1) },
             uniquingKeysWith: { first, _ in first }
         )
+        recomputeFilteredTracks()
+    }
+
+    private func recomputeFilteredTracks() {
+        guard let detail else {
+            cachedFilteredTracks = []
+            cachedHasActiveFilter = false
+            return
+        }
+        let trimmed = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
+        cachedHasActiveFilter = !trimmed.isEmpty
+        cachedFilteredTracks = filteredTracks(in: detail.tracks, trimmedQuery: trimmed)
     }
 
     @ViewBuilder
@@ -246,7 +284,7 @@ struct PlaylistDetailView: View {
                 .foregroundStyle(.white)
                 .lineLimit(2)
 
-            if let sub = headerSubtitle(detail.subtitle) {
+            if let sub = cachedHeaderSubtitle {
                 Text(sub)
                     .font(.kres(compact ? 13 : 14, weight: .medium))
                     .foregroundStyle(RushTheme.secondaryText)
@@ -276,8 +314,7 @@ struct PlaylistDetailView: View {
 
     @ViewBuilder
     private func collectionActionBar(detail: PlaylistDetail, filteredTracks: [Track]) -> some View {
-        let isFilterActive = isFiltering && !filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let activeTracks = isFilterActive ? filteredTracks : detail.tracks
+        let activeTracks = (isFiltering && cachedHasActiveFilter) ? filteredTracks : detail.tracks
         if SystemDevice.isTouch {
             // A name cut to one letter says less than its icon.
             ViewThatFits(in: .horizontal) {
@@ -387,8 +424,7 @@ struct PlaylistDetailView: View {
         }
     }
 
-    private func filteredTracks(in tracks: [Track]) -> [Track] {
-        let trimmed = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func filteredTracks(in tracks: [Track], trimmedQuery trimmed: String) -> [Track] {
         let base = trimmed.isEmpty ? tracks : tracks.filter {
             $0.title.localizedCaseInsensitiveContains(trimmed)
                 || $0.artistDisplay.localizedCaseInsensitiveContains(trimmed)

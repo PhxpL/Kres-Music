@@ -16,6 +16,7 @@ final class QuickSearchModel {
     var extraSearchProvider: (@Sendable (String) async -> [Track])?
 
     private var searchTask: Task<Void, Never>?
+    private var lastTrimmedQuery: String = ""
 
     var selectedTrack: Track? {
         guard tracks.indices.contains(selectedIndex) else { return nil }
@@ -26,6 +27,7 @@ final class QuickSearchModel {
         searchTask?.cancel()
         searchTask = nil
         query = ""
+        lastTrimmedQuery = ""
         tracks = []
         selectedIndex = 0
         isSearching = false
@@ -33,33 +35,45 @@ final class QuickSearchModel {
     }
 
     func updateQuery(_ newValue: String, appState: AppState) {
+        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
         query = newValue
-        errorMessage = nil
+        if trimmed == lastTrimmedQuery {
+            if trimmed.isEmpty {
+                searchTask?.cancel()
+                searchTask = nil
+                if !tracks.isEmpty { tracks = [] }
+                if selectedIndex != 0 { selectedIndex = 0 }
+                if isSearching { isSearching = false }
+                if errorMessage != nil { errorMessage = nil }
+            }
+            return
+        }
+        lastTrimmedQuery = trimmed
+        if errorMessage != nil { errorMessage = nil }
         searchTask?.cancel()
 
         let custom = appState.customization
         let maxResults = custom.quickSearchMaxResults
-        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            tracks = custom.quickSearchShowQueueWhenEmpty ? Array(appState.engine.queue.prefix(min(6, maxResults))) : []
-            selectedIndex = 0
-            isSearching = false
+            if !tracks.isEmpty { tracks = [] }
+            if selectedIndex != 0 { selectedIndex = 0 }
+            if isSearching { isSearching = false }
             return
         }
 
         // 1. Instant local matches (0ms)
         let instant = custom.quickSearchIncludeLocal ? appState.songIndex.matches(trimmed, limit: min(6, maxResults)) : []
-        tracks = instant
-        selectedIndex = 0
+        if tracks != instant { tracks = instant }
+        if selectedIndex != 0 { selectedIndex = 0 }
 
         let includeYouTube = custom.quickSearchIncludeYouTube
         let includeSubsonic = custom.quickSearchIncludeSubsonic
         guard includeYouTube || includeSubsonic else {
-            isSearching = false
+            if isSearching { isSearching = false }
             return
         }
 
-        isSearching = true
+        if !isSearching { isSearching = true }
         let scores = appState.songIndex.scores
         let debounceMs = custom.quickSearchDebounceMs
         let extraProvider = includeSubsonic ? extraSearchProvider : nil

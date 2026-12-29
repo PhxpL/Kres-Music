@@ -157,6 +157,21 @@ enum SongRecognitionHUDPlacement: String, CaseIterable, Codable, Identifiable, S
     }
 }
 
+// MARK: - Player Layout
+
+enum PlayerLayout: String, CaseIterable, Codable, Identifiable, Sendable {
+    case classic
+    case centered
+
+    var id: String { rawValue }
+    var label: LocalizedStringKey {
+        switch self {
+        case .classic: "Classic"
+        case .centered: "Centered"
+        }
+    }
+}
+
 // MARK: - Unified Feature Customization Store
 
 /// Persisted customization options for every KresMusic feature so everything can be configured
@@ -165,6 +180,7 @@ enum SongRecognitionHUDPlacement: String, CaseIterable, Codable, Identifiable, S
 @Observable
 final class FeatureCustomizationStore {
     private let defaults: UserDefaults
+    @ObservationIgnored private var isApplying = false
     var onNotchChange: (() -> Void)?
     var onShortcutsToggle: ((Bool) -> Void)?
 
@@ -291,9 +307,6 @@ final class FeatureCustomizationStore {
     var quickSearchShowSourceTags: Bool {
         didSet { save(quickSearchShowSourceTags, "rush.qs.showSourceTags") }
     }
-    var quickSearchShowQueueWhenEmpty: Bool {
-        didSet { save(quickSearchShowQueueWhenEmpty, "rush.qs.showQueueWhenEmpty") }
-    }
     var quickSearchDefaultAction: QuickSearchDefaultAction {
         didSet { save(quickSearchDefaultAction.rawValue, "rush.qs.defaultAction") }
     }
@@ -380,13 +393,123 @@ final class FeatureCustomizationStore {
     var globalShortcutsEnabled: Bool {
         didSet {
             save(globalShortcutsEnabled, "rush.shortcuts.enabled")
-            onShortcutsToggle?(globalShortcutsEnabled)
+            if !isApplying { onShortcutsToggle?(globalShortcutsEnabled) }
         }
+    }
+
+    // MARK: Home, Player, Lyrics & Playback Customization
+    var hideRecents: Bool {
+        didSet { save(hideRecents, "rush.home.hideRecents") }
+    }
+    var hideTopPicks: Bool {
+        didSet { save(hideTopPicks, "rush.home.hideTopPicks") }
+    }
+    var hideFindYourMood: Bool {
+        didSet { save(hideFindYourMood, "rush.home.hideFindYourMood") }
+    }
+    var hideCategoryChips: Bool {
+        didSet { save(hideCategoryChips, "rush.home.hideCategoryChips") }
+    }
+    var hideVideosFromHome: Bool {
+        didSet { save(hideVideosFromHome, "rush.home.hideVideosFromHome") }
+    }
+    var playerLayout: PlayerLayout {
+        didSet { save(playerLayout.rawValue, "rush.player.layout") }
+    }
+    var showBestPart: Bool {
+        didSet { save(showBestPart, "rush.player.showBestPart") }
+    }
+    var artTransition: Bool {
+        didSet { save(artTransition, "rush.player.artTransition") }
+    }
+    var hideVolumeBar: Bool {
+        didSet { save(hideVolumeBar, "rush.player.hideVolumeBar") }
+    }
+    var hideLyricsPreview: Bool {
+        didSet { save(hideLyricsPreview, "rush.player.hideLyricsPreview") }
+    }
+    var blurUnfocusedLyrics: Bool {
+        didSet { save(blurUnfocusedLyrics, "rush.lyrics.blurUnfocused") }
+    }
+    var mixAlbumTracks: Bool {
+        didSet { save(mixAlbumTracks, "rush.playback.mixAlbumTracks") }
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
 
+        // Initialize defaults before calling reload() so every persisted field has one load path.
+        notchDisplayMode = .auto
+        notchWidthMode = .autoFitPerSong
+        notchCustomWidth = 380
+        notchRestingStyle = .lyricsAndArtwork
+        notchSurfaceStyle = .pureBlack
+        notchCornerRadius = 16
+        notchShowsTranslation = false
+        notchExpandOnHover = true
+        notchShowProgressOnHover = true
+        notchShowLikeOnHover = true
+        notchSwipeToSkip = true
+        notchScrollForVolume = true
+        notchRevealAtTopEdge = true
+        notchExpandedWidth = 364
+        notchExpandedHeight = 124
+        notchArtworkSize = 48
+        notchSpringResponse = 0.36
+        notchSpringDamping = 0.78
+        notchAccentColorMode = .albumAdaptive
+        notchGlowIntensity = 0.30
+
+        quickSearchPlacement = .topSpotlight
+        quickSearchMaxResults = 12
+        quickSearchIncludeYouTube = true
+        quickSearchIncludeLocal = true
+        quickSearchIncludeSubsonic = true
+        quickSearchShowArtwork = true
+        quickSearchShowDuration = true
+        quickSearchShowSourceTags = true
+        quickSearchDefaultAction = .playNow
+        quickSearchAutoClose = true
+        quickSearchDebounceMs = 180
+
+        recognitionTimeoutSeconds = 12
+        recognitionPauseMusic = true
+        recognitionResumeOnNoMatch = true
+        recognitionOnMatch = .showCard
+        recognitionAutoCopy = false
+        recognitionHUDPlacement = .topCenter
+
+        showExplicitBadges = true
+        showQuickActionsInSidebar = true
+        skipStepSeconds = 10
+        miniPlayerAlwaysOnTop = true
+        miniPlayerCompactDefault = false
+        miniPlayerSwipeToSkip = true
+        miniPlayerScrollVolume = true
+        petShowsSongBubble = true
+        lockScreenDimStrength = 0.25
+        lockScreenShowsLyrics = false
+        subsonicMaxBitrate = 0
+        subsonicRecentAlbumsCount = 24
+        globalShortcutsEnabled = false
+
+        hideRecents = false
+        hideTopPicks = false
+        hideFindYourMood = false
+        hideCategoryChips = false
+        hideVideosFromHome = false
+        playerLayout = .classic
+        showBestPart = true
+        artTransition = true
+        hideVolumeBar = false
+        hideLyricsPreview = false
+        blurUnfocusedLyrics = true
+        mixAlbumTracks = false
+
+        reload()
+    }
+
+    func reload() {
         func str<T: RawRepresentable>(_ key: String, _ fallback: T) -> T where T.RawValue == String {
             defaults.string(forKey: key).flatMap { T(rawValue: $0) } ?? fallback
         }
@@ -399,6 +522,9 @@ final class FeatureCustomizationStore {
         func int(_ key: String, default fallback: Int) -> Int {
             defaults.object(forKey: key) as? Int ?? fallback
         }
+
+        isApplying = true
+        defer { isApplying = false }
 
         // Notch
         notchDisplayMode = str("rush.notch.displayMode", .auto)
@@ -431,7 +557,6 @@ final class FeatureCustomizationStore {
         quickSearchShowArtwork = bool("rush.qs.showArtwork", default: true)
         quickSearchShowDuration = bool("rush.qs.showDuration", default: true)
         quickSearchShowSourceTags = bool("rush.qs.showSourceTags", default: true)
-        quickSearchShowQueueWhenEmpty = bool("rush.qs.showQueueWhenEmpty", default: false)
         quickSearchDefaultAction = str("rush.qs.defaultAction", .playNow)
         quickSearchAutoClose = bool("rush.qs.autoClose", default: true)
         quickSearchDebounceMs = int("rush.qs.debounceMs", default: 180)
@@ -458,6 +583,20 @@ final class FeatureCustomizationStore {
         subsonicMaxBitrate = int("rush.subsonic.maxBitrate", default: 0)
         subsonicRecentAlbumsCount = int("rush.subsonic.recentAlbumsCount", default: 24)
         globalShortcutsEnabled = bool("rush.shortcuts.enabled", default: false)
+
+        // Home, Player, Lyrics & Playback
+        hideRecents = bool("rush.home.hideRecents", default: false)
+        hideTopPicks = bool("rush.home.hideTopPicks", default: false)
+        hideFindYourMood = bool("rush.home.hideFindYourMood", default: false)
+        hideCategoryChips = bool("rush.home.hideCategoryChips", default: false)
+        hideVideosFromHome = bool("rush.home.hideVideosFromHome", default: false)
+        playerLayout = str("rush.player.layout", .classic)
+        showBestPart = bool("rush.player.showBestPart", default: true)
+        artTransition = bool("rush.player.artTransition", default: true)
+        hideVolumeBar = bool("rush.player.hideVolumeBar", default: false)
+        hideLyricsPreview = bool("rush.player.hideLyricsPreview", default: false)
+        blurUnfocusedLyrics = bool("rush.lyrics.blurUnfocused", default: true)
+        mixAlbumTracks = bool("rush.playback.mixAlbumTracks", default: false)
     }
 
     func resetNotchDefaults() {
@@ -483,7 +622,58 @@ final class FeatureCustomizationStore {
         notchGlowIntensity = 0.30
     }
 
+    func resetAll() {
+        resetNotchDefaults()
+
+        quickSearchPlacement = .topSpotlight
+        quickSearchMaxResults = 12
+        quickSearchIncludeYouTube = true
+        quickSearchIncludeLocal = true
+        quickSearchIncludeSubsonic = true
+        quickSearchShowArtwork = true
+        quickSearchShowDuration = true
+        quickSearchShowSourceTags = true
+        quickSearchDefaultAction = .playNow
+        quickSearchAutoClose = true
+        quickSearchDebounceMs = 180
+
+        recognitionTimeoutSeconds = 12
+        recognitionPauseMusic = true
+        recognitionResumeOnNoMatch = true
+        recognitionOnMatch = .showCard
+        recognitionAutoCopy = false
+        recognitionHUDPlacement = .topCenter
+
+        showExplicitBadges = true
+        showQuickActionsInSidebar = true
+        skipStepSeconds = 10
+        miniPlayerAlwaysOnTop = true
+        miniPlayerCompactDefault = false
+        miniPlayerSwipeToSkip = true
+        miniPlayerScrollVolume = true
+        petShowsSongBubble = true
+        lockScreenDimStrength = 0.25
+        lockScreenShowsLyrics = false
+        subsonicMaxBitrate = 0
+        subsonicRecentAlbumsCount = 24
+        globalShortcutsEnabled = false
+
+        hideRecents = false
+        hideTopPicks = false
+        hideFindYourMood = false
+        hideCategoryChips = false
+        hideVideosFromHome = false
+        playerLayout = .classic
+        showBestPart = true
+        artTransition = true
+        hideVolumeBar = false
+        hideLyricsPreview = false
+        blurUnfocusedLyrics = true
+        mixAlbumTracks = false
+    }
+
     private func save(_ value: Any, _ key: String) {
+        guard !isApplying else { return }
         defaults.set(value, forKey: key)
     }
 }

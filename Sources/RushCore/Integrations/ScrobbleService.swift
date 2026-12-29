@@ -438,6 +438,10 @@ public actor ScrobbleService {
         guard let data = try? queueEncoder.encode(pendingQueue) else { return }
         try? data.write(to: queueFileURL, options: .atomic)
         try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: queueFileURL.path)
+        var queueURL = queueFileURL
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? queueURL.setResourceValues(values)
     }
 
     // MARK: - Last.fm Auth & API
@@ -557,7 +561,11 @@ public actor ScrobbleService {
         req.timeoutInterval = Self.requestTimeoutSeconds
         req.httpBody = data
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Token \(token)", forHTTPHeaderField: "Authorization")
+        let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanToken.isEmpty, !cleanToken.contains("\r"), !cleanToken.contains("\n") else {
+            return .permanentFailure
+        }
+        req.setValue("Token \(cleanToken)", forHTTPHeaderField: "Authorization")
         do {
             let (_, response) = try await session.data(for: req)
             if let status = (response as? HTTPURLResponse)?.statusCode {

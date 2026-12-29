@@ -193,6 +193,31 @@ struct PlaylistFileImportTests {
         }
     }
 
+    @Test("Rejects playlist files larger than maxFileBytes before loading into memory")
+    func rejectsOversizedPlaylistFile() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kres-oversized-\(UUID().uuidString).m3u")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(repeating: 0x23, count: PlaylistFileParser.maxFileBytes + 1).write(to: url)
+        #expect(throws: PlaylistFileImportError.fileTooLarge(PlaylistFileParser.maxFileBytes + 1)) {
+            try PlaylistFileParser.parse(url: url)
+        }
+    }
+
+    @Test("Rejects XSPF containing DOCTYPE or ENTITY declarations")
+    func rejectsXSPFWithDoctypeOrEntity() {
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE playlist [<!ENTITY lol "lol">]>
+        <playlist version="1" xmlns="http://xspf.org/ns/0/">
+          <trackList><track><title>&lol;</title></track></trackList>
+        </playlist>
+        """
+        #expect(throws: PlaylistFileImportError.malformedXML) {
+            try PlaylistFileParser.parseXSPF(xml)
+        }
+    }
+
     private actor ConcurrencyTracker {
         private var current = 0
         private(set) var peak = 0

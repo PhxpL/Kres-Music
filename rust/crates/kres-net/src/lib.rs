@@ -74,6 +74,16 @@ impl NetworkClient {
     /// Tests connectivity through the provided proxy config without mutating the active client.
     pub async fn test_proxy(config: &ProxyConfig, test_url: &str) -> ProxyTestResult {
         let endpoint = config.redacted_endpoint();
+        let valid_scheme = test_url.starts_with("https://") || test_url.starts_with("http://");
+        if !valid_scheme {
+            return ProxyTestResult {
+                ok: false,
+                endpoint,
+                latency_ms: 0,
+                status_code: None,
+                message: "Only http:// and https:// test URLs are supported.".into(),
+            };
+        }
         let client = match build_client(config) {
             Ok(c) => c,
             Err(err) => {
@@ -130,7 +140,7 @@ pub fn build_client(config: &ProxyConfig) -> Result<Client, CoreError> {
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
         .pool_idle_timeout(Duration::from_secs(60))
-        .user_agent("KresMusic/1.3 (macOS; arm64)");
+        .user_agent("KresMusic/1.4 (macOS; arm64)");
 
     match config.protocol {
         ProxyProtocol::Off => {

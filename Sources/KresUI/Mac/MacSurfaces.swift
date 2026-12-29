@@ -1,7 +1,7 @@
 #if os(macOS)
 import RushCore
 
-/// Global shortcuts, the widget, desktop lyrics, the desktop pet, the trackpad, the lock screen and the mini player.
+/// Global shortcuts, the widget, the desktop pet, the trackpad, the lock screen and the mini player.
 @MainActor
 final class MacSurfaces: AppSurfaces {
     func start(appState: AppState) {
@@ -20,7 +20,6 @@ final class MacSurfaces: AppSurfaces {
     }
 
     func lyricsChanged(appState: AppState) {
-        DesktopLyricsWindow.shared.update(appState: appState)
         NotchPlayerWindowController.shared.update(appState: appState)
     }
 

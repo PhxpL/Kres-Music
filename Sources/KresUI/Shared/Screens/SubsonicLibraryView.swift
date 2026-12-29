@@ -1,8 +1,55 @@
 import RushCore
 import SwiftUI
 
+/// In-memory session cache for Subsonic albums/playlists keyed strictly by server identity
+/// (never stores passwords, salts, or tokens, and never touches disk).
+@MainActor
+private enum SubsonicLibraryCache {
+    struct Key: Equatable {
+        let id: String
+        let baseURL: String
+        let username: String
+        let recentAlbumsCount: Int
+    }
+
+    struct Entry {
+        let key: Key
+        let albums: [SubsonicAlbum]
+        let playlists: [SubsonicPlaylist]
+        let fetchedAt: Date
+    }
+
+    private static let ttl: TimeInterval = 300
+    private static var entry: Entry?
+    static var lastRefreshToken: Int?
+
+    static func cached(for key: Key, now: Date = Date()) -> Entry? {
+        guard let current = entry else { return nil }
+        if current.key != key || now.timeIntervalSince(current.fetchedAt) >= ttl {
+            entry = nil
+            return nil
+        }
+        return current
+    }
+
+    static func store(key: Key, albums: [SubsonicAlbum], playlists: [SubsonicPlaylist], refreshToken: Int) {
+        entry = Entry(key: key, albums: albums, playlists: playlists, fetchedAt: Date())
+        lastRefreshToken = refreshToken
+    }
+
+    static func clear() {
+        entry = nil
+        lastRefreshToken = nil
+    }
+}
+
 /// Browse and play albums, playlists, and search results from a Subsonic / Navidrome server (Beta).
 struct SubsonicLibraryView: View {
+    private struct ReloadKey: Equatable {
+        let cacheKey: SubsonicLibraryCache.Key?
+        let refreshToken: Int
+    }
+
     @Environment(AppState.self) private var appState
     @State private var albums: [SubsonicAlbum] = []
     @State private var playlists: [SubsonicPlaylist] = []
@@ -13,6 +60,17 @@ struct SubsonicLibraryView: View {
     @State private var selectedTitle: String?
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var loadedKey: SubsonicLibraryCache.Key?
+
+    private var currentCacheKey: SubsonicLibraryCache.Key? {
+        guard let config = appState.subsonicConfig else { return nil }
+        return SubsonicLibraryCache.Key(
+            id: config.id,
+            baseURL: config.baseURL,
+            username: config.username,
+            recentAlbumsCount: appState.customization.subsonicRecentAlbumsCount
+        )
+    }
 
     var body: some View {
         ScrollView {
@@ -32,7 +90,7 @@ struct SubsonicLibraryView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer()
                             Button("Retry") {
-                                Task { await reload() }
+                                Task { await reload(force: true) }
                             }
                             .buttonStyle(.rushProminent)
                             .controlSize(.small)
@@ -132,8 +190,9 @@ struct SubsonicLibraryView: View {
             .padding(.top, 16)
         }
         .shrinksPlayerBar()
-        .task(id: appState.subsonicConfig?.baseURL) {
-            await reload()
+        .task(id: ReloadKey(cacheKey: currentCacheKey, refreshToken: appState.rustLibraryRefreshToken)) {
+            let tokenChanged = SubsonicLibraryCache.lastRefreshToken.map { $0 != appState.rustLibraryRefreshToken } ?? false
+            await reload(force: tokenChanged)
         }
     }
 
@@ -159,7 +218,7 @@ struct SubsonicLibraryView: View {
             Spacer()
             if appState.subsonicConfig != nil {
                 Button {
-                    Task { await reload() }
+                    Task { await reload(force: true) }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
@@ -323,18 +382,50 @@ struct SubsonicLibraryView: View {
         }
     }
 
-    private func reload() async {
-        guard let config = appState.subsonicConfig else { return }
+    private func clearDisplayedState() {
+        albums = []
+        playlists = []
+        searchTracks = []
+        lastSearchedQuery = ""
+        selectedTracks = []
+        selectedTitle = nil
+        errorMessage = nil
+        loadedKey = nil
+    }
+
+    private func reload(force: Bool = false) async {
+        guard let config = appState.subsonicConfig, let key = currentCacheKey else {
+            SubsonicLibraryCache.clear()
+            clearDisplayedState()
+            return
+        }
+        if loadedKey != nil, loadedKey != key {
+            SubsonicLibraryCache.clear()
+            clearDisplayedState()
+        }
+        let refreshToken = appState.rustLibraryRefreshToken
+        if !force, let hit = SubsonicLibraryCache.cached(for: key) {
+            albums = hit.albums
+            playlists = hit.playlists
+            errorMessage = nil
+            loadedKey = key
+            SubsonicLibraryCache.lastRefreshToken = refreshToken
+            return
+        }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
-            async let albumsTask = SubsonicClient.recentAlbums(config: config, size: appState.customization.subsonicRecentAlbumsCount)
+            async let albumsTask = SubsonicClient.recentAlbums(config: config, size: key.recentAlbumsCount)
             async let playlistsTask = SubsonicClient.playlists(config: config)
             let (loadedAlbums, loadedPlaylists) = try await (albumsTask, playlistsTask)
+            guard !Task.isCancelled, currentCacheKey == key else { return }
             albums = loadedAlbums
             playlists = loadedPlaylists
+            loadedKey = key
+            SubsonicLibraryCache.store(key: key, albums: loadedAlbums, playlists: loadedPlaylists, refreshToken: refreshToken)
         } catch {
+            guard !Task.isCancelled, currentCacheKey == key else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -410,6 +501,7 @@ struct SubsonicSettingsGroup: View {
                         .disabled(isTesting)
 
                         Button("Disconnect", role: .destructive) {
+                            SubsonicLibraryCache.clear()
                             appState.clearSubsonicConfig()
                             statusMessage = nil
                         }
@@ -479,6 +571,7 @@ struct SubsonicSettingsGroup: View {
         defer { isTesting = false }
         do {
             let version = try await SubsonicClient.ping(config: config)
+            SubsonicLibraryCache.clear()
             appState.saveSubsonicConfig(config)
             password = ""
             statusMessage = "Connected (\(version))"

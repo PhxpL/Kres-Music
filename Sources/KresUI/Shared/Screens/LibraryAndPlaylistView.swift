@@ -254,6 +254,9 @@ struct ArtistDetailView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showsFullAbout = false
+    @State private var cachedArtworkURL: URL?
+    @State private var cachedTopTracks: [Track] = []
+    @State private var cachedTopColumns: [[Track]] = []
 
     private var coverSide: CGFloat {
         SystemDevice.isTouch ? TouchDesign.coverSide(isWide: sizeClass == .regular) : 156
@@ -269,14 +272,13 @@ struct ArtistDetailView: View {
                     .frame(maxWidth: .infinity, minHeight: 360)
             } else if let data {
                 let detail = data.detail
-                let artwork = ArtworkURLHelper.upgrade(detail.artworkURL ?? data.summary.artworkURL, size: 600)
 
                 VStack(alignment: .leading, spacing: 26) {
                     // Solid elevated artist header (ZERO gradients)
                     let isNarrow = SystemDevice.isTouch && sizeClass == .compact
                     let side: CGFloat = isNarrow ? 112 : 144
                     (isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 24))) {
-                        ArtworkImage(url: artwork, cornerRadius: side / 2, targetSize: side)
+                        ArtworkImage(url: cachedArtworkURL, cornerRadius: side / 2, targetSize: side)
                             .frame(width: side, height: side)
                             .clipShape(Circle())
                             .background(RushTheme.baseBackground, in: Circle())
@@ -364,17 +366,12 @@ struct ArtistDetailView: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, RushTheme.pageGutter)
 
-                            let topTracks = Array(detail.tracks.prefix(20))
-                            let columns = stride(from: 0, to: topTracks.count, by: 4).map {
-                                Array(topTracks[$0..<min($0 + 4, topTracks.count)])
-                            }
-
-                            PagedHorizontalShelf(itemCount: columns.count) {
+                            PagedHorizontalShelf(itemCount: cachedTopColumns.count) {
                                 LazyHStack(alignment: .top, spacing: 14) {
-                                    ForEach(Array(columns.enumerated()), id: \.offset) { colIdx, colTracks in
+                                    ForEach(cachedTopColumns.indices, id: \.self) { colIdx in
                                         VStack(spacing: 2) {
-                                            ForEach(colTracks) { track in
-                                                CompactTrackRowView(track: track, queue: topTracks)
+                                            ForEach(cachedTopColumns[colIdx]) { track in
+                                                CompactTrackRowView(track: track, queue: cachedTopTracks)
                                             }
                                         }
                                         .songColumnWidth()
@@ -446,6 +443,43 @@ struct ArtistDetailView: View {
             }
         }
         .background(Color.clear)
-        .onChange(of: data?.summary.browseId) { showsFullAbout = false }
+        .onAppear { recomputeArtistCaches() }
+        .onChange(of: data?.summary.browseId) {
+            showsFullAbout = false
+            recomputeArtistCaches()
+        }
+        .onChange(of: data?.detail.artworkURL) { recomputeArtistArtwork() }
+        .onChange(of: data?.detail.tracks) { recomputeArtistTopTracks() }
+    }
+
+    private func recomputeArtistCaches() {
+        recomputeArtistArtwork()
+        recomputeArtistTopTracks()
+    }
+
+    private func recomputeArtistArtwork() {
+        guard let data else {
+            cachedArtworkURL = nil
+            return
+        }
+        let rawArtwork = data.detail.artworkURL ?? data.summary.artworkURL
+        if rawArtwork == data.summary.artworkURL {
+            cachedArtworkURL = data.summary.highResArtworkURL
+        } else {
+            cachedArtworkURL = ArtworkURLHelper.upgrade(rawArtwork, size: 1200)
+        }
+    }
+
+    private func recomputeArtistTopTracks() {
+        guard let data else {
+            cachedTopTracks = []
+            cachedTopColumns = []
+            return
+        }
+        let topTracks = Array(data.detail.tracks.prefix(20))
+        cachedTopTracks = topTracks
+        cachedTopColumns = stride(from: 0, to: topTracks.count, by: 4).map {
+            Array(topTracks[$0..<min($0 + 4, topTracks.count)])
+        }
     }
 }

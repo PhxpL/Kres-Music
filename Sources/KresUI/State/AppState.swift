@@ -1,3 +1,4 @@
+import Accessibility
 import Foundation
 import Observation
 import RushCore
@@ -66,9 +67,13 @@ final class AppState {
     static var surfaces: (any AppSurfaces)?
 
     let engine = DualDeckAudioEngine.shared
-    private var integrationsTask: Task<Void, Never>?
+    @ObservationIgnored private var integrationsTask: Task<Void, Never>?
     let supportLinks: SupportLinks
     let extras: ExtraSettings
+    let powerAndData: PowerAndDataSaver
+    var isBatterySaverActive: Bool { powerAndData.isBatterySaverActive }
+    var isDataSaverActive: Bool { powerAndData.isDataSaverActive }
+    var requestedSettingsPage: SettingsPage?
     let singing = SingingSession()
 
     // Navigation & Chrome
@@ -110,12 +115,14 @@ final class AppState {
     private(set) var sidePanelButton: CGPoint?
     var showAccountSwitcher: Bool = false
     var showLoginSheet: Bool = false
+    var showSpotifyLoginSheet: Bool = false
     var showAudioLabsSheet: Bool = false
     var showImportSheet: Bool = false
     var showTrackInfoSheet: Bool = false
     var trackInfoTarget: Track?
     /// Told in a small message over the page, after an action the page itself does not show.
     var actionNotice: ActionNotice?
+    var dataSaverNotice: DataSaverNotice?
     var isMiniPlayerVisible: Bool = false
     var isQuickSearchVisible: Bool = false
     var isSongRecognitionVisible: Bool = false
@@ -152,6 +159,8 @@ final class AppState {
     var isSwitchingAccount: Bool = false
     var authErrorMessage: String?
     var sessionExpired: Bool = false
+    var isSpotifyConnected: Bool = false
+    var spotifyDisplayName: String? = nil
 
     // Library & Collections
     var userPlaylists: [PlaylistSummary] = [] {
@@ -165,6 +174,7 @@ final class AppState {
     }
     var likedPlaylist: PlaylistDetail?
     var likedTrackIds: Set<String> = []
+    var dislikedTrackIds: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "rush.dislikedTrackIds") ?? [])
     var isLoadingLibrary: Bool = false
     var activePlaylistDetail: PlaylistDetail?
     var isLoadingPlaylist: Bool = false
@@ -215,20 +225,6 @@ final class AppState {
 
     /// The song and line being turned into a card, while that sheet is open.
     var lyricShare: LyricShareRequest?
-    var isDesktopLyricsVisible: Bool {
-        didSet {
-            UserDefaults.standard.set(isDesktopLyricsVisible, forKey: "rush.desktopLyrics")
-            Self.surfaces?.lyricsChanged(appState: self)
-        }
-    }
-    /// Lets clicks through to whatever is under the desktop lyrics.
-    var desktopLyricsIgnoreClicks: Bool {
-        didSet {
-            UserDefaults.standard.set(desktopLyricsIgnoreClicks, forKey: "rush.desktopLyricsIgnoreClicks")
-            Self.surfaces?.lyricsChanged(appState: self)
-        }
-    }
-    let desktopLyricsSettings = DesktopLyricsSettings()
     private(set) var isKaraokeActive = false
 
     // The song on the lock screen; see LockScreenWallpaper. Off until someone turns it on.
@@ -338,7 +334,10 @@ final class AppState {
     }
     var asksLyricsSites: Bool { !(isPrivateSession && hidesLyricsLookups) }
     /// Finding one gives Apple the title and artist, so a strict Private Session does without.
-    var showsMovingCovers: Bool { movingCoversEnabled && asksLyricsSites }
+    /// Also disabled in Battery Saver and Data Saver modes.
+    var showsMovingCovers: Bool {
+        movingCoversEnabled && asksLyricsSites && !isBatterySaverActive && !isDataSaverActive
+    }
     var movingCoversEnabled = UserDefaults.standard.object(forKey: "rush.movingCovers") as? Bool ?? true {
         didSet { UserDefaults.standard.set(movingCoversEnabled, forKey: "rush.movingCovers") }
     }
@@ -488,32 +487,39 @@ final class AppState {
         didSet { UserDefaults.standard.set(lastFmUsername, forKey: "rush.lastfmUser") }
     }
 
-    private var searchTask: Task<Void, Never>?
-    private var updateTask: Task<Void, Never>?
-    private var lyricsTask: Task<Void, Never>?
-    private var paletteTask: Task<Void, Never>?
-    private var homeFeed: HomeFeed?
-    private var homeMoreTask: Task<Void, Never>?
-    private var collectionTask: Task<Void, Never>?
-    private var artistTask: Task<Void, Never>?
-    private var sleepTimerTask: Task<Void, Never>?
-    private var loadingPlaylistId: String?
-    private var loadingArtistId: String?
-    private var libraryPagingTask: Task<Void, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var updateTask: Task<Void, Never>?
+    @ObservationIgnored private var lyricsTask: Task<Void, Never>?
+    @ObservationIgnored private var nextLyricsPrefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var nextLyricsPrefetchTrackId: String?
+    @ObservationIgnored private var paletteTask: Task<Void, Never>?
+    @ObservationIgnored private var homeFeed: HomeFeed?
+    @ObservationIgnored private var homeMoreTask: Task<Void, Never>?
+    @ObservationIgnored private var homeMoreToken: UInt64 = 0
+    @ObservationIgnored private var homeLoadID: UInt64 = 0
+    @ObservationIgnored private var authGeneration: UInt64 = 0
+    @ObservationIgnored private var authCacheAccountId: String?
+    @ObservationIgnored private var authSwitchGeneration: UInt64 = 0
+    @ObservationIgnored private var collectionTask: Task<Void, Never>?
+    @ObservationIgnored private var artistTask: Task<Void, Never>?
+    @ObservationIgnored private var sleepTimerTask: Task<Void, Never>?
+    @ObservationIgnored private var loadingPlaylistId: String?
+    @ObservationIgnored private var loadingArtistId: String?
+    @ObservationIgnored private var libraryPagingTask: Task<Void, Never>?
     /// Identifies the newest library load; results from older ones are ignored.
-    private var libraryLoadID = 0
+    @ObservationIgnored private var libraryLoadID = 0
     /// The account and channel the loaded library belongs to.
-    private var libraryOwner: String?
-    private var likeChangesSinceLoad: [String: Bool] = [:]
-    private var lastRemoteQueueKey: [String] = []
-    private var remoteSyncTask: Task<Void, Never>?
-    private var hadActiveIntegrations: Bool = false
-    private var playTracker = PlayTracker()
-    private var isHydratingSecrets: Bool = false
+    @ObservationIgnored private var libraryOwner: String?
+    @ObservationIgnored private var likeChangesSinceLoad: [String: Bool] = [:]
+    @ObservationIgnored private var lastRemoteQueueKey: [String] = []
+    @ObservationIgnored private var remoteSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var hadActiveIntegrations: Bool = false
+    @ObservationIgnored private var playTracker = PlayTracker()
+    @ObservationIgnored private var isHydratingSecrets: Bool = false
     /// Nothing is saved before the last queue is back, or an empty one would replace it.
-    private var hasRestoredPlayback = false
-    private var savedQueueRevision: UInt64?
-    private var savedSpot: SavedSpot?
+    @ObservationIgnored private var hasRestoredPlayback = false
+    @ObservationIgnored private var savedQueueRevision: UInt64?
+    @ObservationIgnored private var savedSpot: SavedSpot?
 
     var canGoBack: Bool { !navigationHistory.isEmpty }
     var canGoForward: Bool { !navigationForwardHistory.isEmpty }
@@ -583,6 +589,7 @@ final class AppState {
         let supportLinks = SupportLinks()
         self.supportLinks = supportLinks
         extras = ExtraSettings()
+        powerAndData = PowerAndDataSaver()
         MusicPulse.shared.follow(extras)
         // Created first: it holds network traffic until the saved proxy is loaded.
         _ = RustCoreBridge.shared
@@ -599,8 +606,6 @@ final class AppState {
         self.reduceTransparencyOverride = UserDefaults.standard.bool(forKey: "rush.reduceTransparency")
         self.reduceMotionOverride = UserDefaults.standard.bool(forKey: "rush.reduceMotion")
 
-        self.isDesktopLyricsVisible = UserDefaults.standard.bool(forKey: "rush.desktopLyrics")
-        self.desktopLyricsIgnoreClicks = UserDefaults.standard.bool(forKey: "rush.desktopLyricsIgnoreClicks")
         self.hidesLyricsLookups = UserDefaults.standard.bool(forKey: "rush.hidesLyricsLookups")
         self.checksForUpdates = UserDefaults.standard.object(forKey: "rush.checksForUpdates") as? Bool ?? true
 
@@ -627,6 +632,21 @@ final class AppState {
         self.lastFmApiSecret = ""
         self.lastFmSessionKey = ""
         self.lastFmUsername = UserDefaults.standard.string(forKey: "rush.lastfmUser") ?? ""
+
+        engine.dataSaverEnabled = powerAndData.isDataSaverActive
+        powerAndData.onChange = { [weak self] in
+            guard let self else { return }
+            self.engine.dataSaverEnabled = self.powerAndData.isDataSaverActive
+            if !self.powerAndData.isDataSaverActive && self.dataSaverNotice != nil {
+                self.dataSaverNotice = nil
+            }
+        }
+        powerAndData.onDataSaverAutoActivated = { [weak self] isHotspot in
+            guard let self else { return }
+            let notice = DataSaverNotice(isHotspot: isHotspot)
+            self.dataSaverNotice = notice
+            AccessibilityNotification.Announcement("\(notice.title). \(notice.subtitle)").post()
+        }
 
         engine.onTrackChanged = { [weak self] track in
             self?.handleTrackChanged(track)
@@ -874,8 +894,11 @@ final class AppState {
 
     // MARK: - Lifecycle & Auth Sync
 
+    private static let sessionFreshnessInterval: TimeInterval = 15 * 60
+
     func bootstrap() async {
         Self.surfaces?.start(appState: self)
+        powerAndData.start()
         scheduleUpdateChecks()
         syncRemoteServer()
         Task { await refreshDiscordStatus() }
@@ -883,75 +906,146 @@ final class AppState {
         if AppFeature.localLibrary.isAvailable() {
             Task { _ = await RustCoreBridge.shared.listLocalTracksAsync() }
         }
-        await restorePlayback()
-        await syncAuthSnapshot()
 
-        // Home starts at once with the saved session. Checking that session takes two requests, and the
-        // answer matters to Home only when the saved one had gone stale.
+        // Restore playback and Spotify status in parallel with reading auth + warming cached Home.
+        async let playback: Void = restorePlayback()
+        async let spotify: Void = syncSpotifySnapshot()
+        let auth = await fetchAndApplyAuthSnapshot()
+
+        if homeSections.isEmpty,
+           let cached = await HomeFeedCache.shared.load(
+               accountId: auth.cacheAccountId,
+               authGeneration: auth.authGeneration
+           ) {
+            homeSections = cached
+        }
+
+        // Home starts immediately while auth refresh (only if stale) and library load run concurrently.
         async let home: Void = loadHome()
-        if isSignedIn {
+        if auth.isSignedIn {
+            async let libraryRefresh: Void = refreshSessionIfStaleAndLoadLibrary(from: auth)
+            await home
+            if homeSections.isEmpty { await loadHome() }
+            await libraryRefresh
+        } else {
+            await home
+        }
+        _ = await (playback, spotify)
+    }
+
+    func syncSpotifySnapshot() async {
+        let snapshot = await SpotifyAuthManager.shared.snapshot()
+        if isSpotifyConnected != snapshot.isConnected { isSpotifyConnected = snapshot.isConnected }
+        if spotifyDisplayName != snapshot.displayName { spotifyDisplayName = snapshot.displayName }
+    }
+
+    func signOutSpotify() async {
+        await SpotifyAuthManager.shared.signOut()
+        isSpotifyConnected = false
+        spotifyDisplayName = nil
+    }
+
+    private func refreshSessionIfStaleAndLoadLibrary(from auth: YouTubeAuthSnapshot) async {
+        let isFresh = auth.accountInfo?.lastValidatedAt.map {
+            Date().timeIntervalSince($0) < Self.sessionFreshnessInterval
+        } ?? false
+        var latestAuth = auth
+        if !isFresh {
+            let startAccountId = auth.cacheAccountId
             do {
-                if let refreshed = try await YouTubeAuthManager.shared.refreshSession() {
-                    accountInfo = refreshed
-                    sessionExpired = false
+                if try await YouTubeAuthManager.shared.refreshSession() != nil {
+                    let refreshed = await YouTubeAuthManager.shared.snapshot()
+                    // Ignore a stale response if the user signed out or switched mid-refresh.
+                    if refreshed.cacheAccountId == startAccountId {
+                        applyAuthSnapshot(refreshed)
+                        latestAuth = refreshed
+                    }
+                    if sessionExpired { sessionExpired = false }
                 }
             } catch YouTubeAuthError.sessionExpired {
-                sessionExpired = true
+                if !sessionExpired { sessionExpired = true }
             } catch {
                 // Keep saved session for transient network errors.
             }
-            await syncAuthSnapshot()
-            async let library: Void = loadUserLibrary()
-            await home
-            if homeSections.isEmpty { await loadHome() }
-            await library
         }
-        await home
+        await loadUserLibrary(auth: latestAuth)
     }
 
     func clearSessionExpired() {
-        sessionExpired = false
+        if sessionExpired { sessionExpired = false }
     }
 
     func syncAuthSnapshot() async {
-        isSignedIn = await YouTubeAuthManager.shared.isSignedIn
-        accountInfo = await YouTubeAuthManager.shared.accountInfo()
-        accounts = await YouTubeAuthManager.shared.allAccounts()
+        _ = await fetchAndApplyAuthSnapshot()
+    }
+
+    @discardableResult
+    private func fetchAndApplyAuthSnapshot() async -> YouTubeAuthSnapshot {
+        let snapshot = await YouTubeAuthManager.shared.snapshot()
+        applyAuthSnapshot(snapshot)
+        return snapshot
+    }
+
+    private func applyAuthSnapshot(_ snapshot: YouTubeAuthSnapshot) {
+        if isSignedIn != snapshot.isSignedIn { isSignedIn = snapshot.isSignedIn }
+        if accountInfo != snapshot.accountInfo { accountInfo = snapshot.accountInfo }
+        if accounts != snapshot.accounts { accounts = snapshot.accounts }
+        authGeneration = snapshot.authGeneration
+        authCacheAccountId = snapshot.cacheAccountId
+    }
+
+    private func resetHomeStateForAuthChange() {
+        authSwitchGeneration &+= 1
+        homeLoadID &+= 1
+        homeMoreToken &+= 1
+        homeMoreTask?.cancel()
+        homeMoreTask = nil
+        homeFeed = nil
+        if !homeSections.isEmpty { homeSections = [] }
+        if hasLoadedHome { hasLoadedHome = false }
+        if isLoadingHome { isLoadingHome = false }
+        if homeMoreState != .ready { homeMoreState = .ready }
     }
 
     func completeSignIn(_ info: YouTubeAccountInfo) {
         Task {
             authErrorMessage = nil
-            sessionExpired = false
-            accountInfo = info
-            isSignedIn = true
-            accounts = await YouTubeAuthManager.shared.allAccounts()
+            if sessionExpired { sessionExpired = false }
+            await HomeFeedCache.shared.wipe()
+            resetHomeStateForAuthChange()
+            let auth = await fetchAndApplyAuthSnapshot()
+            if accountInfo != info { accountInfo = info }
+            if !isSignedIn { isSignedIn = true }
             await InnerTubeClient.shared.resetSessionCache()
             await StreamResolver.shared.clearCache()
-            await loadUserLibrary()
-            await loadHome(force: true)
+            async let library: Void = loadUserLibrary(auth: auth)
+            async let home: Void = loadHome(force: true)
+            _ = await (library, home)
         }
     }
 
     func completeLogin(session: YouTubeSession) {
         Task {
             authErrorMessage = nil
-            sessionExpired = false
+            if sessionExpired { sessionExpired = false }
             if let info = try? await YouTubeAuthManager.shared.signIn(
                 cookie: session.cookie,
                 authUser: session.authUser,
                 pageId: session.pageId,
                 dataSyncId: session.dataSyncId
             ) {
-                accountInfo = info
+                if accountInfo != info { accountInfo = info }
             } else {
                 await YouTubeAuthManager.shared.saveSession(session)
             }
-            await syncAuthSnapshot()
+            await HomeFeedCache.shared.wipe()
+            resetHomeStateForAuthChange()
+            let auth = await fetchAndApplyAuthSnapshot()
             await InnerTubeClient.shared.resetSessionCache()
             await StreamResolver.shared.clearCache()
-            await loadUserLibrary()
-            await loadHome(force: true)
+            async let library: Void = loadUserLibrary(auth: auth)
+            async let home: Void = loadHome(force: true)
+            _ = await (library, home)
         }
     }
 
@@ -980,14 +1074,14 @@ final class AppState {
             pageId: (cleanPageId?.isEmpty == false) ? cleanPageId : nil,
             dataSyncId: nil
         )
-        accountInfo = info
-        isSignedIn = true
-        sessionExpired = false
-        accounts = await YouTubeAuthManager.shared.allAccounts()
+        await HomeFeedCache.shared.wipe()
+        resetHomeStateForAuthChange()
+        if sessionExpired { sessionExpired = false }
+        let auth = await fetchAndApplyAuthSnapshot()
 
         await InnerTubeClient.shared.resetSessionCache()
         await StreamResolver.shared.clearCache()
-        await loadUserLibrary()
+        await loadUserLibrary(auth: auth)
         await libraryPagingTask?.value
         pushRemoteState()
         Task { await loadHome(force: true) }
@@ -1010,17 +1104,18 @@ final class AppState {
             authErrorMessage = nil
             defer { isSwitchingAccount = false }
             do {
-                let updated = try await YouTubeAuthManager.shared.switchChannel(
+                _ = try await YouTubeAuthManager.shared.switchChannel(
                     channelId: channel.id,
                     accountId: account.id
                 )
-                accountInfo = updated
-                accounts = await YouTubeAuthManager.shared.allAccounts()
-                isSignedIn = true
+                await HomeFeedCache.shared.wipe()
+                resetHomeStateForAuthChange()
+                let auth = await fetchAndApplyAuthSnapshot()
                 await InnerTubeClient.shared.resetSessionCache()
                 await StreamResolver.shared.clearCache()
-                await loadUserLibrary()
-                await loadHome(force: true)
+                async let library: Void = loadUserLibrary(auth: auth)
+                async let home: Void = loadHome(force: true)
+                _ = await (library, home)
             } catch {
                 authErrorMessage = error.localizedDescription
             }
@@ -1033,14 +1128,15 @@ final class AppState {
             authErrorMessage = nil
             defer { isSwitchingAccount = false }
             do {
-                let updated = try await YouTubeAuthManager.shared.switchAccount(accountId: account.id)
-                accountInfo = updated
-                accounts = await YouTubeAuthManager.shared.allAccounts()
-                isSignedIn = true
+                _ = try await YouTubeAuthManager.shared.switchAccount(accountId: account.id)
+                await HomeFeedCache.shared.wipe()
+                resetHomeStateForAuthChange()
+                let auth = await fetchAndApplyAuthSnapshot()
                 await InnerTubeClient.shared.resetSessionCache()
                 await StreamResolver.shared.clearCache()
-                await loadUserLibrary()
-                await loadHome(force: true)
+                async let library: Void = loadUserLibrary(auth: auth)
+                async let home: Void = loadHome(force: true)
+                _ = await (library, home)
             } catch {
                 authErrorMessage = error.localizedDescription
             }
@@ -1053,14 +1149,13 @@ final class AppState {
             authErrorMessage = nil
             defer { isSwitchingAccount = false }
             do {
-                if let updated = try await YouTubeAuthManager.shared.refreshSession() {
-                    accountInfo = updated
-                    sessionExpired = false
+                if try await YouTubeAuthManager.shared.refreshSession() != nil {
+                    if sessionExpired { sessionExpired = false }
                 }
-                await syncAuthSnapshot()
-                await loadUserLibrary()
+                let auth = await fetchAndApplyAuthSnapshot()
+                await loadUserLibrary(auth: auth)
             } catch YouTubeAuthError.sessionExpired {
-                sessionExpired = true
+                if !sessionExpired { sessionExpired = true }
                 authErrorMessage = YouTubeAuthError.sessionExpired.errorDescription
             } catch {
                 authErrorMessage = error.localizedDescription
@@ -1075,13 +1170,16 @@ final class AppState {
             } else {
                 await YouTubeAuthManager.shared.signOutAll()
             }
-            sessionExpired = false
-            await syncAuthSnapshot()
-            if !isSignedIn { turnOffSignedInFeatures() }
+            await HomeFeedCache.shared.wipe()
+            resetHomeStateForAuthChange()
+            if sessionExpired { sessionExpired = false }
+            let auth = await fetchAndApplyAuthSnapshot()
+            if !auth.isSignedIn { turnOffSignedInFeatures() }
             await InnerTubeClient.shared.resetSessionCache()
             await StreamResolver.shared.clearCache()
-            await loadUserLibrary()
-            await loadHome(force: true)
+            async let library: Void = loadUserLibrary(auth: auth)
+            async let home: Void = loadHome(force: true)
+            _ = await (library, home)
         }
     }
 
@@ -1092,6 +1190,95 @@ final class AppState {
         discordEnabled = false
         listenBrainzEnabled = false
         lastFmEnabled = false
+    }
+
+    /// Resets non-secret preferences to defaults while keeping accounts, playlists, history, and downloads.
+    func resetSettingsOnly() {
+        customization.resetAll()
+
+        powerAndData.batterySaverAutoEnabled = true
+        powerAndData.batterySaverManual = false
+        powerAndData.dataSaverAutoEnabled = true
+        powerAndData.dataSaverManual = false
+
+        extras.visualizer = .off
+        extras.coverStyle = .cover
+        extras.record = .black
+        extras.lockScreenClock = .standard
+        extras.lockScreenVisualizer = .off
+        extras.trackpadBass = false
+        extras.trackpadBassStrength = 0.6
+        extras.isPetVisible = false
+        extras.petSkin = .cream
+        extras.petSize = 1
+        extras.petName = ""
+        extras.karaokeScoring = false
+        extras.karaokeDuet = false
+
+        glassTintLevel = RustGlassMaterial.defaultGlassTint
+        translucentWindowEnabled = true
+        songReactiveBackdropEnabled = true
+        backdropTransparency = 0.42
+        reduceTransparencyOverride = false
+        reduceMotionOverride = false
+        movingCoversEnabled = true
+        defaultLyricsOffsetSeconds = 0.0
+        hidesLyricsLookups = false
+        checksForUpdates = true
+        trackNotificationsEnabled = false
+        showMenuBarExtra = true
+        keepScreenOnInNowPlaying = false
+        showStatsForNerds = true
+        showQueueHistory = true
+        filterNonMusicLocalAudio = false
+        recentsAsList = true
+        nowPlayingPane = .cover
+        lockScreenWallpaper = false
+        lockScreenStyle = LockScreenStyle(saved: nil)
+        lockScreenButtons = true
+        lockScreenStaysOn = false
+        isNotchPlayerEnabled = false
+        notchShowsLyrics = true
+        notchShowsArtwork = true
+        notchShowsEqualizer = true
+        notchHideInFullScreen = true
+
+        engine.audioQuality = .high
+        engine.crossfadeSeconds = 0
+        engine.playbackRate = 1.0
+        engine.isSmoothVolumeEnabled = false
+        engine.isSponsorBlockEnabled = false
+        engine.isSkipDislikedEnabled = false
+        engine.dolbyAtmosMode = .automatic
+        engine.isAutoPlayEnabled = true
+        engine.loudnessNormalization = true
+        engine.skipSilence = false
+        engine.fadeOutOnPause = true
+        engine.noRepeatInSession = false
+        UserDefaults.standard.removeObject(forKey: PlayerTimeDisplayMode.storageKey)
+    }
+
+    /// Resets preferences, signs out YouTube and Spotify, wipes cached feeds, and clears listening history.
+    func resetAllAppData() async {
+        resetSettingsOnly()
+        await YouTubeAuthManager.shared.signOutAll()
+        await signOutSpotify()
+        await HomeFeedCache.shared.wipe()
+        resetHomeStateForAuthChange()
+        if sessionExpired { sessionExpired = false }
+        let auth = await fetchAndApplyAuthSnapshot()
+        turnOffSignedInFeatures()
+        userPlaylists = []
+        likedPlaylist = nil
+        likedTrackIds = []
+        dislikedTrackIds = []
+        UserDefaults.standard.removeObject(forKey: Self.dislikedStorageKey)
+        pinnedPlaylistIds = []
+        await InnerTubeClient.shared.resetSessionCache()
+        await StreamResolver.shared.clearCache()
+        _ = await clearListeningHistory()
+        await loadUserLibrary(auth: auth)
+        await loadHome(force: true)
     }
 
     // MARK: - Navigation
@@ -1204,7 +1391,7 @@ final class AppState {
                 isLoadingPlaylist = false
                 loadingPlaylistId = nil
                 let urls = detail.tracks.prefix(20).compactMap(\.mediumArtworkURL)
-                async let artwork: Void = ImageCache.shared.prefetch(urls: urls, maxPixelSize: 128)
+                async let artwork: Void = prefetchArtworkIfAllowed(urls: urls, maxPixelSize: 128)
                 _ = await InnerTubeClient.shared.loadRemainingPages(of: detail) { grown in
                     await MainActor.run {
                         if !Task.isCancelled { self.activePlaylistDetail = grown }
@@ -1243,46 +1430,77 @@ final class AppState {
             activeArtistData = ArtistPageData(summary: summary, detail: detail, albums: albums)
             let trackURLs = detail.tracks.prefix(16).compactMap(\.mediumArtworkURL)
             let albumURLs = albums.prefix(8).compactMap(\.highResArtworkURL)
-            await ImageCache.shared.prefetch(urls: trackURLs, maxPixelSize: 128)
-            await ImageCache.shared.prefetch(urls: albumURLs, maxPixelSize: 512)
+            await prefetchArtworkIfAllowed(urls: trackURLs, maxPixelSize: 128)
+            await prefetchArtworkIfAllowed(urls: albumURLs, maxPixelSize: 512)
         }
     }
 
     // MARK: - Browse & Library
 
     func loadHome(force: Bool = false) async {
-        if !force && (!homeSections.isEmpty || isLoadingHome) { return }
-        isLoadingHome = true
+        if !force && ((hasLoadedHome && !homeSections.isEmpty) || isLoadingHome) { return }
+        homeLoadID &+= 1
+        let loadID = homeLoadID
+        let requestAccountId = authCacheAccountId
+        let requestSwitchGen = authSwitchGeneration
+        if !isLoadingHome { isLoadingHome = true }
         defer {
-            isLoadingHome = false
-            hasLoadedHome = true
+            if loadID == homeLoadID {
+                if isLoadingHome { isLoadingHome = false }
+                if !hasLoadedHome { hasLoadedHome = true }
+            }
         }
         let feed = HomeFeed(favorites: await songsToStartMixes())
         guard let sections = try? await feed.start() else { return }
+        guard loadID == homeLoadID,
+              requestAccountId == authCacheAccountId,
+              requestSwitchGen == authSwitchGeneration else {
+            return
+        }
         homeFeed = feed
+        homeMoreToken &+= 1
         homeMoreTask?.cancel()
         homeMoreTask = nil
-        homeMoreState = .ready
-        homeSections = sections
-        await prefetchCovers(of: sections)
+        if homeMoreState != .ready { homeMoreState = .ready }
+        if homeSections != sections { homeSections = sections }
+        if !isPrivateSession {
+            let saveAccountId = authCacheAccountId
+            let saveGeneration = authGeneration
+            Task(priority: .utility) {
+                await HomeFeedCache.shared.save(
+                    sections: sections,
+                    accountId: saveAccountId,
+                    authGeneration: saveGeneration
+                )
+            }
+        }
+        Task { await self.prefetchCovers(of: sections) }
     }
 
     /// Adds the next rows to Home. Safe to call often; the view does so near the end of the page.
     func loadMoreHome() {
         guard let feed = homeFeed, homeMoreTask == nil, homeMoreState != .finished else { return }
-        homeMoreState = .ready
+        if homeMoreState != .ready { homeMoreState = .ready }
+        homeMoreToken &+= 1
+        let token = homeMoreToken
         homeMoreTask = Task {
+            defer {
+                if homeMoreToken == token {
+                    homeMoreTask = nil
+                }
+            }
             do {
                 let rows = try await feed.more()
-                guard !Task.isCancelled else { return }
-                homeMoreTask = nil
+                guard !Task.isCancelled, homeMoreToken == token else { return }
+                if rows.isEmpty {
+                    if homeMoreState != .finished { homeMoreState = .finished }
+                    return
+                }
                 homeSections += rows
-                if rows.isEmpty { homeMoreState = .finished }
-                await prefetchCovers(of: rows)
+                Task { await self.prefetchCovers(of: rows) }
             } catch {
-                guard !Task.isCancelled else { return }
-                homeMoreTask = nil
-                homeMoreState = .failed
+                guard !Task.isCancelled, homeMoreToken == token else { return }
+                if homeMoreState != .failed { homeMoreState = .failed }
             }
         }
     }
@@ -1297,49 +1515,59 @@ final class AppState {
         return Array((mostPlayed + (likedPlaylist?.tracks.prefix(60) ?? [])).shuffled().prefix(30))
     }
 
+    private func prefetchArtworkIfAllowed(urls: [URL], maxPixelSize: Int, maxConcurrent: Int = 4) async {
+        guard !isDataSaverActive, !urls.isEmpty else { return }
+        await ImageCache.shared.prefetch(urls: urls, maxPixelSize: maxPixelSize, maxConcurrent: maxConcurrent)
+    }
+
     private func prefetchCovers(of sections: [HomeSection]) async {
+        guard !isDataSaverActive else { return }
         let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
         await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 320, maxConcurrent: 2)
     }
 
     func loadExplore(force: Bool = false) async {
         if !force && (!exploreSections.isEmpty || isLoadingExplore) { return }
-        isLoadingExplore = true
+        if !isLoadingExplore { isLoadingExplore = true }
         defer {
-            isLoadingExplore = false
-            hasLoadedExplore = true
+            if isLoadingExplore { isLoadingExplore = false }
+            if !hasLoadedExplore { hasLoadedExplore = true }
         }
         if let sections = try? await InnerTubeClient.shared.explore() {
-            exploreSections = sections
+            if exploreSections != sections { exploreSections = sections }
             let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
-            await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
+            Task { await self.prefetchArtworkIfAllowed(urls: urls, maxPixelSize: 512) }
         }
     }
 
     /// Loads playlists and the first page of Liked Music; `libraryPagingTask` fetches the rest.
-    func loadUserLibrary() async {
+    func loadUserLibrary(auth knownAuth: YouTubeAuthSnapshot? = nil) async {
         libraryPagingTask?.cancel()
         libraryPagingTask = nil
         libraryLoadID += 1
         let loadID = libraryLoadID
-        isLoadingLibrary = true
+        if !isLoadingLibrary { isLoadingLibrary = true }
         defer {
-            if loadID == libraryLoadID { isLoadingLibrary = false }
+            if loadID == libraryLoadID && isLoadingLibrary { isLoadingLibrary = false }
         }
 
-        let signedIn = await YouTubeAuthManager.shared.isSignedIn
-        let account = await YouTubeAuthManager.shared.accountInfo()
+        let auth: YouTubeAuthSnapshot
+        if let knownAuth {
+            auth = knownAuth
+        } else {
+            auth = await YouTubeAuthManager.shared.snapshot()
+        }
         guard loadID == libraryLoadID else { return }
-        isSignedIn = signedIn
-        let owner = signedIn ? account.map { "\($0.id)/\($0.activeChannelId ?? "")" } : nil
+        applyAuthSnapshot(auth)
+        let owner = auth.cacheAccountId
         if owner == nil || owner != libraryOwner {
             // Never show one account's library under another.
-            userPlaylists = []
-            likedPlaylist = nil
-            likedTrackIds = []
+            if !userPlaylists.isEmpty { userPlaylists = [] }
+            if likedPlaylist != nil { likedPlaylist = nil }
+            if !likedTrackIds.isEmpty { likedTrackIds = [] }
             libraryOwner = owner
         }
-        guard signedIn else { return }
+        guard auth.isSignedIn else { return }
         likeChangesSinceLoad = [:]
 
         async let playlistsRequest = InnerTubeClient.shared.userPlaylists()
@@ -1349,7 +1577,7 @@ final class AppState {
         guard loadID == libraryLoadID else { return }
 
         // A failed request keeps what is already on screen.
-        if let playlists { userPlaylists = playlists }
+        if let playlists, playlists != userPlaylists { userPlaylists = playlists }
         if let liked {
             showLikedMusic(liked, loadID: loadID)
             libraryPagingTask = Task {
@@ -1359,7 +1587,7 @@ final class AppState {
             }
         }
         let urls = userPlaylists.prefix(12).compactMap(\.highResArtworkURL)
-        await ImageCache.shared.prefetch(urls: urls, maxPixelSize: 512)
+        Task { await self.prefetchArtworkIfAllowed(urls: urls, maxPixelSize: 512) }
     }
 
     private func showLikedMusic(_ detail: PlaylistDetail, loadID: Int) {
@@ -1369,12 +1597,13 @@ final class AppState {
         if isComplete || detail.tracks.count >= (likedPlaylist?.tracks.count ?? 0) {
             likedPlaylist = detail
         }
-        likedTrackIds = LikedSongs.merge(
+        let merged = LikedSongs.merge(
             loaded: Set(detail.tracks.map(\.id)),
             isComplete: isComplete,
             previous: likedTrackIds,
             changedWhileLoading: likeChangesSinceLoad
         )
+        if likedTrackIds != merged { likedTrackIds = merged }
     }
 
     /// Refreshes whichever page is currently visible (triggered by Cmd+R or pull-to-refresh).
@@ -1405,21 +1634,20 @@ final class AppState {
     private static let dislikedStorageKey = "rush.dislikedTrackIds"
 
     func isTrackDisliked(_ trackId: String) -> Bool {
-        let saved = UserDefaults.standard.stringArray(forKey: Self.dislikedStorageKey) ?? []
-        return saved.contains(trackId)
+        dislikedTrackIds.contains(trackId)
     }
 
     func toggleDislike(track: Track) {
-        var saved = Set(UserDefaults.standard.stringArray(forKey: Self.dislikedStorageKey) ?? [])
         let nowDisliked: Bool
-        if saved.contains(track.id) {
-            saved.remove(track.id)
+        if dislikedTrackIds.contains(track.id) {
+            dislikedTrackIds.remove(track.id)
             nowDisliked = false
         } else {
-            saved.insert(track.id)
+            dislikedTrackIds.insert(track.id)
+            likedTrackIds.remove(track.id)
             nowDisliked = true
         }
-        UserDefaults.standard.set(Array(saved).sorted(), forKey: Self.dislikedStorageKey)
+        UserDefaults.standard.set(Array(dislikedTrackIds).sorted(), forKey: Self.dislikedStorageKey)
         if nowDisliked, !track.isLocalFile, !track.isSubsonicTrack, isSignedIn {
             Task {
                 try? await InnerTubeClient.shared.setLikeStatus(videoId: track.id, status: .dislike)
@@ -1559,8 +1787,8 @@ final class AppState {
             if searchCacheOrder.count > 20 {
                 searchCache[searchCacheOrder.removeFirst()] = nil
             }
-            await ImageCache.shared.prefetch(urls: res.tracks.prefix(12).compactMap(\.mediumArtworkURL), maxPixelSize: 128)
-            await ImageCache.shared.prefetch(urls: res.albums.prefix(6).compactMap(\.highResArtworkURL), maxPixelSize: 512)
+            await prefetchArtworkIfAllowed(urls: res.tracks.prefix(12).compactMap(\.mediumArtworkURL), maxPixelSize: 128)
+            await prefetchArtworkIfAllowed(urls: res.albums.prefix(6).compactMap(\.highResArtworkURL), maxPixelSize: 512)
         } catch {
             guard !Task.isCancelled else { return }
             searchResults = SearchResults()
@@ -1642,17 +1870,52 @@ final class AppState {
 
     private func loadLyrics(for track: Track) {
         lyricsTask?.cancel()
+        // Keep an in-flight prefetch when the user advances into that exact song.
+        if nextLyricsPrefetchTrackId != track.id {
+            nextLyricsPrefetchTask?.cancel()
+            nextLyricsPrefetchTask = nil
+            nextLyricsPrefetchTrackId = nil
+        }
         // Set before the task starts so "No Lyrics" never flashes between songs.
-        isLoadingLyrics = true
-        lyricsTask = Task {
-            let doc = await LyricsRepository.shared.fetchLyrics(for: track, asksLyricsSites: asksLyricsSites)
+        if !isLoadingLyrics { isLoadingLyrics = true }
+        let asksSites = asksLyricsSites
+        lyricsTask = Task { [weak self] in
+            let doc = await LyricsRepository.shared.fetchLyrics(for: track, asksLyricsSites: asksSites)
             // A cancelled load was replaced; the replacement owns the flag.
-            guard !Task.isCancelled else { return }
-            isLoadingLyrics = false
-            if engine.currentTrack?.id == track.id {
-                currentLyrics = doc
-                engine.updateSmartMixLyrics(currentTrackId: track.id, current: doc, nextTrackId: nil, next: nil)
-                pushRemoteState(includeQueueAndLyrics: true)
+            guard !Task.isCancelled, let self else { return }
+            if self.isLoadingLyrics { self.isLoadingLyrics = false }
+            guard self.engine.currentTrack?.id == track.id else { return }
+            self.currentLyrics = doc
+            let nextTrack = self.engine.queue.indices.contains(self.engine.currentIndex + 1)
+                ? self.engine.queue[self.engine.currentIndex + 1]
+                : nil
+            self.engine.updateSmartMixLyrics(currentTrackId: track.id, current: doc, nextTrackId: nil, next: nil)
+            self.pushRemoteState(includeQueueAndLyrics: true)
+
+            if self.engine.smartMixEnabled, let nextTrack {
+                let currentTrackId = track.id
+                let nextTrackId = nextTrack.id
+                if self.nextLyricsPrefetchTrackId != nextTrackId || self.nextLyricsPrefetchTask == nil {
+                    self.nextLyricsPrefetchTask?.cancel()
+                    self.nextLyricsPrefetchTrackId = nextTrackId
+                    self.nextLyricsPrefetchTask = Task(priority: .utility) { [weak self] in
+                        let nextDoc = await LyricsRepository.shared.fetchLyrics(
+                            for: nextTrack,
+                            asksLyricsSites: asksSites
+                        )
+                        guard !Task.isCancelled, let self else { return }
+                        if self.nextLyricsPrefetchTrackId == nextTrackId {
+                            self.nextLyricsPrefetchTask = nil
+                        }
+                        guard self.engine.currentTrack?.id == currentTrackId else { return }
+                        self.engine.updateSmartMixLyrics(
+                            currentTrackId: currentTrackId,
+                            current: doc,
+                            nextTrackId: nextTrackId,
+                            next: nextDoc
+                        )
+                    }
+                }
             }
         }
     }
@@ -1806,13 +2069,18 @@ final class AppState {
     private func handleTrackChanged(_ track: Track?) {
         flushTrackedPlay()
 
-        currentLyrics = nil
-        lyricsOffsetSeconds = defaultLyricsOffsetSeconds
+        if currentLyrics != nil { currentLyrics = nil }
+        if lyricsOffsetSeconds != defaultLyricsOffsetSeconds {
+            lyricsOffsetSeconds = defaultLyricsOffsetSeconds
+        }
         lyricsTask?.cancel()
         paletteTask?.cancel()
 
         guard let track else {
-            isLoadingLyrics = false
+            nextLyricsPrefetchTask?.cancel()
+            nextLyricsPrefetchTask = nil
+            nextLyricsPrefetchTrackId = nil
+            if isLoadingLyrics { isLoadingLyrics = false }
             palette = .default
             pushRemoteState(includeQueueAndLyrics: true)
             return

@@ -134,7 +134,7 @@ struct FloatingGlassPlayerBar: View {
             }
 
             surface(isSmall: isSmall, fullWidth: fullWidth, size: size)
-                // Player controls keep their order in right-to-left languages too, as in Apple Music.
+                // Player controls keep their order in right-to-left languages too.
                 .environment(\.layoutDirection, .leftToRight)
                 .modifier(PlayerBarPosition(
                     place: place,
@@ -256,7 +256,13 @@ struct FloatingGlassPlayerBar: View {
                     trackInfoCluster(engine: engine, hasTrack: hasTrack, isCompact: false)
                     transportCluster(engine: engine, hasTrack: hasTrack, showSecondary: !isMedium || mediumShowsAll)
                     scrubber(engine: engine, hasTrack: hasTrack)
-                    wideUtilityCluster(engine: engine, hasTrack: hasTrack, showVolumeSlider: !isMedium, showExtraIcons: !isMedium || mediumShowsAll, showVolumeButton: isMedium && mediumShowsAll)
+                    wideUtilityCluster(
+                        engine: engine,
+                        hasTrack: hasTrack,
+                        showVolumeSlider: !isMedium && !appState.customization.hideVolumeBar,
+                        showExtraIcons: !isMedium || mediumShowsAll,
+                        showVolumeButton: isMedium && mediumShowsAll && !appState.customization.hideVolumeBar
+                    )
                 }
             }
         }
@@ -362,6 +368,8 @@ struct FloatingGlassPlayerBar: View {
             Image(systemName: liked ? "heart.fill" : "heart")
                 .font(.system(size: isCompact ? 13 : 14, weight: .semibold))
                 .foregroundStyle(liked ? appState.accent : .white.opacity(0.78))
+                .symbolEffect(.bounce, value: liked && !reduceMotion)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 32, height: 32)
                 .contentShape(Circle())
         }
@@ -414,6 +422,7 @@ struct FloatingGlassPlayerBar: View {
                         Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(hasTrack ? appState.onAccent : .white)
+                            .contentTransition(.symbolEffect(.replace))
                     }
                 }
                 .frame(width: 40, height: 36)
@@ -856,9 +865,11 @@ struct QueuePanelView: View {
                         .padding(.top, 10)
                         .padding(.trailing, 6)
 
-                        let entries = QueueEntry.list(engine.queue)
+                        let hasUpcoming = upcomingStart < engine.queue.count
+                        let hasHistory = appState.showQueueHistory && engine.currentIndex > 0
+                        let entries = (hasUpcoming || hasHistory) ? QueueEntry.list(engine.queue) : []
 
-                        if upcomingStart < engine.queue.count {
+                        if hasUpcoming {
 
                             ForEach(entries.dropFirst(upcomingStart)) { entry in
                                 let idx = entry.index

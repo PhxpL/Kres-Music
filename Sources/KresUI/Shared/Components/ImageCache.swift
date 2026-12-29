@@ -35,7 +35,7 @@ actor ImageCache {
 
     private let urlCache: URLCache
     private let session: ProxiedSession
-    private var inFlightData: [URL: Task<Data?, Never>] = [:]
+    private var inFlightData: [String: Task<Data?, Never>] = [:]
     private var inFlightImages: [String: Task<PlatformImage?, Never>] = [:]
 
     init() {
@@ -131,10 +131,10 @@ actor ImageCache {
     func prefetch(urls: [URL], maxPixelSize: Int = 256, maxConcurrent: Int = 4) {
         var unique: [URL] = []
         unique.reserveCapacity(urls.count)
-        var seen: Set<URL> = []
+        var seen: Set<String> = []
         for url in urls {
-            guard seen.insert(url).inserted else { continue }
             let key = Self.cacheKey(url: url, maxPixelSize: maxPixelSize)
+            guard seen.insert(key).inserted else { continue }
             if memoryStore.image(forKey: key) != nil || inFlightImages[key] != nil {
                 continue
             }
@@ -167,13 +167,14 @@ actor ImageCache {
     }
 
     private func fetchData(for url: URL) async -> Data? {
+        let urlKey = Self.normalizedURLString(url)
+        if let existing = inFlightData[urlKey] {
+            return await existing.value
+        }
         var request = URLRequest(url: url)
         request.cachePolicy = .returnCacheDataElseLoad
         if let cached = urlCache.cachedResponse(for: request), !cached.data.isEmpty {
             return cached.data
-        }
-        if let existing = inFlightData[url] {
-            return await existing.value
         }
 
         let session = self.session
@@ -197,14 +198,20 @@ actor ImageCache {
             }
         }
 
-        inFlightData[url] = task
+        inFlightData[urlKey] = task
         let data = await task.value
-        inFlightData.removeValue(forKey: url)
+        inFlightData.removeValue(forKey: urlKey)
         return data
     }
 
+    private nonisolated static func normalizedURLString(_ url: URL) -> String {
+        let raw = url.absoluteString
+        guard let hash = raw.firstIndex(of: "#") else { return raw }
+        return String(raw[..<hash])
+    }
+
     private nonisolated static func cacheKey(url: URL, maxPixelSize: Int) -> String {
-        "\(url.absoluteString)#\(maxPixelSize)"
+        "\(normalizedURLString(url))#\(maxPixelSize)"
     }
 
     @concurrent

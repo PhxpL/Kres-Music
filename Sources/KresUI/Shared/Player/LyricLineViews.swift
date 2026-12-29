@@ -13,6 +13,7 @@ struct LyricLineRow: View {
     let isSynced: Bool
     let compact: Bool
     let reduceMotion: Bool
+    var blurUnfocused: Bool = false
 
     @State private var isHovered = false
 
@@ -88,6 +89,7 @@ struct LyricLineRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: frameAlignment)
+        .modifier(UnfocusedLyricBlur(isEnabled: blurUnfocused && isSynced, isFocused: isActive || isHovered))
         .scaleEffect(
             reduceMotion ? 1.0 : (isActive ? 1.0 : (isHovered && isSynced ? 0.992 : 0.975)),
             anchor: line.alignment == .trailing ? .trailing : .leading
@@ -97,6 +99,19 @@ struct LyricLineRow: View {
         .onHover { hovering in
             guard isSynced else { return }
             isHovered = hovering
+        }
+    }
+}
+
+private struct UnfocusedLyricBlur: ViewModifier {
+    let isEnabled: Bool
+    let isFocused: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.blur(radius: isFocused ? 0 : 1.8)
+        } else {
+            content
         }
     }
 }
@@ -157,19 +172,29 @@ private struct ActiveLineTracker: ViewModifier {
 
     private struct SyncKey: Equatable {
         let lineCount: Int
+        let firstStartMs: Int?
+        let lastEndMs: Int?
         let isPlaying: Bool
-        let positionBucketMs: Int
+        /// Observed only while paused (when `engine.position` is idle) so seeks update immediately.
+        let pausedPositionBucketMs: Int?
         let offsetMs: Int
         let rateHundredths: Int
     }
 
     func body(content: Content) -> some View {
-        let position = appState.engine.position + appState.sungOffsetSeconds
+        let isPlaying = appState.engine.isPlaying
+        let offsetSeconds = appState.sungOffsetSeconds
+        // Avoid observing 4Hz `engine.position` ticks during playback so `.task(id:)` stays alive.
+        let pausedBucket = isPlaying
+            ? nil
+            : Int(((appState.engine.position + offsetSeconds) * 10.0).rounded()) * 100
         let key = SyncKey(
             lineCount: doc.lines.count,
-            isPlaying: appState.engine.isPlaying,
-            positionBucketMs: Int((position * 10.0).rounded()) * 100,
-            offsetMs: Int((appState.sungOffsetSeconds * 1000.0).rounded()),
+            firstStartMs: doc.lines.first?.startMs,
+            lastEndMs: doc.lines.last?.endMs,
+            isPlaying: isPlaying,
+            pausedPositionBucketMs: pausedBucket,
+            offsetMs: Int((offsetSeconds * 1000.0).rounded()),
             rateHundredths: Int((appState.engine.playbackRate * 100.0).rounded())
         )
         content.task(id: key) {
@@ -188,13 +213,18 @@ private struct ActiveLineTracker: ViewModifier {
                 } else if let first = doc.lines.firstIndex(where: { $0.startMs > nowMs }) {
                     nextIndex = first
                 } else {
-                    return
+                    try? await Task.sleep(for: .seconds(0.5))
+                    continue
                 }
-                guard doc.lines.indices.contains(nextIndex) else { return }
+                guard doc.lines.indices.contains(nextIndex) else {
+                    try? await Task.sleep(for: .seconds(0.5))
+                    continue
+                }
 
                 let rate = max(0.25, Double(appState.engine.playbackRate))
-                let deltaSeconds = max(0.05, Double(doc.lines[nextIndex].startMs - nowMs) / 1000.0 / rate)
-                try? await Task.sleep(for: .seconds(min(deltaSeconds, 10.0)))
+                let deltaSeconds = Double(doc.lines[nextIndex].startMs - nowMs) / 1000.0 / rate
+                // Cap sleep at 0.35s so seeks/stalls during playback are caught promptly without SwiftUI body churn.
+                try? await Task.sleep(for: .seconds(max(0.05, min(deltaSeconds, 0.35))))
             }
         }
     }

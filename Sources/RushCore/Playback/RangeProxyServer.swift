@@ -174,8 +174,13 @@ public actor RangeProxyServer {
         do {
             let port = try await ensureStarted()
             let streamId = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-            let rawMime = asset.mimeType.components(separatedBy: ";").first?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let contentType = (rawMime.flatMap { $0.isEmpty ? nil : $0 }) ?? "audio/mp4"
+            let rawMime = asset.mimeType.components(separatedBy: ";").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let isSafeMime = !rawMime.isEmpty
+                && !rawMime.contains("\r")
+                && !rawMime.contains("\n")
+                && rawMime.contains("/")
+                && rawMime.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "/-.+")).contains($0) }
+            let contentType = isSafeMime ? rawMime : "audio/mp4"
             streams[streamId] = RegisteredStream(
                 asset: asset,
                 totalLength: nil,

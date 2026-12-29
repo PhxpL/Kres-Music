@@ -251,8 +251,18 @@ public actor MovingCoverStore {
 
         let data = try await download(remote)
         guard data.count <= Self.largestLoop else { return nil }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: folder,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: NSNumber(value: 0o700)]
+        )
+        var dirURL = folder
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dirURL.setResourceValues(values)
         try data.write(to: file, options: .atomic)
+        var fileURL = file
+        try? fileURL.setResourceValues(values)
         trim(keeping: file)
         return file
     }

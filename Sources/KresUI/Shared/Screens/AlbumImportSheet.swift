@@ -23,9 +23,14 @@ struct AlbumImportSheet: View {
     @State private var task: Task<Void, Never>?
     @State private var isSigningIn = false
     @State private var isImportingFile = false
+    @State private var spotifyPlaylists: [SpotifyPlaylistItem] = []
+    @State private var selectedSpotifySource = Self.likedSongsID
+    @State private var isLoadingSpotifyPlaylists = false
 
     /// Where the songs being shown came from; the text may have changed since.
     @State private var sourceName = ImportLink.Service.appleMusic.rawValue
+
+    private static let likedSongsID = "__liked_songs__"
 
     private static let importContentTypes: [UTType] = {
         var types: [UTType] = [.commaSeparatedText, .plainText, .xml]
@@ -46,8 +51,8 @@ struct AlbumImportSheet: View {
                 .accessibilityAddTraits(.isHeader)
             Text(
                 """
-                Paste an album or playlist link, or import an Exportify CSV, M3U/M3U8, PLS, \
-                or XSPF file. KresMusic finds each song on YouTube Music and saves them as a private playlist.
+                Paste an album or playlist link, or import an Apple Music XML, Exportify CSV, \
+                M3U/M3U8, PLS, or XSPF file. KresMusic finds each song on YouTube Music and saves them as a private playlist.
                 """
             )
                 .font(.kres(12))
@@ -67,15 +72,19 @@ struct AlbumImportSheet: View {
                 Button {
                     isImportingFile = true
                 } label: {
-                    Label("Import CSV / M3U File…", systemImage: "doc.badge.plus")
+                    Label("Import CSV / M3U / XML…", systemImage: "doc.badge.plus")
                 }
                 .disabled(phase != .link && phase != .review)
-                .help("Import Exportify CSV, M3U, M3U8, PLS, or XSPF playlist files")
+                .help("Import Apple Music XML, Exportify CSV, M3U, M3U8, PLS, or XSPF playlist files")
                 Text("Breaks Spotify’s 100-song limit and works for private playlists.")
                     .font(.kres(11))
                     .foregroundStyle(RushTheme.secondaryText)
                     .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                 Spacer()
+            }
+
+            if appState.isSpotifyConnected {
+                spotifyLibraryRow
             }
 
             if !linkText.isEmpty && link == nil {
@@ -112,6 +121,46 @@ struct AlbumImportSheet: View {
         .onDisappear {
             if phase != .creating { task?.cancel() }
         }
+        .task(id: appState.isSpotifyConnected) {
+            guard appState.isSpotifyConnected else {
+                spotifyPlaylists = []
+                return
+            }
+            await loadSpotifyPlaylists()
+        }
+    }
+
+    private var spotifyLibraryRow: some View {
+        HStack(spacing: 8) {
+            Text("Your Spotify Library")
+                .font(.kres(12, weight: .semibold))
+                .foregroundStyle(RushTheme.primaryText)
+                .fixedSize()
+
+            Picker("Spotify Source", selection: $selectedSpotifySource) {
+                Text("Liked Songs").tag(Self.likedSongsID)
+                ForEach(spotifyPlaylists) { playlist in
+                    Text("\(playlist.name) (\(playlist.trackCount))").tag(playlist.id)
+                }
+            }
+            .labelsHidden()
+            .disabled(phase != .link && phase != .review)
+
+            if isLoadingSpotifyPlaylists {
+                ProgressView()
+                    .controlSize(.small)
+            }
+
+            Button("Load", action: loadSelectedSpotifySource)
+                .disabled(phase != .link && phase != .review)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+        }
     }
 
     private func message(_ text: Text) -> some View {
@@ -130,7 +179,7 @@ struct AlbumImportSheet: View {
                 description: Text(
                     """
                     Paste a public Apple Music or Spotify playlist link, \
-                    or import an Exportify CSV / M3U / PLS / XSPF file above.
+                    or import an Apple Music XML / Exportify CSV / M3U / PLS / XSPF file above.
                     """
                 )
             )
@@ -257,6 +306,50 @@ struct AlbumImportSheet: View {
                 Button(phase == .creating ? "Creating…" : "Create Playlist", action: create)
                     .buttonStyle(.rushProminent)
                     .disabled(phase != .review || !appState.isSignedIn || draft?.videoIds.isEmpty != false)
+            }
+        }
+    }
+
+    private func loadSpotifyPlaylists() async {
+        isLoadingSpotifyPlaylists = true
+        defer { isLoadingSpotifyPlaylists = false }
+        do {
+            spotifyPlaylists = try await SpotifyAuthManager.shared.playlists()
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func loadSelectedSpotifySource() {
+        guard phase == .link || phase == .review else { return }
+        let selection = selectedSpotifySource
+        let playlist = spotifyPlaylists.first { $0.id == selection }
+        let title = selection == Self.likedSongsID
+            ? String(localized: "Liked Songs")
+            : (playlist?.name ?? String(localized: "Spotify Playlist"))
+
+        task?.cancel()
+        draft = nil
+        errorMessage = nil
+        sourceName = "Spotify"
+        phase = .matching(done: 0, total: 0)
+        task = Task {
+            do {
+                let tracks = if selection == Self.likedSongsID {
+                    try await SpotifyAuthManager.shared.likedTracks()
+                } else {
+                    try await SpotifyAuthManager.shared.playlistTracks(id: selection)
+                }
+                guard !Task.isCancelled else { return }
+                guard !tracks.isEmpty else {
+                    throw SpotifyImportError.noSongs
+                }
+                await matchAlbum(ImportedAlbum(title: title, artist: "Spotify", tracks: tracks))
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorMessage = error.localizedDescription
+                phase = .link
             }
         }
     }

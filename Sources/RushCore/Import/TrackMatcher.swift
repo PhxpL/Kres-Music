@@ -12,11 +12,27 @@ public enum TrackMatch: Sendable, Hashable {
 public enum TrackMatcher {
     private static let lengthTolerance: TimeInterval = 3
 
+    private struct Rank: Comparable {
+        let titleMismatch: Int
+        let artistMismatch: Int
+        let albumMismatch: Int
+        let explicitMismatch: Int
+        let durationGap: TimeInterval
+
+        static func < (lhs: Rank, rhs: Rank) -> Bool {
+            if lhs.titleMismatch != rhs.titleMismatch { return lhs.titleMismatch < rhs.titleMismatch }
+            if lhs.artistMismatch != rhs.artistMismatch { return lhs.artistMismatch < rhs.artistMismatch }
+            if lhs.albumMismatch != rhs.albumMismatch { return lhs.albumMismatch < rhs.albumMismatch }
+            if lhs.explicitMismatch != rhs.explicitMismatch { return lhs.explicitMismatch < rhs.explicitMismatch }
+            return lhs.durationGap < rhs.durationGap
+        }
+    }
+
     private struct Candidate {
         let track: Track
         let isConfident: Bool
         /// Smaller is better: title, artist, album, explicit flag, then length.
-        let rank: (Int, Int, Int, Int, TimeInterval)
+        let rank: Rank
     }
 
     public static func match(_ source: ImportedTrack, in results: [Track]) -> TrackMatch {
@@ -45,12 +61,12 @@ public enum TrackMatcher {
             return Candidate(
                 track: track,
                 isConfident: sameTitle && sameArtist && sameLength,
-                rank: (
-                    sameTitle ? 0 : 1,
-                    sameArtist ? 0 : 1,
-                    track.album.map { MatchText.baseTitleKey($0.name) == album } == true ? 0 : 1,
-                    track.isExplicit == source.isExplicit ? 0 : 1,
-                    gap
+                rank: Rank(
+                    titleMismatch: sameTitle ? 0 : 1,
+                    artistMismatch: sameArtist ? 0 : 1,
+                    albumMismatch: track.album.map { MatchText.baseTitleKey($0.name) == album } == true ? 0 : 1,
+                    explicitMismatch: track.isExplicit == source.isExplicit ? 0 : 1,
+                    durationGap: gap
                 )
             )
         }
@@ -62,10 +78,8 @@ public enum TrackMatcher {
         return .uncertain(candidates.sorted(by: isBetter).map(\.track))
     }
 
-    private static func isBetter(_ a: Candidate, _ b: Candidate) -> Bool {
-        (a.rank.0, a.rank.1, a.rank.2) != (b.rank.0, b.rank.1, b.rank.2)
-            ? (a.rank.0, a.rank.1, a.rank.2) < (b.rank.0, b.rank.1, b.rank.2)
-            : (a.rank.3, a.rank.4) < (b.rank.3, b.rank.4)
+    private static func isBetter(_ lhs: Candidate, _ rhs: Candidate) -> Bool {
+        lhs.rank < rhs.rank
     }
 }
 

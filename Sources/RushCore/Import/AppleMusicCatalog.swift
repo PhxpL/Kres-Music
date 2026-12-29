@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let appleCatalogLog = Logger(subsystem: "com.kresmusic", category: "AppleMusicCatalog")
 
 /// An album or playlist link copied from Apple Music:
 /// `music.apple.com/{storefront}/{album|playlist}/{name}/{id}`.
@@ -136,9 +139,17 @@ public struct AppleMusicCatalog: Sendable {
     }
 
     private static func parsePage(_ html: String) throws -> ImportedAlbum {
-        guard let json = script(withID: "serialized-server-data", in: html),
-              let page = try? JSONDecoder().decode(Page.self, from: Data(json.utf8)),
-              let sections = page.data.first?.data.sections else { throw AlbumImportError.unreadablePage }
+        guard let json = script(withID: "serialized-server-data", in: html) else {
+            throw AlbumImportError.unreadablePage
+        }
+        let page: Page
+        do {
+            page = try JSONDecoder().decode(Page.self, from: Data(json.utf8))
+        } catch {
+            appleCatalogLog.debug("Failed to decode Apple Music page payload: \(error.localizedDescription, privacy: .public)")
+            throw AlbumImportError.unreadablePage
+        }
+        guard let sections = page.data.first?.data.sections else { throw AlbumImportError.unreadablePage }
         func items(_ kind: String) -> [PageItem] {
             sections.filter { $0.itemKind == kind }.flatMap { $0.items ?? [] }
         }

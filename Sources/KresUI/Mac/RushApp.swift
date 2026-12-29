@@ -155,11 +155,6 @@ public struct RushApp: App {
                 }
                 .disabled(appState.engine.currentTrack == nil && !appState.isCoverLyricsFullScreen)
 
-                Button(appState.isDesktopLyricsVisible ? "Hide Desktop Lyrics" : "Show Desktop Lyrics") {
-                    appState.isDesktopLyricsVisible.toggle()
-                }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-
                 Button(appState.isNotchPlayerEnabled ? "Hide Notch Player" : "Show Notch Player") {
                     AppState.surfaces?.toggleNotchPlayer(appState: appState)
                 }
@@ -321,10 +316,6 @@ private struct MenuBarControllerView: View {
             Divider()
 
             Toggle("Private Session", isOn: Bindable(appState).isPrivateSession)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-
-            Toggle("Desktop Lyrics", isOn: Bindable(appState).isDesktopLyricsVisible)
                 .toggleStyle(.switch)
                 .controlSize(.small)
 

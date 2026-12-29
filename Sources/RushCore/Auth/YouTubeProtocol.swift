@@ -166,8 +166,12 @@ extension YouTubeAuthManager {
         let widest = thumbnails
             .filter { $0["url"] is String }
             .max { ($0["width"] as? Int ?? 0) < ($1["width"] as? Int ?? 0) }
-        guard let url = widest?["url"] as? String, !url.isEmpty else { return nil }
-        return URL(string: url.hasPrefix("//") ? "https:" + url : url)
+        guard let raw = widest?["url"] as? String, !raw.isEmpty else { return nil }
+        let candidate = raw.hasPrefix("//") ? "https:" + raw : raw
+        guard let url = URL(string: candidate), url.scheme?.lowercased() == "https" else {
+            return nil
+        }
+        return url
     }
 }
 
@@ -181,11 +185,12 @@ extension InnerTubeClient {
         guard let url = URL(string: YouTubeAuthManager.musicOrigin + "/") else {
             throw InnerTubeError.invalidURL
         }
+        let safeCookie = YouTubeAuthManager.normalizeCookieHeader(cookie)
         var request = URLRequest(url: url)
         request.setValue(PlayerClient.webRemix.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(Self.acceptLanguage, forHTTPHeaderField: "Accept-Language")
-        request.setValue(cookie, forHTTPHeaderField: "Cookie")
-        if let secret = YouTubeAuthManager.signingSecret(from: cookie) {
+        request.setValue(safeCookie, forHTTPHeaderField: "Cookie")
+        if let secret = YouTubeAuthManager.signingSecret(from: safeCookie) {
             request.setValue(
                 YouTubeAuthManager.sapisidHash(secret: secret, origin: YouTubeAuthManager.musicOrigin),
                 forHTTPHeaderField: "Authorization"
