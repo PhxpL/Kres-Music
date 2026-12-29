@@ -31,11 +31,16 @@ struct LockScreenScene: View {
     var findsMovingCover = true
     var onButtonsMove: @MainActor (CGRect) -> Void = { _ in }
 
+    @AppStorage("rush.station.ambientVideo") private var stationAmbientVideoEnabled = true
     @State private var loop: URL?
 
     private var track: Track? { appState.engine.currentTrack }
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var isMoving: Bool { isSeen && appState.engine.isPlaying && !reduceMotion }
+    private var isLiveStation: Bool { appState.engine.currentAsset?.isLive == true }
+    private var shouldShowStationAmbientVideo: Bool {
+        findsMovingCover && isSeen && isLiveStation && stationAmbientVideoEnabled && !reduceMotion
+    }
 
     private var loopKey: String? {
         guard findsMovingCover, appState.showsMovingCovers, !reduceMotion else { return nil }
@@ -47,7 +52,14 @@ struct LockScreenScene: View {
             let size = proxy.size
             ZStack {
                 ArtworkMeshBackdrop(palette: appState.palette, isPlaying: isMoving)
-                if appState.lockScreenStyle == .fullScreen {
+                if shouldShowStationAmbientVideo {
+                    StationAmbientVideoView(
+                        player: appState.engine.activeDeck,
+                        isActive: shouldShowStationAmbientVideo,
+                        pausesWhenCovered: false
+                    )
+                    .transition(.opacity)
+                } else if appState.lockScreenStyle == .fullScreen {
                     fullCover(size: size)
                     shade
                 }
@@ -57,24 +69,19 @@ struct LockScreenScene: View {
                 }
                 Visualizer(style: appState.extras.lockScreenVisualizer, isSeen: isSeen)
                 content(size: size)
-                if appState.customization.lockScreenShowsLyrics,
-                   let doc = appState.currentLyrics,
-                   doc.isSynced,
-                   let line = doc.lines.last(where: { Double($0.startMs) / 1000.0 <= appState.engine.position + appState.lyricsOffsetSeconds }) {
-                    VStack {
-                        Spacer()
-                        Text(verbatim: line.text)
-                            .font(.system(size: max(18, size.height * 0.028), weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.92))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .shadow(color: .black.opacity(0.65), radius: 8, y: 2)
-                            .padding(.horizontal, 60)
-                            .padding(.bottom, size.height * 0.08)
-                    }
-                    .allowsHitTesting(false)
+                LockScreenLyricOverlay(height: size.height)
+                if isLiveStation && findsMovingCover {
+                    StationLiveBadge()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(.trailing, 32)
+                        .padding(.top, 28)
+                        .transition(.opacity)
                 }
             }
+            .animation(
+                reduceMotion ? nil : .easeInOut(duration: 0.35),
+                value: shouldShowStationAmbientVideo
+            )
             .frame(width: size.width, height: size.height)
             .clipped()
         }
@@ -85,16 +92,51 @@ struct LockScreenScene: View {
             let file = await MovingCoverStore.shared.file(for: track)
             if !Task.isCancelled { loop = file }
         }
+        .onAppear {
+            guard findsMovingCover else { return }
+            StationAmbientVideoCoordinator.shared.setActive(
+                shouldShowStationAmbientVideo,
+                for: "lockscreen",
+                engine: appState.engine
+            )
+        }
+        .onChange(of: shouldShowStationAmbientVideo) { _, active in
+            guard findsMovingCover else { return }
+            StationAmbientVideoCoordinator.shared.setActive(
+                active,
+                for: "lockscreen",
+                engine: appState.engine
+            )
+        }
+        .onChange(of: appState.engine.currentAsset?.isLive) { _, _ in
+            guard findsMovingCover else { return }
+            StationAmbientVideoCoordinator.shared.setActive(
+                shouldShowStationAmbientVideo,
+                for: "lockscreen",
+                engine: appState.engine
+            )
+        }
+        .onDisappear {
+            guard findsMovingCover else { return }
+            StationAmbientVideoCoordinator.shared.setActive(
+                false,
+                for: "lockscreen",
+                engine: appState.engine
+            )
+        }
     }
 
     // MARK: - Picture
 
     private func fullCover(size: CGSize) -> some View {
         let drifts = isMoving && loop == nil && appState.movingCoversEnabled
+        let driftAnimation: Animation? = reduceMotion
+            ? nil
+            : (drifts ? .easeInOut(duration: 18).repeatForever(autoreverses: true) : .easeOut(duration: 0.8))
         return ArtworkImage(url: track?.highResArtworkURL, cornerRadius: 0, targetSize: max(size.width, size.height))
             .frame(width: size.width, height: size.height)
             // Only the drift repeats, as in the full-screen player.
-            .animation(drifts ? .easeInOut(duration: 18).repeatForever(autoreverses: true) : .easeOut(duration: 0.8)) { cover in
+            .animation(driftAnimation) { cover in
                 cover.scaleEffect(drifts ? 1.08 : 1)
             }
             .overlay {
@@ -104,7 +146,7 @@ struct LockScreenScene: View {
                         .transition(.opacity)
                 }
             }
-            .animation(.easeOut(duration: 0.4), value: loop)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: loop)
             .accessibilityHidden(true)
     }
 
@@ -256,5 +298,39 @@ struct LockScreenScene: View {
         .opacity(showsControls ? 1 : 0)
         .allowsHitTesting(showsControls)
         .animation(RushMotion.ui(reduceMotion: reduceMotion), value: showsControls)
+    }
+}
+
+/// Isolated lyric overlay so active-line updates never invalidate `LockScreenScene.body`.
+private struct LockScreenLyricOverlay: View {
+    @Environment(AppState.self) private var appState
+    let height: CGFloat
+    @State private var activeLineIndex: Int?
+
+    var body: some View {
+        Group {
+            if appState.customization.lockScreenShowsLyrics,
+               let doc = appState.currentLyrics,
+               doc.isSynced {
+                Color.clear
+                    .trackingActiveLine(of: doc, appState: appState, index: $activeLineIndex)
+                    .overlay {
+                        if let activeLineIndex, doc.lines.indices.contains(activeLineIndex) {
+                            VStack {
+                                Spacer()
+                                Text(verbatim: doc.lines[activeLineIndex].text)
+                                    .font(.system(size: max(18, height * 0.028), weight: .semibold, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .shadow(color: .black.opacity(0.65), radius: 8, y: 2)
+                                    .padding(.horizontal, 60)
+                                    .padding(.bottom, height * 0.08)
+                            }
+                        }
+                    }
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }

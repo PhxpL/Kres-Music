@@ -5,7 +5,7 @@ struct TrackRowView: View {
     let track: Track
     let queue: [Track]
     let index: Int?
-    var displayNumber: Int? = nil
+    var displayNumber: Int?
     var showArtwork: Bool = true
     var showAlbum: Bool = true
     var showZebra: Bool = false
@@ -303,8 +303,11 @@ struct CompactTrackRowView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
+                    let rowFont: Font = SystemDevice.isTouch
+                        ? (isCurrent ? RushTheme.rowTitleActive : RushTheme.rowTitle)
+                        : .kres(13, weight: isCurrent ? .semibold : .medium)
                     Text(track.title)
-                        .font(SystemDevice.isTouch ? (isCurrent ? RushTheme.rowTitleActive : RushTheme.rowTitle) : .kres(13, weight: isCurrent ? .semibold : .medium))
+                        .font(rowFont)
                         .foregroundStyle(RushTheme.primaryText)
                         // The row grows with the text and has room for a second line.
                         .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
@@ -332,6 +335,7 @@ struct CompactTrackRowView: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .frame(width: 26)
+                    .accessibilityLabel("More Options")
                 }
             }
             .padding(.horizontal, 8)
@@ -416,11 +420,15 @@ struct TrackContextMenu: View {
     let queue: [Track]
     @Environment(AppState.self) private var appState
 
+    static func queueMatches(_ lhs: [Track], _ rhs: [Track]) -> Bool {
+        lhs.elementsEqual(rhs) { $0.id == $1.id }
+    }
+
     var body: some View {
         Button("Play Now", systemImage: "play.fill") {
             let engine = appState.engine
             // Jump within the live queue instead of rebuilding (and reshuffling) it.
-            if queue.map(\.id) == engine.queue.map(\.id),
+            if Self.queueMatches(queue, engine.queue),
                let index = engine.queue.firstIndex(where: { $0.id == track.id }) {
                 engine.playQueueItem(at: index)
             } else {

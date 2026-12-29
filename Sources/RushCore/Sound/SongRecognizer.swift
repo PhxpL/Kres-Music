@@ -77,10 +77,10 @@ public final class SongRecognizer: NSObject {
 
         #if os(macOS)
         runTask = Task { [weak self] in
-            let installed = await Self.isShortcutInstalled(named: resolvedName)
+            let target = await Self.resolveShortcutTarget(named: resolvedName)
             guard !Task.isCancelled, let self else { return }
 
-            if !installed {
+            guard let target else {
                 self.inputLevel = 0
                 if let installURL = Self.installShortcutURL() ?? URL(string: "shortcuts://gallery") {
                     NSWorkspace.shared.open(installURL)
@@ -91,7 +91,7 @@ public final class SongRecognizer: NSObject {
                 return
             }
 
-            let output = await Self.runShortcutSilently(named: resolvedName, timeoutSeconds: timeoutSeconds)
+            let output = await Self.runShortcutSilently(target: target, timeoutSeconds: timeoutSeconds)
             guard !Task.isCancelled else { return }
 
             switch output {
@@ -179,32 +179,54 @@ public final class SongRecognizer: NSObject {
         return (q?.isEmpty == false) ? q : nil
     }
 
+    /// Parses `shortcuts list --show-identifiers` output (`<name> (<UUID>)`) and returns the
+    /// UUID identifier (falling back to the exact name if no identifier suffix is present).
+    /// Returning the identifier avoids macOS `Couldn't find shortcut` when duplicates share a name.
+    nonisolated public static func parseShortcutIdentifier(from listOutput: String, matching name: String) -> String? {
+        for rawLine in listOutput.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            if line == name {
+                return name
+            }
+            if line.hasSuffix(")"),
+               let openParen = line.lastIndex(of: "(") {
+                let candidateName = line[..<openParen].trimmingCharacters(in: .whitespacesAndNewlines)
+                let idStart = line.index(after: openParen)
+                let idEnd = line.index(before: line.endIndex)
+                let identifier = line[idStart..<idEnd].trimmingCharacters(in: .whitespacesAndNewlines)
+                if candidateName == name, !identifier.isEmpty {
+                    return identifier
+                }
+            }
+        }
+        return nil
+    }
+
     #if os(macOS)
-    nonisolated private static func isShortcutInstalled(named name: String) async -> Bool {
+    nonisolated private static func resolveShortcutTarget(named name: String) async -> String? {
         await Task.detached(priority: .utility) {
             let process = Process()
             let pipe = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
-            process.arguments = ["list"]
+            process.arguments = ["list", "--show-identifiers"]
             process.standardOutput = pipe
             process.standardError = Pipe()
             do {
                 try process.run()
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
-                guard process.terminationStatus == 0 else { return false }
+                guard process.terminationStatus == 0 else { return nil }
                 let list = String(decoding: data, as: UTF8.self)
-                return list.split(whereSeparator: \.isNewline).contains {
-                    $0.trimmingCharacters(in: .whitespacesAndNewlines) == name
-                }
+                return parseShortcutIdentifier(from: list, matching: name)
             } catch {
-                return false
+                return nil
             }
         }.value
     }
 
     nonisolated private static func runShortcutSilently(
-        named name: String,
+        target: String,
         timeoutSeconds: TimeInterval
     ) async -> Result<String, Error> {
         await Task.detached(priority: .userInitiated) {
@@ -212,7 +234,7 @@ public final class SongRecognizer: NSObject {
             let outPipe = Pipe()
             let errPipe = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
-            process.arguments = ["run", name]
+            process.arguments = ["run", target]
             process.standardOutput = outPipe
             process.standardError = errPipe
 

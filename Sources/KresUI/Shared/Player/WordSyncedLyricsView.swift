@@ -106,7 +106,12 @@ struct WordSyncedLyricsView: View {
 
     @MainActor
     @ViewBuilder
-    private func lyricsScrollContent(doc: LyricDocument, activeIndex: Int?, offsetSeconds: Double, isPlaying: Bool) -> some View {
+    private func lyricsScrollContent(
+        doc: LyricDocument,
+        activeIndex: Int?,
+        offsetSeconds: Double,
+        isPlaying: Bool
+    ) -> some View {
         let extraLines = extras.lines(for: doc)
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
@@ -114,40 +119,13 @@ struct WordSyncedLyricsView: View {
                     Color.clear.frame(height: compact ? 36 : 72)
 
                     ForEach(doc.lines.indices, id: \.self) { idx in
-                        let line = doc.lines[idx]
-                        let isActive = idx == activeIndex
-                        let isPast = activeIndex != nil && idx < activeIndex!
-                        let distance = abs(idx - (activeIndex ?? 0))
-                        LyricLineRow(
-                            line: line,
-                            extra: extraLines.indices.contains(idx) ? extraLines[idx] : .init(),
-                            isActive: isActive,
-                            isPast: isPast,
-                            distance: distance,
-                            engine: appState.engine,
-                            offsetSeconds: offsetSeconds,
-                            isPlaying: isPlaying,
-                            isSynced: doc.isSynced,
-                            compact: compact,
-                            reduceMotion: reduceMotion
+                        lyricLineRowView(
+                            doc: doc,
+                            extraLines: extraLines,
+                            idx: idx,
+                            activeIndex: activeIndex,
+                            isPlaying: isPlaying
                         )
-                        .id(line.id)
-                        .contentShape(Rectangle())
-                        // One stop for VoiceOver per line.
-                        .accessibilityElement(children: .combine)
-                        .onTapGesture {
-                            seek(to: line, in: doc, offsetSeconds: offsetSeconds)
-                        }
-                        .contextMenu {
-                            if LyricSnippet.canPick(idx, in: doc) {
-                                Button("Share This Line…", systemImage: "square.and.arrow.up") {
-                                    appState.shareLyrics(line: idx)
-                                }
-                            }
-                        }
-                        .accessibilityAddTraits(doc.isSynced ? .isButton : [])
-                        .accessibilityAction { seek(to: line, in: doc, offsetSeconds: offsetSeconds) }
-                        .accessibilityHint(doc.isSynced ? "Seek to this line" : "")
                     }
 
                     Color.clear.frame(height: compact ? 72 : 140)
@@ -155,18 +133,7 @@ struct WordSyncedLyricsView: View {
                 .padding(.horizontal, compact ? 4 : 0)
             }
             // Smooth Apple Music scroll-edge dissolve so lyrics never clip sharply
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.0),
-                        .init(color: .black, location: compact ? 0.06 : 0.08),
-                        .init(color: .black, location: compact ? 0.89 : 0.85),
-                        .init(color: .clear, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+            .mask(scrollEdgeFadeMask)
             // The lines grow when their translation arrives, which would push the one being sung away.
             .onChange(of: extraLines) { _, _ in
                 guard let activeIndex, activeIndex < doc.lines.count else { return }
@@ -179,6 +146,66 @@ struct WordSyncedLyricsView: View {
                 }
             }
         }
+        // LyricLine.id is sequential (0, 1, 2...), so key the scroll container on doc to reset row state and scroll position on track changes.
+        .id(doc)
+    }
+
+    private var scrollEdgeFadeMask: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0.0),
+                .init(color: .black, location: compact ? 0.06 : 0.08),
+                .init(color: .black, location: compact ? 0.89 : 0.85),
+                .init(color: .clear, location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    private func lyricLineRowView(
+        doc: LyricDocument,
+        extraLines: [LyricExtras.Line],
+        idx: Int,
+        activeIndex: Int?,
+        isPlaying: Bool
+    ) -> some View {
+        let offsetSeconds = doc.isSynced ? appState.lyricsOffsetSeconds : 0
+        let line = doc.lines[idx]
+        let isActive = idx == activeIndex
+        let isPast = activeIndex.map { idx < $0 } ?? false
+        let distance = abs(idx - (activeIndex ?? 0))
+
+        return LyricLineRow(
+            line: line,
+            extra: extraLines.indices.contains(idx) ? extraLines[idx] : .init(),
+            isActive: isActive,
+            isPast: isPast,
+            distance: distance,
+            engine: appState.engine,
+            offsetSeconds: offsetSeconds,
+            isPlaying: isPlaying,
+            isSynced: doc.isSynced,
+            compact: compact,
+            reduceMotion: reduceMotion
+        )
+        .id(line.id)
+        .contentShape(Rectangle())
+        // One stop for VoiceOver per line.
+        .accessibilityElement(children: .combine)
+        .onTapGesture {
+            seek(to: line, in: doc, offsetSeconds: offsetSeconds)
+        }
+        .contextMenu {
+            if LyricSnippet.canPick(idx, in: doc) {
+                Button("Share This Line…", systemImage: "square.and.arrow.up") {
+                    appState.shareLyrics(line: idx)
+                }
+            }
+        }
+        .accessibilityAddTraits(doc.isSynced ? .isButton : [])
+        .accessibilityAction { seek(to: line, in: doc, offsetSeconds: offsetSeconds) }
+        .accessibilityHint(doc.isSynced ? "Seek to this line" : "")
     }
 
     /// The long footer where it fits, and the short one where it would make the player wider than the screen.
@@ -201,162 +228,14 @@ struct WordSyncedLyricsView: View {
         // Capsules closer together than this would flow into one another.
         GlassEffectContainer(spacing: short ? 0 : 10) {
             HStack(spacing: short ? (SystemDevice.isTouch ? 3 : 6) : 10) {
-                // Consolidated Source + Reload capsule (zero nested glass)
-                HStack(spacing: short ? 3 : 6) {
-                    Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(appState.accent)
-                        .help(Text(verbatim: doc.source.rawValue))
-                        .accessibilityLabel(Text(verbatim: doc.source.rawValue))
-                        .accessibilityHidden(showsSource)
-                    if showsSource {
-                        Text(doc.source.rawValue)
-                            .font(.kres(11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.90))
-                            .lineLimit(1)
-                            .help(Text(verbatim: doc.source.rawValue))
-                    }
-                    if !short {
-                        Text(doc.isWordSynced ? "· Word-Synced" : (doc.isSynced ? "· Synced" : "· Plain"))
-                            .font(.kres(11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.62))
-                            .lineLimit(1)
-                    }
-
-                    Rectangle()
-                        .fill(Color.white.opacity(0.16))
-                        .frame(width: 0.75, height: 14)
-                        .padding(.horizontal, short ? 0 : 4)
-
-                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Reload Lyrics") {
-                        appState.refreshLyrics()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.84))
-                            .frame(width: 28, height: 28)
-                            .contentShape(Circle())
-                    }
-
-                    if LyricReading.canRead(doc.lines.map(\.text)) {
-                        RustGlassInnerButton(
-                            kind: extras.showsReading ? .filled : .subtle,
-                            shape: .circle,
-                            help: extras.showsReading ? "Hide Pronunciation" : "Show Pronunciation"
-                        ) {
-                            extras.showsReading.toggle()
-                        } label: {
-                            footerIcon("character.phonetic", isOn: extras.showsReading)
-                        }
-                    }
-
-                    RustGlassInnerButton(
-                        kind: extras.showsTranslation ? .filled : .subtle,
-                        shape: .circle,
-                        help: extras.showsTranslation ? "Hide Translation" : "Translate Lyrics"
-                    ) {
-                        extras.showsTranslation.toggle()
-                    } label: {
-                        if extras.isTranslating {
-                            ProgressView()
-                                .controlSize(.mini)
-                                .frame(width: 28, height: 28)
-                        } else {
-                            footerIcon("translate", isOn: extras.showsTranslation)
-                        }
-                    }
-                }
-                // In the side panel a long source name gives way, so the panel keeps its width.
-                .fixedSize(horizontal: !short, vertical: false)
-                .padding(.leading, 11)
-                .padding(.trailing, 4)
-                .padding(.vertical, 3)
-                .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
-
-                HStack(spacing: 2) {
-                    RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Share Lyrics as a Card or Clip") {
-                        appState.shareLyrics(line: activeLineIndex)
-                    } label: {
-                        footerIcon("square.and.arrow.up", isOn: false)
-                    }
-                    if doc.isSynced, AppFeature.desktopLyrics.isAvailable() {
-                        RustGlassInnerButton(
-                            kind: appState.isDesktopLyricsVisible ? .filled : .subtle,
-                            shape: .circle,
-                            help: appState.isDesktopLyricsVisible ? "Hide Desktop Lyrics" : "Show Desktop Lyrics"
-                        ) {
-                            appState.isDesktopLyricsVisible.toggle()
-                        } label: {
-                            footerIcon("macwindow.on.rectangle", isOn: appState.isDesktopLyricsVisible)
-                        }
-                    }
-                }
-                .padding(3)
-                .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
-
+                sourceAndActionsCapsule(doc: doc, short: short, showsSource: showsSource, tint: tint)
+                shareAndDesktopCapsule(doc: doc, tint: tint)
                 if !compact {
-                    RustGlassInnerButton(
-                        kind: appState.isCoverLyricsFullScreen ? .filled : .subtle,
-                        shape: .circle,
-                        help: "Full Screen (Cover & Lyrics) · Press Esc to exit"
-                    ) {
-                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                            appState.enterCoverLyricsFullScreen()
-                        }
-                        RushHaptics.alignment()
-                    } label: {
-                        footerIcon("arrow.up.left.and.arrow.down.right", isOn: appState.isCoverLyricsFullScreen)
-                    }
-                    .padding(3)
-                    .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
+                    fullScreenFooterButton(tint: tint)
                 }
-
                 Spacer(minLength: SystemDevice.isTouch ? 0 : 4)
-
-                // Consolidated Sync Offset stepper capsule (zero nested glass)
                 if doc.isSynced {
-                    HStack(spacing: 2) {
-                        RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Earlier by 0.2s") {
-                            appState.lyricsOffsetSeconds -= 0.2
-                        } label: {
-                            timingStep("-0.2s", symbol: "minus", short: short)
-                        }
-
-                        Rectangle()
-                            .fill(Color.white.opacity(0.15))
-                            .frame(width: 0.75, height: 11)
-
-                        RustGlassInnerButton(
-                            kind: hasOffset ? .filled : .subtle,
-                            shape: .capsule,
-                            help: "Reset Timing Offset"
-                        ) {
-                            appState.lyricsOffsetSeconds = 0
-                        } label: {
-                            Text(String(format: "%+.1fs", appState.lyricsOffsetSeconds))
-                                .font(.kres(11, weight: .semibold))
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(hasOffset ? .white : .white.opacity(0.68))
-                                .padding(.horizontal, short ? 3 : 8)
-                                .padding(.vertical, 4.5)
-                                .contentShape(Capsule())
-                        }
-
-                        Rectangle()
-                            .fill(Color.white.opacity(0.15))
-                            .frame(width: 0.75, height: 11)
-
-                        RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Later by 0.2s") {
-                            appState.lyricsOffsetSeconds += 0.2
-                        } label: {
-                            timingStep("+0.2s", symbol: "plus", short: short)
-                        }
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 3)
-                    .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
+                    timingOffsetCapsule(short: short, hasOffset: hasOffset, tint: tint)
                 }
             }
             .padding(.horizontal, compact ? 4 : 0)
@@ -367,6 +246,173 @@ struct WordSyncedLyricsView: View {
                 isHoveringFooter = hovering
             }
         }
+    }
+
+    private func sourceAndActionsCapsule(doc: LyricDocument, short: Bool, showsSource: Bool, tint: Color) -> some View {
+        HStack(spacing: short ? 3 : 6) {
+            sourceStatusLabel(doc: doc, short: short, showsSource: showsSource)
+
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 0.75, height: 14)
+                .padding(.horizontal, short ? 0 : 4)
+
+            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Reload Lyrics") {
+                appState.refreshLyrics()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.84))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+            }
+
+            if LyricReading.canRead(doc.lines.map(\.text)) {
+                RustGlassInnerButton(
+                    kind: extras.showsReading ? .filled : .subtle,
+                    shape: .circle,
+                    help: extras.showsReading ? "Hide Pronunciation" : "Show Pronunciation"
+                ) {
+                    extras.showsReading.toggle()
+                } label: {
+                    footerIcon("character.phonetic", isOn: extras.showsReading)
+                }
+            }
+
+            translationFooterButton
+        }
+        // In the side panel a long source name gives way, so the panel keeps its width.
+        .fixedSize(horizontal: !short, vertical: false)
+        .padding(.leading, 11)
+        .padding(.trailing, 4)
+        .padding(.vertical, 3)
+        .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
+    }
+
+    @ViewBuilder
+    private func sourceStatusLabel(doc: LyricDocument, short: Bool, showsSource: Bool) -> some View {
+        Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(appState.accent)
+            .help(Text(verbatim: doc.source.rawValue))
+            .accessibilityLabel(Text(verbatim: doc.source.rawValue))
+            .accessibilityHidden(showsSource)
+        if showsSource {
+            Text(doc.source.rawValue)
+                .font(.kres(11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.90))
+                .lineLimit(1)
+                .help(Text(verbatim: doc.source.rawValue))
+        }
+        if !short {
+            Text(doc.isWordSynced ? "· Word-Synced" : (doc.isSynced ? "· Synced" : "· Plain"))
+                .font(.kres(11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.62))
+                .lineLimit(1)
+        }
+    }
+
+    private var translationFooterButton: some View {
+        RustGlassInnerButton(
+            kind: extras.showsTranslation ? .filled : .subtle,
+            shape: .circle,
+            help: extras.showsTranslation ? "Hide Translation" : "Translate Lyrics"
+        ) {
+            extras.showsTranslation.toggle()
+        } label: {
+            if extras.isTranslating {
+                ProgressView()
+                    .controlSize(.mini)
+                    .frame(width: 28, height: 28)
+            } else {
+                footerIcon("translate", isOn: extras.showsTranslation)
+            }
+        }
+    }
+
+    private func shareAndDesktopCapsule(doc: LyricDocument, tint: Color) -> some View {
+        HStack(spacing: 2) {
+            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Share Lyrics as a Card or Clip") {
+                appState.shareLyrics(line: activeLineIndex)
+            } label: {
+                footerIcon("square.and.arrow.up", isOn: false)
+            }
+            if doc.isSynced, AppFeature.desktopLyrics.isAvailable() {
+                RustGlassInnerButton(
+                    kind: appState.isDesktopLyricsVisible ? .filled : .subtle,
+                    shape: .circle,
+                    help: appState.isDesktopLyricsVisible ? "Hide Desktop Lyrics" : "Show Desktop Lyrics"
+                ) {
+                    appState.isDesktopLyricsVisible.toggle()
+                } label: {
+                    footerIcon("macwindow.on.rectangle", isOn: appState.isDesktopLyricsVisible)
+                }
+            }
+        }
+        .padding(3)
+        .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
+    }
+
+    private func fullScreenFooterButton(tint: Color) -> some View {
+        RustGlassInnerButton(
+            kind: appState.isCoverLyricsFullScreen ? .filled : .subtle,
+            shape: .circle,
+            help: "Full Screen (Cover & Lyrics) · Press Esc to exit"
+        ) {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                appState.enterCoverLyricsFullScreen()
+            }
+            RushHaptics.alignment()
+        } label: {
+            footerIcon("arrow.up.left.and.arrow.down.right", isOn: appState.isCoverLyricsFullScreen)
+        }
+        .padding(3)
+        .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
+    }
+
+    private func timingOffsetCapsule(short: Bool, hasOffset: Bool, tint: Color) -> some View {
+        HStack(spacing: 2) {
+            RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Earlier by 0.2s") {
+                appState.lyricsOffsetSeconds -= 0.2
+            } label: {
+                timingStep("-0.2s", symbol: "minus", short: short)
+            }
+
+            Rectangle()
+                .fill(Color.white.opacity(0.15))
+                .frame(width: 0.75, height: 11)
+
+            RustGlassInnerButton(
+                kind: hasOffset ? .filled : .subtle,
+                shape: .capsule,
+                help: "Reset Timing Offset"
+            ) {
+                appState.lyricsOffsetSeconds = 0
+            } label: {
+                Text(String(format: "%+.1fs", appState.lyricsOffsetSeconds))
+                    .font(.kres(11, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(hasOffset ? .white : .white.opacity(0.68))
+                    .padding(.horizontal, short ? 3 : 8)
+                    .padding(.vertical, 4.5)
+                    .contentShape(Capsule())
+            }
+
+            Rectangle()
+                .fill(Color.white.opacity(0.15))
+                .frame(width: 0.75, height: 11)
+
+            RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Later by 0.2s") {
+                appState.lyricsOffsetSeconds += 0.2
+            } label: {
+                timingStep("+0.2s", symbol: "plus", short: short)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+        .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
     }
 
     @ViewBuilder

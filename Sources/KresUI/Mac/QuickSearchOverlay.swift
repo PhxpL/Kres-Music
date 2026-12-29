@@ -21,9 +21,7 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
     private var keyMonitor: Any?
     private var wasPlayingBeforeListen = false
 
-    var isVisible: Bool {
-        panel?.isVisible ?? false
-    }
+    var isVisible: Bool { panel?.isVisible ?? false }
 
     var isListening: Bool {
         if case .listening = recognizer.status { return true }
@@ -35,11 +33,7 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
     }
 
     func toggle(appState: AppState) {
-        if isVisible {
-            hide()
-        } else {
-            show(appState: appState)
-        }
+        if isVisible { hide() } else { show(appState: appState) }
     }
 
     func toggleListening(appState: AppState) {
@@ -69,9 +63,7 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         appState.isQuickSearchVisible = true
         installKeyMonitor()
 
-        if startRecognition {
-            startListening()
-        }
+        if startRecognition { startListening() }
     }
 
     func startListening() {
@@ -88,9 +80,7 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         }
 
         appState.isSongRecognitionVisible = true
-        recognizer.startListening(
-            timeoutSeconds: custom.recognitionTimeoutSeconds
-        )
+        recognizer.startListening(timeoutSeconds: custom.recognitionTimeoutSeconds)
     }
 
     func stopListening(resumePreviousPlayback: Bool = false) {
@@ -122,32 +112,26 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        // Keep listening alive if the user switches tabs/apps to play the song being identified.
         if isListening { return }
         if case .matched = recognizer.status { return }
         hide()
     }
 
     private func makePanel(appState: AppState) -> QuickSearchPanel {
-        let contentView = QuickSearchRootView(
-            model: model,
-            recognizer: recognizer,
-            onPrimaryAction: { [weak self] track in self?.performPrimaryAction(track) },
-            onPlayNext: { [weak self] track in self?.queueNext(track) },
+        let actions = QuickSearchActions(
+            onPrimaryAction: { [weak self] in self?.performPrimaryAction($0) },
+            onPlayNext: { [weak self] in self?.queueNext($0) },
             onToggleListen: { [weak self] in
                 guard let self else { return }
-                if self.isListening {
-                    self.stopListening(resumePreviousPlayback: true)
-                } else {
-                    self.startListening()
-                }
+                if self.isListening { self.stopListening(resumePreviousPlayback: true) } else { self.startListening() }
             },
             onRetryListen: { [weak self] in self?.startListening() },
-            onClearRecognition: { [weak self] resume in self?.clearRecognition(resumePreviousPlayback: resume) },
-            onDismiss: { [weak self] resume in self?.hide(resumePreviousPlayback: resume) }
+            onClearRecognition: { [weak self] in self?.clearRecognition(resumePreviousPlayback: $0) },
+            onDismiss: { [weak self] in self?.hide(resumePreviousPlayback: $0) }
         )
-        .environment(appState)
-        .preferredColorScheme(.dark)
+        let contentView = QuickSearchRootView(model: model, recognizer: recognizer, actions: actions)
+            .environment(appState)
+            .preferredColorScheme(.dark)
 
         let panel = QuickSearchPanel(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 460),
@@ -173,12 +157,9 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
         let width: CGFloat = min(600, max(340, frame.width - 32))
         let height: CGFloat = min(460, max(220, frame.height - 32))
         let x = frame.midX - width / 2
-        let y: CGFloat
-        switch placement {
-        case .topSpotlight:
-            y = max(frame.minY + 16, frame.maxY - height - min(130, frame.height * 0.14))
-        case .centerScreen:
-            y = frame.midY - height / 2
+        let y: CGFloat = switch placement {
+        case .topSpotlight: max(frame.minY + 16, frame.maxY - height - min(130, frame.height * 0.14))
+        case .centerScreen: frame.midY - height / 2
         }
         panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
     }
@@ -186,64 +167,51 @@ final class QuickSearchWindowController: NSObject, NSWindowDelegate {
     private func performPrimaryAction(_ track: Track) {
         guard let appState else { return }
         switch appState.customization.quickSearchDefaultAction {
-        case .playNow:
-            appState.engine.play(track: track)
-        case .playNext:
-            appState.playNext(track)
-        case .addToQueue:
-            appState.addToQueue(track)
+        case .playNow: appState.engine.play(track: track)
+        case .playNext: appState.playNext(track)
+        case .addToQueue: appState.addToQueue(track)
         }
-        if appState.customization.quickSearchAutoClose {
-            hide(resumePreviousPlayback: false)
-        }
+        if appState.customization.quickSearchAutoClose { hide(resumePreviousPlayback: false) }
     }
 
     private func queueNext(_ track: Track) {
         guard let appState else { return }
         appState.playNext(track)
-        if appState.customization.quickSearchAutoClose {
-            hide(resumePreviousPlayback: false)
-        }
+        if appState.customization.quickSearchAutoClose { hide(resumePreviousPlayback: false) }
     }
 
     private func installKeyMonitor() {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isVisible else { return event }
-            switch event.keyCode {
-            case 53: // Escape
-                if self.isListening {
-                    self.stopListening(resumePreviousPlayback: true)
-                } else {
-                    self.hide(resumePreviousPlayback: true)
-                }
+            return self.handleKeyEvent(event)
+        }
+    }
+
+    private func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
+        switch event.keyCode {
+        case 53:
+            if isListening { stopListening(resumePreviousPlayback: true) } else { hide(resumePreviousPlayback: true) }
+            return nil
+        case 126:
+            model.moveSelection(delta: -1)
+            return nil
+        case 125:
+            model.moveSelection(delta: 1)
+            return nil
+        case 36, 76:
+            guard let track = model.selectedTrack else { return event }
+            if event.modifierFlags.contains(.shift) { queueNext(track) } else { performPrimaryAction(track) }
+            return nil
+        default:
+            if event.modifierFlags.contains(.command),
+               let chars = event.charactersIgnoringModifiers,
+               let digit = Int(chars), (1...5).contains(digit),
+               model.tracks.indices.contains(digit - 1) {
+                performPrimaryAction(model.tracks[digit - 1])
                 return nil
-            case 126: // Up arrow
-                self.model.moveSelection(delta: -1)
-                return nil
-            case 125: // Down arrow
-                self.model.moveSelection(delta: 1)
-                return nil
-            case 36, 76: // Return / Enter
-                if let track = self.model.selectedTrack {
-                    if event.modifierFlags.contains(.shift) {
-                        self.queueNext(track)
-                    } else {
-                        self.performPrimaryAction(track)
-                    }
-                    return nil
-                }
-                return event
-            default:
-                if event.modifierFlags.contains(.command),
-                   let chars = event.charactersIgnoringModifiers,
-                   let digit = Int(chars), (1...5).contains(digit),
-                   self.model.tracks.indices.contains(digit - 1) {
-                    self.performPrimaryAction(self.model.tracks[digit - 1])
-                    return nil
-                }
-                return event
             }
+            return event
         }
     }
 
@@ -259,26 +227,12 @@ private struct QuickSearchRootView: View {
     @Environment(AppState.self) private var appState
     @Bindable var model: QuickSearchModel
     @Bindable var recognizer: SongRecognizer
-    let onPrimaryAction: (Track) -> Void
-    let onPlayNext: (Track) -> Void
-    let onToggleListen: () -> Void
-    let onRetryListen: () -> Void
-    let onClearRecognition: (Bool) -> Void
-    let onDismiss: (Bool) -> Void
+    let actions: QuickSearchActions
 
     var body: some View {
-        QuickSearchContentView(
-            model: model,
-            recognizer: recognizer,
-            onPrimaryAction: onPrimaryAction,
-            onPlayNext: onPlayNext,
-            onToggleListen: onToggleListen,
-            onRetryListen: onRetryListen,
-            onClearRecognition: onClearRecognition,
-            onDismiss: onDismiss
-        )
-        .environment(\.rustGlassTintLevel, appState.glassTintLevel)
-        .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+        QuickSearchContentView(model: model, recognizer: recognizer, actions: actions)
+            .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+            .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
     }
 }
 
@@ -290,16 +244,11 @@ private struct QuickSearchContentView: View {
     @Bindable var recognizer: SongRecognizer
     @FocusState private var isSearchFocused: Bool
 
-    let onPrimaryAction: (Track) -> Void
-    let onPlayNext: (Track) -> Void
-    let onToggleListen: () -> Void
-    let onRetryListen: () -> Void
-    let onClearRecognition: (Bool) -> Void
-    let onDismiss: (Bool) -> Void
+    let actions: QuickSearchActions
 
     @State private var resolvedTrack: Track?
     @State private var isResolvingTrack = false
-    @State private var isLogoHovered = false
+    @State private var resolveTask: Task<Void, Never>?
     @State private var searchMorphed = false
     @State private var nowPlayingMorphed = false
 
@@ -327,8 +276,12 @@ private struct QuickSearchContentView: View {
         )
     }
 
-    private var isExpanded: Bool {
-        hasSearchDrawer || hasRecognitionCard
+    private var isExpanded: Bool { hasSearchDrawer || hasRecognitionCard }
+    private var drawerAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.34, dampingFraction: 0.84)
+    }
+    private var stateAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.32, dampingFraction: 0.82)
     }
 
     var body: some View {
@@ -336,100 +289,125 @@ private struct QuickSearchContentView: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         VStack(spacing: 10) {
-            VStack(spacing: 0) {
-                spotlightBar
-
-                if hasRecognitionCard {
-                    RushHairline()
-                    recognitionDrawer
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                } else if hasSearchDrawer {
-                    RushHairline()
-                    resultsBody
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-            }
-            .frame(maxWidth: searchMorphed ? 568 : 64)
-            .clipShape(shape)
-            .rustGlassMaterial(
-                .regular,
-                in: shape,
-                tint: isListening ? appState.accent.opacity(0.14) : appState.palette.subtleGlassTint,
-                interactive: false,
-                reduceTransparency: reduceTransparency,
-                castsShadow: true
-            )
-            .overlay {
-                shape
-                    .strokeBorder(
-                        isListening ? appState.accent.opacity(0.32) : Color.white.opacity(0.16),
-                        lineWidth: RushTheme.hairlineWidth
-                    )
-                    .allowsHitTesting(false)
-            }
-            .scaleEffect(searchMorphed ? 1.0 : 0.78)
-            .opacity(searchMorphed ? 1.0 : 0.0)
+            spotlightCard(shape: shape)
 
             if !isExpanded, let track = appState.engine.currentTrack {
-                nowPlayingBar(track: track)
-                    .frame(maxWidth: nowPlayingMorphed ? 568 : 60)
-                    .scaleEffect(nowPlayingMorphed ? 1.0 : 0.78)
-                    .opacity(nowPlayingMorphed ? 1.0 : 0.0)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                QuickSearchNowPlayingBar(
+                    track: track,
+                    morphed: nowPlayingMorphed,
+                    reduceTransparency: reduceTransparency,
+                    onDismiss: dismissPanel
+                )
+                .frame(maxWidth: nowPlayingMorphed ? 568 : 60)
+                .scaleEffect(nowPlayingMorphed ? 1.0 : 0.78)
+                .opacity(nowPlayingMorphed ? 1.0 : 0.0)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.34, dampingFraction: 0.84), value: isExpanded)
-        .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.32, dampingFraction: 0.82), value: isListening)
-        .animation(reduceMotion ? .easeOut(duration: 0.14) : .spring(response: 0.32, dampingFraction: 0.82), value: appState.engine.currentTrack?.id)
+        .animation(drawerAnimation, value: isExpanded)
+        .animation(stateAnimation, value: isListening)
+        .animation(stateAnimation, value: appState.engine.currentTrack?.id)
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onAppear {
+        .onAppear(perform: handleAppear)
+        .onDisappear(perform: cancelResolveTask)
+        .onChange(of: appState.isQuickSearchVisible) { _, visible in handleVisibilityChange(visible) }
+        .onChange(of: recognizer.status) { _, newStatus in handleRecognitionStatusChange(newStatus) }
+    }
+
+    private func spotlightCard(shape: RoundedRectangle) -> some View {
+        let tint = isListening ? appState.accent.opacity(0.14) : appState.palette.subtleGlassTint
+        let strokeColor = isListening ? appState.accent.opacity(0.32) : Color.white.opacity(0.16)
+        return VStack(spacing: 0) {
+            QuickSearchSpotlightBar(
+                model: model,
+                recognizer: recognizer,
+                isSearchFocused: $isSearchFocused,
+                isListening: isListening,
+                hasRecognitionCard: hasRecognitionCard,
+                searchMorphed: searchMorphed,
+                reduceMotion: reduceMotion,
+                onToggleListen: { cancelResolveTask(); actions.onToggleListen() },
+                onClearRecognition: clearRecognition
+            )
+            drawerSection
+        }
+        .frame(maxWidth: searchMorphed ? 568 : 64)
+        .clipShape(shape)
+        .rustGlassMaterial(.regular, in: shape, tint: tint, interactive: false, reduceTransparency: reduceTransparency, castsShadow: true)
+        .overlay { shape.strokeBorder(strokeColor, lineWidth: RushTheme.hairlineWidth).allowsHitTesting(false) }
+        .scaleEffect(searchMorphed ? 1.0 : 0.78)
+        .opacity(searchMorphed ? 1.0 : 0.0)
+    }
+
+    @ViewBuilder
+    private var drawerSection: some View {
+        if hasRecognitionCard {
+            RushHairline()
+            QuickSearchRecognitionDrawer(
+                status: recognizer.status,
+                resolvedTrack: resolvedTrack,
+                isResolvingTrack: isResolvingTrack,
+                onRetryListen: { cancelResolveTask(); actions.onRetryListen() },
+                onClearRecognition: clearRecognition,
+                onDismiss: dismissPanel
+            )
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        } else if hasSearchDrawer {
+            RushHairline()
+            QuickSearchResultsDrawer(
+                model: model,
+                reduceMotion: reduceMotion,
+                onPrimaryAction: actions.onPrimaryAction,
+                onDismiss: dismissPanel
+            )
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    private func handleAppear() {
+        triggerOpenMorph()
+        Task { @MainActor in
+            if !isListening { isSearchFocused = true }
+        }
+    }
+
+    private func handleVisibilityChange(_ visible: Bool) {
+        if visible {
             triggerOpenMorph()
             Task { @MainActor in
-                if !isListening {
-                    isSearchFocused = true
-                }
+                if !isListening { isSearchFocused = true }
             }
+        } else {
+            cancelResolveTask()
+            searchMorphed = false
+            nowPlayingMorphed = false
         }
-        .onChange(of: appState.isQuickSearchVisible) { _, visible in
-            if visible {
-                triggerOpenMorph()
-                Task { @MainActor in
-                    if !isListening {
-                        isSearchFocused = true
-                    }
-                }
-            } else {
-                searchMorphed = false
-                nowPlayingMorphed = false
+    }
+
+    private func handleRecognitionStatusChange(_ newStatus: SongRecognizer.Status) {
+        switch newStatus {
+        case .matched(let song):
+            appState.isSongRecognitionVisible = false
+            if custom.recognitionAutoCopy {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString("\(song.title) — \(song.artist)", forType: .string)
             }
-        }
-        .onChange(of: recognizer.status) { _, newStatus in
-            switch newStatus {
-            case .matched(let song):
-                appState.isSongRecognitionVisible = false
-                if custom.recognitionAutoCopy {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("\(song.title) — \(song.artist)", forType: .string)
-                }
-                resolveTrack(for: song)
-            case .noMatch, .failed:
-                appState.isSongRecognitionVisible = false
-                resolvedTrack = nil
-                isResolvingTrack = false
-            case .idle:
-                appState.isSongRecognitionVisible = false
-                resolvedTrack = nil
-                isResolvingTrack = false
-                Task { @MainActor in
-                    isSearchFocused = true
-                }
-            case .listening:
-                appState.isSongRecognitionVisible = true
-                isSearchFocused = false
-                resolvedTrack = nil
-                isResolvingTrack = false
-            }
+            resolveTrack(for: song)
+        case .noMatch, .failed:
+            cancelResolveTask()
+            appState.isSongRecognitionVisible = false
+            resolvedTrack = nil
+        case .idle:
+            cancelResolveTask()
+            appState.isSongRecognitionVisible = false
+            resolvedTrack = nil
+            Task { @MainActor in isSearchFocused = true }
+        case .listening:
+            cancelResolveTask()
+            appState.isSongRecognitionVisible = true
+            isSearchFocused = false
+            resolvedTrack = nil
         }
     }
 
@@ -441,13 +419,10 @@ private struct QuickSearchContentView: View {
         }
         searchMorphed = false
         nowPlayingMorphed = false
-        // Wait one tick so the 64×64 circular droplet renders before springing open symmetrically.
         Task { @MainActor in
             await Task.yield()
             guard appState.isQuickSearchVisible else { return }
-            withAnimation(.spring(response: 0.44, dampingFraction: 0.74)) {
-                searchMorphed = true
-            }
+            withAnimation(.spring(response: 0.44, dampingFraction: 0.74)) { searchMorphed = true }
             if !isListening {
                 try? await Task.sleep(for: .milliseconds(80))
                 guard appState.isQuickSearchVisible, !isListening else { return }
@@ -457,601 +432,59 @@ private struct QuickSearchContentView: View {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(60))
             guard appState.isQuickSearchVisible else { return }
-            withAnimation(.spring(response: 0.46, dampingFraction: 0.76)) {
-                nowPlayingMorphed = true
-            }
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.76)) { nowPlayingMorphed = true }
         }
     }
 
-    // MARK: - Now Playing Capsule Bar (below Quick Search)
-
-    private func nowPlayingBar(track: Track) -> some View {
-        let engine = appState.engine
-        let capsuleShape = Capsule(style: .continuous)
-
-        return HStack(spacing: nowPlayingMorphed ? 14 : 0) {
-            Button {
-                MainWindow.show()
-                onDismiss(false)
-            } label: {
-                HStack(spacing: nowPlayingMorphed ? 14 : 0) {
-                    // Circular player picture (stays centered as a droplet before stretching into capsule)
-                    ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 21, targetSize: 42)
-                        .frame(width: 42, height: 42)
-                        .clipShape(Circle())
-                        .overlay {
-                            Circle()
-                                .strokeBorder(Color.white.opacity(0.18), lineWidth: RushTheme.hairlineWidth)
-                        }
-
-                    if nowPlayingMorphed {
-                        // Music info (title + artist)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(track.title)
-                                    .font(.kres(15, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                if track.isExplicit && custom.showExplicitBadges {
-                                    ExplicitBadge(style: .compact)
-                                }
-                            }
-                            Text(track.artistDisplay)
-                                .font(.kres(12.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.64))
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .transition(.opacity)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open KresMusic")
-            .accessibilityValue("\(track.title), \(track.artistDisplay)")
-
-            if nowPlayingMorphed {
-                // Compact transport controls
-                HStack(spacing: 6) {
-                    quickTransportButton("backward.fill", help: "Previous") {
-                        engine.previous()
-                    }
-                    quickTransportButton(
-                        engine.isPlaying ? "pause.fill" : "play.fill",
-                        prominent: true,
-                        help: engine.isPlaying ? "Pause" : "Play"
-                    ) {
-                        engine.togglePlayPause()
-                    }
-                    quickTransportButton("forward.fill", help: "Next") {
-                        engine.next()
-                    }
-                }
-                .environment(\.layoutDirection, .leftToRight)
-                .transition(.opacity)
-            }
-        }
-        .padding(.leading, nowPlayingMorphed ? 10 : 9)
-        .padding(.trailing, nowPlayingMorphed ? 12 : 9)
-        .frame(height: 60)
-        .clipShape(capsuleShape)
-        .rustGlassMaterial(
-            .regular,
-            in: capsuleShape,
-            tint: appState.palette.subtleGlassTint,
-            interactive: false,
-            reduceTransparency: reduceTransparency,
-            castsShadow: true
-        )
-        .overlay {
-            capsuleShape
-                .strokeBorder(Color.white.opacity(0.16), lineWidth: RushTheme.hairlineWidth)
-                .allowsHitTesting(false)
-        }
+    private func cancelResolveTask() {
+        resolveTask?.cancel()
+        resolveTask = nil
+        isResolvingTrack = false
     }
 
-    private func quickTransportButton(_ symbol: String, prominent: Bool = false, help: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: prominent ? 14 : 12.5, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: prominent ? 34 : 28, height: prominent ? 34 : 28)
-                .background(
-                    prominent ? Color.white.opacity(0.18) : Color.white.opacity(0.08),
-                    in: Circle()
-                )
-        }
-        .buttonStyle(.plain)
-        .help(help)
+    private func dismissPanel(_ resumePreviousPlayback: Bool) {
+        cancelResolveTask()
+        actions.onDismiss(resumePreviousPlayback)
     }
 
-    // MARK: - Unified Spotlight Capsule Bar
-
-    private var spotlightBar: some View {
-        HStack(spacing: searchMorphed ? 14 : 0) {
-            recognizeLogoButton
-
-            if searchMorphed {
-                ZStack(alignment: .leading) {
-                    if isListening {
-                        AnimatedListeningText(accent: appState.accent, reduceMotion: reduceMotion)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .transition(
-                                .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(y: 7)).combined(with: .scale(scale: 0.97, anchor: .leading)),
-                                    removal: .opacity.combined(with: .offset(y: -7)).combined(with: .scale(scale: 0.97, anchor: .leading))
-                                )
-                            )
-                    } else {
-                        ZStack(alignment: .leading) {
-                            if model.query.isEmpty {
-                                Text("Quick Search")
-                                    .font(.kres(20, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.46))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .allowsHitTesting(false)
-                            }
-
-                            TextField(
-                                "",
-                                text: Binding(
-                                    get: { model.query },
-                                    set: { newValue in
-                                        if hasRecognitionCard {
-                                            onClearRecognition(false)
-                                        }
-                                        model.updateQuery(newValue, appState: appState)
-                                    }
-                                )
-                            )
-                            .textFieldStyle(.plain)
-                            .font(.kres(20, weight: .medium))
-                            .foregroundStyle(.white)
-                            .focused($isSearchFocused)
-                            .accessibilityLabel("Quick Search")
-                        }
-                        .transition(
-                            .asymmetric(
-                                insertion: .opacity.combined(with: .offset(y: -6)),
-                                removal: .opacity.combined(with: .offset(y: 6))
-                            )
-                        )
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-                .transition(.opacity)
-
-                trailingAccessory
-                    .transition(.opacity)
-            }
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, searchMorphed ? 14 : 10)
-        .frame(height: 64)
-    }
-
-    private var recognizeLogoButton: some View {
-        let level = isListening ? CGFloat(min(max(recognizer.inputLevel, 0), 1)) : 0
-        return Button {
-            onToggleListen()
-        } label: {
-            ZStack {
-                if isListening {
-                    Circle()
-                        .fill(appState.accent.opacity(0.28 + level * 0.24))
-                        .frame(width: 44 + level * 10, height: 44 + level * 10)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: level)
-
-                    Circle()
-                        .strokeBorder(appState.accent.opacity(0.80), lineWidth: 1.5)
-                        .frame(width: 46 + level * 4, height: 46 + level * 4)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: level)
-                }
-
-                Image(nsImage: PlatformImage.appIcon)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .scaleEffect(1.52)
-                    .frame(width: 44, height: 44)
-                    .background(Color.black)
-                    .clipShape(Circle())
-                    .overlay {
-                        Circle()
-                            .strokeBorder(
-                                isListening ? appState.accent.opacity(0.85) : Color.white.opacity(isLogoHovered ? 0.34 : 0.18),
-                                lineWidth: RushTheme.hairlineWidth
-                            )
-                    }
-                    .shadow(color: .black.opacity(0.32), radius: 6, y: 2)
-                    .scaleEffect(isListening ? (1.0 + level * 0.06) : (isLogoHovered ? 1.05 : 1.0))
-            }
-            .frame(width: 48, height: 48)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
-                isLogoHovered = hovering
-            }
-        }
-        .help(isListening ? "Stop Listening" : "Recognize Song")
-        .accessibilityLabel(isListening ? "Stop Listening" : "Recognize Song")
-    }
-
-    @ViewBuilder
-    private var trailingAccessory: some View {
-        if isListening {
-            Button {
-                onToggleListen()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 17))
-                    .foregroundStyle(.white.opacity(0.68))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help("Stop Listening")
-            .accessibilityLabel("Stop Listening")
-        } else if model.isSearching {
-            ProgressView()
-                .controlSize(.small)
-                .frame(width: 28, height: 28)
-        } else if !model.query.isEmpty {
-            Button {
-                model.updateQuery("", appState: appState)
-                isSearchFocused = true
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white.opacity(0.60))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help("Clear Search")
-            .accessibilityLabel("Clear Search")
-        } else {
-            Image(systemName: "waveform")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.32))
-                .frame(width: 28, height: 28)
-                .accessibilityHidden(true)
-        }
-    }
-
-    // MARK: - Search Results Drawer
-
-    private var resultsBody: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        if model.tracks.isEmpty && !model.isSearching {
-                            Text("No matching songs")
-                                .font(.kres(13))
-                                .foregroundStyle(.white.opacity(0.62))
-                                .frame(maxWidth: .infinity, minHeight: 72)
-                        } else {
-                            ForEach(Array(model.tracks.enumerated()), id: \.element.id) { index, track in
-                                resultRow(track: track, index: index, isSelected: index == model.selectedIndex)
-                                    .id(index)
-                            }
-                        }
-                    }
-                    .padding(8)
-                }
-                .frame(maxHeight: 310)
-                .onChange(of: model.selectedIndex) { _, newIndex in
-                    withAnimation(.easeOut(duration: 0.12)) {
-                        proxy.scrollTo(newIndex, anchor: .center)
-                    }
-                }
-            }
-
-            RushHairline()
-
-            HStack(spacing: 14) {
-                Label(custom.quickSearchDefaultAction.label, systemImage: "return")
-                Label("Play Next", systemImage: "shift")
-                Spacer()
-                Button("Close") { onDismiss(true) }
-                    .buttonStyle(.plain)
-            }
-            .font(.kres(11.5, weight: .medium))
-            .foregroundStyle(.white.opacity(0.58))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-        }
-    }
-
-    private func resultRow(track: Track, index: Int, isSelected: Bool) -> some View {
-        Button {
-            onPrimaryAction(track)
-        } label: {
-            HStack(spacing: 12) {
-                if custom.quickSearchShowArtwork {
-                    ArtworkImage(url: track.mediumArtworkURL, cornerRadius: 8, targetSize: 40)
-                        .frame(width: 40, height: 40)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 5) {
-                        Text(track.title)
-                            .font(.kres(13.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if track.isExplicit {
-                            ExplicitBadge(style: .compact)
-                        }
-                    }
-                    Text(track.artistDisplay)
-                        .font(.kres(12))
-                        .foregroundStyle(.white.opacity(0.68))
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                if custom.quickSearchShowSourceTags {
-                    if track.isLocalFile {
-                        sourceTag("Local")
-                    } else if track.isSubsonicTrack {
-                        sourceTag("Server")
-                    }
-                }
-
-                if custom.quickSearchShowDuration, let duration = track.durationSeconds {
-                    Text(formatTimeDuration(duration))
-                        .font(.kres(11.5, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.62))
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                isSelected ? Color.white.opacity(0.14) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            if hovering {
-                model.selectedIndex = index
-            }
-        }
-    }
-
-    private func sourceTag(_ title: String) -> some View {
-        Text(title)
-            .font(.kres(11, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.78))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.white.opacity(0.12), in: Capsule())
-    }
-
-    // MARK: - Inline Song Recognition Result Drawer
-
-    @ViewBuilder
-    private var recognitionDrawer: some View {
-        switch recognizer.status {
-        case .matched(let song):
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    ArtworkImage(url: song.artworkURL ?? resolvedTrack?.mediumArtworkURL, cornerRadius: 10, targetSize: 52)
-                        .frame(width: 52, height: 52)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(song.title)
-                            .font(.kres(15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(song.artist)
-                            .font(.kres(13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.72))
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        onClearRecognition(false)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.74))
-                            .frame(width: 24, height: 24)
-                            .background(Color.white.opacity(0.10), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss Result")
-                }
-
-                HStack(spacing: 8) {
-                    Button {
-                        if let track = resolvedTrack {
-                            appState.engine.play(track: track)
-                            onDismiss(false)
-                        } else {
-                            appState.updateSearchQuery(song.searchQuery)
-                            appState.navigate(to: .search)
-                            MainWindow.show()
-                            onDismiss(false)
-                        }
-                    } label: {
-                        if isResolvingTrack {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label("Play in KresMusic", systemImage: "play.fill")
-                        }
-                    }
-                    .buttonStyle(.rushProminent)
-                    .controlSize(.small)
-                    .disabled(isResolvingTrack)
-
-                    if let track = resolvedTrack {
-                        Button {
-                            appState.playNext(track)
-                            onDismiss(false)
-                        } label: {
-                            Label("Up Next", systemImage: "text.insert")
-                        }
-                        .buttonStyle(.rush)
-                        .controlSize(.small)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString("\(song.title) — \(song.artist)", forType: .string)
-                        appState.actionNotice = ActionNotice(kind: .copied, songTitle: song.title)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                    }
-                    .buttonStyle(.rush)
-                    .controlSize(.small)
-                    .help("Copy Title & Artist")
-                    .accessibilityLabel("Copy Title & Artist")
-                }
-            }
-            .padding(16)
-
-        case .noMatch:
-            statusRow(
-                icon: "waveform.slash",
-                title: "Couldn't recognize song",
-                subtitle: "Try holding your Mac closer to the audio source."
-            )
-
-        case .failed(let message):
-            statusRow(
-                icon: "exclamationmark.triangle.fill",
-                title: "Recognition Unavailable",
-                subtitle: message
-            )
-
-        case .idle, .listening:
-            EmptyView()
-        }
-    }
-
-    private func statusRow(icon: String, title: LocalizedStringKey, subtitle: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.76))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.kres(13.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(subtitle)
-                    .font(.kres(12))
-                    .foregroundStyle(.white.opacity(0.66))
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer()
-
-            Button {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
-                    NSWorkspace.shared.open(url)
-                }
-            } label: {
-                Text("Privacy")
-            }
-            .buttonStyle(.rush)
-            .controlSize(.small)
-            .help("Open Microphone Privacy Settings")
-
-            Button("Try Again") {
-                onRetryListen()
-            }
-            .buttonStyle(.rushProminent)
-            .controlSize(.small)
-
-            Button {
-                onClearRecognition(true)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .frame(width: 24, height: 24)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+    private func clearRecognition(_ resumePreviousPlayback: Bool) {
+        cancelResolveTask()
+        actions.onClearRecognition(resumePreviousPlayback)
     }
 
     private func resolveTrack(for song: RecognizedSong) {
+        cancelResolveTask()
         isResolvingTrack = true
         resolvedTrack = nil
         let query = song.searchQuery
         let scores = appState.songIndex.scores
         let matchBehavior = custom.recognitionOnMatch
-        Task {
-            defer { isResolvingTrack = false }
+        resolveTask = Task { @MainActor in
+            defer {
+                if !Task.isCancelled {
+                    isResolvingTrack = false
+                    resolveTask = nil
+                }
+            }
             do {
                 let results = try await InnerTubeClient.shared.search(query: query, filter: .songs)
+                guard !Task.isCancelled, appState.isQuickSearchVisible else { return }
                 let ranked = SearchRanking.reordered(results.tracks, for: query, scores: scores)
                 resolvedTrack = ranked.first
-                if let best = ranked.first {
-                    switch matchBehavior {
-                    case .showCard:
-                        break
-                    case .autoPlay:
-                        appState.engine.play(track: best)
-                        onDismiss(false)
-                    case .addToUpNext:
-                        appState.playNext(best)
-                        onDismiss(false)
-                    }
+                guard let best = ranked.first else { return }
+                switch matchBehavior {
+                case .showCard: break
+                case .autoPlay:
+                    appState.engine.play(track: best)
+                    dismissPanel(false)
+                case .addToUpNext:
+                    appState.playNext(best)
+                    dismissPanel(false)
                 }
             } catch {
-                resolvedTrack = nil
+                if !Task.isCancelled { resolvedTrack = nil }
             }
         }
-    }
-}
-
-/// Animated `"Listening....."` label using a lightweight GPU opacity pulse instead of per-frame masked text trees.
-private struct AnimatedListeningText: View {
-    let accent: Color
-    let reduceMotion: Bool
-
-    @State private var isPulsing = false
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text("Listening…")
-                .font(.kres(20, weight: .medium))
-                .foregroundStyle(.white.opacity(isPulsing ? 1.0 : 0.72))
-            Circle()
-                .fill(accent)
-                .frame(width: 7, height: 7)
-                .opacity(isPulsing ? 1.0 : 0.35)
-                .scaleEffect(isPulsing && !reduceMotion ? 1.15 : 0.9)
-        }
-        .onAppear {
-            guard !reduceMotion else {
-                isPulsing = true
-                return
-            }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                isPulsing = true
-            }
-        }
-        .accessibilityLabel("Listening for song")
     }
 }
 #endif

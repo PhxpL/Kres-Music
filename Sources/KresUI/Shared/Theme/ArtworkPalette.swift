@@ -7,28 +7,38 @@ public struct ArtworkPalette: Sendable, Equatable {
     public let accent: Color
     public let secondaryAccent: Color
     public let meshColors: [Color] // 9 colors for 3x3 MeshGradient
+    /// White while it keeps 3:1 on the accent, else black. Some covers give a pale yellow.
+    public let onAccent: Color
+    /// The accent behind small text and icons. Under white it is darkened, in the same hue, until the
+    /// text has a contrast of 4.5:1. Under black text the accent is bright enough as it is.
+    public let accentFill: Color
+
+    public init(accent: Color, secondaryAccent: Color, meshColors: [Color]) {
+        self.accent = accent
+        self.secondaryAccent = secondaryAccent
+        self.meshColors = meshColors
+
+        let rgb = accent.resolve(in: EnvironmentValues())
+        let luminance = 0.2126 * rgb.linearRed + 0.7152 * rgb.linearGreen + 0.0722 * rgb.linearBlue
+        let computedOnAccent: Color = 1.05 / (luminance + 0.05) >= 3 ? .white : .black.opacity(0.86)
+        self.onAccent = computedOnAccent
+
+        let brightest: Float = 1.05 / 4.6 - 0.05
+        if computedOnAccent == .white, luminance > brightest {
+            let share = brightest / luminance
+            self.accentFill = Color(
+                .sRGBLinear,
+                red: Double(rgb.linearRed * share),
+                green: Double(rgb.linearGreen * share),
+                blue: Double(rgb.linearBlue * share)
+            )
+        } else {
+            self.accentFill = accent
+        }
+    }
 
     public var glassTint: Color {
         accent.opacity(0.20)
-    }
-
-    /// White while it keeps 3:1 on the accent, else black. Some covers give a pale yellow.
-    public var onAccent: Color {
-        1.05 / (Self.luminance(of: accent) + 0.05) >= 3 ? .white : .black.opacity(0.86)
-    }
-
-    /// The accent behind small text and icons. Under white it is darkened, in the same hue, until the
-    /// text has a contrast of 4.5:1. Under black text the accent is bright enough as it is.
-    public var accentFill: Color {
-        let brightest: Float = 1.05 / 4.6 - 0.05
-        let luminance = Self.luminance(of: accent)
-        guard onAccent == .white, luminance > brightest else { return accent }
-        let rgb = accent.resolve(in: EnvironmentValues())
-        let share = brightest / luminance
-        return Color(
-            .sRGBLinear,
-            red: Double(rgb.linearRed * share), green: Double(rgb.linearGreen * share), blue: Double(rgb.linearBlue * share)
-        )
     }
 
     static func luminance(of color: Color) -> Float {
@@ -119,6 +129,17 @@ public actor ArtworkColorExtractor {
         return found
     }
 
+    private struct HSB {
+        let hue: Double
+        let saturation: Double
+        let brightness: Double
+    }
+
+    private struct AccentCandidate {
+        let score: Double
+        let color: Color
+    }
+
     private static func extractPalette(from cgImage: CGImage) -> ArtworkPalette {
         let size = 12
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
@@ -140,45 +161,29 @@ public actor ArtworkColorExtractor {
         var gridColors: [Color] = []
         gridColors.reserveCapacity(9)
 
-        var bestAccent: (score: Double, color: Color) = (0, ArtworkPalette.default.accent)
-        var secondAccent: (score: Double, color: Color) = (0, ArtworkPalette.default.secondaryAccent)
+        var bestAccent = AccentCandidate(score: 0, color: ArtworkPalette.default.accent)
+        var secondAccent = AccentCandidate(score: 0, color: ArtworkPalette.default.secondaryAccent)
 
         for row in 0..<3 {
             for col in 0..<3 {
-                var rSum = 0.0, gSum = 0.0, bSum = 0.0
-                let count = 16.0
-                for dy in 0..<4 {
-                    for dx in 0..<4 {
-                        let px = col * 4 + dx
-                        let py = row * 4 + dy
-                        let idx = (py * size + px) * 4
-                        rSum += Double(pixels[idx]) / 255.0
-                        gSum += Double(pixels[idx + 1]) / 255.0
-                        bSum += Double(pixels[idx + 2]) / 255.0
-                    }
-                }
-                let r = rSum / count
-                let g = gSum / count
-                let b = bSum / count
-                let (h, s, br) = Self.rgbToHSB(r: r, g: g, b: b)
-
+                let hsb = averageHSB(pixels: pixels, size: size, row: row, col: col)
                 // Rich dark backdrop tones: vivid saturation, clamped brightness (0.10...0.38) so white text exceeds 4.5:1 contrast
-                let boostedSat = min(0.95, max(0.32, s * 1.38 + 0.08))
+                let boostedSat = min(0.95, max(0.32, hsb.saturation * 1.38 + 0.08))
                 let rowDepthFactor = row == 2 ? 0.30 : (row == 0 ? 0.44 : 0.48)
-                let darkBri = min(0.40, max(0.09, br * rowDepthFactor + 0.05))
-                gridColors.append(Color(hue: h, saturation: boostedSat, brightness: darkBri))
+                let darkBri = min(0.40, max(0.09, hsb.brightness * rowDepthFactor + 0.05))
+                gridColors.append(Color(hue: hsb.hue, saturation: boostedSat, brightness: darkBri))
 
-                let accentScore = s * (0.4 + br * 0.6)
+                let accentScore = hsb.saturation * (0.4 + hsb.brightness * 0.6)
                 let candidate = Color(
-                    hue: h,
-                    saturation: min(0.92, max(0.45, s * 1.25 + 0.15)),
-                    brightness: min(0.92, max(0.68, br * 0.9 + 0.22))
+                    hue: hsb.hue,
+                    saturation: min(0.92, max(0.45, hsb.saturation * 1.25 + 0.15)),
+                    brightness: min(0.92, max(0.68, hsb.brightness * 0.9 + 0.22))
                 )
                 if accentScore > bestAccent.score {
                     secondAccent = bestAccent
-                    bestAccent = (accentScore, candidate)
+                    bestAccent = AccentCandidate(score: accentScore, color: candidate)
                 } else if accentScore > secondAccent.score {
-                    secondAccent = (accentScore, candidate)
+                    secondAccent = AccentCandidate(score: accentScore, color: candidate)
                 }
             }
         }
@@ -190,7 +195,20 @@ public actor ArtworkColorExtractor {
         )
     }
 
-    private static func rgbToHSB(r: Double, g: Double, b: Double) -> (h: Double, s: Double, b: Double) {
+    private static func averageHSB(pixels: [UInt8], size: Int, row: Int, col: Int) -> HSB {
+        var rSum = 0.0, gSum = 0.0, bSum = 0.0
+        for dy in 0..<4 {
+            for dx in 0..<4 {
+                let idx = ((row * 4 + dy) * size + (col * 4 + dx)) * 4
+                rSum += Double(pixels[idx]) / 255.0
+                gSum += Double(pixels[idx + 1]) / 255.0
+                bSum += Double(pixels[idx + 2]) / 255.0
+            }
+        }
+        return rgbToHSB(r: rSum / 16.0, g: gSum / 16.0, b: bSum / 16.0)
+    }
+
+    private static func rgbToHSB(r: Double, g: Double, b: Double) -> HSB {
         let maxC = max(r, max(g, b))
         let minC = min(r, min(g, b))
         let delta = maxC - minC
@@ -208,6 +226,6 @@ public actor ArtworkColorExtractor {
             hue /= 6.0
             if hue < 0 { hue += 1.0 }
         }
-        return (hue, saturation, brightness)
+        return HSB(hue: hue, saturation: saturation, brightness: brightness)
     }
 }

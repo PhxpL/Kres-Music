@@ -150,53 +150,64 @@ extension View {
     }
 }
 
-private struct ActiveLineTracker: ViewModifier {
+struct ActiveLineTracker: ViewModifier {
     let doc: LyricDocument
     let appState: AppState
     @Binding var index: Int?
 
-    private struct SyncKey: Equatable {
-        let lineCount: Int
+    struct SyncKey: Equatable {
+        let doc: LyricDocument
         let isPlaying: Bool
-        let positionBucketMs: Int
         let offsetMs: Int
         let rateHundredths: Int
+        let seekRevision: UInt64
     }
 
     func body(content: Content) -> some View {
-        let position = appState.engine.position + appState.sungOffsetSeconds
-        let key = SyncKey(
-            lineCount: doc.lines.count,
-            isPlaying: appState.engine.isPlaying,
-            positionBucketMs: Int((position * 10.0).rounded()) * 100,
-            offsetMs: Int((appState.sungOffsetSeconds * 1000.0).rounded()),
-            rateHundredths: Int((appState.engine.playbackRate * 100.0).rounded())
-        )
+        let key = SyncKey(doc: doc, appState: appState)
         content.task(id: key) {
-            while !Task.isCancelled {
-                let nowPos = appState.engine.interpolatedPosition(at: Date()) + appState.sungOffsetSeconds
-                let nowMs = Int((nowPos * 1000.0).rounded())
-                let active = WordSyncedLyricsView.activeLineIndex(in: doc.lines, atMs: nowMs)
-                if index != active {
-                    index = active
-                }
-                guard appState.engine.isPlaying else { return }
-
-                let nextIndex: Int
-                if let active {
-                    nextIndex = active + 1
-                } else if let first = doc.lines.firstIndex(where: { $0.startMs > nowMs }) {
-                    nextIndex = first
-                } else {
-                    return
-                }
-                guard doc.lines.indices.contains(nextIndex) else { return }
-
-                let rate = max(0.25, Double(appState.engine.playbackRate))
-                let deltaSeconds = max(0.05, Double(doc.lines[nextIndex].startMs - nowMs) / 1000.0 / rate)
-                try? await Task.sleep(for: .seconds(min(deltaSeconds, 10.0)))
-            }
+            await trackLines(for: key)
         }
+    }
+
+    @MainActor
+    private func trackLines(for key: SyncKey) async {
+        while !Task.isCancelled {
+            let nowPos = appState.engine.interpolatedPosition(at: Date()) + appState.sungOffsetSeconds
+            let nowMs = Int((nowPos * 1000.0).rounded())
+            let active = WordSyncedLyricsView.activeLineIndex(in: doc.lines, atMs: nowMs)
+            if index != active {
+                index = active
+            }
+            guard key.isPlaying else { return }
+
+            let nextIndex: Int
+            if let active {
+                nextIndex = active + 1
+            } else if let first = doc.lines.firstIndex(where: { $0.startMs > nowMs }) {
+                nextIndex = first
+            } else {
+                return
+            }
+            guard doc.lines.indices.contains(nextIndex) else { return }
+
+            let rate = max(0.25, Double(appState.engine.playbackRate))
+            let deltaSeconds = max(0.05, Double(doc.lines[nextIndex].startMs - nowMs) / 1000.0 / rate)
+            try? await Task.sleep(for: .seconds(min(deltaSeconds, 10.0)))
+        }
+    }
+}
+
+extension ActiveLineTracker.SyncKey {
+    @MainActor
+    init(doc: LyricDocument, appState: AppState) {
+        self.init(
+            doc: doc,
+            isPlaying: appState.engine.isPlaying,
+            offsetMs: Int((appState.sungOffsetSeconds * 1000.0).rounded()),
+            rateHundredths: Int((appState.engine.playbackRate * 100.0).rounded()),
+            seekRevision: appState.engine.seekRevision
+        )
     }
 }
 

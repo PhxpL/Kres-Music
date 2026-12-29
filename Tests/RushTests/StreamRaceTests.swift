@@ -14,11 +14,13 @@ struct StreamRaceTests {
             clients, videoId: "both", visitorData: nil, quality: .high, preferProgressiveMP4: true, session: session
         )
         #expect(!processed.isHLS)
+        #expect(!processed.isLive)
 
         let (_, plain) = try await StreamResolver.raceClients(
             clients, videoId: "both", visitorData: nil, quality: .high, preferProgressiveMP4: false, session: session
         )
         #expect(plain.isHLS)
+        #expect(!plain.isLive)
     }
 
     @Test("A song that only has HLS still plays")
@@ -28,6 +30,18 @@ struct StreamRaceTests {
             preferProgressiveMP4: true, session: StreamStub.session()
         )
         #expect(asset.isHLS)
+        #expect(!asset.isLive)
+    }
+
+    @Test("A live station picks HLS even when progressive MP4 is preferred")
+    func liveStationUsesHLS() async throws {
+        let (clientName, asset) = try await StreamResolver.raceClients(
+            [.ios, .visionOS, .tvHtml5], videoId: "liveStation", visitorData: nil, quality: .high,
+            preferProgressiveMP4: true, session: StreamStub.session()
+        )
+        #expect(asset.isHLS)
+        #expect(asset.isLive)
+        #expect(clientName == PlayerClient.visionOS.clientName)
     }
 
     @Test("A visitor token that YouTube refuses is replaced once, and the song plays")
@@ -88,15 +102,31 @@ private final class StreamStub: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        guard url.path.hasSuffix("/player") else { return send(status: 206, body: "") }
+        guard url.path.hasSuffix("/player") else {
+            if url.query?.contains("live=1") == true {
+                return send(status: 500, body: "")
+            }
+            return send(status: 206, body: "")
+        }
         if request.value(forHTTPHeaderField: "X-Goog-Visitor-Id") == "stale" {
             return send(status: 200, body: #"{"playabilityStatus":{"status":"UNPLAYABLE","reason":"The page needs to be reloaded."}}"#)
         }
-        if request.value(forHTTPHeaderField: "X-YouTube-Client-Name") == PlayerClient.ios.clientId {
+        let vid = videoId()
+        let clientId = request.value(forHTTPHeaderField: "X-YouTube-Client-Name")
+        if vid == "liveStation" {
+            if clientId == PlayerClient.ios.clientId {
+                return send(status: 200, body: #"{"playabilityStatus":{"status":"OK"},"videoDetails":{"isLive":true},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/mp4","bitrate":144000}]}}"#)
+            }
+            if clientId == PlayerClient.visionOS.clientId {
+                return send(status: 200, body: #"{"playabilityStatus":{"status":"OK"},"videoDetails":{"isLive":true},"streamingData":{"hlsManifestUrl":"https://stub.test/live.m3u8","adaptiveFormats":[{"mimeType":"audio/mp4","bitrate":144000,"url":"https://stub.test/videoplayback?live=1&hang=1&noclen=1"}]}}"#)
+            }
+            return send(status: 200, body: #"{"playabilityStatus":{"status":"UNPLAYABLE","reason":"The page needs to be reloaded."}}"#)
+        }
+        if clientId == PlayerClient.ios.clientId {
             return send(status: 200, body: #"{"playabilityStatus":{"status":"OK"},"streamingData":{"hlsManifestUrl":"https://stub.test/a.m3u8"}}"#)
         }
         Thread.sleep(forTimeInterval: 0.3)
-        if videoId() == "hlsOnly" {
+        if vid == "hlsOnly" {
             return send(status: 200, body: #"{"playabilityStatus":{"status":"UNPLAYABLE"}}"#)
         }
         send(status: 200, body: #"{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/mp4","bitrate":128000,"url":"https://stub.test/videoplayback?clen=1000"}]}}"#)

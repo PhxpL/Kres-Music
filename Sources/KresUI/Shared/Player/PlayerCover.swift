@@ -14,31 +14,42 @@ struct PlayerCover: View {
     var onLoopProgress: @MainActor (Double) -> Void = { _ in }
 
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.rushReduceMotionOverride) private var reduceMotionOverride
     @State private var bars = CoverBars.none
 
-    private var isDrifting: Bool { driftsWhenStill && isMoving && loop == nil }
+    private var reduceMotion: Bool { sysReduceMotion || reduceMotionOverride }
+    private var isDrifting: Bool { !reduceMotion && driftsWhenStill && isMoving && loop == nil }
 
     var body: some View {
+        let driftAnimation: Animation? = reduceMotion
+            ? nil
+            : (isDrifting ? .easeInOut(duration: 14).repeatForever(autoreverses: true) : .easeOut(duration: 0.8))
+        let loopAnimation: Animation? = reduceMotion ? nil : .easeOut(duration: 0.4)
+
         ArtworkImage(url: url, cornerRadius: 0, targetSize: size)
             .frame(width: size, height: size)
             // Only the drift repeats. A wider animation would also repeat a change of the cover's size.
-            .animation(
-                isDrifting ? .easeInOut(duration: 14).repeatForever(autoreverses: true) : .easeOut(duration: 0.8)
-            ) { cover in
+            .animation(driftAnimation) { cover in
                 cover.scaleEffect(isDrifting ? 1.09 : 1)
             }
             .overlay {
                 if let loop {
-                    LoopingVideo(file: loop, isPlaying: isMoving, pausesWhenCovered: pausesWhenCovered, onProgress: onLoopProgress)
-                        .id(loop)
-                        .transition(.opacity)
+                    LoopingVideo(
+                        file: loop,
+                        isPlaying: isMoving && !reduceMotion,
+                        pausesWhenCovered: pausesWhenCovered,
+                        onProgress: onLoopProgress
+                    )
+                    .id(loop)
+                    .transition(.opacity)
                 }
             }
-            .animation(.easeOut(duration: 0.4), value: loop)
+            .animation(loopAnimation, value: loop)
             .mask {
                 // A moving cover fills the square, whatever the still one looks like.
                 CoverFade(size: size, bars: loop == nil ? bars : .none)
-                    .animation(.easeOut(duration: 0.4), value: loop)
+                    .animation(loopAnimation, value: loop)
             }
             .task(id: url) { await findBars() }
     }

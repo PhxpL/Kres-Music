@@ -133,7 +133,7 @@ private struct MiniPlayerContentView: View {
                             Image(systemName: "eye.slash.fill")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(.white.opacity(0.75))
-                                .help("Private Session Active")
+                                .iconHelp("Private Session Active")
                         }
                     }
 
@@ -243,7 +243,9 @@ private struct MiniPlayerContentView: View {
             }
 
             // Droplet scrubber (collapsible into compact strip, isolated from parent body on 4Hz position ticks)
-            if !isCompactStrip {
+            // Also gated on `appState.isMiniPlayerVisible` so hidden panels stop 4Hz `engine.position` evaluation
+            // while preserving `@State private var isCompactStrip` across hide/show.
+            if !isCompactStrip && appState.isMiniPlayerVisible {
                 MiniPlayerScrubberRow(
                     engine: engine,
                     accent: hasTrack ? appState.accent : .white.opacity(0.7),

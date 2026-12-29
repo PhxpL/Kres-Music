@@ -310,6 +310,7 @@ public struct StreamAsset: Sendable, Hashable {
     public let mediaHeaders: [String: String]
     public let expiresAt: Date
     public let isHLS: Bool
+    public let isLive: Bool
 
     public init(
         videoId: String,
@@ -320,7 +321,8 @@ public struct StreamAsset: Sendable, Hashable {
         clientName: String,
         mediaHeaders: [String: String],
         expiresAt: Date = Date().addingTimeInterval(5 * 3600),
-        isHLS: Bool = false
+        isHLS: Bool = false,
+        isLive: Bool = false
     ) {
         self.videoId = videoId
         self.url = url
@@ -331,6 +333,7 @@ public struct StreamAsset: Sendable, Hashable {
         self.mediaHeaders = mediaHeaders
         self.expiresAt = expiresAt
         self.isHLS = isHLS
+        self.isLive = isLive
     }
 
     /// The song's length as YouTube puts it in the address.

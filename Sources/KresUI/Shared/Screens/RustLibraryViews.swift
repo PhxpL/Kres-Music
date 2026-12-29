@@ -58,12 +58,8 @@ struct DownloadsView: View {
                     }
                     Spacer()
                     Button {
-                        Task {
-                            downloads = await rustCore.listDownloadsAsync()
-                        }
-                    } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
-                    }
+                        Task { downloads = await rustCore.listDownloadsAsync() }
+                    } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .buttonStyle(.rush)
                 }
 
@@ -84,13 +80,10 @@ struct DownloadsView: View {
                 }
             }
             .padding([.horizontal, .bottom], RushTheme.pageGutter)
-            // Every page title at the same height.
             .padding(.top, 16)
         }
         .shrinksPlayerBar()
-        .task(id: appState.rustLibraryRefreshToken) {
-            downloads = await rustCore.listDownloadsAsync()
-        }
+        .task(id: appState.rustLibraryRefreshToken) { downloads = await rustCore.listDownloadsAsync() }
     }
 
     private func downloadRow(_ item: FfiDownloadRecord, showDivider: Bool) -> some View {
@@ -170,13 +163,10 @@ struct LocalLibraryView: View {
                             .foregroundStyle(RushTheme.secondaryText)
                     }
                     Spacer()
-                    Button {
-                        pickAndScanFolder()
-                    } label: {
+                    Button { pickAndScanFolder() } label: {
                         if isScanning {
                             HStack(spacing: 6) {
-                                ProgressView()
-                                    .controlSize(.small)
+                                ProgressView().controlSize(.small)
                                 Text("Scanning…")
                             }
                         } else {
@@ -188,12 +178,11 @@ struct LocalLibraryView: View {
                 }
 
                 if !statusMessage.isEmpty {
-                    Text(statusMessage)
-                        .font(.kres(12))
-                        .foregroundStyle(RushTheme.secondaryText)
+                    Text(statusMessage).font(.kres(12)).foregroundStyle(RushTheme.secondaryText)
                 }
 
                 let visibleTracks = filteredTracks
+                let playableQueue = visibleTracks.map(Self.playableTrack)
                 if tracks.isEmpty {
                     ContentUnavailableView(
                         "No Music Added Yet",
@@ -213,23 +202,29 @@ struct LocalLibraryView: View {
                 } else {
                     LazyOpaqueContentCard {
                         ForEach(Array(visibleTracks.enumerated()), id: \.element.id) { idx, track in
-                            localTrackRow(track, showDivider: idx + 1 < visibleTracks.count)
+                            LocalTrackRow(
+                                track: track,
+                                playableTrack: playableQueue[idx],
+                                queue: playableQueue,
+                                showDivider: idx + 1 < visibleTracks.count
+                            )
                         }
                     }
                 }
             }
             .padding([.horizontal, .bottom], RushTheme.pageGutter)
-            // Every page title at the same height.
             .padding(.top, 16)
         }
         .shrinksPlayerBar()
-        .task(id: appState.rustLibraryRefreshToken) {
-            tracks = await rustCore.listLocalTracksAsync()
-        }
+        .task(id: appState.rustLibraryRefreshToken) { tracks = await rustCore.listLocalTracksAsync() }
     }
 
     private var filteredTracks: [FfiLocalTrack] {
-        guard appState.filterNonMusicLocalAudio else { return tracks }
+        Self.filterTracks(tracks, filterNonMusic: appState.filterNonMusicLocalAudio)
+    }
+
+    static func filterTracks(_ tracks: [FfiLocalTrack], filterNonMusic: Bool) -> [FfiLocalTrack] {
+        guard filterNonMusic else { return tracks }
         return tracks.filter { track in
             if let ms = track.durationMs, ms > 0, ms < 30_000 {
                 return false
@@ -242,55 +237,7 @@ struct LocalLibraryView: View {
         }
     }
 
-    private func localTrackRow(_ track: FfiLocalTrack, showDivider: Bool) -> some View {
-        VStack(spacing: 0) {
-            Button {
-                appState.engine.play(track: playable(track), inQueue: tracks.map(playable))
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "waveform")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(appState.accent)
-                        .frame(width: 28)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title)
-                            .font(.kres(13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(track.artist ?? String(localized: "Unknown Artist"))
-                            .font(.kres(11))
-                            .foregroundStyle(RushTheme.secondaryText)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    if let codec = track.codec?.uppercased() {
-                        Text(codec)
-                            .font(.kres(10, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.76))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.10), in: Capsule())
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if showDivider {
-                Divider()
-                    .opacity(0.14)
-                    .padding(.leading, 54)
-            }
-        }
-    }
-
-    private func playable(_ file: FfiLocalTrack) -> Track {
+    static func playableTrack(_ file: FfiLocalTrack) -> Track {
         Track(
             id: file.id,
             title: file.title,
@@ -316,6 +263,97 @@ struct LocalLibraryView: View {
             } catch {
                 statusMessage = String(localized: "Scan failed: \(error.localizedDescription)")
             }
+        }
+    }
+}
+
+private struct LocalTrackRow: View {
+    let track: FfiLocalTrack
+    let playableTrack: Track
+    let queue: [Track]
+    let showDivider: Bool
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @State private var isHovering = false
+
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var isCurrent: Bool { appState.engine.currentTrack?.id == track.id }
+    private var isActivePlaying: Bool { isCurrent && appState.engine.isPlaying }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button {
+                appState.engine.play(track: playableTrack, inQueue: queue)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: isCurrent ? (isActivePlaying ? "speaker.wave.2.fill" : "play.fill") : "waveform")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(isCurrent ? .white : appState.accent)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            isCurrent ? appState.accent.opacity(0.28) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.kres(13, weight: isCurrent ? .bold : .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(track.artist ?? String(localized: "Unknown Artist"))
+                            .font(.kres(11))
+                            .foregroundStyle(isCurrent ? .white.opacity(0.78) : RushTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    if let codec = track.codec?.uppercased() {
+                        Text(codec)
+                            .font(.kres(10, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.76))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.10), in: Capsule())
+                    }
+
+                    if SystemDevice.isTouch {
+                        Color.clear.frame(width: 28, height: 1)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(rowBackground)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RushPressStyle(pressedScale: 0.985, pressedOpacity: 0.94))
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            .onHover { hovering in withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) { isHovering = hovering } }
+            .contextMenu { TrackContextMenu(track: playableTrack, queue: queue) }
+            .overlay(alignment: .trailing) {
+                if SystemDevice.isTouch { TrackMenuButton(track: playableTrack, queue: queue).padding(.trailing, 8) }
+            }
+
+            if showDivider { Divider().opacity(0.14).padding(.leading, 54) }
+        }
+    }
+
+    @ViewBuilder
+    private var rowBackground: some View {
+        if isCurrent || isHovering {
+            let color = appState.followsSongColor ? appState.accent : .white
+            let fillOpacity = appState.followsSongColor ? (isCurrent ? 0.22 : 0.14) : (isCurrent ? 0.12 : 0.08)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(color.opacity(fillOpacity))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(color.opacity(isCurrent ? 0.36 : 0.20), lineWidth: 0.75)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
         }
     }
 }
@@ -353,13 +391,9 @@ struct ReplayView: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Replay")
-                .font(RushTheme.pageTitle(28))
-                .accessibilityAddTraits(.isHeader)
-                .foregroundStyle(.white)
+            Text("Replay").font(RushTheme.pageTitle(28)).accessibilityAddTraits(.isHeader).foregroundStyle(.white)
             Text(SystemDevice.isTouch ? "Your listening history. It stays on this device." : "Your listening history. It stays on this Mac.")
-                .font(.kres(13))
-                .foregroundStyle(RushTheme.secondaryText)
+                .font(.kres(13)).foregroundStyle(RushTheme.secondaryText)
         }
     }
 
@@ -369,9 +403,7 @@ struct ReplayView: View {
             Text("30 days").tag(UInt32(30))
             Text("All time").tag(UInt32(0))
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
     }
 
     private var shareButton: some View {
