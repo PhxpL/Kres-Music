@@ -602,6 +602,12 @@ public actor RemoteControlServer {
             return
         }
         let rawPath = String(parts[1])
+        guard rawPath.hasPrefix("/"),
+              rawPath.count <= 2_048,
+              !rawPath.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
+            sendHTTP(conn: conn, status: "400 Bad Request", contentType: "application/json", body: Data("{\"error\":\"Invalid request path\"}".utf8))
+            return
+        }
         var headers: [String: String] = [:]
         for line in lines.dropFirst() {
             if let colon = line.firstIndex(of: ":") {

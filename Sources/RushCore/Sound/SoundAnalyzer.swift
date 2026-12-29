@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 /// What the music is doing right now, for anything on screen that moves with it. All values are 0...1.
@@ -83,9 +84,13 @@ public struct SoundAnalyzer: Sendable {
         guard passes > 0 else { return }
 
         var power: Float = 0
-        for i in samples.indices {
-            power += samples[i] * samples[i]
-            windowed[i] = samples[i] * window[i]
+        samples.withUnsafeBufferPointer { sampleBuf in
+            guard let base = sampleBuf.baseAddress else { return }
+            vDSP_svesq(base, 1, &power, vDSP_Length(Self.windowSize))
+            window.withUnsafeBufferPointer { winBuf in
+                guard let winBase = winBuf.baseAddress else { return }
+                vDSP_vmul(base, 1, winBase, 1, &windowed, 1, vDSP_Length(Self.windowSize))
+            }
         }
         let levelDB = 10 * log10(max(power / Float(samples.count), 1e-12))
         follow(levelDB: levelDB, passes: passes)
@@ -116,8 +121,12 @@ public struct SoundAnalyzer: Sendable {
 
     /// Lets everything sink when no sound comes any more.
     public mutating func rest(elapsed: TimeInterval) {
-        let left = Float(exp(-min(max(elapsed, 0), 0.25) / 0.18))
-        for band in moment.bands.indices { moment.bands[band] *= left }
+        var left = Float(exp(-min(max(elapsed, 0), 0.25) / 0.18))
+        let count = vDSP_Length(moment.bands.count)
+        moment.bands.withUnsafeMutableBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            vDSP_vsmul(base, 1, &left, base, 1, count)
+        }
         moment.level *= left
         moment.bass *= left
         moment.mid *= left

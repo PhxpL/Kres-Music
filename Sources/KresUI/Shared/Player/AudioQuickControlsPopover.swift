@@ -43,6 +43,44 @@ struct AudioQuickControlsPopover: View {
             }
             .buttonStyle(.rush)
 
+            if let device = AudioDeviceProfileManager.shared.activeDevice,
+               AudioDeviceProfileManager.shared.isEnabled {
+                HStack(spacing: 6) {
+                    Image(systemName: device.displaySymbolName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(appState.accent)
+                    Text(verbatim: device.name)
+                        .font(.kres(11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .lineLimit(1)
+                    Spacer()
+                    if let hp = engine.dspSettings.headphones {
+                        Text(verbatim: hp)
+                            .font(.kres(10, weight: .semibold))
+                            .foregroundStyle(appState.accent)
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            if let range = engine.abLoop.validRange, engine.abLoop.isActive {
+                HStack(spacing: 6) {
+                    Image(systemName: "repeat")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(appState.accent)
+                    Text(verbatim: "A–B \(formatTimeDuration(range.lowerBound))–\(formatTimeDuration(range.upperBound))")
+                        .font(.kres(11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.86))
+                    Spacer()
+                    Button("Clear") {
+                        engine.clearABLoop()
+                    }
+                    .buttonStyle(.rush)
+                    .controlSize(.mini)
+                }
+            }
+
             if let asset = engine.currentAsset, !asset.isLocalFile {
                 RushHairline()
                 HStack {

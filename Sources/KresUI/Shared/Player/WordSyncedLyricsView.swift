@@ -43,6 +43,11 @@ struct WordSyncedLyricsView: View {
                         .multilineTextAlignment(.center)
                 }
 
+                if doc.isSynced,
+                   appState.engine.abLoop.isActive || appState.engine.abLoop.startSeconds != nil {
+                    abLoopStatusBanner
+                }
+
                 if !appState.isCoverLyricsFullScreen || compact {
                     fittedFooter(for: doc)
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -178,6 +183,7 @@ struct WordSyncedLyricsView: View {
         let isActive = idx == activeIndex
         let isPast = activeIndex.map { idx < $0 } ?? false
         let distance = abs(idx - (activeIndex ?? 0))
+        let isInABLoop = doc.isSynced && appState.engine.abLoop.containsLine(line, offsetSeconds: offsetSeconds)
 
         return LyricLineRow(
             line: line,
@@ -191,7 +197,9 @@ struct WordSyncedLyricsView: View {
             isSynced: doc.isSynced,
             compact: compact,
             reduceMotion: reduceMotion,
-            blurUnfocused: blurUnfocused
+            blurUnfocused: blurUnfocused,
+            isInABLoop: isInABLoop,
+            loopAccent: appState.accent
         )
         .id(line.id)
         .contentShape(Rectangle())
@@ -201,6 +209,39 @@ struct WordSyncedLyricsView: View {
             seek(to: line, in: doc, offsetSeconds: offsetSeconds)
         }
         .contextMenu {
+            if doc.isSynced {
+                if let range = ABLoopConfig.lyricLineRange(
+                    at: idx,
+                    in: doc,
+                    offsetSeconds: offsetSeconds,
+                    trackDuration: appState.engine.duration
+                ) {
+                    Button("Loop This Line", systemImage: "repeat") {
+                        _ = appState.engine.setABLoopRange(start: range.start, end: range.end)
+                    }
+                }
+                Button("Set Loop Start (A)", systemImage: "a.circle") {
+                    appState.engine.setABLoopStart(line.seekTime(offsetSeconds: offsetSeconds))
+                }
+                if let endRange = ABLoopConfig.lyricLineRange(
+                    at: idx,
+                    in: doc,
+                    offsetSeconds: offsetSeconds,
+                    trackDuration: appState.engine.duration
+                ),
+                   let existingStart = appState.engine.abLoop.startSeconds,
+                   endRange.end - existingStart >= ABLoopConfig.minimumSpanSeconds {
+                    Button("Set Loop End (B)", systemImage: "b.circle") {
+                        _ = appState.engine.setABLoopEnd(endRange.end)
+                    }
+                }
+                if appState.engine.abLoop.isActive || appState.engine.abLoop.startSeconds != nil {
+                    Button("Clear A–B Loop", systemImage: "xmark.circle") {
+                        appState.engine.clearABLoop()
+                    }
+                }
+                Divider()
+            }
             if LyricSnippet.canPick(idx, in: doc) {
                 Button("Share This Line…", systemImage: "square.and.arrow.up") {
                     appState.shareLyrics(line: idx)
@@ -210,6 +251,47 @@ struct WordSyncedLyricsView: View {
         .accessibilityAddTraits(doc.isSynced ? .isButton : [])
         .accessibilityAction { seek(to: line, in: doc, offsetSeconds: offsetSeconds) }
         .accessibilityHint(doc.isSynced ? "Seek to this line" : "")
+    }
+
+    private var abLoopStatusBanner: some View {
+        let loop = appState.engine.abLoop
+        return HStack(spacing: 8) {
+            Image(systemName: "repeat")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(appState.accent)
+            if let range = loop.validRange {
+                Text(verbatim: "A \(formatTimeDuration(range.lowerBound)) – B \(formatTimeDuration(range.upperBound)) · #\(loop.completedLoops)")
+                    .font(.kres(11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.9))
+                Spacer(minLength: 4)
+                Button(loop.isActive ? "Pause" : "Resume") {
+                    appState.engine.toggleABLoopEnabled()
+                }
+                .buttonStyle(.rush)
+                .controlSize(.mini)
+            } else if let start = loop.startSeconds {
+                Text(verbatim: "Loop A: \(formatTimeDuration(start)) · Right-click a line to set B")
+                    .font(.kres(11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.84))
+                Spacer(minLength: 4)
+            }
+            Button("Clear") {
+                appState.engine.clearABLoop()
+            }
+            .buttonStyle(.rush)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .modifier(
+            LyricsFooterCapsuleSurface(
+                onGlass: compact,
+                tint: appState.palette.subtleGlassTint,
+                reduceTransparency: reduceTransparency
+            )
+        )
     }
 
     /// The long footer where it fits, and the short one where it would make the player wider than the screen.

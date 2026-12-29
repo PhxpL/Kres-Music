@@ -20,6 +20,77 @@ public struct HeadphoneCorrection: Identifiable, Equatable, Sendable {
         return all.first { $0.name == name }
     }
 
+    /// Best-effort AutoEq match for a connected CoreAudio output device name
+    /// (for example, "Leo's AirPods Pro 2" -> "Apple AirPods Pro 2", or "WH-1000XM5" -> "Sony WH-1000XM5").
+    public static func match(deviceName: String?) -> HeadphoneCorrection? {
+        guard let deviceName else { return nil }
+        let normalizedDevice = normalizeForMatch(deviceName)
+        guard !normalizedDevice.isEmpty else { return nil }
+        let paddedDevice = " \(normalizedDevice) "
+        let compactDevice = normalizedDevice.replacingOccurrences(of: " ", with: "")
+
+        var best: (profile: HeadphoneCorrection, score: Int)?
+        for profile in all {
+            for candidate in matchAliases(for: profile.name) {
+                let isBoundaryMatch = paddedDevice.contains(" \(candidate.text) ")
+                let compactCandidate = candidate.text.replacingOccurrences(of: " ", with: "")
+                let isCompactMatch = compactCandidate.count >= 5 && compactDevice.contains(compactCandidate)
+                guard isBoundaryMatch || isCompactMatch else { continue }
+                let score = candidate.weight + (isBoundaryMatch ? 10 : 0)
+                if best == nil || score > best!.score {
+                    best = (profile, score)
+                }
+            }
+        }
+        return best?.profile
+    }
+
+    private static let brandPrefixes = [
+        "apple ", "beats ", "sony ", "bose ", "sennheiser ",
+        "samsung ", "audio technica ", "beyerdynamic ", "akg ",
+        "jbl ", "bowers wilkins ", "anker ", "nothing "
+    ]
+
+    private static func matchAliases(for profileName: String) -> [(text: String, weight: Int)] {
+        let full = normalizeForMatch(profileName)
+        var aliases: [(text: String, weight: Int)] = [(full, full.count + 50)]
+        for prefix in brandPrefixes where full.hasPrefix(prefix) {
+            let stripped = String(full.dropFirst(prefix.count))
+            let tokenCount = stripped.split(separator: " ").count
+            let hasDigits = stripped.contains(where: \.isNumber)
+            // Keep bare model names only when multi-word or model-numbered (e.g. "wh 1000xm5", "hd 650", not "ear").
+            if tokenCount >= 2 || (hasDigits && stripped.count >= 4) {
+                aliases.append((stripped, stripped.count))
+            }
+            break
+        }
+        return aliases
+    }
+
+    private static func normalizeForMatch(_ raw: String) -> String {
+        let lowered = raw
+            .replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "‘", with: "'")
+            .replacingOccurrences(of: "&", with: " ")
+            .lowercased()
+        var scalars = String.UnicodeScalarView()
+        for scalar in lowered.unicodeScalars {
+            if CharacterSet.alphanumerics.contains(scalar) || scalar == "'" {
+                scalars.append(scalar)
+            } else {
+                scalars.append(" ")
+            }
+        }
+        let tokens = String(scalars)
+            .split(separator: " ")
+            .map(String.init)
+            .filter { token in
+                // Drop owner possessives like "leo's" and generic transport suffixes.
+                !token.hasSuffix("'s") && !token.hasSuffix("s'") && token != "bluetooth" && token != "bt"
+            }
+        return tokens.joined(separator: " ")
+    }
+
     /// Apple and Beats first, then the other makers.
     public static let all: [HeadphoneCorrection] = [
         .init(name: "Apple AirPods Max", source: "oratory1990", gains: [-4.1, -0.9, -1.6, -2.1, -0.4, -2.9, 1.6, 2.9, 4.3, -10.6]),

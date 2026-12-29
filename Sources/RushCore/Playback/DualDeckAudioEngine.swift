@@ -90,6 +90,11 @@ public final class DualDeckAudioEngine {
         didSet { UserDefaults.standard.set(fadeOutOnPause, forKey: "rush.fadeOutOnPause") }
     }
     @ObservationIgnored var sessionPlayedIds: Set<String> = []
+    public var abLoop = ABLoopConfig()
+    public internal(set) var savedLoopForCurrentTrack: ABLoopBookmark?
+    @ObservationIgnored var abLoopBoundaryObserver: Any?
+    @ObservationIgnored var lastABLoopJumpDate: Date = .distantPast
+    @ObservationIgnored let deviceProfileManager: AudioDeviceProfileManager?
     public internal(set) var isSkippingSilence: Bool = false
     public internal(set) var liveSampleRateHz: Double = 0
     @ObservationIgnored internal var standbyAudioFormat: PendingAudioFormat?
@@ -199,12 +204,19 @@ public final class DualDeckAudioEngine {
     public var onTrackRepeated: (() -> Void)?
 
     public convenience init() {
-        self.init(streams: StreamResolver.shared)
+        self.init(streams: StreamResolver.shared, deviceProfileManager: .shared)
     }
 
-    init(streams: any StreamResolving) {
+    init(streams: any StreamResolving, deviceProfileManager: AudioDeviceProfileManager? = nil) {
         self.streams = streams
+        self.deviceProfileManager = deviceProfileManager
         restoreSavedPreferences()
+        if let deviceProfileManager {
+            deviceProfileManager.attachEngine(
+                currentSettings: { [weak self] in self?.dspSettings ?? AudioDSPSettings() },
+                applySettings: { [weak self] next in self?.dspSettings = next }
+            )
+        }
         #if os(iOS)
         do {
             let audioSession = AVAudioSession.sharedInstance()
@@ -324,6 +336,7 @@ extension DualDeckAudioEngine {
         let wasActive = oldValue.needsTap
         let nowActive = dspSettings.needsTap
         AudioDSPProcessor.shared.updateSettings(dspSettings)
+        deviceProfileManager?.recordSettingsChange(dspSettings)
         guard nowActive && !wasActive else { return }
         if standbyAsset?.isHLS == true { invalidateStandby() }
         if !isLoading, let track = currentTrack, currentAsset?.isHLS == true {
@@ -411,6 +424,7 @@ extension DualDeckAudioEngine {
         if wasPlayingPrevious { fadeOutActiveDeck(duration: 0.14) }
 
         activeDeckIsRetired = true
+        resetABLoopForTrackChange(to: track)
         currentTrack = track
         sessionPlayedIds.insert(track.id)
         isLoading = true
@@ -479,6 +493,7 @@ extension DualDeckAudioEngine {
         lastAnchorTimestamp = Date()
         seekRevision &+= 1
         attachObservers(to: activeDeck, item: prepared.item)
+        refreshABLoopObserver()
         notifyObservers(force: true)
     }
 
@@ -525,6 +540,7 @@ extension DualDeckAudioEngine {
         commitAudioFormat(prepared.pendingFormat)
         applyDeckVolumes()
         attachObservers(to: activeDeck, item: prepared.item)
+        refreshABLoopObserver()
         if playWhenReady {
             activeDeck.defaultRate = playbackRate
             activeDeck.playImmediately(atRate: playbackRate)
@@ -605,6 +621,7 @@ extension DualDeckAudioEngine {
             lastAnchorPosition = sec; lastAnchorTimestamp = Date()
             updateSilenceAndTelemetry(at: sec)
             skipSponsorSegmentIfNeeded(at: sec)
+            enforceABLoopIfNeeded(at: sec)
         }
         let previousDuration = duration
         let itemDur = item.playableSeconds
@@ -622,6 +639,7 @@ extension DualDeckAudioEngine {
     func cleanupActiveObservers() {
         activeStatusObserver?.invalidate(); activeStatusObserver = nil
         if let obs = activeTimeObserver { activeDeck.removeTimeObserver(obs); activeTimeObserver = nil }
+        removeABLoopObserver()
         if let endObs = activeEndObserver { NotificationCenter.default.removeObserver(endObs); activeEndObserver = nil }
     }
 

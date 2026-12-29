@@ -246,6 +246,10 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     ) -> Double {
         guard settings.makesHeadroom, settings.isAnyProcessingActive else { return 0.0 }
         let safeRate = sampleRate > 0 ? sampleRate : 48_000
+        let hasSpatial = settings.isSpatialEnabled && settings.spatialPreset != .off
+        if !hasSpatial && !hasAnyPositiveEQGain(settings) {
+            return 0.0
+        }
         var peakLinear: Double = 1.0
 
         if !coeffs.isEmpty {
@@ -288,6 +292,19 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
         guard peakLinear > 1.0 else { return 0.0 }
         let db = -20.0 * log10(peakLinear)
         return max(-18.0, min(0.0, db))
+    }
+
+    private static func hasAnyPositiveEQGain(_ settings: AudioDSPSettings) -> Bool {
+        if settings.isEQEnabled {
+            if settings.vibrantBass > 0.05 || settings.bandGains.contains(where: { $0 > 0.05 }) {
+                return true
+            }
+        }
+        if let correction = HeadphoneCorrection.named(settings.headphones),
+           correction.gains.contains(where: { $0 > 0.05 }) {
+            return true
+        }
+        return false
     }
 
     public static func load() -> AudioDSPSettings {
@@ -424,8 +441,14 @@ extension AudioDSPProcessor {
         return (cappedLeft, cappedRight)
     }
 
+    static let maxIRFileBytes = 16 * 1024 * 1024
+
     static func loadAndNormalizeIR(fromPath path: String) -> (left: [Float], right: [Float])? {
         let url = URL(fileURLWithPath: path)
+        if let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]) {
+            if values.isRegularFile == false { return nil }
+            if let fileSize = values.fileSize, fileSize > maxIRFileBytes { return nil }
+        }
         guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return nil }
         let maxFrames = AVAudioFrameCount(min(file.length, Int64(Self.maxIRTaps)))
         let channels = max(1, min(file.fileFormat.channelCount, 2))

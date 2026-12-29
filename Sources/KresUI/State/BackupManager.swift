@@ -164,7 +164,8 @@ enum BackupManager {
         "rush.lockScreen.showsLyrics",
         "rush.subsonic.maxBitrate",
         "rush.subsonic.recentAlbumsCount",
-        "rush.shortcuts.enabled"
+        "rush.shortcuts.enabled",
+        "rush.audio.perDeviceProfilesEnabled"
     ]
 
     static func exportJSON(from defaults: UserDefaults = .standard) throws -> Data {

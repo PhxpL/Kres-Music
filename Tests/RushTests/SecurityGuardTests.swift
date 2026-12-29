@@ -52,4 +52,36 @@ struct SecurityGuardTests {
         let values = try fileURL.resourceValues(forKeys: [.isExcludedFromBackupKey])
         #expect(values.isExcludedFromBackup == true)
     }
+
+    @Test("Spotify cookie domain check rejects lookalike suffixes like evilspotify.com")
+    func spotifyCookieDomainValidation() {
+        #expect(SpotifyAuthManager.isTrustedCookieDomain("spotify.com"))
+        #expect(SpotifyAuthManager.isTrustedCookieDomain(".spotify.com"))
+        #expect(SpotifyAuthManager.isTrustedCookieDomain("open.spotify.com"))
+        #expect(!SpotifyAuthManager.isTrustedCookieDomain("evilspotify.com"))
+        #expect(!SpotifyAuthManager.isTrustedCookieDomain("spotify.com.evil.example"))
+        #expect(!SpotifyAuthManager.isTrustedCookieDomain(""))
+    }
+
+    @Test("RangeProxyServer rejects cross-origin headers and non-loopback hosts")
+    func rangeProxyOriginAndHostValidation() {
+        #expect(RangeProxyServer.isTrustedLocalRequest(host: "127.0.0.1:50000", origin: nil))
+        #expect(RangeProxyServer.isTrustedLocalRequest(host: "localhost:50000", origin: nil))
+        #expect(RangeProxyServer.isTrustedLocalRequest(host: "[::1]:50000", origin: nil))
+        #expect(!RangeProxyServer.isTrustedLocalRequest(host: "127.0.0.1:50000", origin: "https://evil.example"))
+        #expect(!RangeProxyServer.isTrustedLocalRequest(host: "evil.example:50000", origin: nil))
+    }
+
+    @Test("DSP headroom fast-path returns zero for cut-only EQ and negative attenuation for boosts")
+    func dspHeadroomFastPath() {
+        var cutOnly = AudioDSPSettings()
+        cutOnly.isEQEnabled = true
+        cutOnly.bandGains = [-3.0, -2.0, 0.0, -1.5, 0.0, 0.0, 0.0, 0.0, 0.0, -4.0]
+        #expect(cutOnly.computedHeadroomAttenuationDb(sampleRate: 48_000) == 0.0)
+
+        var boosted = AudioDSPSettings()
+        boosted.isEQEnabled = true
+        boosted.bandGains = [6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        #expect(boosted.computedHeadroomAttenuationDb(sampleRate: 48_000) < -4.0)
+    }
 }

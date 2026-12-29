@@ -395,6 +395,8 @@ extension DualDeckAudioEngine {
             pause()
             seek(to: 0)
             onPausedAtTrackEnd?()
+        } else if abLoop.isActive {
+            triggerABLoopJump()
         } else if repeatMode == .one {
             skippedSponsorSegmentIDs.removeAll()
             seek(to: 0)

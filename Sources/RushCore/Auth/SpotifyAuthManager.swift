@@ -130,6 +130,15 @@ public actor SpotifyAuthManager {
         return value
     }
 
+    /// Ensures captured cookies come strictly from `spotify.com` or a subdomain (never e.g. `evilspotify.com`).
+    public static func isTrustedCookieDomain(_ domain: String) -> Bool {
+        let normalized = domain
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return normalized == "spotify.com" || normalized.hasSuffix(".spotify.com")
+    }
+
     // MARK: - Session Lifecycle
 
     public func snapshot() -> SpotifyAuthSnapshot {

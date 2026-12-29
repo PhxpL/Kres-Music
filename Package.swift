@@ -46,6 +46,7 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("Accelerate"),
+                .linkedFramework("CoreAudio", .when(platforms: [.macOS])),
                 .linkedFramework("CoreMedia"),
                 .linkedFramework("MediaPlayer"),
                 .linkedFramework("Network"),

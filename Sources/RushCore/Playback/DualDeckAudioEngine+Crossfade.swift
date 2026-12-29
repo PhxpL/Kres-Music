@@ -264,7 +264,7 @@ extension DualDeckAudioEngine {
 
     func beginCrossfadeIfReady() {
         let targetCrossfade = plannedCrossfadeSeconds()
-        guard isPlaying, !isCrossfading, !pauseAtTrackEnd, targetCrossfade >= 1.0,
+        guard isPlaying, !isCrossfading, !pauseAtTrackEnd, !abLoop.isActive, targetCrossfade >= 1.0,
               let nextTrack = peekNextTrack(), standbyTrack?.id == nextTrack.id,
               let standbyItem = standbyDeck.currentItem, standbyItem.status != .failed else { return }
 
@@ -327,6 +327,7 @@ extension DualDeckAudioEngine {
         clearStandbyReferences()
 
         currentTrack = track
+        resetABLoopForTrackChange(to: track)
         currentAsset = asset
         if let promotedFormat { commitAudioFormat(promotedFormat) }
         isLoading = false

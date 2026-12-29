@@ -80,6 +80,9 @@ struct AudioLabsSheet: View {
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 12)
 
+                    // A–B Practice Loop & Tempo Ramp
+                    ABLoopPracticeCard(engine: engine)
+
                     // Sleep Timer & Skip Silence (Rust kres-audio)
                     VStack(alignment: .leading, spacing: 12) {
                         labsRow {
@@ -119,6 +122,9 @@ struct AudioLabsSheet: View {
                     }
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 12)
+
+                    // Output Device Profile (CoreAudio AutoEq & Per-Device Memory)
+                    OutputDeviceProfileCard(engine: engine)
 
                     // Headphones
                     VStack(alignment: .leading, spacing: 8) {

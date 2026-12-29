@@ -14,6 +14,8 @@ struct LyricLineRow: View {
     let compact: Bool
     let reduceMotion: Bool
     var blurUnfocused: Bool = false
+    var isInABLoop: Bool = false
+    var loopAccent: Color = .white
 
     @State private var isHovered = false
 
@@ -89,6 +91,15 @@ struct LyricLineRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: frameAlignment)
+        .padding(.leading, isInABLoop ? 10 : 0)
+        .overlay(alignment: .leading) {
+            if isInABLoop {
+                Capsule(style: .continuous)
+                    .fill(loopAccent)
+                    .frame(width: 3)
+                    .padding(.vertical, 3)
+            }
+        }
         .modifier(UnfocusedLyricBlur(isEnabled: blurUnfocused && isSynced, isFocused: isActive || isHovered))
         .scaleEffect(
             reduceMotion ? 1.0 : (isActive ? 1.0 : (isHovered && isSynced ? 0.992 : 0.975)),

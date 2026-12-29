@@ -325,7 +325,7 @@ private struct SpotifyLoginWebView {
                 let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
                 guard let cookie = cookies.first(where: { cookie in
                     cookie.name == "sp_dc" &&
-                        cookie.domain.lowercased().hasSuffix("spotify.com") &&
+                        SpotifyAuthManager.isTrustedCookieDomain(cookie.domain) &&
                         SpotifyAuthManager.sanitizeSpDc(cookie.value) != nil
                 }) else {
                     return

@@ -29,6 +29,8 @@ public actor RangeProxyServer {
 
     private static let headerTerminator = Data("\r\n\r\n".utf8)
     private static let maxHeaderBytes = 32_768
+    private static let headerTimeoutSeconds: TimeInterval = 5
+    private static let maxUnrangedBodyBytes: Int64 = 128 * 1024 * 1024
 
     private let windowSize: Int64 = 512 * 1024
     private let maxCachedChunks = 128
@@ -203,8 +205,17 @@ public actor RangeProxyServer {
         receiveHTTPRequest(on: connection, buffer: Data())
     }
 
-    private nonisolated func receiveHTTPRequest(on connection: NWConnection, buffer: Data) {
+    private nonisolated func receiveHTTPRequest(on connection: NWConnection, buffer: Data, deadline: Task<Void, Never>? = nil) {
+        let headerDeadline = deadline ?? Task { [weak connection] in
+            do {
+                try await Task.sleep(for: .seconds(Self.headerTimeoutSeconds))
+            } catch {
+                return
+            }
+            connection?.cancel()
+        }
         if let headerEnd = buffer.range(of: Self.headerTerminator) {
+            headerDeadline.cancel()
             let headerData = buffer[..<headerEnd.lowerBound]
             let leftover = headerEnd.upperBound < buffer.endIndex ? Data(buffer[headerEnd.upperBound...]) : Data()
             let headerString = String(data: headerData, encoding: .utf8) ?? ""
@@ -216,12 +227,14 @@ public actor RangeProxyServer {
 
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
             guard let self else {
+                headerDeadline.cancel()
                 connection.cancel()
                 return
             }
             var nextBuffer = buffer
             if let data { nextBuffer.append(data) }
             if let headerEnd = nextBuffer.range(of: Self.headerTerminator) {
+                headerDeadline.cancel()
                 let headerData = nextBuffer[..<headerEnd.lowerBound]
                 let leftover = headerEnd.upperBound < nextBuffer.endIndex ? Data(nextBuffer[headerEnd.upperBound...]) : Data()
                 let headerString = String(data: headerData, encoding: .utf8) ?? ""
@@ -231,10 +244,11 @@ public actor RangeProxyServer {
                 return
             }
             if isComplete || error != nil || nextBuffer.count > Self.maxHeaderBytes {
+                headerDeadline.cancel()
                 connection.cancel()
                 return
             }
-            self.receiveHTTPRequest(on: connection, buffer: nextBuffer)
+            self.receiveHTTPRequest(on: connection, buffer: nextBuffer, deadline: headerDeadline)
         }
     }
 
@@ -266,14 +280,48 @@ public actor RangeProxyServer {
 
         var rangeHeader: String?
         var connectionHeader: String?
+        var hostHeader: String?
+        var originHeader: String?
         for line in lines.dropFirst() {
             let lower = line.lowercased()
             if lower.hasPrefix("range:") {
                 rangeHeader = line.dropFirst("range:".count).trimmingCharacters(in: .whitespaces)
             } else if lower.hasPrefix("connection:") {
                 connectionHeader = line.dropFirst("connection:".count).trimmingCharacters(in: .whitespaces).lowercased()
+            } else if lower.hasPrefix("host:") {
+                hostHeader = line.dropFirst("host:".count).trimmingCharacters(in: .whitespaces)
+            } else if lower.hasPrefix("origin:") {
+                originHeader = line.dropFirst("origin:".count).trimmingCharacters(in: .whitespaces)
             }
         }
+
+        guard Self.isTrustedLocalRequest(host: hostHeader, origin: originHeader) else {
+            sendResponse(
+                status: "403 Forbidden",
+                headers: ["Content-Length": "0", "Connection": "close"],
+                slices: [],
+                keepAlive: false,
+                leftover: Data(),
+                on: connection
+            )
+            return
+        }
+
+        guard method == "GET" || method == "HEAD" else {
+            sendResponse(
+                status: "405 Method Not Allowed",
+                headers: ["Allow": "GET, HEAD", "Content-Length": "0", "Connection": "close"],
+                slices: [],
+                keepAlive: false,
+                leftover: Data(),
+                on: connection
+            )
+            return
+        }
+
+        let isValidStreamPath = pathOnly.hasPrefix("/stream/")
+            && streamId.count == 32
+            && streamId.allSatisfy(\.isHexDigit)
 
         let keepAlive: Bool
         if let connectionHeader {
@@ -282,7 +330,7 @@ public actor RangeProxyServer {
             keepAlive = httpVersion != "HTTP/1.0"
         }
 
-        guard let registered = streams[streamId] else {
+        guard isValidStreamPath, let registered = streams[streamId] else {
             sendResponse(
                 status: "404 Not Found",
                 headers: ["Content-Length": "0", "Connection": "close"],
@@ -528,6 +576,9 @@ public actor RangeProxyServer {
                 } else {
                     totalLength = Int64(data.count)
                 }
+                guard totalLength <= Self.maxUnrangedBodyBytes else {
+                    throw InnerTubeError.httpError(413, "Unranged stream response exceeded safety limit")
+                }
                 // Upstream ignored Range and returned full body: slice strictly to requested window bounds
                 let sliceStart = Int(min(start, Int64(data.count)))
                 let sliceEnd = Int(min(end + 1, Int64(data.count)))
@@ -738,5 +789,21 @@ public actor RangeProxyServer {
         }
         guard let end = Int64(endStr), end >= start else { return .invalid }
         return .bounded(start: start, end: end)
+    }
+
+    nonisolated static func isTrustedLocalRequest(host: String?, origin: String?) -> Bool {
+        if let origin, !origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return false
+        }
+        guard let host = host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !host.isEmpty else {
+            return true
+        }
+        let hostName: Substring
+        if host.hasPrefix("[") {
+            hostName = host.dropFirst().prefix { $0 != "]" }
+        } else {
+            hostName = host.prefix { $0 != ":" }
+        }
+        return hostName == "127.0.0.1" || hostName == "localhost" || hostName == "::1"
     }
 }
