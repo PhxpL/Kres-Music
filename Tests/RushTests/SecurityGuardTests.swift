@@ -84,4 +84,35 @@ struct SecurityGuardTests {
         boosted.bandGains = [6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         #expect(boosted.computedHeadroomAttenuationDb(sampleRate: 48_000) < -4.0)
     }
+
+    @Test("TTMLParser rejects non-finite or overflow timestamps and DTD/ENTITY declarations")
+    func ttmlSafetyGuards() {
+        #expect(TTMLParser.parseTimestampMs("NaN") == nil)
+        #expect(TTMLParser.parseTimestampMs("inf") == nil)
+        #expect(TTMLParser.parseTimestampMs("99999999999999999s") == nil)
+        #expect(TTMLParser.parseTimestampMs("-5s") == nil)
+        #expect(TTMLParser.parseTimestampMs("12.5s") == 12_500)
+        #expect(TTMLParser.parse("<!doctype tt><tt><body><p begin=\"0s\">hi</p></body></tt>").isEmpty)
+        #expect(TTMLParser.parse("<!ENTITY a \"x\"><tt><body><p begin=\"0s\">hi</p></body></tt>").isEmpty)
+    }
+
+    @Test("Discord presence rejects non-HTTPS artwork URLs and encodes track IDs")
+    func discordRejectsInsecureArtworkAndEncodesID() throws {
+        let track = Track(
+            id: "abc 123&x=1",
+            title: "Test Song",
+            artists: [ArtistRef(name: "Artist")],
+            artworkURL: URL(string: "http://insecure.example.com/art.jpg")
+        )
+        let activity = DiscordIPCClient.buildActivityDictionary(
+            track: track,
+            isPlaying: true,
+            startMs: 0,
+            endMs: 60_000
+        )
+        let assets = try #require(activity["assets"] as? [String: Any])
+        #expect(assets["large_image"] as? String == DiscordAppConfig.appIconURL)
+        let url = try #require(activity["details_url"] as? String)
+        #expect(url.contains("abc%20123"))
+    }
 }

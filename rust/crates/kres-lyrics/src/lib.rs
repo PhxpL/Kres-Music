@@ -524,6 +524,7 @@ fn sanitize_isrc(raw: &str) -> Option<String> {
     let cleaned: String = raw
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
+        .take(16)
         .map(|c| c.to_ascii_uppercase())
         .collect();
     if cleaned.is_empty() {
@@ -668,9 +669,15 @@ async fn translate_google_web(
     Ok((out, source_lang))
 }
 
+const MAX_TTML_BYTES: usize = 2 * 1024 * 1024;
+const MAX_TTML_SPAN_DEPTH: usize = 32;
+
 /// TTML line extractor handling `<p begin="..." end="...">`, nested `<span>` timed words,
 /// background vocals (`ttm:role="x-bg"`), and skipping `x-translation` / `x-roman` spans.
 pub fn parse_simple_ttml(ttml: &str) -> Vec<LyricLine> {
+    if ttml.len() > MAX_TTML_BYTES {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     let mut rest = ttml;
     while let Some(p_start) = find_opening_tag(rest, "<p") {
@@ -842,7 +849,10 @@ fn parse_ttml_paragraph(
 
         if tag_name.eq_ignore_ascii_case("br") {
             push_ttml_text(" ", base_role, &mut stack, &mut main_text, &mut active_bg);
-        } else if tag_name.eq_ignore_ascii_case("span") && !self_closing {
+        } else if tag_name.eq_ignore_ascii_case("span")
+            && !self_closing
+            && stack.len() < MAX_TTML_SPAN_DEPTH
+        {
             let inherited = stack.last().map(|f| f.role).unwrap_or(base_role);
             let role = parse_ttml_role(attrs, inherited);
             let start_ms = extract_attr(attrs, "begin").and_then(parse_ttml_time);
@@ -1268,5 +1278,18 @@ mod tests {
 
         assert_eq!(sanitize_isrc("../../bad"), Some("BAD".into()));
         assert_eq!(sanitize_isrc("---"), None);
+        assert_eq!(sanitize_isrc("ABCDEFGHIJKLMNOPQRSTUVWXYZ").unwrap().len(), 16);
+    }
+
+    #[test]
+    fn rejects_oversized_ttml_and_caps_span_nesting() {
+        let oversized = "x".repeat(MAX_TTML_BYTES + 1);
+        assert!(parse_simple_ttml(&oversized).is_empty());
+
+        let open = "<span>".repeat(64);
+        let close = "</span>".repeat(64);
+        let nested = format!("<p begin=\"0s\" end=\"2s\">{open}hello{close}</p>");
+        let lines = parse_simple_ttml(&nested);
+        assert_eq!(lines.len(), 1);
     }
 }

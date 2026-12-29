@@ -5,8 +5,8 @@ public enum TTMLParser {
 
     public static func parse(_ ttml: String) -> [LyricLine] {
         guard ttml.utf8.count <= maxPayloadBytes else { return [] }
-        let upper = ttml.uppercased()
-        if upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY") {
+        if ttml.range(of: "<!DOCTYPE", options: .caseInsensitive) != nil
+            || ttml.range(of: "<!ENTITY", options: .caseInsensitive) != nil {
             return []
         }
         let data = Data(ttml.utf8)
@@ -58,29 +58,36 @@ public enum TTMLParser {
         return lines
     }
 
+    private static let maxTimestampMs: Double = 86_400_000 // 24 hours
+
     static func parseTimestampMs(_ raw: String?) -> Int? {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
         if raw.hasSuffix("ms"), let ms = Double(raw.dropLast(2)) {
-            return Int(ms.rounded())
+            return safeMs(ms)
         }
         if raw.hasSuffix("s"), let secs = Double(raw.dropLast()) {
-            return Int((secs * 1000.0).rounded())
+            return safeMs(secs * 1000.0)
         }
         if raw.contains(":") {
             let parts = raw.split(separator: ":")
             if parts.count == 2, let m = Double(parts[0]), let s = Double(parts[1]) {
-                return Int(((m * 60.0 + s) * 1000.0).rounded())
+                return safeMs((m * 60.0 + s) * 1000.0)
             }
             if parts.count == 3, let h = Double(parts[0]), let m = Double(parts[1]), let s = Double(parts[2]) {
-                return Int(((h * 3600.0 + m * 60.0 + s) * 1000.0).rounded())
+                return safeMs((h * 3600.0 + m * 60.0 + s) * 1000.0)
             }
         }
         if let secs = Double(raw) {
-            return Int((secs * 1000.0).rounded())
+            return safeMs(secs * 1000.0)
         }
         return nil
+    }
+
+    private static func safeMs(_ value: Double) -> Int? {
+        guard value.isFinite, value >= 0, value <= maxTimestampMs else { return nil }
+        return Int(value.rounded())
     }
 
     private struct RawParagraph {
@@ -130,7 +137,7 @@ public enum TTMLParser {
                 pBgBuffer = ""
                 syllableIndex = 0
                 spanRoles = []
-            } else if inParagraph && local == "span" {
+            } else if inParagraph && local == "span" && spanRoles.count < 32 {
                 let inherited = spanRoles.last ?? .main
                 let role: SpanRole
                 switch attributeValue(attributeDict, suffix: "role") {

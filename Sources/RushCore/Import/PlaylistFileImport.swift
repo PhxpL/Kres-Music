@@ -540,9 +540,8 @@ public enum PlaylistFileParser {
             throw PlaylistFileImportError.fileTooLarge(data.count)
         }
 
-        let upper = stripped.uppercased()
-        // Always block entity expansion and internal DTD subsets (Billion Laughs).
-        if upper.contains("<!ENTITY") {
+        // Always block entity expansion and internal DTD subsets (Billion Laughs) without copying the full buffer.
+        if stripped.range(of: "<!ENTITY", options: .caseInsensitive) != nil {
             throw PlaylistFileImportError.malformedXML
         }
 

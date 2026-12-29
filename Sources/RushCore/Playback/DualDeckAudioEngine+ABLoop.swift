@@ -13,7 +13,8 @@ extension DualDeckAudioEngine {
 
     @discardableResult
     public func setABLoopEnd(_ seconds: Double? = nil) -> Bool {
-        let target = seconds ?? interpolatedPosition()
+        let rawTarget = seconds ?? interpolatedPosition()
+        let target = duration > 0 ? min(rawTarget, duration) : rawTarget
         guard abLoop.setEnd(target) else { return false }
         refreshABLoopObserver()
         saveABLoopBookmarkIfValid()

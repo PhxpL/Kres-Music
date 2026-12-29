@@ -116,10 +116,14 @@ public actor LyricsRepository {
             title: title, artist: artist, durationSec: durationSec, album: album, session: session
         )
 
-        for candidate in [await betterDoc, await lrcRedDoc, await simpMusicDoc, await lrclibDoc] {
-            if let doc = candidate { return doc }
-            guard !Task.isCancelled else { return nil }
-        }
+        if let doc = await betterDoc { return doc }
+        guard !Task.isCancelled else { return nil }
+        if let doc = await lrcRedDoc { return doc }
+        guard !Task.isCancelled else { return nil }
+        if let doc = await simpMusicDoc { return doc }
+        guard !Task.isCancelled else { return nil }
+        if let doc = await lrclibDoc { return doc }
+        guard !Task.isCancelled else { return nil }
         // 5. YouTube Music native lyrics fallback
         return await untimedLyrics(videoId: track.id)
     }

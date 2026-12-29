@@ -4,6 +4,7 @@ import CoreAudio
 
 final class CoreAudioOutputMonitor: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.kresmusic.coreaudio.output", qos: .utility)
+    private let queueKey = DispatchSpecificKey<Void>()
     private let onChange: @Sendable (AudioOutputDevice) -> Void
     private var defaultListenerInstalled = false
     private var observedDeviceID: AudioDeviceID = kAudioObjectUnknown
@@ -12,10 +13,28 @@ final class CoreAudioOutputMonitor: @unchecked Sendable {
 
     init(onChange: @escaping @Sendable (AudioOutputDevice) -> Void) {
         self.onChange = onChange
+        queue.setSpecific(key: queueKey, value: ())
     }
 
     deinit {
-        stop()
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            removeListenersLocked()
+        } else {
+            let capturedQueue = queue
+            let deviceID = observedDeviceID
+            nonisolated(unsafe) let dataBlock = dataSourceListenerBlock
+            nonisolated(unsafe) let defaultBlock = defaultDeviceListenerBlock
+            let hadDefault = defaultListenerInstalled
+            capturedQueue.async {
+                Self.removeListeners(
+                    on: capturedQueue,
+                    deviceID: deviceID,
+                    dataBlock: dataBlock,
+                    defaultInstalled: hadDefault,
+                    defaultBlock: defaultBlock
+                )
+            }
+        }
     }
 
     func start() {
@@ -44,23 +63,56 @@ final class CoreAudioOutputMonitor: @unchecked Sendable {
     }
 
     func stop() {
-        queue.sync {
-            removeDataSourceListener()
-            if defaultListenerInstalled, let block = defaultDeviceListenerBlock {
-                var address = AudioObjectPropertyAddress(
-                    mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                    mScope: kAudioObjectPropertyScopeGlobal,
-                    mElement: kAudioObjectPropertyElementMain
-                )
-                AudioObjectRemovePropertyListenerBlock(
-                    AudioObjectID(kAudioObjectSystemObject),
-                    &address,
-                    queue,
-                    block
-                )
-                defaultListenerInstalled = false
-                defaultDeviceListenerBlock = nil
+        if DispatchQueue.getSpecific(key: queueKey) != nil {
+            removeListenersLocked()
+        } else {
+            queue.sync {
+                removeListenersLocked()
             }
+        }
+    }
+
+    private func removeListenersLocked() {
+        Self.removeListeners(
+            on: queue,
+            deviceID: observedDeviceID,
+            dataBlock: dataSourceListenerBlock,
+            defaultInstalled: defaultListenerInstalled,
+            defaultBlock: defaultDeviceListenerBlock
+        )
+        dataSourceListenerBlock = nil
+        defaultDeviceListenerBlock = nil
+        defaultListenerInstalled = false
+        observedDeviceID = kAudioObjectUnknown
+    }
+
+    private static func removeListeners(
+        on queue: DispatchQueue,
+        deviceID: AudioDeviceID,
+        dataBlock: AudioObjectPropertyListenerBlock?,
+        defaultInstalled: Bool,
+        defaultBlock: AudioObjectPropertyListenerBlock?
+    ) {
+        if deviceID != kAudioObjectUnknown, let dataBlock {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyDataSource,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(deviceID, &address, queue, dataBlock)
+        }
+        if defaultInstalled, let defaultBlock {
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            AudioObjectRemovePropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject),
+                &address,
+                queue,
+                defaultBlock
+            )
         }
     }
 

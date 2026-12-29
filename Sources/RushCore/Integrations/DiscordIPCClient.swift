@@ -263,10 +263,14 @@ public actor DiscordIPCClient {
         endMs: Int64?,
         statusDisplay: DiscordStatusDisplay = .artist
     ) -> [String: Any] {
-        let trackURL = (track.isLocalFile || track.isSubsonicTrack) ? nil : "https://music.youtube.com/watch?v=\(track.id)"
+        let encodedId = track.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? track.id
+        let trackURL = (track.isLocalFile || track.isSubsonicTrack) ? nil : "https://music.youtube.com/watch?v=\(encodedId)"
+        let safeArtwork = track.highResArtworkURL.flatMap { url -> String? in
+            url.scheme?.lowercased() == "https" ? url.absoluteString : nil
+        }
         let safeLargeImage = track.isSubsonicTrack
             ? DiscordAppConfig.appIconURL
-            : (track.highResArtworkURL?.absoluteString ?? DiscordAppConfig.appIconURL)
+            : (safeArtwork ?? DiscordAppConfig.appIconURL)
 
         var assets: [String: Any] = [
             "large_image": safeLargeImage,

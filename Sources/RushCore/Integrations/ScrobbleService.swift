@@ -405,10 +405,18 @@ public actor ScrobbleService {
         saveQueue()
     }
 
+    private static let maxQueueFileBytes = 2 * 1024 * 1024 // 2 MB
+
     private func ensureQueueLoaded() {
         guard !queueLoaded else { return }
         queueLoaded = true
+        if let size = (try? queueFileURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+           size > Self.maxQueueFileBytes {
+            pendingQueue = []
+            return
+        }
         guard let data = try? Data(contentsOf: queueFileURL),
+              data.count <= Self.maxQueueFileBytes,
               let decoded = try? queueDecoder.decode([PendingScrobble].self, from: data) else {
             pendingQueue = []
             return
@@ -436,7 +444,24 @@ public actor ScrobbleService {
         )
         try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: dir.path)
         guard let data = try? queueEncoder.encode(pendingQueue) else { return }
-        try? data.write(to: queueFileURL, options: .atomic)
+        let tmp = dir.appendingPathComponent(".\(queueFileURL.lastPathComponent).tmp-\(UUID().uuidString)")
+        guard fm.createFile(
+            atPath: tmp.path,
+            contents: data,
+            attributes: [.posixPermissions: NSNumber(value: 0o600)]
+        ) else {
+            return
+        }
+        do {
+            if fm.fileExists(atPath: queueFileURL.path) {
+                _ = try fm.replaceItemAt(queueFileURL, withItemAt: tmp)
+            } else {
+                try fm.moveItem(at: tmp, to: queueFileURL)
+            }
+        } catch {
+            try? fm.removeItem(at: tmp)
+            return
+        }
         try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: queueFileURL.path)
         var queueURL = queueFileURL
         var values = URLResourceValues()
