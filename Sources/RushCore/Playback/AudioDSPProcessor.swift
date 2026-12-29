@@ -49,6 +49,132 @@ public enum SpatialPreset: String, CaseIterable, Codable, Sendable, Identifiable
     }
 }
 
+public enum NightModePreset: String, CaseIterable, Codable, Sendable, Identifiable {
+    case off = "Off"
+    case gentle = "Gentle"
+    case lateNight = "Late Night"
+
+    public var id: String { rawValue }
+
+    public var thresholdDb: Float {
+        switch self {
+        case .off: return 0
+        case .gentle: return -18
+        case .lateNight: return -24
+        }
+    }
+
+    public var ratio: Float {
+        switch self {
+        case .off: return 1
+        case .gentle: return 2.5
+        case .lateNight: return 4.0
+        }
+    }
+
+    public var makeupDb: Float {
+        switch self {
+        case .off: return 0
+        case .gentle: return 3.0
+        case .lateNight: return 5.5
+        }
+    }
+
+    public var attackMs: Float {
+        switch self {
+        case .off: return 10
+        case .gentle: return 10
+        case .lateNight: return 8
+        }
+    }
+
+    public var releaseMs: Float {
+        switch self {
+        case .off: return 180
+        case .gentle: return 220
+        case .lateNight: return 180
+        }
+    }
+}
+
+/// Real-time-safe (zero-allocation) soft-knee dynamic range compressor + `-0.5 dBFS` peak limiter.
+public struct NightModeDynamics: Sendable {
+    public static let ceilingLinear: Float = 0.94406087 // -0.5 dBFS
+    private static let kneeWidthDb: Float = 6.0
+
+    public private(set) var drcEnvelope: Float = 0
+    public private(set) var limiterEnvelope: Float = 0
+
+    public init() {}
+
+    public mutating func reset() {
+        drcEnvelope = 0
+        limiterEnvelope = 0
+    }
+
+    public mutating func process(
+        left: UnsafeMutablePointer<Float>,
+        right: UnsafeMutablePointer<Float>?,
+        frames: Int,
+        preset: NightModePreset,
+        sampleRate: Double
+    ) {
+        guard frames > 0, preset != .off else { return }
+        let safeRate = Float(sampleRate > 0 ? sampleRate : 48_000)
+        let attackCoeff = expf(-1.0 / max(1.0, safeRate * (preset.attackMs / 1000.0)))
+        let releaseCoeff = expf(-1.0 / max(1.0, safeRate * (preset.releaseMs / 1000.0)))
+        let limAttackCoeff = expf(-1.0 / max(1.0, safeRate * 0.0005)) // 0.5 ms
+        let limReleaseCoeff = expf(-1.0 / max(1.0, safeRate * 0.060)) // 60 ms
+
+        let thresholdDb = preset.thresholdDb
+        let slope = 1.0 - (1.0 / max(1.0, preset.ratio))
+        let makeupLinear = powf(10.0, preset.makeupDb / 20.0)
+        let halfKnee = Self.kneeWidthDb * 0.5
+        let ceiling = Self.ceilingLinear
+
+        for i in 0..<frames {
+            let l = left[i]
+            let r = right?[i] ?? l
+            let peak = max(abs(l), abs(r))
+
+            if peak > drcEnvelope {
+                drcEnvelope = attackCoeff * drcEnvelope + (1.0 - attackCoeff) * peak
+            } else {
+                drcEnvelope = releaseCoeff * drcEnvelope + (1.0 - releaseCoeff) * peak
+            }
+
+            let envDb = 20.0 * log10f(max(drcEnvelope, 1e-6))
+            let over = envDb - thresholdDb
+            let reductionDb: Float
+            if over <= -halfKnee {
+                reductionDb = 0
+            } else if over < halfKnee {
+                let x = over + halfKnee
+                reductionDb = -slope * (x * x) / (2.0 * Self.kneeWidthDb)
+            } else {
+                reductionDb = -slope * over
+            }
+
+            let drcGain = powf(10.0, reductionDb / 20.0) * makeupLinear
+            let compL = l * drcGain
+            let compR = r * drcGain
+            let postPeak = max(abs(compL), abs(compR))
+
+            if postPeak > limiterEnvelope {
+                limiterEnvelope = limAttackCoeff * limiterEnvelope + (1.0 - limAttackCoeff) * postPeak
+            } else {
+                limiterEnvelope = limReleaseCoeff * limiterEnvelope + (1.0 - limReleaseCoeff) * postPeak
+            }
+
+            let limGain: Float = limiterEnvelope > ceiling ? (ceiling / limiterEnvelope) : 1.0
+            left[i] = min(max(compL * limGain, -ceiling), ceiling)
+            if let right {
+                right[i] = min(max(compR * limGain, -ceiling), ceiling)
+            }
+        }
+    }
+}
+
 public struct AudioDSPSettings: Codable, Equatable, Sendable {
     public static let bandFrequencies: [Double] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
     public static let bandLabels: [String] = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"]
@@ -60,6 +186,7 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     public var autoHeadroomComp: Bool = true
     public var isSpatialEnabled: Bool = false
     public var spatialPreset: SpatialPreset = .studio
+    public var nightMode: NightModePreset = .off
     public var customIRPath: String?
     /// Karaoke. Left out of `CodingKeys` on purpose, so no song ever starts without its singer.
     public var reducesVocals: Bool = false
@@ -74,15 +201,29 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case isEQEnabled, preset, bandGains, vibrantBass, autoHeadroomComp
-        case isSpatialEnabled, spatialPreset, customIRPath, headphones
+        case isSpatialEnabled, spatialPreset, nightMode, customIRPath, headphones
     }
 
     public init() {}
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isEQEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEQEnabled) ?? false
+        preset = try container.decodeIfPresent(EQPreset.self, forKey: .preset) ?? .flat
+        bandGains = try container.decodeIfPresent([Double].self, forKey: .bandGains) ?? Array(repeating: 0.0, count: 10)
+        vibrantBass = try container.decodeIfPresent(Double.self, forKey: .vibrantBass) ?? 0.0
+        autoHeadroomComp = try container.decodeIfPresent(Bool.self, forKey: .autoHeadroomComp) ?? true
+        isSpatialEnabled = try container.decodeIfPresent(Bool.self, forKey: .isSpatialEnabled) ?? false
+        spatialPreset = try container.decodeIfPresent(SpatialPreset.self, forKey: .spatialPreset) ?? .studio
+        nightMode = try container.decodeIfPresent(NightModePreset.self, forKey: .nightMode) ?? .off
+        customIRPath = try container.decodeIfPresent(String.self, forKey: .customIRPath)
+        headphones = try container.decodeIfPresent(String.self, forKey: .headphones)
+    }
+
     public var isAnyProcessingActive: Bool {
         let eqActive = isEQEnabled && (bandGains.contains { abs($0) > 0.05 } || vibrantBass > 0.05)
         let spatialActive = isSpatialEnabled && spatialPreset != .off
-        return eqActive || spatialActive || reducesVocals || keyShift != 0 || headphones != nil
+        return eqActive || spatialActive || nightMode != .off || reducesVocals || keyShift != 0 || headphones != nil
     }
 
     /// Whether the sound has to pass through the processor at all, which streams in pieces cannot do.
@@ -413,6 +554,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             irVersion: snapshot.irVersion,
             isAnyProcessingActive: settings.isAnyProcessingActive,
             isSpatialEnabled: settings.isSpatialEnabled,
+            nightMode: settings.nightMode,
             reducesVocals: settings.reducesVocals,
             keyShift: settings.keyShift,
             shifter: tools.shifter,
@@ -568,6 +710,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         let irVersion: UInt64
         let isAnyProcessingActive: Bool
         let isSpatialEnabled: Bool
+        let nightMode: NightModePreset
         let reducesVocals: Bool
         let keyShift: Int
         /// Shared by every config of one tap, so that a change of setting does not interrupt them.
@@ -585,6 +728,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             irVersion: UInt64,
             isAnyProcessingActive: Bool,
             isSpatialEnabled: Bool,
+            nightMode: NightModePreset,
             reducesVocals: Bool,
             keyShift: Int,
             shifter: PitchShifter?,
@@ -600,6 +744,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             self.irVersion = irVersion
             self.isAnyProcessingActive = isAnyProcessingActive
             self.isSpatialEnabled = isSpatialEnabled
+            self.nightMode = nightMode
             self.reducesVocals = reducesVocals
             self.keyShift = keyShift
             self.shifter = shifter
@@ -650,6 +795,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
         private var activeIRVersion: UInt64 = 0
         private var currentGainLinear: Float = 1.0
         private var vocalReducer = VocalReducer(sampleRate: 48_000)
+        private var nightModeDynamics = NightModeDynamics()
 
         // Pre-allocated contiguous biquad delay memory (channels * delayStride)
         private var delayMem = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
@@ -729,6 +875,7 @@ public final class AudioDSPProcessor: @unchecked Sendable {
 
             self.sampleRate = resolvedRate
             self.vocalReducer = VocalReducer(sampleRate: resolvedRate)
+            self.nightModeDynamics.reset()
             self.channels = resolvedChannels
             self.isSupportedFormat = isLinearPCM && isFloat32 && (isNonInterleaved || resolvedChannels == 1)
             mailbox.withLock { $0.sampleRate = resolvedRate }
@@ -903,37 +1050,68 @@ public final class AudioDSPProcessor: @unchecked Sendable {
             currentGainLinear = endGain
 
             // 2. Spatial Audio (Stereo Mid/Side width + Early Reflections or Custom IR)
-            guard isActive,
-                  config.isSpatialEnabled,
-                  config.spatialPreset != .off,
-                  abl.count >= 2,
-                  let lData = abl[0].mData,
-                  let rData = abl[1].mData else {
-                return
+            if isActive,
+               config.isSpatialEnabled,
+               config.spatialPreset != .off,
+               abl.count >= 2,
+               let lData = abl[0].mData,
+               let rData = abl[1].mData {
+                let stereoFrames = min(
+                    frameCount,
+                    min(Int(abl[0].mDataByteSize), Int(abl[1].mDataByteSize)) / floatStride
+                )
+                if stereoFrames > 0 {
+                    let lPtr = lData.assumingMemoryBound(to: Float.self)
+                    let rPtr = rData.assumingMemoryBound(to: Float.self)
+
+                    switch config.spatialPreset {
+                    case .off:
+                        break
+                    case .studio:
+                        applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.15, wetMix: 0.12, tapMs1: 11, tapMs2: 23)
+                    case .wideStage:
+                        applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.38, wetMix: 0.18, tapMs1: 16, tapMs2: 34)
+                    case .concertHall:
+                        applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.28, wetMix: 0.28, tapMs1: 24, tapMs2: 53)
+                    case .customIR:
+                        if !config.customIRL.isEmpty && config.customIRL.count == config.customIRR.count {
+                            applyCustomIR(left: lPtr, right: rPtr, frames: stereoFrames, irL: config.customIRL, irR: config.customIRR)
+                        } else {
+                            applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.2, wetMix: 0.15, tapMs1: 14, tapMs2: 29)
+                        }
+                    }
+                }
             }
-            let stereoFrames = min(
-                frameCount,
-                min(Int(abl[0].mDataByteSize), Int(abl[1].mDataByteSize)) / floatStride
-            )
-            guard stereoFrames > 0 else { return }
 
-            let lPtr = lData.assumingMemoryBound(to: Float.self)
-            let rPtr = rData.assumingMemoryBound(to: Float.self)
-
-            switch config.spatialPreset {
-            case .off:
-                break
-            case .studio:
-                applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.15, wetMix: 0.12, tapMs1: 11, tapMs2: 23)
-            case .wideStage:
-                applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.38, wetMix: 0.18, tapMs1: 16, tapMs2: 34)
-            case .concertHall:
-                applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.28, wetMix: 0.28, tapMs1: 24, tapMs2: 53)
-            case .customIR:
-                if !config.customIRL.isEmpty && config.customIRL.count == config.customIRR.count {
-                    applyCustomIR(left: lPtr, right: rPtr, frames: stereoFrames, irL: config.customIRL, irR: config.customIRR)
+            // 3. Late-Night Mode (Soft-Knee DRC + -0.5 dBFS Brickwall Peak Limiter)
+            if isActive, config.nightMode != .off, let lData = abl[0].mData {
+                let lPtr = lData.assumingMemoryBound(to: Float.self)
+                if abl.count >= 2, let rData = abl[1].mData {
+                    let stereoFrames = min(
+                        frameCount,
+                        min(Int(abl[0].mDataByteSize), Int(abl[1].mDataByteSize)) / floatStride
+                    )
+                    if stereoFrames > 0 {
+                        let rPtr = rData.assumingMemoryBound(to: Float.self)
+                        nightModeDynamics.process(
+                            left: lPtr,
+                            right: rPtr,
+                            frames: stereoFrames,
+                            preset: config.nightMode,
+                            sampleRate: sampleRate
+                        )
+                    }
                 } else {
-                    applyAlgorithmicSpatial(left: lPtr, right: rPtr, frames: stereoFrames, width: 1.2, wetMix: 0.15, tapMs1: 14, tapMs2: 29)
+                    let monoFrames = min(frameCount, Int(abl[0].mDataByteSize) / floatStride)
+                    if monoFrames > 0 {
+                        nightModeDynamics.process(
+                            left: lPtr,
+                            right: nil,
+                            frames: monoFrames,
+                            preset: config.nightMode,
+                            sampleRate: sampleRate
+                        )
+                    }
                 }
             }
         }

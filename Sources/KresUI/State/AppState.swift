@@ -1651,6 +1651,7 @@ final class AppState {
             isLoadingLyrics = false
             if engine.currentTrack?.id == track.id {
                 currentLyrics = doc
+                engine.updateSmartMixLyrics(currentTrackId: track.id, current: doc, nextTrackId: nil, next: nil)
                 pushRemoteState(includeQueueAndLyrics: true)
             }
         }

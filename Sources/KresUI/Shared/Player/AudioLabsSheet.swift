@@ -356,6 +356,47 @@ struct AudioLabsSheet: View {
                     }
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 12)
+
+                    // Late-Night Mode (Soft-Knee DRC + -0.5 dBFS Peak Limiter)
+                    VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Late-Night Mode")
+                                .font(.kres(13, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Text("Lifts quiet passages and tames sudden peaks with a -0.5 dBFS limiter")
+                                .font(.kres(11))
+                                .foregroundStyle(RushTheme.secondaryText)
+                        }
+
+                        Picker("Late-Night Mode", selection: $engine.dspSettings.nightMode) {
+                            ForEach(NightModePreset.allCases) { preset in
+                                Text(LocalizedStringKey(preset.rawValue)).tag(preset)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .accessibilityLabel("Late-Night Mode")
+                    }
+                    .padding(14)
+                    .rushElevatedCard(cornerRadius: 12)
+
+                    // Lyric-Aware Smart Mix
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: $engine.smartMixEnabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Smart Mix")
+                                    .font(.kres(13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Text("Times crossfades to vocal-free outro & intro windows and keeps albums gapless")
+                                    .font(.kres(11))
+                                    .foregroundStyle(RushTheme.secondaryText)
+                            }
+                        }
+                        .toggleStyle(.switch)
+                        .accessibilityLabel("Smart Mix")
+                    }
+                    .padding(14)
+                    .rushElevatedCard(cornerRadius: 12)
                 }
                 .padding(20)
             }

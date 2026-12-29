@@ -105,6 +105,13 @@ public final class DualDeckAudioEngine {
             UserDefaults.standard.set(crossfadeSeconds, forKey: "rush.crossfadeSeconds")
         }
     }
+    /// Times crossfades to vocal-free outro & intro windows using synced lyrics and keeps same-album tracks gapless.
+    public var smartMixEnabled: Bool = false {
+        didSet { UserDefaults.standard.set(smartMixEnabled, forKey: "rush.smartMixEnabled") }
+    }
+    private var activeCrossfadeSeconds: Double = 0
+    private var currentLyricsCache: (trackId: String, doc: LyricDocument?)?
+    private var nextLyricsCache: (trackId: String, doc: LyricDocument?)?
     public var loudnessNormalization: Bool = true {
         didSet {
             UserDefaults.standard.set(loudnessNormalization, forKey: "rush.loudnessNormalization")
@@ -266,6 +273,7 @@ public final class DualDeckAudioEngine {
         }
         let savedCrossfade = UserDefaults.standard.double(forKey: "rush.crossfadeSeconds")
         self.crossfadeSeconds = min(max(savedCrossfade, 0.0), 12.0)
+        self.smartMixEnabled = UserDefaults.standard.bool(forKey: "rush.smartMixEnabled")
         self.loudnessNormalization = UserDefaults.standard.object(forKey: "rush.loudnessNormalization") as? Bool ?? true
         self.skipSilence = UserDefaults.standard.bool(forKey: "rush.skipSilence")
         if let rawAtmos = UserDefaults.standard.string(forKey: "rush.dolbyAtmosMode"),
@@ -1331,17 +1339,58 @@ public final class DualDeckAudioEngine {
         }
     }
 
+    public func updateSmartMixLyrics(
+        currentTrackId: String?,
+        current: LyricDocument?,
+        nextTrackId: String?,
+        next: LyricDocument?
+    ) {
+        if let currentTrackId {
+            currentLyricsCache = (currentTrackId, current)
+        }
+        if let nextTrackId {
+            nextLyricsCache = (nextTrackId, next)
+        }
+    }
+
+    private func plannedCrossfadeSeconds() -> Double {
+        guard smartMixEnabled else { return crossfadeSeconds }
+        let nextTrack = peekNextTrack()
+        let isSameAlbum: Bool
+        if let curAlbum = currentTrack?.album, let nxtAlbum = nextTrack?.album {
+            if let curId = curAlbum.id, let nxtId = nxtAlbum.id, !curId.isEmpty {
+                isSameAlbum = curId == nxtId
+            } else {
+                isSameAlbum = !curAlbum.name.isEmpty && curAlbum.name == nxtAlbum.name
+            }
+        } else {
+            isSameAlbum = false
+        }
+        let curLyrics = (currentLyricsCache?.trackId == currentTrack?.id) ? currentLyricsCache?.doc : nil
+        let nxtLyrics = (nextLyricsCache?.trackId == nextTrack?.id) ? nextLyricsCache?.doc : nil
+        return SmartTransitionPlanner.plan(
+            configuredCrossfadeSeconds: crossfadeSeconds,
+            smartMixEnabled: true,
+            currentDuration: duration,
+            currentLyrics: curLyrics,
+            nextLyrics: nxtLyrics,
+            isSameAlbumSequential: isSameAlbum
+        ).crossfadeSeconds
+    }
+
     private func beginCrossfadeIfReady() {
+        let targetCrossfade = plannedCrossfadeSeconds()
         guard isPlaying,
               !isCrossfading,
               !pauseAtTrackEnd,
-              crossfadeSeconds >= 1.0,
+              targetCrossfade >= 1.0,
               let nextTrack = peekNextTrack(),
               standbyTrack?.id == nextTrack.id,
               let standbyItem = standbyDeck.currentItem,
               standbyItem.status != .failed else { return }
 
         isCrossfading = true
+        activeCrossfadeSeconds = targetCrossfade
         crossfadeElapsedBeforePause = 0
         crossfadeStartDate = Date()
         standbyDeck.volume = 0
@@ -1364,7 +1413,8 @@ public final class DualDeckAudioEngine {
 
     private func currentCrossfadeProgress() -> Double {
         let activeElapsed = crossfadeStartDate.map { max(0, Date().timeIntervalSince($0)) } ?? 0
-        return (crossfadeElapsedBeforePause + activeElapsed) / max(crossfadeSeconds, 0.5)
+        let denom = activeCrossfadeSeconds >= 1.0 ? activeCrossfadeSeconds : crossfadeSeconds
+        return (crossfadeElapsedBeforePause + activeElapsed) / max(denom, 0.5)
     }
 
     private func tickCrossfade() {
@@ -1713,10 +1763,11 @@ public final class DualDeckAudioEngine {
                 if self.duration > 5 && wallRemaining <= 15 {
                     self.prepareStandbyNextIfNeeded()
                 }
+                let plannedFade = self.plannedCrossfadeSeconds()
                 if self.isPlaying &&
-                    self.crossfadeSeconds >= 1.0 &&
-                    (self.duration / rate) > self.crossfadeSeconds + 2 &&
-                    wallRemaining <= self.crossfadeSeconds {
+                    plannedFade >= 1.0 &&
+                    (self.duration / rate) > plannedFade + 2 &&
+                    wallRemaining <= plannedFade {
                     self.beginCrossfadeIfReady()
                 }
                 let durationResolved = previousDuration <= 0 && self.duration > 0

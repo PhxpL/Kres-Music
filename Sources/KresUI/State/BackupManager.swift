@@ -54,6 +54,7 @@ enum BackupManager {
     static let allowedKeys: Set<String> = [
         "rush.audioQuality",
         "rush.crossfadeSeconds",
+        "rush.smartMixEnabled",
         "rush.loudnessNormalization",
         "rush.skipSilence",
         "rush.dolbyAtmosMode",
