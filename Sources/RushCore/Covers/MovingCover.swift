@@ -245,24 +245,13 @@ public actor MovingCoverStore {
 
     private func save(_ remote: URL?) async throws -> URL? {
         guard let remote else { return nil }
-        let digest = SHA256.hash(data: Data(remote.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
-        let file = folder.appendingPathComponent("\(digest).mp4")
+        let file = folder.appendingPathComponent("\(remote.absoluteString.sha256Hex).mp4")
         if FileManager.default.fileExists(atPath: file.path) { return file }
 
         let data = try await download(remote)
         guard data.count <= Self.largestLoop else { return nil }
-        try FileManager.default.createDirectory(
-            at: folder,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: NSNumber(value: 0o700)]
-        )
-        var dirURL = folder
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? dirURL.setResourceValues(values)
-        try data.write(to: file, options: .atomic)
-        var fileURL = file
-        try? fileURL.setResourceValues(values)
+        try SecureFileStore.writeAtomic(data, to: file)
+        SecureFileStore.excludeFromBackup(folder)
         trim(keeping: file)
         return file
     }

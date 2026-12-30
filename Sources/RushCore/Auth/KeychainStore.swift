@@ -28,59 +28,9 @@ public enum KeychainStore {
 
     @discardableResult
     public static func saveData(_ data: Data, forAccount account: String) -> Bool {
-        let fm = FileManager.default
         do {
-            try fm.createDirectory(
-                at: directoryURL,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: NSNumber(value: 0o700)]
-            )
-            do {
-                try fm.setAttributes(
-                    [.posixPermissions: NSNumber(value: 0o700)],
-                    ofItemAtPath: directoryURL.path
-                )
-            } catch {
-                logger.warning("Failed to set credentials directory permissions: \(error.localizedDescription, privacy: .public)")
-            }
             let url = fileURL(forAccount: account)
-            let safeName = url.lastPathComponent
-            let tmp = directoryURL.appendingPathComponent(".\(safeName).tmp-\(UUID().uuidString)")
-            guard fm.createFile(
-                atPath: tmp.path,
-                contents: data,
-                attributes: [.posixPermissions: NSNumber(value: 0o600)]
-            ) else {
-                logger.error("Failed to create temporary credential file")
-                return false
-            }
-            do {
-                if fm.fileExists(atPath: url.path) {
-                    _ = try fm.replaceItemAt(url, withItemAt: tmp)
-                } else {
-                    try fm.moveItem(at: tmp, to: url)
-                }
-            } catch {
-                try? fm.removeItem(at: tmp)
-                throw error
-            }
-            // Re-assert owner-only permissions after atomic replacement.
-            do {
-                try fm.setAttributes(
-                    [.posixPermissions: NSNumber(value: 0o600)],
-                    ofItemAtPath: url.path
-                )
-            } catch {
-                logger.warning("Failed to enforce 0600 permissions on credential file: \(error.localizedDescription, privacy: .public)")
-            }
-            var excludedURL = url
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            do {
-                try excludedURL.setResourceValues(values)
-            } catch {
-                logger.warning("Failed to exclude credential file from backup: \(error.localizedDescription, privacy: .public)")
-            }
+            try SecureFileStore.writeAtomic(data, to: url)
             return true
         } catch {
             logger.error("Failed to save credential: \(error.localizedDescription, privacy: .public)")

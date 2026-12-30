@@ -89,43 +89,12 @@ public actor HomeFeedCache {
 
     private func writeToDisk(_ entry: CachedEntry) {
         do {
-            let files = FileManager.default
-            try files.createDirectory(
-                at: directoryURL,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: NSNumber(value: 0o700)]
-            )
-            try? files.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: directoryURL.path)
-            Self.excludeFromBackup(directoryURL)
-
             let data = try JSONEncoder().encode(entry)
-            let tmp = directoryURL.appendingPathComponent(".\(Self.fileName).tmp-\(UUID().uuidString)")
-            guard files.createFile(
-                atPath: tmp.path,
-                contents: data,
-                attributes: [.posixPermissions: NSNumber(value: 0o600)]
-            ) else {
-                return
-            }
-            Self.excludeFromBackup(tmp)
-
-            if files.fileExists(atPath: fileURL.path) {
-                _ = try files.replaceItemAt(fileURL, withItemAt: tmp)
-            } else {
-                try files.moveItem(at: tmp, to: fileURL)
-            }
-            try? files.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: fileURL.path)
-            Self.excludeFromBackup(fileURL)
+            try SecureFileStore.writeAtomic(data, to: fileURL)
+            SecureFileStore.excludeFromBackup(directoryURL)
         } catch {
             // Non-fatal convenience cache.
         }
-    }
-
-    private static func excludeFromBackup(_ url: URL) {
-        var target = url
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? target.setResourceValues(values)
     }
 }
 

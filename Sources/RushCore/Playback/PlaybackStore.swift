@@ -90,28 +90,8 @@ public actor PlaybackStore {
 
     private func write(_ value: some Encodable, to file: URL) {
         do {
-            let files = FileManager.default
-            let dir = file.deletingLastPathComponent()
-            try files.createDirectory(
-                at: dir,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: NSNumber(value: 0o700)]
-            )
-            try? files.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: dir.path)
             let data = try JSONEncoder().encode(value)
-            let tmp = dir.appendingPathComponent(".\(file.lastPathComponent).tmp-\(UUID().uuidString)")
-            guard files.createFile(
-                atPath: tmp.path,
-                contents: data,
-                attributes: [.posixPermissions: NSNumber(value: 0o600)]
-            ) else {
-                return
-            }
-            if files.fileExists(atPath: file.path) {
-                _ = try files.replaceItemAt(file, withItemAt: tmp)
-            } else {
-                try files.moveItem(at: tmp, to: file)
-            }
+            try SecureFileStore.writeAtomic(data, to: file)
         } catch {
             // The queue is a convenience: without it the next launch starts empty, as it always did.
         }

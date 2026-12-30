@@ -436,37 +436,8 @@ public actor ScrobbleService {
             try? fm.removeItem(at: queueFileURL)
             return
         }
-        let dir = queueFileURL.deletingLastPathComponent()
-        try? fm.createDirectory(
-            at: dir,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: NSNumber(value: 0o700)]
-        )
-        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: dir.path)
         guard let data = try? queueEncoder.encode(pendingQueue) else { return }
-        let tmp = dir.appendingPathComponent(".\(queueFileURL.lastPathComponent).tmp-\(UUID().uuidString)")
-        guard fm.createFile(
-            atPath: tmp.path,
-            contents: data,
-            attributes: [.posixPermissions: NSNumber(value: 0o600)]
-        ) else {
-            return
-        }
-        do {
-            if fm.fileExists(atPath: queueFileURL.path) {
-                _ = try fm.replaceItemAt(queueFileURL, withItemAt: tmp)
-            } else {
-                try fm.moveItem(at: tmp, to: queueFileURL)
-            }
-        } catch {
-            try? fm.removeItem(at: tmp)
-            return
-        }
-        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: queueFileURL.path)
-        var queueURL = queueFileURL
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? queueURL.setResourceValues(values)
+        try? SecureFileStore.writeAtomic(data, to: queueFileURL)
     }
 
     // MARK: - Last.fm Auth & API

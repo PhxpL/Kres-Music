@@ -125,27 +125,10 @@ public actor QueueSnapshotStore {
 
     private func persist() {
         do {
-            let fm = FileManager.default
-            try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
-
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(sessions)
-            let tmpURL = directory.appendingPathComponent(".queue-snapshots-\(UUID().uuidString).tmp")
-            defer { try? fm.removeItem(at: tmpURL) }
-            try data.write(to: tmpURL, options: [])
-            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tmpURL.path)
-            if fm.fileExists(atPath: fileURL.path) {
-                _ = try fm.replaceItemAt(fileURL, withItemAt: tmpURL)
-            } else {
-                try fm.moveItem(at: tmpURL, to: fileURL)
-            }
-            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var mutableURL = fileURL
-            try? mutableURL.setResourceValues(values)
+            try SecureFileStore.writeAtomic(data, to: fileURL)
         } catch {
             sessionLog.debug("Failed to persist queue snapshots: \(error.localizedDescription, privacy: .public)")
         }

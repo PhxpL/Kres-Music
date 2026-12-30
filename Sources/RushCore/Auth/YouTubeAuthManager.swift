@@ -971,8 +971,7 @@ public actor YouTubeAuthManager {
     }
 
     private nonisolated static func sha256Prefix(_ value: String) -> String {
-        let digest = SHA256.hash(data: Data(value.utf8))
-        return digest.prefix(12).map { String(format: "%02x", $0) }.joined()
+        String(value.sha256Hex.prefix(24))
     }
 
     private nonisolated static func stripCookieHeaderPrefix(_ raw: String) -> String {

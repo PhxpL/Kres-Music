@@ -95,25 +95,9 @@ public actor SubsonicOfflineCache {
             throw CacheError.payloadTooLarge(Int64(data.count))
         }
 
-        let fm = FileManager.default
-        try fm.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: NSNumber(value: 0o700)]
-        )
-        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o700)], ofItemAtPath: directory.path)
-        var dirURL = directory
-        var dirValues = URLResourceValues()
-        dirValues.isExcludedFromBackup = true
-        try? dirURL.setResourceValues(dirValues)
-
         let destination = fileURL(for: resolvedTrackId)
-        try data.write(to: destination, options: .atomic)
-        try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: destination.path)
-        var fileURLToMark = destination
-        var fileValues = URLResourceValues()
-        fileValues.isExcludedFromBackup = true
-        try? fileURLToMark.setResourceValues(fileValues)
+        try SecureFileStore.writeAtomic(data, to: destination)
+        SecureFileStore.excludeFromBackup(directory)
         evictIfNeeded()
         return destination
     }

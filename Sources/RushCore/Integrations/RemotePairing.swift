@@ -97,7 +97,7 @@ public struct RemotePairing: Sendable {
     }
 
     static func hash(_ key: String) -> String {
-        SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        key.sha256Hex
     }
 
     /// Random letters and digits that need no escaping in a link.
