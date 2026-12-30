@@ -8,7 +8,7 @@ import json
 import sys
 
 expected = {
-    "CurrentSongIntent", "DesktopLyricsIntent", "LikeSongIntent", "NextSongIntent",
+    "CurrentSongIntent", "LikeSongIntent", "NextSongIntent",
     "PlayPauseIntent", "PlaySongIntent", "PreviousSongIntent", "PrivateSessionIntent",
 }
 with open(sys.argv[1]) as file:
@@ -16,7 +16,7 @@ with open(sys.argv[1]) as file:
 actions = set(found["actions"])
 if actions != expected:
     sys.exit(f"Missing actions: {sorted(expected - actions)}. Unexpected: {sorted(actions - expected)}")
-if len(found["autoShortcuts"]) != 6:
-    sys.exit(f"Expected 6 shortcuts, found {len(found['autoShortcuts'])}")
-print("All 8 actions and 6 shortcuts are there")
+if len(found["autoShortcuts"]) != 5:
+    sys.exit(f"Expected 5 shortcuts, found {len(found['autoShortcuts'])}")
+print("All 7 actions and 5 shortcuts are there")
 PYTHON
