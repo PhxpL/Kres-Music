@@ -23,6 +23,32 @@ public struct RemoteControlConfig: Sendable, Equatable {
     var acceptsThisMac: Bool { isEnabled }
 }
 
+public struct RemoteABLoopSnapshot: Codable, Sendable, Equatable {
+    public var startSeconds: Double?
+    public var endSeconds: Double?
+    public var isActive: Bool
+    public var completedLoops: Int
+
+    public init(startSeconds: Double?, endSeconds: Double?, isActive: Bool, completedLoops: Int) {
+        self.startSeconds = startSeconds
+        self.endSeconds = endSeconds
+        self.isActive = isActive
+        self.completedLoops = completedLoops
+    }
+}
+
+public struct RemoteOutputDeviceSnapshot: Codable, Sendable, Equatable {
+    public var name: String
+    public var transportLabel: String
+    public var symbol: String
+
+    public init(name: String, transportLabel: String, symbol: String) {
+        self.name = name
+        self.transportLabel = transportLabel
+        self.symbol = symbol
+    }
+}
+
 public struct RemotePlaybackSnapshot: Codable, Sendable {
     public var trackId: String?
     public var title: String
@@ -38,17 +64,21 @@ public struct RemotePlaybackSnapshot: Codable, Sendable {
     public var repeatMode: String
     public var isPrivateSession: Bool
     public var isLiked: Bool
+    public var abLoop: RemoteABLoopSnapshot?
+    public var outputDevice: RemoteOutputDeviceSnapshot?
 
     public init(
         trackId: String?, title: String, artist: String, album: String?, artworkURL: String?,
         isPlaying: Bool, position: Double, duration: Double, volume: Double, playbackRate: Double,
-        isShuffle: Bool, repeatMode: String, isPrivateSession: Bool, isLiked: Bool
+        isShuffle: Bool, repeatMode: String, isPrivateSession: Bool, isLiked: Bool,
+        abLoop: RemoteABLoopSnapshot? = nil, outputDevice: RemoteOutputDeviceSnapshot? = nil
     ) {
         self.trackId = trackId; self.title = title; self.artist = artist; self.album = album
         self.artworkURL = artworkURL; self.isPlaying = isPlaying; self.position = position
         self.duration = duration; self.volume = volume; self.playbackRate = playbackRate
         self.isShuffle = isShuffle; self.repeatMode = repeatMode
         self.isPrivateSession = isPrivateSession; self.isLiked = isLiked
+        self.abLoop = abLoop; self.outputDevice = outputDevice
     }
 }
 
@@ -57,6 +87,7 @@ public enum RemoteCommand: Sendable {
     case seek(Double), setVolume(Double), setPlaybackRate(Double)
     case toggleShuffle, cycleRepeat, toggleLike, togglePrivateSession
     case playQueueIndex(Int), moveQueueItem(from: Int, to: Int), removeQueueItem(at: Int)
+    case setABLoopStart, setABLoopEnd, toggleABLoop, clearABLoop
     case getQueue, getLyrics, getState
 }
 
@@ -104,8 +135,10 @@ struct RemoteGuestStateEnvelope: Encodable {
     init(_ snapshot: RemotePlaybackSnapshot) {
         let safeArt = snapshot.artworkURL.flatMap { raw -> String? in
             guard let url = URL(string: raw),
-                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return raw }
-            let hasSubsonicAuth = (components.queryItems ?? []).contains { ["u", "t", "s"].contains($0.name.lowercased()) }
+                  let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+            let secretParams: Set<String> = ["u", "t", "s", "p"]
+            let hasSubsonicAuth = (components.queryItems ?? []).contains { secretParams.contains($0.name.lowercased()) }
             return hasSubsonicAuth ? nil : raw
         }
         data = RemoteGuestSong(
@@ -142,6 +175,10 @@ enum RemoteHTTPCodec {
         + "font-family:-apple-system,sans-serif;padding:24px;\"><h2>KresMusic TV Stage</h2>"
         + "<p>WebRemote/tv.html resource not found in bundle.</p></body></html>"
 
+    private static let uniqueHeaders: Set<String> = [
+        "host", "origin", "x-kresmusic-token", "x-kresmusic-pair", "x-kresmusic-party", "x-kresmusic-tv-token"
+    ]
+
     static func parseRequest(_ headerText: String) -> RemoteHTTPRequest? {
         let lines = headerText.components(separatedBy: "\r\n")
         guard let requestLine = lines.first else { return nil }
@@ -152,6 +189,8 @@ enum RemoteHTTPCodec {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            // Reject duplicate Host, Origin, or auth headers to block smuggling/origin bypasses.
+            if uniqueHeaders.contains(key), headers[key] != nil { return nil }
             headers[key] = value
         }
         return RemoteHTTPRequest(method: String(parts[0]), rawPath: String(parts[1]), headers: headers)
@@ -165,12 +204,13 @@ enum RemoteHTTPCodec {
         if path == "/api/pair", request.method == "POST" { return .pair }
         if path == "/api/party/join", request.method == "POST" { return .partyJoin }
         if path == "/api/party/me" { return .partyMe }
-        if path.hasPrefix("/api/state") { return .state }
+        if path == "/api/state" || path.hasPrefix("/api/state?") { return .state }
         return .notFound
     }
 
     static func isValidPath(_ rawPath: String) -> Bool {
         rawPath.hasPrefix("/")
+            && !rawPath.hasPrefix("//")
             && rawPath.count <= 2_048
             && !rawPath.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
     }
@@ -181,21 +221,41 @@ enum RemoteHTTPCodec {
         return [headers[header], query].compactMap { $0 }.filter { !$0.isEmpty }
     }
 
+    static func parseHostName(from host: String) -> Substring? {
+        if host.hasPrefix("[") {
+            guard let closeIdx = host.firstIndex(of: "]") else { return nil }
+            let after = host[host.index(after: closeIdx)...]
+            guard after.isEmpty || isValidPortSuffix(after) else { return nil }
+            return host[host.index(after: host.startIndex)..<closeIdx]
+        }
+        if let colonIdx = host.firstIndex(of: ":") {
+            guard isValidPortSuffix(host[colonIdx...]) else { return nil }
+            return host[..<colonIdx]
+        }
+        return host[...]
+    }
+
+    private static func isValidPortSuffix(_ suffix: Substring) -> Bool {
+        guard suffix.hasPrefix(":") else { return false }
+        let digits = suffix.dropFirst()
+        guard !digits.isEmpty, digits.allSatisfy(\.isASCII), let port = UInt16(digits), port > 0 else { return false }
+        return true
+    }
+
     /// Blocks other websites from driving the player through the user's browser: `Host` must be
     /// present and an address or local name (anti DNS rebinding), and `Origin`, when sent, must be this server.
     static func isTrustedRequest(host: String?, origin: String?) -> Bool {
-        guard let host = host?.trimmingCharacters(in: .whitespaces).lowercased(), !host.isEmpty else {
-            return false
-        }
-        let name = host.hasPrefix("[") ? host.dropFirst().prefix { $0 != "]" } : host.prefix { $0 != ":" }
+        guard let host = host?.trimmingCharacters(in: .whitespaces).lowercased(), !host.isEmpty,
+              let name = parseHostName(from: host) else { return false }
         let isLocalName = name == "localhost" || name.hasSuffix(".localhost") || name.hasSuffix(".local")
-        guard isLocalName || IPv4Address(String(name)) != nil || IPv6Address(String(name)) != nil else {
-            return false
-        }
+        guard isLocalName || IPv4Address(String(name)) != nil || IPv6Address(String(name)) != nil else { return false }
         guard let origin else { return true }
-        guard let components = URLComponents(string: origin.lowercased()), let originHost = components.host else {
-            return false
-        }
+        guard let components = URLComponents(string: origin.trimmingCharacters(in: .whitespaces).lowercased()),
+              let scheme = components.scheme, scheme == "http" || scheme == "https",
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              components.path.isEmpty || components.path == "/",
+              let originHost = components.host else { return false }
         let originAuthority = components.port.map { "\(originHost):\($0)" } ?? originHost
         return originAuthority == host
     }
@@ -381,7 +441,9 @@ enum RemoteCommandParser {
     private static let simpleCommands: [String: RemoteCommand] = [
         "play": .play, "pause": .pause, "playpause": .playPause, "next": .next, "previous": .previous,
         "shuffle": .toggleShuffle, "repeat": .cycleRepeat, "like": .toggleLike, "toggle-like": .toggleLike,
-        "private": .togglePrivateSession, "toggle-private": .togglePrivateSession
+        "private": .togglePrivateSession, "toggle-private": .togglePrivateSession,
+        "ab-loop-set-a": .setABLoopStart, "ab-loop-set-b": .setABLoopEnd,
+        "ab-loop-toggle": .toggleABLoop, "ab-loop-clear": .clearABLoop
     ]
 
     static func parsePlayerCommand(action: String, json: [String: Any]) -> RemoteCommand? {

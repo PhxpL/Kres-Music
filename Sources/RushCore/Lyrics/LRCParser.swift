@@ -1,7 +1,7 @@
 import Foundation
 
 public enum LRCParser {
-    private static let leadingTagRegex = try? NSRegularExpression(pattern: #"^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]"#)
+    private static let leadingTagRegex = try? NSRegularExpression(pattern: #"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]"#)
     private static let wordRegex = try? NSRegularExpression(pattern: #"<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>\s*([^<]*)"#)
 
     public static func parse(_ lrc: String) -> [LyricLine] {
@@ -33,21 +33,23 @@ public enum LRCParser {
         guard let leadingTagRegex else { return [] }
         var rawEntries: [(startMs: Int, body: String)] = []
         for rawLine in lrc.components(separatedBy: .newlines) {
-            var remaining = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            let remaining = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !remaining.isEmpty else { continue }
 
             var timestamps: [Int] = []
-            while !remaining.isEmpty {
-                let ns = remaining as NSString
-                guard let match = leadingTagRegex.firstMatch(in: remaining, range: NSRange(location: 0, length: ns.length)) else {
+            let ns = remaining as NSString
+            var offset = 0
+            while offset < ns.length {
+                let searchRange = NSRange(location: offset, length: ns.length - offset)
+                guard let match = leadingTagRegex.firstMatch(in: remaining, options: .anchored, range: searchRange) else {
                     break
                 }
                 timestamps.append(parseTimestampMs(from: ns, match: match))
-                remaining = ns.substring(from: match.range.length)
+                offset += match.range.length
             }
 
             guard !timestamps.isEmpty else { continue }
-            let body = remaining.trimmingCharacters(in: .whitespaces)
+            let body = ns.substring(from: offset).trimmingCharacters(in: .whitespaces)
             for startMs in timestamps {
                 rawEntries.append((startMs, body))
             }

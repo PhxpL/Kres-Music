@@ -650,7 +650,7 @@ impl KresCoreHandle {
 
     /// Listening events of the last `days`, newest first.
     pub fn recent_plays(&self, days: u32) -> Result<Vec<FfiPlay>, KresFfiError> {
-        let since = kres_store::now_unix_secs() - i64::from(days) * 86_400;
+        let since = kres_store::now_unix_secs().saturating_sub(i64::from(days).saturating_mul(86_400));
         Ok(self
             .store
             .list_play_events_since(since)?

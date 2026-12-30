@@ -581,20 +581,41 @@ extension AppState {
         case .getQueue, .getLyrics, .getState:
             pushRemoteState(includeQueueAndLyrics: true)
         default:
-            break
+            handleABLoopRemoteCommand(command)
         }
     }
 
-    func pushRemoteState(includeQueueAndLyrics: Bool = false) {
-        syncPartyQueue()
-        guard RemoteControlConfig.allowed(saved: remoteServerEnabled) || isPartyActive else { return }
+    private func handleABLoopRemoteCommand(_ command: RemoteCommand) {
+        switch command {
+        case .setABLoopStart: engine.setABLoopStart()
+        case .setABLoopEnd: _ = engine.setABLoopEnd()
+        case .toggleABLoop: engine.toggleABLoopEnabled()
+        case .clearABLoop: engine.clearABLoop()
+        default: return
+        }
+        pushRemoteState(includeQueueAndLyrics: false)
+    }
+
+    private func makeRemotePlaybackSnapshot() -> RemotePlaybackSnapshot {
         let track = engine.currentTrack
         let repeatLabel: String = switch engine.repeatMode {
         case .off: "off"
         case .all: "all"
         case .one: "one"
         }
-        let snap = RemotePlaybackSnapshot(
+        let loop = engine.abLoop
+        let abLoopSnapshot = (loop.startSeconds != nil || loop.validRange != nil)
+            ? RemoteABLoopSnapshot(
+                startSeconds: loop.startSeconds,
+                endSeconds: loop.endSeconds,
+                isActive: loop.isActive,
+                completedLoops: loop.completedLoops
+            )
+            : nil
+        let deviceSnapshot = AudioDeviceProfileManager.shared.activeDevice.map {
+            RemoteOutputDeviceSnapshot(name: $0.name, transportLabel: $0.transport.label, symbol: $0.displaySymbolName)
+        }
+        return RemotePlaybackSnapshot(
             trackId: track?.id,
             title: track?.title ?? String(localized: "Not Playing"),
             artist: track?.artistDisplay ?? "KresMusic",
@@ -608,8 +629,16 @@ extension AppState {
             isShuffle: engine.isShuffleEnabled,
             repeatMode: repeatLabel,
             isPrivateSession: isPrivateSession,
-            isLiked: track.map { isTrackLiked($0.id) } ?? false
+            isLiked: track.map { isTrackLiked($0.id) } ?? false,
+            abLoop: abLoopSnapshot,
+            outputDevice: deviceSnapshot
         )
+    }
+
+    func pushRemoteState(includeQueueAndLyrics: Bool = false) {
+        syncPartyQueue()
+        guard RemoteControlConfig.allowed(saved: remoteServerEnabled) || isPartyActive else { return }
+        let snap = makeRemotePlaybackSnapshot()
         let queueIndex = engine.currentIndex
         let owners = party?.owners ?? [:]
         let queueKey = engine.queue.map(\.id) + [String(queueIndex)] + owners.map { "\($0.key) \($0.value.id)" }.sorted()

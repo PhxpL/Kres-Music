@@ -421,16 +421,18 @@ public actor RemoteControlServer {
     private func access(rawPath: String, headers: [String: String], conn: NWConnection) -> RemotePairing.Access? {
         let host = Self.address(of: conn)
         let offered = RemoteHTTPCodec.extractTokens(header: "x-kresmusic-token", queryName: "token", headers: headers, rawPath: rawPath)
-        if !guesses.isLocked(host), let key = offered.first(where: { self.access(withKey: $0) != nil }),
-           let access = access(withKey: key) {
-            if case .guest = access {
-                // Being a guest must not help to guess the PIN, which opens far more.
-                let others = offered.filter { $0 != key }
-                if !others.isEmpty { guesses.recordFailure(from: host, offered: others) }
-            } else {
-                guesses.recordSuccess(from: host)
+        if !guesses.isLocked(host) {
+            for candidate in offered {
+                guard let resolved = access(withKey: candidate) else { continue }
+                if case .guest = resolved {
+                    // Being a guest must not help to guess the PIN, which opens far more.
+                    let others = offered.filter { $0 != candidate }
+                    if !others.isEmpty { guesses.recordFailure(from: host, offered: others) }
+                } else {
+                    guesses.recordSuccess(from: host)
+                }
+                return resolved
             }
-            return access
         }
         if RemoteNetworkInfo.isThisMac(conn) { return config.acceptsThisMac ? .thisMac : nil }
         if !guesses.isLocked(host) { guesses.recordFailure(from: host, offered: offered) }

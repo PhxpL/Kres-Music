@@ -50,6 +50,15 @@ impl KresStore {
                 let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
             }
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let _ = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(path);
+        }
         let conn = Connection::open(path)
             .map_err(|e| CoreError::Storage(format!("Failed to open SQLite DB: {e}")))?;
         #[cfg(unix)]
@@ -992,5 +1001,23 @@ mod tests {
             store.get_cached_lyrics("track:fresh", 3_600).unwrap(),
             Some(updated)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_enforces_owner_only_permissions_on_dir_and_db() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("kres-perms-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db_path = dir.join("store.db");
+
+        let store = KresStore::open(&db_path).unwrap();
+        let dir_mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        let file_mode = std::fs::metadata(&db_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        assert_eq!(file_mode, 0o600);
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

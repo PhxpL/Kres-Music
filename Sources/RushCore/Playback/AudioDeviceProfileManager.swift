@@ -204,13 +204,15 @@ public final class AudioDeviceProfileManager {
     public func recordSettingsChange(_ settings: AudioDSPSettings) {
         guard isEnabled, !isApplyingProfile, let device = activeDevice else { return }
         let sanitized = Self.strippingTransientFlags(settings)
-        let existingAuto = profiles[device.id]?.autoMatchedHeadphones
+        let existing = profiles[device.id]
         let profile = SavedAudioDeviceProfile(
             deviceId: device.id,
             deviceName: device.name,
             transport: device.transport,
             settings: sanitized,
-            autoMatchedHeadphones: existingAuto,
+            autoMatchedHeadphones: existing?.autoMatchedHeadphones,
+            maxVolume: existing?.maxVolume,
+            preampDb: existing?.preampDb,
             updatedAt: Date()
         )
         profiles[device.id] = profile
@@ -227,12 +229,15 @@ public final class AudioDeviceProfileManager {
         let merged = Self.mergingTransientFlags(base, from: currentSettings)
 
         if isEnabled {
+            let existing = profiles[device.id]
             let profile = SavedAudioDeviceProfile(
                 deviceId: device.id,
                 deviceName: device.name,
                 transport: device.transport,
                 settings: Self.strippingTransientFlags(merged),
                 autoMatchedHeadphones: matched?.name,
+                maxVolume: existing?.maxVolume,
+                preampDb: existing?.preampDb,
                 updatedAt: Date()
             )
             profiles[device.id] = profile

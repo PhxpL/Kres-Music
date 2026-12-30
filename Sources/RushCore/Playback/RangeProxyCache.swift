@@ -141,7 +141,9 @@ enum RangeProxyHTTP {
 
         var keepAlive: Bool {
             if let connectionHeader {
-                return connectionHeader.contains("keep-alive")
+                return connectionHeader
+                    .split(separator: ",")
+                    .contains { $0.trimmingCharacters(in: .whitespaces).lowercased() == "keep-alive" }
             }
             return httpVersion != "HTTP/1.0"
         }
@@ -208,11 +210,16 @@ enum RangeProxyHTTP {
         let rawPath = String(parts[1])
         let pathOnly = rawPath.split(separator: "?", maxSplits: 1).first.map(String.init) ?? rawPath
         let httpVersion = parts.count >= 3 ? String(parts[2]).uppercased() : "HTTP/1.1"
-        let streamId = pathOnly
-            .replacingOccurrences(of: "/stream/", with: "")
-            .replacingOccurrences(of: ".m4a", with: "")
+        let streamId: String
+        if pathOnly.hasPrefix("/stream/"), pathOnly.hasSuffix(".m4a"), pathOnly.count > "/stream/.m4a".count {
+            let start = pathOnly.index(pathOnly.startIndex, offsetBy: "/stream/".count)
+            let end = pathOnly.index(pathOnly.endIndex, offsetBy: -".m4a".count)
+            streamId = String(pathOnly[start..<end])
+        } else {
+            streamId = ""
+        }
 
-        let headers = parseRequestHeaders(lines.dropFirst())
+        guard let headers = parseRequestHeaders(lines.dropFirst()) else { return nil }
         return ParsedRequest(
             method: method,
             pathOnly: pathOnly,
@@ -232,7 +239,7 @@ enum RangeProxyHTTP {
         var origin: String?
     }
 
-    private static func parseRequestHeaders(_ lines: ArraySlice<String>) -> RawHeaders {
+    private static func parseRequestHeaders(_ lines: ArraySlice<String>) -> RawHeaders? {
         var headers = RawHeaders()
         for line in lines {
             let lower = line.lowercased()
@@ -241,8 +248,10 @@ enum RangeProxyHTTP {
             } else if lower.hasPrefix("connection:") {
                 headers.connection = line.dropFirst("connection:".count).trimmingCharacters(in: .whitespaces).lowercased()
             } else if lower.hasPrefix("host:") {
+                guard headers.host == nil else { return nil }
                 headers.host = line.dropFirst("host:".count).trimmingCharacters(in: .whitespaces)
             } else if lower.hasPrefix("origin:") {
+                guard headers.origin == nil else { return nil }
                 headers.origin = line.dropFirst("origin:".count).trimmingCharacters(in: .whitespaces)
             }
         }
@@ -328,7 +337,7 @@ enum RangeProxyHTTP {
         var request = URLRequest(url: asset.url)
         request.httpMethod = "GET"
         request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
-        for (key, value) in asset.mediaHeaders {
+        for (key, value) in asset.mediaHeaders where key.caseInsensitiveCompare("Range") != .orderedSame {
             request.setValue(value, forHTTPHeaderField: key)
         }
         return request
@@ -351,8 +360,11 @@ enum RangeProxyHTTP {
             return (data, bounds.knownTotal ?? Int64(data.count))
         }
 
+        guard Int64(data.count) <= bounds.maxUnrangedBodyBytes else {
+            throw InnerTubeError.httpError(413, "Unranged stream response exceeded safety limit")
+        }
         let totalLength = http.value(forHTTPHeaderField: "Content-Length").flatMap(Int64.init) ?? Int64(data.count)
-        guard totalLength <= bounds.maxUnrangedBodyBytes else {
+        guard totalLength >= 0, totalLength <= bounds.maxUnrangedBodyBytes else {
             throw InnerTubeError.httpError(413, "Unranged stream response exceeded safety limit")
         }
         // Upstream ignored Range and returned full body: slice strictly to requested window bounds
@@ -367,7 +379,9 @@ enum RangeProxyHTTP {
               let slashIndex = contentRange.lastIndex(of: "/") else {
             return nil
         }
-        return Int64(contentRange[contentRange.index(after: slashIndex)...])
+        let raw = contentRange[contentRange.index(after: slashIndex)...].trimmingCharacters(in: .whitespaces)
+        guard let total = Int64(raw), total > 0 else { return nil }
+        return total
     }
 
     static func isTrustedLocalRequest(host: String?, origin: String?) -> Bool {
@@ -377,11 +391,8 @@ enum RangeProxyHTTP {
         guard let host = host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !host.isEmpty else {
             return true
         }
-        let hostName: Substring
-        if host.hasPrefix("[") {
-            hostName = host.dropFirst().prefix { $0 != "]" }
-        } else {
-            hostName = host.prefix { $0 != ":" }
+        guard let hostName = RemoteHTTPCodec.parseHostName(from: host) else {
+            return false
         }
         return hostName == "127.0.0.1" || hostName == "localhost" || hostName == "::1"
     }
