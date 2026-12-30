@@ -71,4 +71,28 @@ struct AudioDeviceProfileTests {
         #expect(!wired.isSpeakerLike)
         #expect(wired.displaySymbolName == "headphones")
     }
+
+    @Test("Per-device maxVolume cap and preampDb trim clamp safely and persist")
+    @MainActor
+    func perDeviceSafetyVolumeLimits() throws {
+        let suite = "AudioDeviceProfileTests.safety.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let manager = AudioDeviceProfileManager(store: defaults, startMonitoring: false)
+        let iem = AudioOutputDevice(id: "iem-1", name: "Moondrop Blessing 3", transport: .usb)
+        _ = manager.applyDeviceChange(iem, currentSettings: AudioDSPSettings())
+
+        manager.setSafetyLimits(maxVolume: 0.6, preampDb: -6.0, for: iem.id)
+        let capped = manager.clampedVolume(1.0, for: iem.id)
+        let expected = Float(0.6 * pow(10.0, -6.0 / 20.0))
+        #expect(abs(capped - expected) < 0.002)
+        #expect(manager.clampedVolume(.nan, for: iem.id) == 0)
+
+        // Unknown device or out-of-range values clamp safely.
+        manager.setSafetyLimits(maxVolume: 2.0, preampDb: 6.0, for: iem.id)
+        #expect(manager.profiles[iem.id]?.maxVolume == 1.0)
+        #expect(manager.profiles[iem.id]?.preampDb == 0.0)
+        #expect(manager.clampedVolume(0.8, for: "unknown-device") == 0.8)
+    }
 }

@@ -6,6 +6,8 @@ struct AudioLabsSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dismiss) private var dismiss
     @State private var headroomDb: Double = 0
+    @State private var isImportingAutoEq = false
+    @State private var autoEqImportStatus: String?
 
     var body: some View {
         @Bindable var state = appState
@@ -152,9 +154,30 @@ struct AudioLabsSheet: View {
                                 .font(.kres(11))
                                 .foregroundStyle(RushTheme.secondaryText)
                         }
+                        HStack(spacing: 8) {
+                            Button("Import AutoEq .txt…") {
+                                isImportingAutoEq = true
+                            }
+                            .buttonStyle(.rush)
+                            .controlSize(.small)
+                            .fileImporter(
+                                isPresented: $isImportingAutoEq,
+                                allowedContentTypes: [.plainText]
+                            ) { result in
+                                handleAutoEqImport(result, engine: engine)
+                            }
+                            if let status = autoEqImportStatus {
+                                Text(verbatim: status)
+                                    .font(.kres(11))
+                                    .foregroundStyle(RushTheme.secondaryText)
+                                    .lineLimit(1)
+                            }
+                        }
                     }
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 12)
+
+                    AmbientSoundscapeCard()
 
                     // 10-Band ISO Equalizer
                     VStack(alignment: .leading, spacing: 14) {
@@ -440,6 +463,31 @@ struct AudioLabsSheet: View {
             appState.engine.dspSettings.customIRPath = url.path
             appState.engine.dspSettings.isSpatialEnabled = true
             appState.engine.dspSettings.spatialPreset = .customIR
+        }
+    }
+
+    private func handleAutoEqImport(_ result: Result<URL, Error>, engine: DualDeckAudioEngine) {
+        switch result {
+        case .failure(let error):
+            autoEqImportStatus = error.localizedDescription
+        case .success(let url):
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                guard data.count <= AutoEqProfileParser.maxBytes,
+                      let text = String(data: data, encoding: .utf8) else {
+                    autoEqImportStatus = "File must be UTF-8 text (≤ 64 KB)."
+                    return
+                }
+                let profile = try AutoEqProfileParser.parse(text, name: url.deletingPathExtension().lastPathComponent)
+                engine.dspSettings.bandGains = profile.bandGains10().map(Double.init)
+                engine.dspSettings.preset = .custom
+                engine.dspSettings.isEQEnabled = true
+                autoEqImportStatus = "Applied \(profile.name) (\(profile.filters.count) filters)"
+            } catch {
+                autoEqImportStatus = "Invalid AutoEq file."
+            }
         }
     }
 }

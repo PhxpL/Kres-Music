@@ -182,6 +182,7 @@ final class AppState {
 
     // Lyrics
     var currentLyrics: LyricDocument?
+    var activeLyricLineIndex: Int?
     let lyricExtras = LyricExtras()
     var isLoadingLyrics: Bool = false
     var lyricsOffsetSeconds: Double = 0.0

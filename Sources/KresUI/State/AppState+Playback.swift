@@ -224,6 +224,7 @@ extension AppState {
         flushTrackedPlay()
 
         if currentLyrics != nil { currentLyrics = nil }
+        if activeLyricLineIndex != nil { activeLyricLineIndex = nil }
         if lyricsOffsetSeconds != defaultLyricsOffsetSeconds {
             lyricsOffsetSeconds = defaultLyricsOffsetSeconds
         }

@@ -82,6 +82,8 @@ public struct SavedAudioDeviceProfile: Codable, Equatable, Sendable {
     public var transport: AudioOutputTransport
     public var settings: AudioDSPSettings
     public var autoMatchedHeadphones: String?
+    public var maxVolume: Double?
+    public var preampDb: Double?
     public var updatedAt: Date
 
     public init(
@@ -90,6 +92,8 @@ public struct SavedAudioDeviceProfile: Codable, Equatable, Sendable {
         transport: AudioOutputTransport,
         settings: AudioDSPSettings,
         autoMatchedHeadphones: String?,
+        maxVolume: Double? = nil,
+        preampDb: Double? = nil,
         updatedAt: Date = Date()
     ) {
         self.deviceId = deviceId
@@ -97,7 +101,19 @@ public struct SavedAudioDeviceProfile: Codable, Equatable, Sendable {
         self.transport = transport
         self.settings = settings
         self.autoMatchedHeadphones = autoMatchedHeadphones
+        self.maxVolume = Self.clampedMaxVolume(maxVolume)
+        self.preampDb = Self.clampedPreampDb(preampDb)
         self.updatedAt = updatedAt
+    }
+
+    public static func clampedMaxVolume(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return min(max(value, 0.05), 1.0)
+    }
+
+    public static func clampedPreampDb(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return min(max(value, -12.0), 0.0)
     }
 }
 
@@ -296,6 +312,32 @@ public final class AudioDeviceProfileManager {
         isApplyingProfile = true
         defer { isApplyingProfile = false }
         applySettings(settings)
+    }
+
+    /// Applies per-device `maxVolume` ceiling and `preampDb` trim to KresMusic's own gain (never mutates system volume).
+    public func clampedVolume(_ requested: Float, for deviceId: String?) -> Float {
+        guard requested.isFinite else { return 0 }
+        let safeRequested = min(max(requested, 0), 1)
+        guard isEnabled, let deviceId, let profile = profiles[deviceId] else {
+            return safeRequested
+        }
+        var gain = Double(safeRequested)
+        if let maxVol = SavedAudioDeviceProfile.clampedMaxVolume(profile.maxVolume) {
+            gain = min(gain, maxVol)
+        }
+        if let preamp = SavedAudioDeviceProfile.clampedPreampDb(profile.preampDb), preamp < 0 {
+            gain *= pow(10.0, preamp / 20.0)
+        }
+        return Float(min(max(gain, 0), 1))
+    }
+
+    public func setSafetyLimits(maxVolume: Double?, preampDb: Double?, for deviceId: String) {
+        guard var saved = profiles[deviceId] else { return }
+        saved.maxVolume = SavedAudioDeviceProfile.clampedMaxVolume(maxVolume)
+        saved.preampDb = SavedAudioDeviceProfile.clampedPreampDb(preampDb)
+        saved.updatedAt = Date()
+        profiles[deviceId] = saved
+        pruneAndPersistProfiles()
     }
 
     private func pruneAndPersistProfiles() {

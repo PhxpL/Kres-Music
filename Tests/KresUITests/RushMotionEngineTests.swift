@@ -554,4 +554,50 @@ struct RushMotionEngineTests {
         #expect(timing.isComplete(elapsed: .infinity, isForward: true))
         #expect(!timing.isComplete(elapsed: -.infinity, isForward: true))
     }
+
+    // MARK: - Regression Checks
+
+    @Test("MotionStep.project with 0.990 deceleration rejects gentle slips and commits decisive flicks")
+    func swipeProjectionDecelerationRegression() {
+        let triggerThreshold: CGFloat = 66
+        let gentleSlip = MotionStep.project(value: 10, velocity: 120, decelerationRate: 0.990)
+        let decisiveFlick = MotionStep.project(value: 40, velocity: 350, decelerationRate: 0.990)
+
+        #expect(gentleSlip < triggerThreshold)
+        #expect(decisiveFlick >= triggerThreshold)
+    }
+
+    @Test("OklchColor.lerp 9-color mesh crossfade stays finite and matches endpoints")
+    func oklchMeshCrossfadeSanity() {
+        let fromMesh: [OklchColor] = [
+            OklchColor(srgbRed: 0, green: 0, blue: 0),
+            OklchColor(srgbRed: 0.5, green: 0.5, blue: 0.5),
+            OklchColor(srgbRed: 1, green: 1, blue: 1),
+            OklchColor(srgbRed: 0.9, green: 0.2, blue: 0.1),
+            OklchColor(srgbRed: 0.1, green: 0.8, blue: 0.4),
+            OklchColor(srgbRed: 0.1, green: 0.3, blue: 0.95),
+            OklchColor(srgbRed: 0.8, green: 0.1, blue: 0.7),
+            OklchColor(srgbRed: 0.95, green: 0.8, blue: 0.1),
+            OklchColor(srgbRed: 0.2, green: 0.7, blue: 0.9)
+        ]
+        let toMesh: [OklchColor] = Array(fromMesh.reversed())
+
+        let start = zip(fromMesh, toMesh).map { OklchColor.lerp($0, $1, t: 0, in: .oklch) }
+        let mid = zip(fromMesh, toMesh).map { OklchColor.lerp($0, $1, t: 0.5, in: .oklch) }
+        let end = zip(fromMesh, toMesh).map { OklchColor.lerp($0, $1, t: 1, in: .oklch) }
+
+        #expect(start.count == 9 && mid.count == 9 && end.count == 9)
+        for i in 0..<9 {
+            #expect(approx(start[i].l, fromMesh[i].l, tol: 1e-6))
+            #expect(approx(start[i].c, fromMesh[i].c, tol: 1e-6))
+            #expect(hueDistance(start[i].h, fromMesh[i].h) < 1e-6 || fromMesh[i].c < 1e-6)
+            #expect(approx(end[i].l, toMesh[i].l, tol: 1e-6))
+            #expect(approx(end[i].c, toMesh[i].c, tol: 1e-6))
+            #expect(hueDistance(end[i].h, toMesh[i].h) < 1e-6 || toMesh[i].c < 1e-6)
+
+            let srgb = mid[i].toSRGB()
+            #expect(mid[i].l.isFinite && mid[i].c.isFinite && mid[i].h.isFinite && mid[i].alpha.isFinite)
+            #expect(srgb.red.isFinite && srgb.green.isFinite && srgb.blue.isFinite && srgb.alpha.isFinite)
+        }
+    }
 }

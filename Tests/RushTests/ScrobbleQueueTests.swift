@@ -76,6 +76,8 @@ struct ScrobbleQueueTests {
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
         #expect(perms == 0o600)
+        let resourceValues = try url.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(resourceValues.isExcludedFromBackup == true)
 
         // Fresh instance reads persisted queue.
         let service2 = makeService(queueURL: url, clock: clock)
