@@ -505,7 +505,12 @@ private struct HomeSectionView: View {
         let matchesQuickTitle = section.title.localizedCaseInsensitiveContains("quick")
             || section.title.localizedCaseInsensitiveContains("recent")
         let isQuickPicks = isHome && tracks.count >= 4 && (isFirst || matchesQuickTitle)
-        let showsColumns = isQuickPicks ? appState.recentsAsList : (isHome && tracks.count >= 8)
+        let isStationSection = isHome && tracks.count >= 2 && (
+            section.title.localizedCaseInsensitiveContains("listen together")
+            || section.title.localizedCaseInsensitiveContains("station")
+            || (tracks.filter(\.isStationLike).count * 2 >= tracks.count)
+        )
+        let showsColumns = isQuickPicks ? appState.recentsAsList : (isHome && !isStationSection && tracks.count >= 8)
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
@@ -522,7 +527,9 @@ private struct HomeSectionView: View {
             .padding(.horizontal, RushTheme.pageGutter)
             .frame(height: Self.titleHeight * max(1, textScale))
 
-            if showsColumns {
+            if isStationSection {
+                StationCardsShelf(tracks: tracks)
+            } else if showsColumns {
                 songColumns(tracks)
             } else {
                 cards
@@ -623,6 +630,17 @@ private struct HomeSectionView: View {
 private extension HomeSection {
     var tracks: [Track] {
         items.compactMap { if case .track(let track) = $0 { track } else { nil } }
+    }
+}
+
+private extension Track {
+    var isStationLike: Bool {
+        let lower = title.lowercased()
+        return lower.contains("station")
+            || lower.contains("radio")
+            || lower.contains("24/7")
+            || lower.hasSuffix(" tv")
+            || lower.contains(" tv |")
     }
 }
 

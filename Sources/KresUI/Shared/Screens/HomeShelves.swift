@@ -643,3 +643,175 @@ private struct MoodMotionGraphic: View {
         }
     }
 }
+
+// MARK: - Station Editorial Cards Shelf
+
+struct StationCardsShelf: View {
+    let tracks: [Track]
+
+    var body: some View {
+        PagedHorizontalShelf(itemCount: tracks.count, alwaysShowArrows: true) {
+            LazyHStack(alignment: .top, spacing: 16) {
+                ForEach(tracks.indices, id: \.self) { index in
+                    StationCard(track: tracks[index], queue: tracks)
+                        .id(index)
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, RushTheme.pageGutter)
+        }
+        .frame(height: StationCard.height)
+    }
+}
+
+private struct StationCard: View {
+    static let width: CGFloat = 268
+    static let height: CGFloat = 152
+    private static let radius: CGFloat = 16
+
+    let track: Track
+    let queue: [Track]
+
+    @State private var isHovering = false
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+    private var isCurrent: Bool { appState.engine.currentTrack?.id == track.id }
+    private var isPlayingCurrent: Bool { isCurrent && appState.engine.isPlaying }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        Button {
+            appState.engine.play(track: track, inQueue: queue)
+        } label: {
+            ZStack {
+                ArtworkImage(url: track.cardArtworkURL ?? track.mediumArtworkURL, cornerRadius: 0, targetSize: Self.width)
+                    .frame(width: Self.width, height: Self.height)
+                    .scaleEffect(isHovering && !reduceMotion ? 1.03 : 1.0)
+                    .animation(.easeOut(duration: 0.25), value: isHovering)
+
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.18), location: 0.0),
+                        .init(color: .black.opacity(0.12), location: 0.35),
+                        .init(color: .black.opacity(0.60), location: 0.68),
+                        .init(color: .black.opacity(0.90), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Spacer()
+                        StationBadgePill(isLivePlaying: isPlayingCurrent && AppFocusObserver.shared.isAppActive && !reduceMotion)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    HStack(alignment: .bottom, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(track.title)
+                                .font(.kres(17, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+
+                            Text(track.artistDisplay)
+                                .font(.kres(12, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.82))
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 0)
+
+                        Image(systemName: isPlayingCurrent ? "speaker.wave.2.fill" : "play.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                (isHovering || isCurrent) ? appState.accentFill : Color.white.opacity(0.22),
+                                in: Circle()
+                            )
+                            .rushChromeGlass(
+                                in: Circle(),
+                                tint: (isHovering || isCurrent) ? appState.accent.opacity(0.35) : nil,
+                                reduceTransparency: reduceTransparency
+                            )
+                            .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
+                    }
+                }
+                .padding(14)
+            }
+            .frame(width: Self.width, height: Self.height)
+            .clipped()
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(
+                    isCurrent ? appState.accent : (isHovering ? RushTheme.strongHairline : RushTheme.hairline),
+                    lineWidth: isCurrent ? 1.5 : RushTheme.hairlineWidth
+                )
+            }
+            .shadow(
+                color: .black.opacity(isHovering ? 0.42 : 0.24),
+                radius: isHovering ? 12 : 6,
+                y: isHovering ? 5 : 2
+            )
+            .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
+            .contentShape(shape)
+        }
+        .buttonStyle(RushInteractiveCardStyle())
+        .onDelayedHover { hovering in
+            withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
+                isHovering = hovering
+            }
+        }
+        .contextMenu {
+            TrackContextMenu(track: track, queue: queue)
+        }
+    }
+}
+
+private struct StationBadgePill: View {
+    let isLivePlaying: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(Color(red: 1.0, green: 0.25, blue: 0.22))
+                .frame(width: 7, height: 7)
+                .modifier(StationPulseModifier(active: isLivePlaying))
+
+            Text("Station")
+                .font(.kres(11, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Color.black.opacity(0.68), in: Capsule())
+        .overlay(
+            Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+        )
+    }
+}
+
+private struct StationPulseModifier: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                let pulse = 0.55 + 0.45 * (sin(t * 3.8) + 1) * 0.5
+                content
+                    .opacity(pulse)
+                    .scaleEffect(0.88 + pulse * 0.22)
+            }
+        } else {
+            content
+        }
+    }
+}
