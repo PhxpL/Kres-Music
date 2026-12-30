@@ -267,8 +267,99 @@ struct AmbientSoundscapeCard: View {
                         .frame(width: 36, alignment: .trailing)
                 }
             }
+
+            Divider()
+                .overlay(Color.white.opacity(0.08))
+
+            FocusTimerSection()
         }
         .padding(14)
         .rushElevatedCard(cornerRadius: 12)
+    }
+}
+
+private struct FocusTimerSection: View {
+    var body: some View {
+        @Bindable var timer = FocusTimerEngine.shared
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .stroke(Color.white.opacity(0.14), lineWidth: 3)
+                    Circle()
+                        .trim(from: 0, to: timer.progress)
+                        .stroke(
+                            timer.phase == .focus ? Color.white : Color.green.opacity(0.85),
+                            style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(.easeOut(duration: 0.35), value: timer.progress)
+                }
+                .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text("Focus Timer")
+                            .font(.kres(12, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text(timer.phase.rawValue)
+                            .font(.kres(10, weight: .bold))
+                            .foregroundStyle(timer.phase == .focus ? .black : .black)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(
+                                timer.phase == .focus ? Color.white : Color.green.opacity(0.9),
+                                in: Capsule()
+                            )
+                    }
+                    Text("\(timer.formattedRemaining) · \(timer.completedSessions) done")
+                        .font(.kres(11))
+                        .monospacedDigit()
+                        .foregroundStyle(RushTheme.secondaryText)
+                }
+
+                Spacer()
+
+                Picker("Preset", selection: $timer.preset) {
+                    ForEach(FocusTimerEngine.Preset.allCases) { preset in
+                        Text(preset.rawValue).tag(preset)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(width: 82)
+
+                Button {
+                    timer.toggleRunning()
+                } label: {
+                    Image(systemName: timer.isRunning ? "pause.fill" : "play.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .frame(width: 28, height: 24)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel(timer.isRunning ? "Pause Focus Timer" : "Start Focus Timer")
+
+                Button {
+                    timer.skipPhase()
+                } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Skip Focus Phase")
+
+                Button {
+                    timer.reset()
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Reset Focus Timer")
+            }
+        }
     }
 }
