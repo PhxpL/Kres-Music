@@ -97,10 +97,10 @@ struct TopPicksHeroShelf: View {
     }
 }
 
-private struct TopPicksPortraitCard: View {
+struct TopPicksPortraitCard: View {
     static let width: CGFloat = 210
-    static let height: CGFloat = 295
-    private static let radius: CGFloat = 20
+    static let height: CGFloat = 280
+    private static let radius: CGFloat = 16
 
     let item: HomeItem
     let sectionItems: [HomeItem]
@@ -293,7 +293,7 @@ struct HomeRecentsGridSection: View {
     @State private var columnCount: Int = 4
 
     var body: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: columnCount)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 16), count: columnCount)
         VStack(alignment: .leading, spacing: 12) {
             Text("Recents")
                 .font(RushTheme.sectionTitle(20))
@@ -408,9 +408,9 @@ private struct RecentGridTrackRow: View {
 // MARK: - Find Your Mood Editorial Gradient Cards
 
 struct FindYourMoodShelf: View {
-    private static let cardWidth: CGFloat = 228
-    private static let cardHeight: CGFloat = 132
-    private static let cardRadius: CGFloat = 20
+    private static let cardWidth: CGFloat = 210
+    private static let cardHeight: CGFloat = 124
+    private static let cardRadius: CGFloat = 16
 
     let selectedMood: HomeMood?
     let onSelect: (HomeMood) -> Void
@@ -435,7 +435,7 @@ struct FindYourMoodShelf: View {
                 .padding(.horizontal, RushTheme.pageGutter)
 
             PagedHorizontalShelf(itemCount: cards.count) {
-                LazyHStack(spacing: 14) {
+                LazyHStack(spacing: 16) {
                     ForEach(cards.indices, id: \.self) { cardIndex in
                         let card = cards[cardIndex]
                         moodCard(card)
@@ -483,6 +483,8 @@ struct FindYourMoodShelf: View {
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
+                    KresBrandLogo(size: 13, variant: .white)
+                        .opacity(0.68)
                     Spacer(minLength: 0)
                     Text(card.title)
                         .font(.kres(18, weight: .bold))
@@ -492,11 +494,6 @@ struct FindYourMoodShelf: View {
                         .font(.kres(12, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.80))
                         .lineLimit(1)
-                    HStack(spacing: 5) {
-                        KresBrandLogo(size: 13, variant: .white)
-                            .opacity(0.75)
-                    }
-                    .padding(.top, 5)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(16)

@@ -43,7 +43,7 @@ struct HomeAndExploreView: View {
         let showFindYourMood = isHome && !custom.hideFindYourMood
 
         RushPullToRefreshScrollView(isRefreshing: isLoading, onRefresh: handleRefresh) {
-            LazyVStack(alignment: .leading, spacing: 26) {
+            LazyVStack(alignment: .leading, spacing: 30) {
                 HStack(alignment: .center) {
                     Text(title)
                         .font(RushTheme.pageTitle(28))
@@ -61,7 +61,7 @@ struct HomeAndExploreView: View {
                     }
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
-                .padding(.top, 16)
+                .padding(.top, 20)
 
                 if showChips {
                     moodChipsBar
@@ -532,7 +532,7 @@ private struct HomeSectionView: View {
 
     private var cards: some View {
         PagedHorizontalShelf(itemCount: section.items.count) {
-            LazyHStack(alignment: .top, spacing: 14) {
+            LazyHStack(alignment: .top, spacing: 16) {
                 ForEach(section.items.indices, id: \.self) { idx in
                     HomeCardView(item: section.items[idx], sectionItems: section.items, size: cardSize)
                         .id(idx)
@@ -544,29 +544,42 @@ private struct HomeSectionView: View {
         .frame(height: cardSize.height)
     }
 
-    /// A row of songs, four to a column.
+    /// Balanced full-width multi-column track grid on macOS (no ragged 1/3 right gap);
+    /// keeps paged 4-row columns on touch devices.
+    @ViewBuilder
     private func songColumns(_ tracks: [Track]) -> some View {
-        let perColumn = 4
-        let columns = stride(from: 0, to: tracks.count, by: perColumn).map {
-            Array(tracks[$0..<min($0 + perColumn, tracks.count)])
-        }
-        let rows = CGFloat(min(perColumn, tracks.count))
-        return PagedHorizontalShelf(itemCount: columns.count) {
-            LazyHStack(alignment: .top, spacing: 14) {
-                ForEach(columns.indices, id: \.self) { idx in
-                    VStack(spacing: 2) {
-                        ForEach(columns[idx]) { track in
-                            CompactTrackRowView(track: track, queue: tracks)
+        if SystemDevice.isTouch {
+            let perColumn = 4
+            let columns = stride(from: 0, to: tracks.count, by: perColumn).map {
+                Array(tracks[$0..<min($0 + perColumn, tracks.count)])
+            }
+            let rows = CGFloat(min(perColumn, tracks.count))
+            PagedHorizontalShelf(itemCount: columns.count) {
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(columns.indices, id: \.self) { idx in
+                        VStack(spacing: 2) {
+                            ForEach(columns[idx]) { track in
+                                CompactTrackRowView(track: track, queue: tracks)
+                            }
                         }
+                        .songColumnWidth()
+                        .id(idx)
                     }
-                    .songColumnWidth()
-                    .id(idx)
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, RushTheme.pageGutter)
+            }
+            .frame(height: rows * CompactTrackRowView.height(for: textSize) * max(1, textScale) + (rows - 1) * 2)
+        } else {
+            let columnCount = tracks.count >= 12 ? 4 : (tracks.count >= 6 ? 2 : 1)
+            let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 16), count: columnCount)
+            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 6) {
+                ForEach(tracks) { track in
+                    CompactTrackRowView(track: track, queue: tracks)
                 }
             }
-            .scrollTargetLayout()
             .padding(.horizontal, RushTheme.pageGutter)
         }
-        .frame(height: rows * CompactTrackRowView.height(for: textSize) * max(1, textScale) + (rows - 1) * 2)
     }
 
     private var layoutModePicker: some View {
