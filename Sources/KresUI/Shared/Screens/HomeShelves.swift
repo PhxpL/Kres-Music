@@ -408,6 +408,10 @@ private struct RecentGridTrackRow: View {
 // MARK: - Find Your Mood Editorial Gradient Cards
 
 struct FindYourMoodShelf: View {
+    private static let cardWidth: CGFloat = 228
+    private static let cardHeight: CGFloat = 132
+    private static let cardRadius: CGFloat = 20
+
     let selectedMood: HomeMood?
     let onSelect: (HomeMood) -> Void
 
@@ -416,6 +420,9 @@ struct FindYourMoodShelf: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var shouldAnimate: Bool {
+        AppFocusObserver.shared.isAppActive && !reduceMotion && !appState.isBatterySaverActive
+    }
 
     var body: some View {
         let cards = MoodGradientCardModel.presets
@@ -428,7 +435,7 @@ struct FindYourMoodShelf: View {
                 .padding(.horizontal, RushTheme.pageGutter)
 
             PagedHorizontalShelf(itemCount: cards.count) {
-                LazyHStack(spacing: 12) {
+                LazyHStack(spacing: 14) {
                     ForEach(cards.indices, id: \.self) { cardIndex in
                         let card = cards[cardIndex]
                         moodCard(card)
@@ -438,14 +445,14 @@ struct FindYourMoodShelf: View {
                 .scrollTargetLayout()
                 .padding(.horizontal, RushTheme.pageGutter)
             }
-            .frame(height: 92)
+            .frame(height: Self.cardHeight)
         }
     }
 
     private func moodCard(_ card: MoodGradientCardModel) -> some View {
         let isSelected = selectedMood == card.mood
         let isHovering = hoveredID == card.id
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous)
 
         return Button {
             onSelect(card.mood)
@@ -457,27 +464,45 @@ struct FindYourMoodShelf: View {
                     endPoint: .bottomTrailing
                 )
 
-                Image(systemName: card.icon)
-                    .font(.system(size: 36, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.16))
-                    .padding(12)
-                    .accessibilityHidden(true)
+                MoodMotionGraphic(
+                    card: card,
+                    isHovering: isHovering,
+                    isAnimating: shouldAnimate
+                )
+                .frame(width: Self.cardWidth, height: Self.cardHeight)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.35),
+                        .init(color: .black.opacity(0.28), location: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
 
                 VStack(alignment: .leading, spacing: 3) {
                     Spacer(minLength: 0)
                     Text(card.title)
-                        .font(.kres(16, weight: .bold))
+                        .font(.kres(18, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(card.subtitle)
-                        .font(.kres(11, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.78))
+                        .font(.kres(12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.80))
                         .lineLimit(1)
+                    HStack(spacing: 5) {
+                        KresBrandLogo(size: 13, variant: .white)
+                            .opacity(0.75)
+                    }
+                    .padding(.top, 5)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(14)
+                .padding(16)
             }
-            .frame(width: 176, height: 92)
+            .frame(width: Self.cardWidth, height: Self.cardHeight)
+            .clipped()
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(
@@ -485,7 +510,11 @@ struct FindYourMoodShelf: View {
                     lineWidth: isSelected ? 1.5 : RushTheme.hairlineWidth
                 )
             }
-            .scaleEffect(!reduceMotion && isHovering ? 1.03 : 1.0)
+            .shadow(
+                color: .black.opacity(isHovering ? 0.38 : 0.2),
+                radius: isHovering ? 12 : 6,
+                y: isHovering ? 5 : 2
+            )
             .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
             .contentShape(shape)
         }
@@ -496,5 +525,124 @@ struct FindYourMoodShelf: View {
             }
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct MoodMotionGraphic: View {
+    let card: MoodGradientCardModel
+    let isHovering: Bool
+    let isAnimating: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isAnimating)) { context in
+            let elapsed = isAnimating ? context.date.timeIntervalSinceReferenceDate : 0
+            let phase = motionState(for: card.mood, time: elapsed)
+
+            ZStack(alignment: .topTrailing) {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color.white.opacity(isHovering ? 0.26 : 0.16),
+                                Color.white.opacity(0.0),
+                            ],
+                            center: .center,
+                            startRadius: 2,
+                            endRadius: 72
+                        )
+                    )
+                    .frame(width: 140, height: 140)
+                    .offset(x: 24 + phase.glowX, y: -32 + phase.glowY)
+                    .scaleEffect(phase.glowScale)
+
+                Image(systemName: card.icon)
+                    .font(.system(size: 56, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(isHovering ? 0.28 : 0.19))
+                    .offset(x: phase.iconX, y: phase.iconY)
+                    .scaleEffect(phase.iconScale)
+                    .rotationEffect(.degrees(phase.rotation))
+                    .padding(14)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        }
+    }
+
+    private struct MotionState {
+        var iconX: CGFloat = 0
+        var iconY: CGFloat = 0
+        var iconScale: CGFloat = 1
+        var rotation: Double = 0
+        var glowX: CGFloat = 0
+        var glowY: CGFloat = 0
+        var glowScale: CGFloat = 1
+    }
+
+    private func motionState(for mood: HomeMood, time t: TimeInterval) -> MotionState {
+        switch mood {
+        case .energize:
+            let pulse = (sin(t * 3.4) + 1) * 0.5
+            return MotionState(
+                iconX: sin(t * 6.8) * 1.4,
+                iconY: cos(t * 3.4) * -3.5,
+                iconScale: 1.0 + pulse * 0.10,
+                rotation: sin(t * 2.4) * 5.0,
+                glowX: sin(t * 1.7) * 8,
+                glowY: cos(t * 1.3) * 6,
+                glowScale: 0.94 + pulse * 0.18
+            )
+        case .relax:
+            return MotionState(
+                iconX: sin(t * 1.1) * 8.0,
+                iconY: cos(t * 0.8) * 3.0,
+                iconScale: 0.97 + (sin(t * 1.0) + 1) * 0.03,
+                rotation: sin(t * 0.7) * 4.0,
+                glowX: cos(t * 0.7) * 14,
+                glowY: sin(t * 0.5) * 6,
+                glowScale: 1.0 + sin(t * 0.9) * 0.10
+            )
+        case .focus:
+            return MotionState(
+                iconX: sin(t * 0.9) * 3.5,
+                iconY: cos(t * 1.2) * 5.0,
+                iconScale: 0.95 + (sin(t * 1.6) + 1) * 0.06,
+                rotation: sin(t * 0.8) * 9.0,
+                glowX: sin(t * 0.6) * 10,
+                glowY: cos(t * 0.8) * 8,
+                glowScale: 0.92 + (cos(t * 1.3) + 1) * 0.10
+            )
+        case .sleep:
+            return MotionState(
+                iconX: sin(t * 0.6) * 3.0,
+                iconY: cos(t * 0.5) * 4.0,
+                iconScale: 0.98 + (sin(t * 0.7) + 1) * 0.025,
+                rotation: sin(t * 0.65) * 6.5,
+                glowX: cos(t * 0.45) * 8,
+                glowY: sin(t * 0.45) * 8,
+                glowScale: 0.9 + (sin(t * 0.7) + 1) * 0.12
+            )
+        case .workout:
+            let beat = pow(max(0, sin(t * 4.2)), 2)
+            return MotionState(
+                iconX: 0,
+                iconY: -beat * 5.0,
+                iconScale: 0.96 + beat * 0.14,
+                rotation: sin(t * 2.1) * 4.0,
+                glowX: sin(t * 1.5) * 6,
+                glowY: -beat * 6,
+                glowScale: 0.92 + beat * 0.22
+            )
+        case .feelGood:
+            return MotionState(
+                iconX: sin(t * 0.8) * 2.5,
+                iconY: cos(t * 0.8) * 2.5,
+                iconScale: 0.96 + (sin(t * 1.5) + 1) * 0.04,
+                rotation: (t * 20.0).truncatingRemainder(dividingBy: 360.0),
+                glowX: cos(t * 0.7) * 9,
+                glowY: sin(t * 0.7) * 9,
+                glowScale: 0.95 + (sin(t * 1.2) + 1) * 0.10
+            )
+        default:
+            return MotionState()
+        }
     }
 }
