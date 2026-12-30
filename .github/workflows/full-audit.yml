@@ -1,0 +1,177 @@
+name: Full Audit & Performance
+
+on:
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+          components: clippy, rustfmt
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install Rust security tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
+
+      - name: Build Rust Core (KresCoreFFI.xcframework)
+        run: ./Scripts/build-rust.sh
+
+      - name: Cache SwiftPM build
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift', 'Sources/**/*.swift', 'Tests/**/*.swift') }}
+          restore-keys: |
+            swiftpm-${{ runner.os }}-
+
+      - name: Run Full Audit Suite
+        id: audit
+        shell: bash
+        run: |
+          set +e
+          REPORT="AUDIT_REPORT.md"
+          mkdir -p /tmp/audit
+
+          {
+            echo "# KresMusic Full GitHub Audit Report"
+            echo ""
+            echo "**Commit:** \`${GITHUB_SHA::8}\` | **Branch:** \`${GITHUB_REF_NAME}\` | **Runner:** \`macos-26\`"
+            echo ""
+            echo "## 1. Summary"
+            echo ""
+            echo "| Check | Status |"
+            echo "| --- | --- |"
+          } > "$REPORT"
+
+          run_check() {
+            local label="$1"
+            local cmd="$2"
+            local outfile="/tmp/audit/$(echo "$label" | tr ' /():' '_____').log"
+            echo "=== Running: $label ==="
+            bash -o pipefail -c "$cmd" > "$outfile" 2>&1
+            local rc=$?
+            if [ $rc -eq 0 ]; then
+              echo "| $label | PASS |" >> "$REPORT"
+            else
+              echo "| $label | WARN/FAIL (exit $rc) |" >> "$REPORT"
+            fi
+            return 0
+          }
+
+          run_check "Rust Tests (cargo test)" "cargo test --manifest-path rust/Cargo.toml"
+          run_check "Rust Clippy (-D warnings)" "cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings"
+          run_check "Rust Format (cargo fmt --check)" "cargo fmt --manifest-path rust/Cargo.toml --all -- --check"
+          run_check "Rust Licenses (cargo deny)" "cargo deny --manifest-path rust/Cargo.toml check licenses"
+          run_check "Rust Security (cargo audit)" "cargo audit -f rust/Cargo.lock"
+          run_check "Swift Tests (swift test)" "swift test"
+          run_check "Rust Performance (criterion --quick)" "cargo bench --manifest-path rust/Cargo.toml --bench perf_bench -- --quick"
+
+          {
+            echo ""
+            echo "## 2. Swift Static Bug / Error / UI-UX Audit"
+            echo ""
+            python3 - << 'PY'
+          import pathlib, re
+
+          root = pathlib.Path("Sources")
+          swift_files = sorted(root.rglob("*.swift"))
+          large = []
+          patterns = {
+              "try!": re.compile(r"\btry!"),
+              "fatalError": re.compile(r"\bfatalError\("),
+              "print(": re.compile(r"(?<![A-Za-z0-9_])print\("),
+              "DispatchQueue.main.sync": re.compile(r"DispatchQueue\.main\.sync"),
+              "block_on": re.compile(r"\.block_on\("),
+          }
+          hits = {k: [] for k in patterns}
+          font_tiny = []
+          for p in swift_files:
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              lines = text.splitlines()
+              if len(lines) >= 650:
+                  large.append((len(lines), str(p)))
+              for idx, line in enumerate(lines, 1):
+                  s = line.strip()
+                  if s.startswith("//"):
+                      continue
+                  for name, rx in patterns.items():
+                      if rx.search(line):
+                          hits[name].append(f"`{p}:{idx}` — `{s[:100]}`")
+                  m = re.search(r"\.font\(\.(?:system|kres)\((?:size:\s*)?(\d+(?:\.\d+)?)", line)
+                  if m and float(m.group(1)) < 10:
+                      font_tiny.append(f"`{p}:{idx}` — `{m.group(1)}pt`")
+
+          print("### Oversized Swift Files (>= 650 LOC)")
+          if large:
+              for count, path in sorted(large, reverse=True):
+                  print(f"- `{path}` — **{count} lines**")
+          else:
+              print("- None")
+
+          print("\n### Risky / Bug-Prone Patterns in `Sources/`")
+          for name, items in hits.items():
+              print(f"- **{name}**: {len(items)} hit(s)")
+              for item in items[:10]:
+                  print(f"  - {item}")
+
+          print("\n### Typography / Accessibility Check (Fonts < 10pt)")
+          print(f"- **Sub-10pt fonts**: {len(font_tiny)} hit(s)")
+          for item in font_tiny[:15]:
+              print(f"  - {item}")
+          PY
+
+            echo ""
+            echo "## 3. Key Benchmark & Audit Output"
+            echo ""
+            echo "### Rust Performance (Criterion)"
+            echo '```text'
+            grep -E "Benchmarking |time:|change:" /tmp/audit/Rust_Performance__criterion_--quick_.log 2>/dev/null | head -n 60 || echo "No benchmark output"
+            echo '```'
+
+            echo ""
+            echo "### Rust Security (cargo audit)"
+            echo '```text'
+            cat /tmp/audit/Rust_Security__cargo_audit_.log 2>/dev/null | tail -n 35 || echo "No audit output"
+            echo '```'
+
+            echo ""
+            echo "### Swift Tests Summary"
+            echo '```text'
+            grep -E "Test run with|failed" /tmp/audit/Swift_Tests__swift_test_.log 2>/dev/null | tail -n 20 || echo "No test summary"
+            echo '```'
+
+            echo ""
+            echo "### Rust Format Check (diff preview)"
+            echo '```text'
+            head -n 30 /tmp/audit/Rust_Format__cargo_fmt_--check_.log 2>/dev/null || echo "Clean"
+            echo '```'
+          } >> "$REPORT"
+
+          if command -v swiftlint >/dev/null 2>&1; then
+            echo "" >> "$REPORT"
+            echo "## 4. SwiftLint Summary" >> "$REPORT"
+            echo '```text' >> "$REPORT"
+            swiftlint lint --reporter summary 2>&1 | tail -n 20 >> "$REPORT"
+            echo '```' >> "$REPORT"
+          fi
+
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Audit Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-audit-report
+          path: AUDIT_REPORT.md
+          retention-days: 7
