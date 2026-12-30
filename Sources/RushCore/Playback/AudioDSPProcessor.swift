@@ -222,6 +222,7 @@ private final class TapContext: @unchecked Sendable {
     private var activeIRVersion: UInt64 = 0
     private var currentGainLinear: Float = 1.0
     private var vocalReducer = VocalReducer(sampleRate: 48_000)
+    private var crossfeedFilter = BS2BCrossfeedFilter()
     private var nightModeDynamics = NightModeDynamics()
 
     private var delayMem = UnsafeMutableBufferPointer<Float>(start: nil, count: 0)
@@ -308,6 +309,7 @@ private final class TapContext: @unchecked Sendable {
         activeSectionMask = chosen.sectionMask
         activeIRVersion = chosen.irVersion
         currentGainLinear = chosen.targetGainLinear
+        crossfeedFilter.configure(preset: chosen.crossfeed, sampleRate: resolvedRate)
     }
 
     func unprepare() {
@@ -357,6 +359,9 @@ private final class TapContext: @unchecked Sendable {
 
         guard let next = swapped else { return }
         activeConfig = next
+        if next.crossfeed != crossfeedFilter.preset || abs(sampleRate - crossfeedFilter.sampleRate) > 1.0 {
+            crossfeedFilter.configure(preset: next.crossfeed, sampleRate: sampleRate)
+        }
 
         if next.sectionMask != activeSectionMask {
             zeroBuffer(delayMem)
@@ -396,6 +401,10 @@ extension TapContext {
             biquadSetup: isActive ? config.biquadSetup : nil
         )
         if isActive {
+            if config.crossfeed != .off, abl.count >= 2, let lData = abl[0].mData, let rData = abl[1].mData {
+                let stereoFrames = min(frameCount, min(Int(abl[0].mDataByteSize), Int(abl[1].mDataByteSize)) / MemoryLayout<Float>.stride)
+                crossfeedFilter.process(left: lData.assumingMemoryBound(to: Float.self), right: rData.assumingMemoryBound(to: Float.self), frames: stereoFrames)
+            }
             applySpatialIfNeeded(abl: abl, frameCount: frameCount, config: config)
             applyNightModeIfNeeded(abl: abl, frameCount: frameCount, preset: config.nightMode)
         }

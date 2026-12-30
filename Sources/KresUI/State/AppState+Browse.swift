@@ -352,6 +352,7 @@ extension AppState {
         searchQuery = query
         searchTask?.cancel()
         searchError = nil
+        resolvedLinkBanner = nil
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             searchResults = SearchResults()
@@ -359,6 +360,18 @@ extension AppState {
             searchSuggestions = []
             myMatches = []
             isSearching = false
+            return
+        }
+        if let link = MusicTrackLink(trimmed) {
+            myMatches = []
+            searchSuggestions = []
+            let cached = showCachedResults(for: trimmed)
+            isSearching = !cached
+            searchTask = Task {
+                try? await Task.sleep(for: .milliseconds(160))
+                guard !Task.isCancelled else { return }
+                if !cached { await loadMusicLinkResults(link, originalQuery: trimmed) }
+            }
             return
         }
         myMatches = songIndex.matches(trimmed)
@@ -380,10 +393,22 @@ extension AppState {
         if let query, query != searchQuery { searchQuery = query }
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if let link = MusicTrackLink(trimmed) {
+            searchTask?.cancel()
+            searchSuggestions = []
+            searchError = nil
+            resolvedLinkBanner = nil
+            myMatches = []
+            _ = showCachedResults(for: trimmed)
+            isSearching = true
+            searchTask = Task { await loadMusicLinkResults(link, originalQuery: trimmed) }
+            return
+        }
         addRecentSearch(trimmed)
         searchTask?.cancel()
         searchSuggestions = []
         searchError = nil
+        resolvedLinkBanner = nil
         myMatches = songIndex.matches(trimmed)
         _ = showCachedResults(for: trimmed)
         isSearching = true
@@ -427,6 +452,36 @@ extension AppState {
             guard !Task.isCancelled else { return }
             searchResults = SearchResults()
             areSearchResultsStale = false
+            searchError = error.localizedDescription
+        }
+    }
+
+    private func loadMusicLinkResults(_ link: MusicTrackLink, originalQuery: String) async {
+        let key = searchKey(originalQuery)
+        defer { if !Task.isCancelled { isSearching = false } }
+        do {
+            let resolved = try await MusicLinkResolver.shared.resolve(link)
+            guard !Task.isCancelled else { return }
+            let res = SearchResults(tracks: resolved.tracks)
+            searchResults = res
+            areSearchResultsStale = false
+            searchError = nil
+            if let title = resolved.sourceTitle {
+                let artist = resolved.sourceArtist.map { " — \($0)" } ?? ""
+                resolvedLinkBanner = "\(link.serviceName): \(title)\(artist)"
+            } else {
+                resolvedLinkBanner = "Resolved from \(link.serviceName) link"
+            }
+            searchCache[key] = res
+            searchCacheOrder.removeAll { $0 == key }
+            searchCacheOrder.append(key)
+            if searchCacheOrder.count > 20 { searchCache[searchCacheOrder.removeFirst()] = nil }
+            await prefetchArtworkIfAllowed(urls: res.tracks.prefix(6).compactMap(\.mediumArtworkURL), maxPixelSize: 128)
+        } catch {
+            guard !Task.isCancelled else { return }
+            searchResults = SearchResults()
+            areSearchResultsStale = false
+            resolvedLinkBanner = nil
             searchError = error.localizedDescription
         }
     }

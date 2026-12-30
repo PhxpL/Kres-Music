@@ -177,6 +177,8 @@ struct AudioLabsSheet: View {
                     .padding(14)
                     .rushElevatedCard(cornerRadius: 12)
 
+                    HeadphoneCrossfeedCard(engine: engine)
+
                     AmbientSoundscapeCard()
 
                     // 10-Band ISO Equalizer
@@ -484,7 +486,17 @@ struct AudioLabsSheet: View {
                 engine.dspSettings.bandGains = profile.bandGains10().map(Double.init)
                 engine.dspSettings.preset = .custom
                 engine.dspSettings.isEQEnabled = true
-                autoEqImportStatus = "Applied \(profile.name) (\(profile.filters.count) filters)"
+                if let deviceId = AudioDeviceProfileManager.shared.activeDevice?.id {
+                    let currentMax = AudioDeviceProfileManager.shared.profiles[deviceId]?.maxVolume
+                    AudioDeviceProfileManager.shared.setSafetyLimits(
+                        maxVolume: currentMax,
+                        preampDb: -profile.headroomAttenuationDb,
+                        for: deviceId
+                    )
+                    engine.refreshOutputVolume()
+                }
+                let trimText = String(format: "%.1f dB", -profile.headroomAttenuationDb)
+                autoEqImportStatus = "Applied \(profile.name) (\(profile.filters.count) filters, preamp \(trimText))"
             } catch {
                 autoEqImportStatus = "Invalid AutoEq file."
             }

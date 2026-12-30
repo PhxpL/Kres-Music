@@ -66,7 +66,7 @@ struct SearchView: View {
                                 .foregroundStyle(.white.opacity(0.76))
 
                             TextField(
-                                "Songs, albums, artists, or playlists…",
+                                "Songs, albums, artists, or music links…",
                                 text: Binding(
                                     get: { appState.searchQuery },
                                     set: { appState.updateSearchQuery($0) }
@@ -179,6 +179,16 @@ struct SearchView: View {
 
                     if !appState.myMatches.isEmpty, appState.searchFilter == .all || appState.searchFilter == .songs {
                         mySongsSection
+                    }
+
+                    if let banner = appState.resolvedLinkBanner, !appState.searchResults.isEmpty {
+                        Label(banner, systemImage: "link")
+                            .font(.kres(12, weight: .medium))
+                            .foregroundStyle(appState.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(appState.accent.opacity(0.14), in: Capsule())
+                            .padding(.horizontal, RushTheme.pageGutter)
                     }
 
                     if appState.isSearching && appState.searchResults.isEmpty {

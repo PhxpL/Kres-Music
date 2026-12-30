@@ -1,10 +1,13 @@
 import Foundation
 
 public enum LRCParser {
+    public static let maxPayloadBytes = 512 * 1024
+    public static let maxLines = 4_000
     private static let leadingTagRegex = try? NSRegularExpression(pattern: #"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]"#)
     private static let wordRegex = try? NSRegularExpression(pattern: #"<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>\s*([^<]*)"#)
 
     public static func parse(_ lrc: String) -> [LyricLine] {
+        guard lrc.utf8.count <= maxPayloadBytes else { return [] }
         var rawEntries = extractRawEntries(from: lrc)
         rawEntries.sort { $0.startMs < $1.startMs }
 
@@ -20,7 +23,9 @@ public enum LRCParser {
     }
 
     public static func parsePlain(_ text: String) -> [LyricLine] {
-        text.components(separatedBy: .newlines)
+        guard text.utf8.count <= maxPayloadBytes else { return [] }
+        return text.split(whereSeparator: \.isNewline)
+            .prefix(maxLines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .enumerated()
             .filter { !$0.element.isEmpty }
@@ -32,7 +37,7 @@ public enum LRCParser {
     private static func extractRawEntries(from lrc: String) -> [(startMs: Int, body: String)] {
         guard let leadingTagRegex else { return [] }
         var rawEntries: [(startMs: Int, body: String)] = []
-        for rawLine in lrc.components(separatedBy: .newlines) {
+        for rawLine in lrc.split(whereSeparator: \.isNewline).prefix(maxLines) {
             let remaining = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !remaining.isEmpty else { continue }
 

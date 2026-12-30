@@ -450,13 +450,16 @@ extension LyricsRepository {
         return nil
     }
 
+    private nonisolated static let maxResponseBytes = 2 * 1024 * 1024
+
     private nonisolated static func getData(_ url: URL, session: ProxiedSession) async -> Data? {
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
         req.setValue("KresMusic/1.3 (macOS)", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await session.data(for: req),
               let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode) else {
+              (200..<300).contains(http.statusCode),
+              data.count <= maxResponseBytes else {
             return nil
         }
         return data
