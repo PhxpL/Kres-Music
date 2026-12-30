@@ -83,14 +83,19 @@ public final class AmbientSoundscapeEngine {
         }
     }
 
-    private struct RenderState: Sendable {
+    private struct ControlState: Sendable {
+        var mode: AmbientSoundMode = .off
+        var volume: Float = 0.25
+    }
+
+    private final class RenderScratch: @unchecked Sendable {
         var mode: AmbientSoundMode = .off
         var volume: Float = 0.25
         var left = AmbientDSPGenerator(seed: 0xA5A5_1234_5678_9ABC)
         var right = AmbientDSPGenerator(seed: 0x5A5A_9876_5432_1DEF)
     }
 
-    @ObservationIgnored private let stateLock = OSAllocatedUnfairLock(initialState: RenderState())
+    @ObservationIgnored private let controlLock = OSAllocatedUnfairLock(initialState: ControlState())
     @ObservationIgnored private var audioEngine: AVAudioEngine?
     @ObservationIgnored private var sourceNode: AVAudioSourceNode?
 
@@ -103,7 +108,7 @@ public final class AmbientSoundscapeEngine {
     private func syncState() {
         let currentMode = mode
         let currentVolume = volume
-        stateLock.withLock {
+        controlLock.withLock {
             $0.mode = currentMode
             $0.volume = currentVolume
         }
@@ -120,7 +125,8 @@ public final class AmbientSoundscapeEngine {
             let format = engine.outputNode.inputFormat(forBus: 0)
             let sampleRate = format.sampleRate > 0 ? format.sampleRate : 44_100
             guard let monoOrStereo = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else { return }
-            let lock = stateLock
+            let lock = controlLock
+            let scratch = RenderScratch()
             let node = AVAudioSourceNode(format: monoOrStereo) { _, _, frameCount, audioBufferList -> OSStatus in
                 let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
                 guard abl.count >= 2,
@@ -128,18 +134,15 @@ public final class AmbientSoundscapeEngine {
                       let rightBuf = abl[1].mData?.assumingMemoryBound(to: Float.self) else {
                     return noErr
                 }
-                var local = lock.withLock { $0 }
-                let mode = local.mode
-                let gain = local.volume * 0.25
-                for i in 0..<Int(frameCount) {
-                    leftBuf[i] = local.left.nextSample(mode: mode) * gain
-                    rightBuf[i] = local.right.nextSample(mode: mode) * gain
+                if let latest = lock.withLockIfAvailable({ $0 }) {
+                    scratch.mode = latest.mode
+                    scratch.volume = latest.volume
                 }
-                let finalLeft = local.left
-                let finalRight = local.right
-                lock.withLock {
-                    $0.left = finalLeft
-                    $0.right = finalRight
+                let mode = scratch.mode
+                let gain = scratch.volume * 0.25
+                for i in 0..<Int(frameCount) {
+                    leftBuf[i] = scratch.left.nextSample(mode: mode) * gain
+                    rightBuf[i] = scratch.right.nextSample(mode: mode) * gain
                 }
                 return noErr
             }
