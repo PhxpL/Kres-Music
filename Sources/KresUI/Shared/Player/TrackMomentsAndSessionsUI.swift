@@ -52,7 +52,7 @@ struct TrackMomentsButton: View {
                     .font(.kres(14, weight: .semibold))
                     .foregroundStyle(.white)
                 Spacer()
-                Text(formatTimestamp(appState.engine.currentTime))
+                Text(formatTimestamp(appState.engine.interpolatedPosition()))
                     .font(.kres(11, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(RushTheme.secondaryText)
@@ -152,7 +152,7 @@ struct TrackMomentsButton: View {
 
     private func saveCurrentMoment() {
         guard let trackId = track?.id else { return }
-        let timestamp = appState.engine.currentTime
+        let timestamp = appState.engine.interpolatedPosition()
         let note = draftNote
         let activeLyric: String? = {
             guard let index = appState.activeLyricLineIndex,
@@ -301,7 +301,7 @@ struct QueueSnapshotsButton: View {
                 name: name.isEmpty ? fallbackName : name,
                 tracks: engine.queue,
                 currentIndex: engine.currentIndex,
-                positionSeconds: engine.currentTime,
+                positionSeconds: engine.interpolatedPosition(),
                 isShuffleEnabled: engine.isShuffleEnabled,
                 repeatMode: engine.repeatMode
             )
