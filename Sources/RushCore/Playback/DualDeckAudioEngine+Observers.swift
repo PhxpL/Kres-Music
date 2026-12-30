@@ -55,8 +55,15 @@ extension DualDeckAudioEngine {
         }
         isStationAmbientVideoActive = active
         if active {
-            item.preferredMaximumResolution = CGSize(width: 426, height: 240)
-            item.preferredPeakBitRate = 550_000
+            if dataSaverEnabled {
+                item.preferredMaximumResolution = CGSize(width: 1280, height: 720)
+                item.preferredPeakBitRate = 2_500_000
+            } else {
+                // Full HD 1080p decoded via Apple Silicon hardware VideoToolbox engine;
+                // caps above 1080p to avoid wasting bandwidth/memory on 4K backdrops.
+                item.preferredMaximumResolution = CGSize(width: 1920, height: 1080)
+                item.preferredPeakBitRate = 6_000_000
+            }
         } else {
             item.preferredMaximumResolution = CGSize(width: 1, height: 1)
             item.preferredPeakBitRate = effectiveAudioQuality.hlsPeakBitRate
