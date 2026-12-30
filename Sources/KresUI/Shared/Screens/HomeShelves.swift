@@ -140,28 +140,32 @@ private struct TopPicksPortraitCard: View {
             activateItem()
         } label: {
             ZStack(alignment: .bottomLeading) {
-                ArtworkImage(url: item.artworkURL, cornerRadius: Self.radius, targetSize: Self.height)
-                    .frame(width: Self.width, height: Self.height)
-                    .scaleEffect(isPreviewActive && liveLoopFile == nil ? 1.05 : 1.0)
-                    .animation(
-                        isPreviewActive && liveLoopFile == nil
-                            ? .easeInOut(duration: 3.2).repeatForever(autoreverses: true)
-                            : .easeOut(duration: 0.25),
-                        value: isPreviewActive
-                    )
+                ZStack {
+                    ArtworkImage(url: item.artworkURL, cornerRadius: 0, targetSize: Self.height)
+                        .frame(width: Self.width, height: Self.height)
+                        .scaleEffect(isPreviewActive && liveLoopFile == nil ? 1.03 : 1.0)
+                        .animation(
+                            isPreviewActive && liveLoopFile == nil
+                                ? .easeInOut(duration: 4.0).repeatForever(autoreverses: true)
+                                : .easeOut(duration: 0.25),
+                            value: isPreviewActive
+                        )
 
-                if let file = liveLoopFile, isPreviewActive {
-                    LoopingVideo(
-                        file: file,
-                        isPlaying: isPreviewActive,
-                        pausesWhenCovered: true,
-                        onProgress: { _ in }
-                    )
-                    .frame(width: Self.width, height: Self.height)
-                    .clipShape(shape)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
+                    if let file = liveLoopFile, isPreviewActive {
+                        LoopingVideo(
+                            file: file,
+                            isPlaying: isPreviewActive,
+                            pausesWhenCovered: true,
+                            onProgress: { _ in }
+                        )
+                        .frame(width: Self.width, height: Self.height)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                    }
                 }
+                .frame(width: Self.width, height: Self.height)
+                .clipped()
+                .clipShape(shape)
 
                 LinearGradient(
                     stops: [
@@ -214,17 +218,17 @@ private struct TopPicksPortraitCard: View {
                 .padding(14)
             }
             .frame(width: Self.width, height: Self.height)
+            .clipShape(shape)
             .background {
                 shape
                     .fill(RushTheme.elevatedSurface)
                     .shadow(
-                        color: .black.opacity(isHovering ? 0.5 : 0.3),
-                        radius: isHovering ? 18 : 10,
-                        y: isHovering ? 8 : 4
+                        color: .black.opacity(isHovering ? 0.45 : 0.26),
+                        radius: isHovering ? 14 : 8,
+                        y: isHovering ? 6 : 3
                     )
             }
             .rushHairlineBorder(shape, color: isHovering ? RushTheme.strongHairline : RushTheme.hairline)
-            .scaleEffect(!reduceMotion && isHovering ? 1.02 : 1.0)
             .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
             .contentShape(shape)
         }
