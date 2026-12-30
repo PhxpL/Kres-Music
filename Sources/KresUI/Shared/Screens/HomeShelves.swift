@@ -106,12 +106,26 @@ private struct TopPicksPortraitCard: View {
     let sectionItems: [HomeItem]
 
     @State private var isHovering = false
+    @State private var liveLoopFile: URL?
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+    private var canAnimatePreview: Bool {
+        AppFocusObserver.shared.isAppActive
+            && appState.movingCoversEnabled
+            && !appState.isBatterySaverActive
+            && !appState.isDataSaverActive
+            && !reduceMotion
+    }
+    private var isPreviewActive: Bool { isHovering && canAnimatePreview }
+
+    private var previewTrack: Track? {
+        if case .track(let track) = item { return track }
+        return nil
+    }
 
     private var eyebrow: String {
         switch item {
@@ -128,6 +142,26 @@ private struct TopPicksPortraitCard: View {
             ZStack(alignment: .bottomLeading) {
                 ArtworkImage(url: item.artworkURL, cornerRadius: Self.radius, targetSize: Self.height)
                     .frame(width: Self.width, height: Self.height)
+                    .scaleEffect(isPreviewActive && liveLoopFile == nil ? 1.05 : 1.0)
+                    .animation(
+                        isPreviewActive && liveLoopFile == nil
+                            ? .easeInOut(duration: 3.2).repeatForever(autoreverses: true)
+                            : .easeOut(duration: 0.25),
+                        value: isPreviewActive
+                    )
+
+                if let file = liveLoopFile, isPreviewActive {
+                    LoopingVideo(
+                        file: file,
+                        isPlaying: isPreviewActive,
+                        pausesWhenCovered: true,
+                        onProgress: { _ in }
+                    )
+                    .frame(width: Self.width, height: Self.height)
+                    .clipShape(shape)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+                }
 
                 LinearGradient(
                     stops: [
@@ -198,6 +232,32 @@ private struct TopPicksPortraitCard: View {
         .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
+            }
+        }
+        .task(id: isPreviewActive ? previewTrack?.id : nil) {
+            guard isPreviewActive, let track = previewTrack else { return }
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, isPreviewActive else { return }
+            let title = track.title
+            let artist = track.artists.first?.name ?? ""
+            let file = await MovingCoverStore.shared.file(
+                for: track,
+                preferTall: true,
+                fallbackResolver: {
+                    guard let asset = await RustCoreBridge.shared.resolveCanvas(title: title, artist: artist) else {
+                        return nil
+                    }
+                    return URL(string: asset.videoUrl)
+                }
+            )
+            guard !Task.isCancelled, isPreviewActive else { return }
+            withAnimation(.easeInOut(duration: 0.3)) {
+                liveLoopFile = file
+            }
+        }
+        .onChange(of: isPreviewActive) { _, active in
+            if !active {
+                liveLoopFile = nil
             }
         }
         .contextMenu {

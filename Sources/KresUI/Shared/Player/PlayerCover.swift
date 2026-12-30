@@ -116,9 +116,13 @@ final class LoopingVideoView: PlatformView {
         didSet { if isPlaying != oldValue { applyPlayback() } }
     }
 
-    /// Nobody sees it while the window is covered or the app is in the background.
+    /// Nobody sees it while the window is covered or the app is unfocused.
     private var isSeen = true {
         didSet { if isSeen != oldValue { applyPlayback() } }
+    }
+
+    private var isAppActive = true {
+        didSet { if isAppActive != oldValue { applyPlayback() } }
     }
 
     func load(_ file: URL) {
@@ -148,8 +152,15 @@ final class LoopingVideoView: PlatformView {
         #if os(macOS)
         wantsLayer = true
         layer?.addSublayer(videoLayer)
+        isAppActive = NSApp?.isActive ?? true
         NotificationCenter.default.addObserver(
             self, selector: #selector(visibilityChanged), name: NSWindow.didChangeOcclusionStateNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appActiveChanged), name: NSApplication.didBecomeActiveNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appActiveChanged), name: NSApplication.didResignActiveNotification, object: nil
         )
         #else
         layer.addSublayer(videoLayer)
@@ -172,7 +183,18 @@ final class LoopingVideoView: PlatformView {
     }
 
     private func applyPlayback() {
-        if isPlaying && (isSeen || !pausesWhenCovered) { player.play() } else { player.pause() }
+        let allowedByFocus = isAppActive || !pausesWhenCovered
+        if isPlaying && allowedByFocus && (isSeen || !pausesWhenCovered) {
+            player.play()
+        } else {
+            player.pause()
+        }
+    }
+
+    @objc private func appActiveChanged(_ notification: Notification) {
+        #if os(macOS)
+        isAppActive = notification.name == NSApplication.didBecomeActiveNotification
+        #endif
     }
 
     @objc private func visibilityChanged(_ notification: Notification) {

@@ -22,9 +22,11 @@ public struct MovingCoverFinder: Sendable {
     }
 
     /// The loop's file, or nil when the album has only a still cover. Throws when Apple cannot be reached.
-    public func loop(for track: Track) async throws -> URL? {
+    /// When `preferTall` is true, tries Apple's 3:4 portrait artwork (`motionDetailTall`) before square.
+    public func loop(for track: Track, preferTall: Bool = false) async throws -> URL? {
         for page in try await albumPages(for: track) {
-            guard let master = Self.video(inPage: try await text(at: page)) else { continue }
+            let html = try await text(at: page)
+            guard let master = Self.video(inPage: html, preferTall: preferTall) else { continue }
             guard let playlist = Self.bestPlaylist(in: try await text(at: master), at: master) else { continue }
             return Self.file(in: try await text(at: playlist), at: playlist)
         }
@@ -143,7 +145,12 @@ public struct MovingCoverFinder: Sendable {
 
     // MARK: - Video
 
-    private static func video(inPage html: String) -> URL? {
+    private static func video(inPage html: String, preferTall: Bool = false) -> URL? {
+        if preferTall,
+           let tall = html.firstMatch(of: /"motionDetailTall":\{.*?"video":"([^"]+\.m3u8)"/.dotMatchesNewlines()),
+           let url = URL(string: String(tall.1)).flatMap(fromApple) {
+            return url
+        }
         guard let match = html.firstMatch(of: /"motionDetailSquare":\{.*?"video":"([^"]+\.m3u8)"/.dotMatchesNewlines()) else { return nil }
         return URL(string: String(match.1)).flatMap(fromApple)
     }
@@ -224,9 +231,15 @@ public actor MovingCoverStore {
     }
 
     /// The loop for this song's cover, or nil when it has none or could not be fetched.
-    public func file(for track: Track) async -> URL? {
-        let key = Self.key(for: track)
-        let lookup = lookups[key] ?? Task { try await save(finder.loop(for: track)) }
+    /// Waterfall: Apple Music (Tall 3:4 if `preferTall`, else Square) → Community Canvas List → optional fallback resolver.
+    public func file(
+        for track: Track,
+        preferTall: Bool = false,
+        fallbackResolver: (@Sendable () async -> URL?)? = nil
+    ) async -> URL? {
+        let baseKey = Self.key(for: track)
+        let key = preferTall ? "tall:\(baseKey)" : baseKey
+        let lookup = lookups[key] ?? Task { try await save(finder.loop(for: track, preferTall: preferTall)) }
         lookups[key] = lookup
         do {
             if let file = try await lookup.value {
@@ -234,8 +247,15 @@ public actor MovingCoverStore {
                 lookups[key] = nil
                 return nil
             }
-            // Apple's answer holds for the whole album, the list's only for this song.
-            return try? await save(finder.listedLoop(for: track))
+            // Apple's answer holds for the whole album, the community list's only for this song.
+            if let listed = try? await save(finder.listedLoop(for: track)) {
+                return listed
+            }
+            // Final optional fallback (e.g. Rust `kres-canvas` iTunes preview video resolver).
+            if let fallbackResolver, let remote = await fallbackResolver() {
+                return try? await save(remote)
+            }
+            return nil
         } catch {
             // Not the same as "has none": the next time this song plays, ask again.
             lookups[key] = nil
