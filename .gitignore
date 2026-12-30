@@ -23,3 +23,12 @@ skills-lock.json
 
 # Wrangler local state
 .wrangler/
+
+# Internal/private files (keep in PhxpL/KresMusic-private or local only)
+Apps/iOS/
+Kres Musić/
+NIGHT_SHIFT.md
+REPORT.md
+RESEARCH_PLAN.md
+ROADMAP.md
+SPEC.md
