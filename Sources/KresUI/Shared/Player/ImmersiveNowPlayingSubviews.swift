@@ -178,6 +178,13 @@ struct ImmersiveTopChromeBar: View {
     // Unified Output & Audio Labs pill (always visible on every page)
     private var outputAndAudioLabsCapsule: some View {
         HStack(spacing: 4) {
+            TrackMomentsButton()
+            QueueSnapshotsButton()
+
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 0.75, height: 14)
+
             AirPlayRoutePickerView(
                 activeTint: appState.accent,
                 buttonTint: .white.opacity(0.84)
