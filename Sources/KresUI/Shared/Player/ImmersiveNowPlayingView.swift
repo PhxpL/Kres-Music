@@ -266,7 +266,7 @@ struct ImmersiveNowPlayingView: View {
             }
 
             if isLiveStation {
-                let topAlignedWithChrome = showsOnlyCover || appState.isCoverLyricsFullScreen || isMinimalFullScreenActive
+                let topAlignedWithChrome = appState.isCoverLyricsFullScreen || isMinimalFullScreenActive
                 StationLiveBadge()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.trailing, layout.compactChrome ? 18 : 32)

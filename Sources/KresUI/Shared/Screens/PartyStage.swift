@@ -73,9 +73,8 @@ struct PartyStage: View {
         let guestCount = appState.partyGuests.count
         return VStack(alignment: .leading, spacing: 18 * unit) {
             HStack(spacing: 8 * unit) {
-                Circle()
-                    .fill(appState.accent)
-                    .frame(width: 8 * unit, height: 8 * unit)
+                KresBrandLogo(size: 16 * unit, variant: .white)
+                    .opacity(0.86)
                 Text("PARTY MODE")
                     .font(.kres(11 * unit, weight: .bold))
                     .tracking(1.2)

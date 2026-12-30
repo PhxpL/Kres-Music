@@ -70,6 +70,24 @@ struct WordSyncedLyricsView: View {
         .task(id: extrasRequest) {
             await extras.load(extrasRequest)
         }
+        .onChange(of: activeLineIndex) { _, newValue in
+            if appState.activeLyricLineIndex != newValue {
+                appState.activeLyricLineIndex = newValue
+            }
+        }
+        .onChange(of: appState.currentLyrics) { _, newDoc in
+            if newDoc?.isSynced != true {
+                activeLineIndex = nil
+                if appState.activeLyricLineIndex != nil {
+                    appState.activeLyricLineIndex = nil
+                }
+            }
+        }
+        .onDisappear {
+            if appState.activeLyricLineIndex == activeLineIndex {
+                appState.activeLyricLineIndex = nil
+            }
+        }
         // Only a view can show Apple's question about downloading a language.
         .translationTask(extras.download) { [number = extras.downloadNumber] session in
             nonisolated(unsafe) let session = session
@@ -310,24 +328,19 @@ struct WordSyncedLyricsView: View {
     @ViewBuilder
     private func lyricsFooter(for doc: LyricDocument, short: Bool, showsSource: Bool = true, canRead: Bool) -> some View {
         let tint = appState.palette.subtleGlassTint
-        let hasOffset = abs(appState.lyricsOffsetSeconds) >= 0.05
 
         // Capsules closer together than this would flow into one another.
         GlassEffectContainer(spacing: short ? 0 : 10) {
             HStack(spacing: short ? (SystemDevice.isTouch ? 3 : 6) : 10) {
                 sourceAndActionsCapsule(doc: doc, short: short, showsSource: showsSource, tint: tint, canRead: canRead)
-                shareAndMiniPlayerCapsule(tint: tint)
-                if !compact {
-                    fullScreenFooterButton(tint: tint)
+                if compact {
+                    shareAndMiniPlayerCapsule(tint: tint)
                 }
                 Spacer(minLength: SystemDevice.isTouch ? 0 : 4)
-                if doc.isSynced {
-                    timingOffsetCapsule(short: short, hasOffset: hasOffset, tint: tint)
-                }
             }
             .padding(.horizontal, compact ? 4 : 0)
             .padding(.bottom, 2)
-            .opacity(compact || isHoveringFooter || hasOffset ? 1.0 : 0.74)
+            .opacity(compact || isHoveringFooter ? 1.0 : 0.74)
             .animation(RustGlassTuning.snap(reduceMotion: reduceMotion), value: isHoveringFooter)
             .onHover { hovering in
                 isHoveringFooter = hovering
@@ -438,88 +451,6 @@ struct WordSyncedLyricsView: View {
         }
         .padding(3)
         .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
-    }
-
-    private func fullScreenFooterButton(tint: Color) -> some View {
-        RustGlassInnerButton(
-            kind: appState.isCoverLyricsFullScreen ? .filled : .subtle,
-            shape: .circle,
-            help: "Full Screen (Cover & Lyrics) · Press Esc to exit"
-        ) {
-            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                appState.enterCoverLyricsFullScreen()
-            }
-            RushHaptics.alignment()
-        } label: {
-            footerIcon("arrow.up.left.and.arrow.down.right", isOn: appState.isCoverLyricsFullScreen)
-        }
-        .padding(3)
-        .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
-    }
-
-    private func timingOffsetCapsule(short: Bool, hasOffset: Bool, tint: Color) -> some View {
-        HStack(spacing: 2) {
-            RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Earlier by 0.2s") {
-                appState.lyricsOffsetSeconds -= 0.2
-            } label: {
-                timingStep("-0.2s", symbol: "minus", short: short)
-            }
-
-            Rectangle()
-                .fill(Color.white.opacity(0.15))
-                .frame(width: 0.75, height: 11)
-
-            RustGlassInnerButton(
-                kind: hasOffset ? .filled : .subtle,
-                shape: .capsule,
-                help: "Reset Timing Offset"
-            ) {
-                appState.lyricsOffsetSeconds = 0
-            } label: {
-                Text(String(format: "%+.1fs", appState.lyricsOffsetSeconds))
-                    .font(.kres(11, weight: .semibold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(hasOffset ? .white : .white.opacity(0.68))
-                    .padding(.horizontal, short ? 3 : 8)
-                    .padding(.vertical, 4.5)
-                    .contentShape(Capsule())
-            }
-
-            Rectangle()
-                .fill(Color.white.opacity(0.15))
-                .frame(width: 0.75, height: 11)
-
-            RustGlassInnerButton(kind: .subtle, shape: .capsule, help: "Later by 0.2s") {
-                appState.lyricsOffsetSeconds += 0.2
-            } label: {
-                timingStep("+0.2s", symbol: "plus", short: short)
-            }
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 3)
-        .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
-    }
-
-    @ViewBuilder
-    private func timingStep(_ text: String, symbol: String, short: Bool) -> some View {
-        Group {
-            if short {
-                Image(systemName: symbol)
-                    .frame(width: 26, height: 22)
-            } else {
-                Text(verbatim: text)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4.5)
-            }
-        }
-        .font(.kres(11, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.84))
-        .contentShape(Capsule())
     }
 
     private func footerIcon(_ name: String, isOn: Bool) -> some View {

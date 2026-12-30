@@ -182,10 +182,9 @@ struct KresMark: View {
     let height: CGFloat
 
     var body: some View {
-        HStack(spacing: height * 0.32) {
-            Image(platformImage: .appIcon)
-                .resizable()
-                .frame(width: height, height: height)
+        HStack(spacing: height * 0.30) {
+            KresBrandLogo(size: height, variant: .white)
+                .opacity(0.90)
             Text(verbatim: "KresMusic")
                 .font(.system(size: height * 0.62, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.82))

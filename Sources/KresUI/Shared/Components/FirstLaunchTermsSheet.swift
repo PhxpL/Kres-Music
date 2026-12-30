@@ -112,10 +112,8 @@ struct FirstLaunchTermsSheet: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            Image(systemName: "waveform.circle.fill")
-                .font(.system(size: 38, weight: .regular))
+            KresBrandLogo(size: 38, variant: .template)
                 .foregroundStyle(appState.accent)
-                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Welcome to KresMusic")

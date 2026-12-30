@@ -56,8 +56,7 @@ struct SetupAssistantSheet: View {
                 switch store.currentStep {
                 case .welcome:
                     VStack(alignment: .leading, spacing: 10) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 32))
+                        KresBrandLogo(size: 34, variant: .template)
                             .foregroundStyle(appState.accent)
                         Text("Make KresMusic yours")
                             .font(.kres(22, weight: .bold))

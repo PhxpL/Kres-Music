@@ -189,8 +189,19 @@ struct NowPlayingWidgetView: View {
 
     private var idle: some View {
         VStack(spacing: 8) {
-            Image(systemName: "music.note")
-                .font(.system(size: 26, weight: .semibold))
+            if let url = Bundle.main.url(forResource: "KresLogoWhite", withExtension: "png"),
+               let logo = NSImage(contentsOf: url) {
+                Image(nsImage: logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 30, height: 30)
+                    .opacity(0.88)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 26, weight: .semibold))
+            }
             Text("Open KresMusic to play")
                 .font(.system(size: 12, weight: .medium))
                 .multilineTextAlignment(.center)

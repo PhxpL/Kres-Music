@@ -55,7 +55,7 @@ struct ArtworkMeshBackdrop: View {
                 let progress = settled ? 1.0 : transitionTiming.progress(elapsed: elapsed, isForward: true)
                 let colors = settled
                     ? toPalette.meshColors
-                    : fromPalette.interpolated(to: toPalette, t: progress, in: .oklch, environment: environment).meshColors
+                    : interpolatedMeshColors(from: fromPalette, to: toPalette, t: progress)
 
                 MeshGradient(
                     width: 3,
@@ -103,6 +103,25 @@ struct ArtworkMeshBackdrop: View {
             }
             guard !Task.isCancelled else { return }
             isTransitioning = false
+        }
+        .onDisappear {
+            isTransitioning = false
+        }
+    }
+
+    private func interpolatedMeshColors(from start: ArtworkPalette, to end: ArtworkPalette, t: Double) -> [Color] {
+        guard !t.isNaN, t > 0 else { return start.meshColors }
+        if t >= 1 { return end.meshColors }
+        let count = min(start.meshColors.count, end.meshColors.count)
+        guard count > 0 else { return end.meshColors }
+        return (0..<count).map { index in
+            Color.lerp(
+                start.meshColors[index],
+                end.meshColors[index],
+                t: t,
+                in: .oklch,
+                environment: environment
+            )
         }
     }
 }

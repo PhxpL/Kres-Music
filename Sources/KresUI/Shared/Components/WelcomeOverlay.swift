@@ -256,34 +256,16 @@ struct WelcomeOverlay: View {
 
     @ViewBuilder
     private var logo: some View {
-        #if os(macOS)
-        if let icon = NSApp?.applicationIconImage {
-            Image(nsImage: icon)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: 56, height: 56)
-                .saturation(0)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.white.opacity(0.16), lineWidth: 0.75)
-                }
-                .accessibilityHidden(true)
-        } else {
-            fallbackLogo
+        ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.06))
+            KresBrandLogo(size: 36, variant: .white)
         }
-        #else
-        fallbackLogo
-        #endif
-    }
-
-    private var fallbackLogo: some View {
-        Image(systemName: "waveform")
-            .font(.system(size: 32, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 56, height: 56)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .accessibilityHidden(true)
+        .frame(width: 56, height: 56)
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.white.opacity(0.16), lineWidth: 0.75)
+        }
+        .accessibilityHidden(true)
     }
 }

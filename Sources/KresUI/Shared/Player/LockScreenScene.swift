@@ -70,6 +70,18 @@ struct LockScreenScene: View {
                 Visualizer(style: appState.extras.lockScreenVisualizer, isSeen: isSeen)
                 content(size: size)
                 LockScreenLyricOverlay(height: size.height)
+                HStack(spacing: 6) {
+                    KresBrandLogo(size: 16, variant: .white)
+                    Text(verbatim: "KresMusic")
+                        .font(.kres(11.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .opacity(0.30)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 28)
+                .padding(.bottom, 22)
                 if isLiveStation && findsMovingCover {
                     StationLiveBadge()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

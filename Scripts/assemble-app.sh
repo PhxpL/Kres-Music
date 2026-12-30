@@ -27,6 +27,14 @@ cp "$BIN_DIR/Rush" "$CONTENTS_DIR/MacOS/Rush"
 cp "$BIN_DIR/KresWidget" "$WIDGET_DIR/Contents/MacOS/KresWidget"
 cp -R "$ROOT_DIR/WebRemote" "$RESOURCES_DIR/WebRemote"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+for logo in KresLogoWhite.png KresLogoBlack.png KresLogoTemplate.png; do
+    if [ -f "$ROOT_DIR/Resources/$logo" ]; then
+        cp "$ROOT_DIR/Resources/$logo" "$RESOURCES_DIR/$logo"
+    fi
+done
+if [ -f "$ROOT_DIR/Resources/KresLogoWhite.png" ]; then
+    cp "$ROOT_DIR/Resources/KresLogoWhite.png" "$WIDGET_RESOURCES_DIR/KresLogoWhite.png"
+fi
 cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/"
 
 # Languages for the main app. KresWidget keeps its own minimal literals instead of

@@ -174,8 +174,9 @@ struct RushSwipeActionRow<Content: View>: View {
     }
 
     private func commitIfCrossed(raw: CGFloat, velocity: CGFloat = 0) {
-        let projected = velocity != 0
-            ? MotionStep.project(value: raw, velocity: velocity)
+        let canProject = velocity != 0 && abs(raw) >= triggerThreshold * 0.35
+        let projected = canProject
+            ? MotionStep.project(value: raw, velocity: velocity, decelerationRate: 0.990)
             : raw
         if (raw >= triggerThreshold || (raw > 0 && projected >= triggerThreshold)), let leading {
             leading.action()

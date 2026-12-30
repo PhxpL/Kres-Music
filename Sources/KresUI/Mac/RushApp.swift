@@ -222,7 +222,12 @@ public struct RushApp: App {
             MenuBarControllerView()
                 .environment(appState)
         } label: {
-            Image(systemName: appState.engine.isPlaying ? "waveform" : "music.note")
+            if let menuIcon = KresBrandLogoAssets.menuBarIcon {
+                Image(nsImage: menuIcon)
+                    .opacity(appState.engine.isPlaying ? 1.0 : 0.78)
+            } else {
+                Image(systemName: appState.engine.isPlaying ? "waveform" : "music.note")
+            }
         }
         .menuBarExtraStyle(.window)
 

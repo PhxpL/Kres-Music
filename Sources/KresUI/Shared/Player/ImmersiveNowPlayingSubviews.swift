@@ -19,35 +19,15 @@ struct ImmersiveTopChromeBar: View {
     @Environment(AppState.self) private var appState
 
     private var chromePadding: CGFloat { compactChrome ? 18 : 32 }
+    private var hasLyrics: Bool { !(appState.currentLyrics?.lines.isEmpty ?? true) }
+
+    private var chromeTint: Color { appState.palette.subtleGlassTint }
+    private var barSpacing: CGFloat { compactChrome ? 8 : 12 }
 
     var body: some View {
-        let chromeTint = appState.palette.subtleGlassTint
-
-        GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                // Minimize button
-                Button {
-                    withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
-                        appState.isNowPlayingExpanded = false
-                    }
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .frame(width: side(34), height: side(34))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(RushPressStyle())
-                .rustGlassMaterial(
-                    .regular,
-                    in: Circle(),
-                    tint: chromeTint,
-                    interactive: true,
-                    reduceTransparency: reduceTransparency,
-                    castsShadow: false
-                )
-                .frame(width: side(34), height: side(34))
-                .iconHelp(SystemDevice.isTouch ? "Close" : "Close (Esc)")
+        GlassEffectContainer(spacing: barSpacing) {
+            HStack(spacing: barSpacing) {
+                minimizeButton
 
                 // Understated audio quality indicator (isolated so live codec/rate changes don't re-render the full player).
                 if !showsOnlyCover, !compactChrome, let asset = engine.currentAsset {
@@ -64,97 +44,194 @@ struct ImmersiveTopChromeBar: View {
                     )
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                if !showsOnlyCover {
-                    // Only an iPad has room for it here. Elsewhere it is in the song's menu.
-                    if SystemDevice.isTouch && !compactChrome {
-                        Button {
-                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.startKaraoke() }
-                        } label: {
-                            Image(systemName: "music.microphone")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.88))
-                                .frame(width: side(34), height: side(34))
-                                .contentShape(Circle())
-                                .accessibilityLabel("Karaoke")
-                        }
-                        .buttonStyle(RushPressStyle())
-                        .rustGlassMaterial(
-                            .regular,
-                            in: Circle(),
-                            tint: chromeTint,
-                            interactive: true,
-                            reduceTransparency: reduceTransparency,
-                            castsShadow: false
-                        )
-                        .disabled(engine.currentTrack == nil)
-                        .iconHelp("Karaoke")
-                    }
+                shareMiniFullScreenCapsule
 
-                    // Unified Output & Audio Labs pill (zero nested glass)
-                    HStack(spacing: 4) {
-                        AirPlayRoutePickerView(
-                            activeTint: appState.accent,
-                            buttonTint: .white.opacity(0.84)
-                        )
-                        .frame(width: side(28), height: side(28))
-                        .iconHelp("AirPlay Audio Output")
-
-                        Rectangle()
-                            .fill(Color.white.opacity(0.16))
-                            .frame(width: 0.75, height: 14)
-
-                        RustGlassInnerButton(
-                            kind: (showAudioPopover || engine.dspSettings.isAnyProcessingActive) ? .filled : .subtle,
-                            shape: .capsule,
-                            help: "Audio Labs"
-                        ) {
-                            showAudioPopover.toggle()
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.system(size: 12, weight: .semibold))
-                                if SystemDevice.isTouch && !compactChrome {
-                                    Text("Audio Labs")
-                                        .font(.kres(12, weight: .medium))
-                                }
-                            }
-                            .foregroundStyle(
-                                engine.dspSettings.isAnyProcessingActive
-                                    ? appState.accent
-                                    : .white.opacity(showAudioPopover ? 1.0 : 0.86)
-                            )
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .frame(minWidth: SystemDevice.isTouch ? 44 : nil, minHeight: SystemDevice.isTouch ? 44 : nil)
-                            .contentShape(Capsule())
-                        }
-                        .popover(isPresented: $showAudioPopover) {
-                            AudioQuickControlsPopover()
-                                .environment(appState)
-                                .environment(\.rustGlassTintLevel, appState.glassTintLevel)
-                                .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, SystemDevice.isTouch ? 0 : 3)
-                    .rustGlassMaterial(
-                        .regular,
-                        in: Capsule(),
-                        tint: chromeTint,
-                        interactive: false,
-                        reduceTransparency: reduceTransparency,
-                        castsShadow: false
-                    )
+                if !showsOnlyCover, SystemDevice.isTouch && !compactChrome {
+                    karaokeButton
                 }
 
+                outputAndAudioLabsCapsule
             }
             .frame(height: side(38))
             .padding(.horizontal, chromePadding)
             .padding(.top, SystemDevice.isTouch ? 8 : 36) // Clears macOS window traffic lights cleanly
             .padding(.bottom, 8)
         }
+    }
+
+    private var minimizeButton: some View {
+        Button {
+            withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+                appState.isNowPlayingExpanded = false
+            }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(width: side(34), height: side(34))
+                .contentShape(Circle())
+        }
+        .buttonStyle(RushPressStyle())
+        .rustGlassMaterial(
+            .regular,
+            in: Circle(),
+            tint: chromeTint,
+            interactive: true,
+            reduceTransparency: reduceTransparency,
+            castsShadow: false
+        )
+        .frame(width: side(34), height: side(34))
+        .iconHelp(SystemDevice.isTouch ? "Close" : "Close (Esc)")
+    }
+
+    // Share Lyrics, Mini Player, and Full Screen (always visible in top-right)
+    private var shareMiniFullScreenCapsule: some View {
+        HStack(spacing: 2) {
+            RustGlassInnerButton(
+                kind: .subtle,
+                shape: .circle,
+                help: "Share Lyrics as a Card or Clip"
+            ) {
+                appState.shareLyrics(line: appState.activeLyricLineIndex)
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(hasLyrics ? 0.86 : 0.36))
+                    .frame(width: side(28), height: side(28))
+                    .contentShape(Circle())
+            }
+            .disabled(!hasLyrics)
+
+            if AppFeature.miniPlayer.isAvailable() {
+                RustGlassInnerButton(
+                    kind: appState.isMiniPlayerVisible ? .filled : .subtle,
+                    shape: .circle,
+                    help: appState.isMiniPlayerVisible ? "Hide Mini Player" : "Mini Player"
+                ) {
+                    appState.toggleMiniPlayer()
+                } label: {
+                    Image(systemName: "macwindow.on.rectangle")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(appState.isMiniPlayerVisible ? 1.0 : 0.86))
+                        .frame(width: side(28), height: side(28))
+                        .contentShape(Circle())
+                }
+            }
+
+            RustGlassInnerButton(
+                kind: appState.isCoverLyricsFullScreen ? .filled : .subtle,
+                shape: .circle,
+                help: "Full Screen (Cover & Lyrics) · Press Esc to exit"
+            ) {
+                withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                    appState.enterCoverLyricsFullScreen()
+                }
+                RushHaptics.alignment()
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(appState.isCoverLyricsFullScreen ? 1.0 : 0.86))
+                    .frame(width: side(28), height: side(28))
+                    .contentShape(Circle())
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, SystemDevice.isTouch ? 0 : 3)
+        .fixedSize(horizontal: true, vertical: false)
+        .rustGlassMaterial(
+            .regular,
+            in: Capsule(),
+            tint: chromeTint,
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            castsShadow: false
+        )
+    }
+
+    // Only an iPad has room for it here. Elsewhere it is in the song's menu.
+    private var karaokeButton: some View {
+        Button {
+            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) { appState.startKaraoke() }
+        } label: {
+            Image(systemName: "music.microphone")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.88))
+                .frame(width: side(34), height: side(34))
+                .contentShape(Circle())
+                .accessibilityLabel("Karaoke")
+        }
+        .buttonStyle(RushPressStyle())
+        .rustGlassMaterial(
+            .regular,
+            in: Circle(),
+            tint: chromeTint,
+            interactive: true,
+            reduceTransparency: reduceTransparency,
+            castsShadow: false
+        )
+        .disabled(engine.currentTrack == nil)
+        .iconHelp("Karaoke")
+    }
+
+    // Unified Output & Audio Labs pill (always visible on every page)
+    private var outputAndAudioLabsCapsule: some View {
+        HStack(spacing: 4) {
+            AirPlayRoutePickerView(
+                activeTint: appState.accent,
+                buttonTint: .white.opacity(0.84)
+            )
+            .frame(width: side(28), height: side(28))
+            .iconHelp("AirPlay Audio Output")
+
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 0.75, height: 14)
+
+            RustGlassInnerButton(
+                kind: (showAudioPopover || engine.dspSettings.isAnyProcessingActive) ? .filled : .subtle,
+                shape: .capsule,
+                help: "Audio Labs"
+            ) {
+                showAudioPopover.toggle()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 12, weight: .semibold))
+                    if SystemDevice.isTouch && !compactChrome {
+                        Text("Audio Labs")
+                            .font(.kres(12, weight: .medium))
+                    }
+                }
+                .foregroundStyle(
+                    engine.dspSettings.isAnyProcessingActive
+                        ? appState.accent
+                        : .white.opacity(showAudioPopover ? 1.0 : 0.86)
+                )
+                .padding(.horizontal, compactChrome ? 8 : 10)
+                .padding(.vertical, 5)
+                .frame(minWidth: SystemDevice.isTouch ? 44 : nil, minHeight: SystemDevice.isTouch ? 44 : nil)
+                .contentShape(Capsule())
+            }
+            .popover(isPresented: $showAudioPopover) {
+                AudioQuickControlsPopover()
+                    .environment(appState)
+                    .environment(\.rustGlassTintLevel, appState.glassTintLevel)
+                    .environment(\.rushReduceMotionOverride, appState.reduceMotionOverride)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, SystemDevice.isTouch ? 0 : 3)
+        .fixedSize(horizontal: true, vertical: false)
+        .rustGlassMaterial(
+            .regular,
+            in: Capsule(),
+            tint: chromeTint,
+            interactive: false,
+            reduceTransparency: reduceTransparency,
+            castsShadow: false
+        )
     }
 
     private static func displaySource(for clientName: String) -> String {
