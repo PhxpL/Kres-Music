@@ -372,7 +372,7 @@ private struct BrowserLinkGraphic: View {
                                                         .foregroundStyle(.black)
                                                 }
                                             Text("SCAN")
-                                                .font(.kres(8, weight: .bold))
+                                                .font(.kres(10, weight: .bold))
                                                 .foregroundStyle(.white.opacity(0.8))
                                         }
                                     }
@@ -485,7 +485,7 @@ private struct KaraokeStageGraphic: View {
                                         .foregroundStyle(.black)
                                 }
                             Text("Join Party")
-                                .font(.kres(8, weight: .bold))
+                                .font(.kres(10, weight: .bold))
                                 .foregroundStyle(.white.opacity(0.8))
                         }
                         .padding(8)

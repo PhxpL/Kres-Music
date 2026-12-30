@@ -549,7 +549,7 @@ struct SidebarPlaylistRow: View {
                 Spacer(minLength: 4)
                 if isPinned {
                     Image(systemName: "pin.fill")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(accent)
                         .accessibilityHidden(true)
                 }

@@ -171,9 +171,9 @@ extension GuideMotionArtwork {
                         Text("09:41").font(.kres(18, weight: .bold)).foregroundStyle(.white)
                         RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.75)).frame(width: 56, height: 56)
                         HStack(spacing: 10) {
-                            Image(systemName: "backward.fill").font(.system(size: 9))
+                            Image(systemName: "backward.fill").font(.system(size: 10))
                             Image(systemName: "pause.fill").font(.system(size: 11))
-                            Image(systemName: "forward.fill").font(.system(size: 9))
+                            Image(systemName: "forward.fill").font(.system(size: 10))
                         }
                         .foregroundStyle(.white.opacity(0.9))
                     }
@@ -266,7 +266,7 @@ extension GuideMotionArtwork {
                 HStack(spacing: 10) {
                     Image(systemName: "gamecontroller.fill").font(.system(size: 20)).foregroundStyle(.indigo)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Listening to").font(.kres(9.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                        Text("Listening to").font(.kres(10, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                         Text("Crawling").font(.kres(12, weight: .bold)).foregroundStyle(.white)
                     }
                 }

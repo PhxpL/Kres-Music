@@ -299,7 +299,7 @@ extension GuideMotionArtwork {
                             .font(.kres(20, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(.white)
-                        Text("Score").font(.kres(9.5, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
+                        Text("Score").font(.kres(10, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
                     }
                 }
             }
