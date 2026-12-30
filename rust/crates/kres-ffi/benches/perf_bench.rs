@@ -2,7 +2,7 @@ use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use kres_audio::SilenceDetector;
 use kres_innertube::extract_tracks_from_search_bytes;
 use kres_library::LibraryService;
-use kres_lyrics::parse_simple_ttml;
+use kres_lyrics::{parse_lrc, parse_simple_ttml};
 use kres_stats::{aggregate_events, StatsService};
 use kres_store::{KresStore, LocalTrackRecord, PlayEventRecord};
 use std::hint::black_box;
@@ -241,11 +241,31 @@ fn bench_store_and_library(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_lrc_parse(c: &mut Criterion) {
+    let mut group = c.benchmark_group("kres_lyrics/parse_lrc");
+    for &lines in &[60usize, 600] {
+        let mut lrc = String::with_capacity(lines * 72);
+        for i in 0..lines {
+            let secs = i * 3;
+            let mins = secs / 60;
+            let rem = secs % 60;
+            lrc.push_str(&format!(
+                "[{mins:02}:{rem:02}.12] <{mins:02}:{rem:02}.12>Hello <{mins:02}:{rem:02}.62>world <{mins:02}:{rem:02}.95>line {i}\n"
+            ));
+        }
+        group.bench_with_input(BenchmarkId::new("lines", lines), &lrc, |b, raw| {
+            b.iter(|| black_box(parse_lrc(black_box(raw))));
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_silence_detector,
     bench_innertube_search,
     bench_ttml_parse,
+    bench_lrc_parse,
     bench_stats_aggregate,
     bench_store_and_library
 );
