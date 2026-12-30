@@ -568,12 +568,12 @@ public protocol KresCoreHandleProtocol: AnyObject, Sendable {
     /**
      * Downloads a track stream to `dest_dir` via `kres-net` and saves metadata in SQLite.
      */
-    func downloadTrack(trackId: String, title: String, artistsJson: String, album: String?, streamUrl: String, `extension`: String, codec: String?, bitrateKbps: UInt32?, destDir: String) throws  -> FfiDownloadRecord
+    func downloadTrack(trackId: String, title: String, artistsJson: String, album: String?, streamUrl: String, `extension`: String, codec: String?, bitrateKbps: UInt32?, destDir: String) async throws  -> FfiDownloadRecord
     
     /**
      * Multi-provider lyrics waterfall (BetterLyrics -> lrc.red -> SimpMusic -> LRCLIB).
      */
-    func fetchLyrics(trackId: String, title: String, artist: String, album: String?, durationSecs: UInt32?)  -> FfiLyricsDocument?
+    func fetchLyrics(trackId: String, title: String, artist: String, album: String?, durationSecs: UInt32?) async  -> FfiLyricsDocument?
     
     func getProxyConfig() throws  -> FfiProxyConfig
     
@@ -599,7 +599,7 @@ public protocol KresCoreHandleProtocol: AnyObject, Sendable {
     /**
      * Zero-login animated album canvas lookup.
      */
-    func resolveCanvas(title: String, artist: String)  -> FfiCanvasAsset?
+    func resolveCanvas(title: String, artist: String) async  -> FfiCanvasAsset?
     
     /**
      * Saves proxy config (password goes ONLY to macOS Keychain via `SecretStore`) and evicts HTTP pools.
@@ -615,7 +615,7 @@ public protocol KresCoreHandleProtocol: AnyObject, Sendable {
     /**
      * Proxy-aware InnerTube song search (M3 foundation).
      */
-    func searchSongs(query: String, limit: UInt32) throws  -> [FfiInnerTubeTrack]
+    func searchSongs(query: String, limit: UInt32) async throws  -> [FfiInnerTubeTrack]
     
     /**
      * Sleep Timer controls (M4 Audio Labs).
@@ -627,19 +627,19 @@ public protocol KresCoreHandleProtocol: AnyObject, Sendable {
     /**
      * Proxy-aware ListenBrainz scrobble submission (M5).
      */
-    func submitListenbrainz(userToken: String, artist: String, title: String, album: String?, listenedAtUnix: Int64) throws 
+    func submitListenbrainz(userToken: String, artist: String, title: String, album: String?, listenedAtUnix: Int64) async throws 
     
     /**
      * Probes the given proxy endpoint without changing the active app configuration.
      */
-    func testProxyConnection(`protocol`: FfiProxyProtocol, host: String, port: UInt16, username: String?, passwordOverride: String?)  -> FfiProxyTestResult
+    func testProxyConnection(`protocol`: FfiProxyProtocol, host: String, port: UInt16, username: String?, passwordOverride: String?) async  -> FfiProxyTestResult
     
     func tickSleepTimer(elapsedMs: UInt64)  -> FfiSleepTimerTick
     
     /**
      * On-demand lyrics translation preserving original timestamps and word-progress timing.
      */
-    func translateLyrics(document: FfiLyricsDocument, targetLang: String) throws  -> FfiTranslatedLyrics
+    func translateLyrics(document: FfiLyricsDocument, targetLang: String) async throws  -> FfiTranslatedLyrics
     
 }
 /**
@@ -734,35 +734,42 @@ open func deleteDownload(trackId: String)throws   {try rustCallWithError(FfiConv
     /**
      * Downloads a track stream to `dest_dir` via `kres-net` and saves metadata in SQLite.
      */
-open func downloadTrack(trackId: String, title: String, artistsJson: String, album: String?, streamUrl: String, `extension`: String, codec: String?, bitrateKbps: UInt32?, destDir: String)throws  -> FfiDownloadRecord  {
-    return try  FfiConverterTypeFfiDownloadRecord_lift(try rustCallWithError(FfiConverterTypeKresFfiError_lift) {
-    uniffi_kres_ffi_fn_method_krescorehandle_download_track(self.uniffiClonePointer(),
-        FfiConverterString.lower(trackId),
-        FfiConverterString.lower(title),
-        FfiConverterString.lower(artistsJson),
-        FfiConverterOptionString.lower(album),
-        FfiConverterString.lower(streamUrl),
-        FfiConverterString.lower(`extension`),
-        FfiConverterOptionString.lower(codec),
-        FfiConverterOptionUInt32.lower(bitrateKbps),
-        FfiConverterString.lower(destDir),$0
-    )
-})
+open func downloadTrack(trackId: String, title: String, artistsJson: String, album: String?, streamUrl: String, `extension`: String, codec: String?, bitrateKbps: UInt32?, destDir: String)async throws  -> FfiDownloadRecord  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_kres_ffi_fn_method_krescorehandle_download_track(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(trackId),FfiConverterString.lower(title),FfiConverterString.lower(artistsJson),FfiConverterOptionString.lower(album),FfiConverterString.lower(streamUrl),FfiConverterString.lower(`extension`),FfiConverterOptionString.lower(codec),FfiConverterOptionUInt32.lower(bitrateKbps),FfiConverterString.lower(destDir)
+                )
+            },
+            pollFunc: ffi_kres_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_kres_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_kres_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFfiDownloadRecord_lift,
+            errorHandler: FfiConverterTypeKresFfiError_lift
+        )
 }
     
     /**
      * Multi-provider lyrics waterfall (BetterLyrics -> lrc.red -> SimpMusic -> LRCLIB).
      */
-open func fetchLyrics(trackId: String, title: String, artist: String, album: String?, durationSecs: UInt32?) -> FfiLyricsDocument?  {
-    return try!  FfiConverterOptionTypeFfiLyricsDocument.lift(try! rustCall() {
-    uniffi_kres_ffi_fn_method_krescorehandle_fetch_lyrics(self.uniffiClonePointer(),
-        FfiConverterString.lower(trackId),
-        FfiConverterString.lower(title),
-        FfiConverterString.lower(artist),
-        FfiConverterOptionString.lower(album),
-        FfiConverterOptionUInt32.lower(durationSecs),$0
-    )
-})
+open func fetchLyrics(trackId: String, title: String, artist: String, album: String?, durationSecs: UInt32?)async  -> FfiLyricsDocument?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_kres_ffi_fn_method_krescorehandle_fetch_lyrics(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(trackId),FfiConverterString.lower(title),FfiConverterString.lower(artist),FfiConverterOptionString.lower(album),FfiConverterOptionUInt32.lower(durationSecs)
+                )
+            },
+            pollFunc: ffi_kres_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_kres_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_kres_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeFfiLyricsDocument.lift,
+            errorHandler: nil
+            
+        )
 }
     
 open func getProxyConfig()throws  -> FfiProxyConfig  {
@@ -828,13 +835,22 @@ open func recordPlay(trackId: String, source: String, title: String, artist: Str
     /**
      * Zero-login animated album canvas lookup.
      */
-open func resolveCanvas(title: String, artist: String) -> FfiCanvasAsset?  {
-    return try!  FfiConverterOptionTypeFfiCanvasAsset.lift(try! rustCall() {
-    uniffi_kres_ffi_fn_method_krescorehandle_resolve_canvas(self.uniffiClonePointer(),
-        FfiConverterString.lower(title),
-        FfiConverterString.lower(artist),$0
-    )
-})
+open func resolveCanvas(title: String, artist: String)async  -> FfiCanvasAsset?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_kres_ffi_fn_method_krescorehandle_resolve_canvas(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(title),FfiConverterString.lower(artist)
+                )
+            },
+            pollFunc: ffi_kres_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_kres_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_kres_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeFfiCanvasAsset.lift,
+            errorHandler: nil
+            
+        )
 }
     
     /**
@@ -868,13 +884,21 @@ open func scanLocalFolder(folderPath: String)throws  -> UInt32  {
     /**
      * Proxy-aware InnerTube song search (M3 foundation).
      */
-open func searchSongs(query: String, limit: UInt32)throws  -> [FfiInnerTubeTrack]  {
-    return try  FfiConverterSequenceTypeFfiInnerTubeTrack.lift(try rustCallWithError(FfiConverterTypeKresFfiError_lift) {
-    uniffi_kres_ffi_fn_method_krescorehandle_search_songs(self.uniffiClonePointer(),
-        FfiConverterString.lower(query),
-        FfiConverterUInt32.lower(limit),$0
-    )
-})
+open func searchSongs(query: String, limit: UInt32)async throws  -> [FfiInnerTubeTrack]  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_kres_ffi_fn_method_krescorehandle_search_songs(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(query),FfiConverterUInt32.lower(limit)
+                )
+            },
+            pollFunc: ffi_kres_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_kres_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_kres_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeFfiInnerTubeTrack.lift,
+            errorHandler: FfiConverterTypeKresFfiError_lift
+        )
 }
     
     /**
@@ -897,30 +921,42 @@ open func sleepTimerOnTrackEnded() -> Bool  {
     /**
      * Proxy-aware ListenBrainz scrobble submission (M5).
      */
-open func submitListenbrainz(userToken: String, artist: String, title: String, album: String?, listenedAtUnix: Int64)throws   {try rustCallWithError(FfiConverterTypeKresFfiError_lift) {
-    uniffi_kres_ffi_fn_method_krescorehandle_submit_listenbrainz(self.uniffiClonePointer(),
-        FfiConverterString.lower(userToken),
-        FfiConverterString.lower(artist),
-        FfiConverterString.lower(title),
-        FfiConverterOptionString.lower(album),
-        FfiConverterInt64.lower(listenedAtUnix),$0
-    )
-}
+open func submitListenbrainz(userToken: String, artist: String, title: String, album: String?, listenedAtUnix: Int64)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_kres_ffi_fn_method_krescorehandle_submit_listenbrainz(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(userToken),FfiConverterString.lower(artist),FfiConverterString.lower(title),FfiConverterOptionString.lower(album),FfiConverterInt64.lower(listenedAtUnix)
+                )
+            },
+            pollFunc: ffi_kres_ffi_rust_future_poll_void,
+            completeFunc: ffi_kres_ffi_rust_future_complete_void,
+            freeFunc: ffi_kres_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeKresFfiError_lift
+        )
 }
     
     /**
      * Probes the given proxy endpoint without changing the active app configuration.
      */
-open func testProxyConnection(`protocol`: FfiProxyProtocol, host: String, port: UInt16, username: String?, passwordOverride: String?) -> FfiProxyTestResult  {
-    return try!  FfiConverterTypeFfiProxyTestResult_lift(try! rustCall() {
-    uniffi_kres_ffi_fn_method_krescorehandle_test_proxy_connection(self.uniffiClonePointer(),
-        FfiConverterTypeFfiProxyProtocol_lower(`protocol`),
-        FfiConverterString.lower(host),
-        FfiConverterUInt16.lower(port),
-        FfiConverterOptionString.lower(username),
-        FfiConverterOptionString.lower(passwordOverride),$0
-    )
-})
+open func testProxyConnection(`protocol`: FfiProxyProtocol, host: String, port: UInt16, username: String?, passwordOverride: String?)async  -> FfiProxyTestResult  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_kres_ffi_fn_method_krescorehandle_test_proxy_connection(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeFfiProxyProtocol_lower(`protocol`),FfiConverterString.lower(host),FfiConverterUInt16.lower(port),FfiConverterOptionString.lower(username),FfiConverterOptionString.lower(passwordOverride)
+                )
+            },
+            pollFunc: ffi_kres_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_kres_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_kres_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFfiProxyTestResult_lift,
+            errorHandler: nil
+            
+        )
 }
     
 open func tickSleepTimer(elapsedMs: UInt64) -> FfiSleepTimerTick  {
@@ -934,13 +970,21 @@ open func tickSleepTimer(elapsedMs: UInt64) -> FfiSleepTimerTick  {
     /**
      * On-demand lyrics translation preserving original timestamps and word-progress timing.
      */
-open func translateLyrics(document: FfiLyricsDocument, targetLang: String)throws  -> FfiTranslatedLyrics  {
-    return try  FfiConverterTypeFfiTranslatedLyrics_lift(try rustCallWithError(FfiConverterTypeKresFfiError_lift) {
-    uniffi_kres_ffi_fn_method_krescorehandle_translate_lyrics(self.uniffiClonePointer(),
-        FfiConverterTypeFfiLyricsDocument_lower(document),
-        FfiConverterString.lower(targetLang),$0
-    )
-})
+open func translateLyrics(document: FfiLyricsDocument, targetLang: String)async throws  -> FfiTranslatedLyrics  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_kres_ffi_fn_method_krescorehandle_translate_lyrics(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeFfiLyricsDocument_lower(document),FfiConverterString.lower(targetLang)
+                )
+            },
+            pollFunc: ffi_kres_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_kres_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_kres_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFfiTranslatedLyrics_lift,
+            errorHandler: FfiConverterTypeKresFfiError_lift
+        )
 }
     
 
@@ -3046,6 +3090,52 @@ fileprivate struct FfiConverterSequenceTypeFfiReplayEntry: FfiConverterRustBuffe
         return seq
     }
 }
+private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
+private let UNIFFI_RUST_FUTURE_POLL_MAYBE_READY: Int8 = 1
+
+fileprivate let uniffiContinuationHandleMap = UniffiHandleMap<UnsafeContinuation<Int8, Never>>()
+
+fileprivate func uniffiRustCallAsync<F, T>(
+    rustFutureFunc: () -> UInt64,
+    pollFunc: (UInt64, @escaping UniffiRustFutureContinuationCallback, UInt64) -> (),
+    completeFunc: (UInt64, UnsafeMutablePointer<RustCallStatus>) -> F,
+    freeFunc: (UInt64) -> (),
+    liftFunc: (F) throws -> T,
+    errorHandler: ((RustBuffer) throws -> Swift.Error)?
+) async throws -> T {
+    // Make sure to call the ensure init function since future creation doesn't have a
+    // RustCallStatus param, so doesn't use makeRustCall()
+    uniffiEnsureKresFfiInitialized()
+    let rustFuture = rustFutureFunc()
+    defer {
+        freeFunc(rustFuture)
+    }
+    var pollResult: Int8;
+    repeat {
+        pollResult = await withUnsafeContinuation {
+            pollFunc(
+                rustFuture,
+                uniffiFutureContinuationCallback,
+                uniffiContinuationHandleMap.insert(obj: $0)
+            )
+        }
+    } while pollResult != UNIFFI_RUST_FUTURE_POLL_READY
+
+    return try liftFunc(makeRustCall(
+        { completeFunc(rustFuture, $0) },
+        errorHandler: errorHandler
+    ))
+}
+
+// Callback handlers for an async calls.  These are invoked by Rust when the future is ready.  They
+// lift the return value or error and resume the suspended function.
+fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: Int8) {
+    if let continuation = try? uniffiContinuationHandleMap.remove(handle: handle) {
+        continuation.resume(returning: pollResult)
+    } else {
+        print("uniffiFutureContinuationCallback invalid handle")
+    }
+}
 
 private enum InitializationResult {
     case ok
@@ -3071,10 +3161,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_kres_ffi_checksum_method_krescorehandle_delete_download() != 27187) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_kres_ffi_checksum_method_krescorehandle_download_track() != 19658) {
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_download_track() != 34362) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_kres_ffi_checksum_method_krescorehandle_fetch_lyrics() != 46290) {
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_fetch_lyrics() != 13294) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kres_ffi_checksum_method_krescorehandle_get_proxy_config() != 7019) {
@@ -3095,7 +3185,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_kres_ffi_checksum_method_krescorehandle_record_play() != 63526) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_kres_ffi_checksum_method_krescorehandle_resolve_canvas() != 45710) {
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_resolve_canvas() != 41496) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kres_ffi_checksum_method_krescorehandle_save_proxy_config() != 5809) {
@@ -3104,7 +3194,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_kres_ffi_checksum_method_krescorehandle_scan_local_folder() != 30219) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_kres_ffi_checksum_method_krescorehandle_search_songs() != 221) {
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_search_songs() != 52745) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kres_ffi_checksum_method_krescorehandle_set_sleep_timer() != 52544) {
@@ -3113,16 +3203,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_kres_ffi_checksum_method_krescorehandle_sleep_timer_on_track_ended() != 2527) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_kres_ffi_checksum_method_krescorehandle_submit_listenbrainz() != 37655) {
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_submit_listenbrainz() != 42096) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_kres_ffi_checksum_method_krescorehandle_test_proxy_connection() != 55005) {
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_test_proxy_connection() != 6167) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kres_ffi_checksum_method_krescorehandle_tick_sleep_timer() != 19097) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_kres_ffi_checksum_method_krescorehandle_translate_lyrics() != 1719) {
+    if (uniffi_kres_ffi_checksum_method_krescorehandle_translate_lyrics() != 48268) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kres_ffi_checksum_constructor_krescorehandle_open() != 39727) {

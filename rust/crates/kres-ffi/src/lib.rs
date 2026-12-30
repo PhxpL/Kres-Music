@@ -268,8 +268,8 @@ impl SecretStore for SecretStoreAdapter {
 /// Main handle held by SwiftUI `AppState`.
 #[derive(uniffi::Object)]
 pub struct KresCoreHandle {
-    store: KresStore,
-    net: NetworkClient,
+    store: Arc<KresStore>,
+    net: Arc<NetworkClient>,
     secrets: Arc<dyn SecretStore>,
     sleep_timer: Mutex<SleepTimer>,
     rt: Runtime,
@@ -310,8 +310,8 @@ impl KresCoreHandle {
             })?;
 
         Ok(Arc::new(Self {
-            store,
-            net,
+            store: Arc::new(store),
+            net: Arc::new(net),
             secrets,
             sleep_timer: Mutex::new(SleepTimer::default()),
             rt,
@@ -392,7 +392,7 @@ impl KresCoreHandle {
     }
 
     /// Probes the given proxy endpoint without changing the active app configuration.
-    pub fn test_proxy_connection(
+    pub async fn test_proxy_connection(
         &self,
         protocol: FfiProxyProtocol,
         host: String,
@@ -412,10 +412,24 @@ impl KresCoreHandle {
             password,
         };
 
-        let res = self.rt.block_on(NetworkClient::test_proxy(
-            &cfg,
-            "https://music.youtube.com/generate_204",
-        ));
+        let res = match self
+            .rt
+            .spawn(async move {
+                NetworkClient::test_proxy(&cfg, "https://music.youtube.com/generate_204").await
+            })
+            .await
+        {
+            Ok(res) => res,
+            Err(e) => {
+                return FfiProxyTestResult {
+                    ok: false,
+                    endpoint: "https://music.youtube.com/generate_204".to_string(),
+                    latency_ms: 0,
+                    status_code: None,
+                    message: format!("Proxy test task failed: {e}"),
+                };
+            }
+        };
 
         FfiProxyTestResult {
             ok: res.ok,
@@ -427,7 +441,7 @@ impl KresCoreHandle {
     }
 
     /// Multi-provider lyrics waterfall (BetterLyrics -> lrc.red -> SimpMusic -> LRCLIB).
-    pub fn fetch_lyrics(
+    pub async fn fetch_lyrics(
         &self,
         track_id: String,
         title: String,
@@ -435,6 +449,7 @@ impl KresCoreHandle {
         album: Option<String>,
         duration_secs: Option<u32>,
     ) -> Option<FfiLyricsDocument> {
+        let net = Arc::clone(&self.net);
         let query = LyricsQuery {
             track_id,
             title,
@@ -442,7 +457,11 @@ impl KresCoreHandle {
             album,
             duration_secs,
         };
-        let doc = self.rt.block_on(LyricsRepository::fetch(&self.net, &query))?;
+        let doc = self
+            .rt
+            .spawn(async move { LyricsRepository::fetch(&net, &query).await })
+            .await
+            .ok()??;
         Some(FfiLyricsDocument {
             provider: doc.provider,
             sync_type: doc.sync_type,
@@ -451,11 +470,12 @@ impl KresCoreHandle {
     }
 
     /// On-demand lyrics translation preserving original timestamps and word-progress timing.
-    pub fn translate_lyrics(
+    pub async fn translate_lyrics(
         &self,
         document: FfiLyricsDocument,
         target_lang: String,
     ) -> Result<FfiTranslatedLyrics, KresFfiError> {
+        let net = Arc::clone(&self.net);
         let doc = LyricsDocument {
             provider: document.provider,
             sync_type: document.sync_type,
@@ -463,7 +483,11 @@ impl KresCoreHandle {
         };
         let translated = self
             .rt
-            .block_on(LyricsRepository::translate(&self.net, &doc, &target_lang))?;
+            .spawn(async move { LyricsRepository::translate(&net, &doc, &target_lang).await })
+            .await
+            .map_err(|e| KresFfiError::Core {
+                detail: format!("Translation task failed: {e}"),
+            })??;
         Ok(FfiTranslatedLyrics {
             source_lang: translated.source_lang,
             target_lang: translated.target_lang,
@@ -473,10 +497,13 @@ impl KresCoreHandle {
     }
 
     /// Zero-login animated album canvas lookup.
-    pub fn resolve_canvas(&self, title: String, artist: String) -> Option<FfiCanvasAsset> {
+    pub async fn resolve_canvas(&self, title: String, artist: String) -> Option<FfiCanvasAsset> {
+        let net = Arc::clone(&self.net);
         let asset = self
             .rt
-            .block_on(CanvasResolver::resolve(&self.net, &title, &artist))?;
+            .spawn(async move { CanvasResolver::resolve(&net, &title, &artist).await })
+            .await
+            .ok()??;
         Some(FfiCanvasAsset {
             provider: asset.provider,
             video_url: asset.video_url,
@@ -486,7 +513,7 @@ impl KresCoreHandle {
 
     /// Downloads a track stream to `dest_dir` via `kres-net` and saves metadata in SQLite.
     #[allow(clippy::too_many_arguments)]
-    pub fn download_track(
+    pub async fn download_track(
         &self,
         track_id: String,
         title: String,
@@ -498,20 +525,28 @@ impl KresCoreHandle {
         bitrate_kbps: Option<u32>,
         dest_dir: String,
     ) -> Result<FfiDownloadRecord, KresFfiError> {
-        let req = DownloadRequest {
-            track_id: &track_id,
-            title: &title,
-            artists_json: &artists_json,
-            album: album.as_deref(),
-            stream_url: &stream_url,
-            extension: &extension,
-            codec: codec.as_deref(),
-            bitrate_kbps,
-            dest_dir: Path::new(&dest_dir),
-        };
+        let net = Arc::clone(&self.net);
+        let store = Arc::clone(&self.store);
         let rec = self
             .rt
-            .block_on(LibraryService::download_track(&self.net, &self.store, &req))?;
+            .spawn(async move {
+                let req = DownloadRequest {
+                    track_id: &track_id,
+                    title: &title,
+                    artists_json: &artists_json,
+                    album: album.as_deref(),
+                    stream_url: &stream_url,
+                    extension: &extension,
+                    codec: codec.as_deref(),
+                    bitrate_kbps,
+                    dest_dir: Path::new(&dest_dir),
+                };
+                LibraryService::download_track(&net, &store, &req).await
+            })
+            .await
+            .map_err(|e| KresFfiError::Core {
+                detail: format!("Download task failed: {e}"),
+            })??;
         Ok(FfiDownloadRecord {
             track_id: rec.track_id,
             title: rec.title,
@@ -657,14 +692,19 @@ impl KresCoreHandle {
     }
 
     /// Proxy-aware InnerTube song search (M3 foundation).
-    pub fn search_songs(
+    pub async fn search_songs(
         &self,
         query: String,
         limit: u32,
     ) -> Result<Vec<FfiInnerTubeTrack>, KresFfiError> {
+        let net = Arc::clone(&self.net);
         let tracks = self
             .rt
-            .block_on(InnerTubeClient::search_songs(&self.net, &query, limit as usize))?;
+            .spawn(async move { InnerTubeClient::search_songs(&net, &query, limit as usize).await })
+            .await
+            .map_err(|e| KresFfiError::Core {
+                detail: format!("Search task failed: {e}"),
+            })??;
         Ok(tracks
             .into_iter()
             .map(|t| FfiInnerTubeTrack {
@@ -704,7 +744,7 @@ impl KresCoreHandle {
     }
 
     /// Proxy-aware ListenBrainz scrobble submission (M5).
-    pub fn submit_listenbrainz(
+    pub async fn submit_listenbrainz(
         &self,
         user_token: String,
         artist: String,
@@ -712,14 +752,23 @@ impl KresCoreHandle {
         album: Option<String>,
         listened_at_unix: i64,
     ) -> Result<(), KresFfiError> {
-        self.rt.block_on(ListenBrainzClient::submit_listen(
-            &self.net,
-            &user_token,
-            &artist,
-            &title,
-            album.as_deref(),
-            listened_at_unix,
-        ))?;
+        let net = Arc::clone(&self.net);
+        self.rt
+            .spawn(async move {
+                ListenBrainzClient::submit_listen(
+                    &net,
+                    &user_token,
+                    &artist,
+                    &title,
+                    album.as_deref(),
+                    listened_at_unix,
+                )
+                .await
+            })
+            .await
+            .map_err(|e| KresFfiError::Core {
+                detail: format!("ListenBrainz task failed: {e}"),
+            })??;
         Ok(())
     }
 }

@@ -204,15 +204,13 @@ final class RustCoreBridge {
                 self?.isTestingProxy = false
                 return
             }
-            let result = await Task.detached(priority: .userInitiated) {
-                handle.testProxyConnection(
-                    protocol: proto,
-                    host: host,
-                    port: parsedPort,
-                    username: user,
-                    passwordOverride: pw
-                )
-            }.value
+            let result = await handle.testProxyConnection(
+                protocol: proto,
+                host: host,
+                port: parsedPort,
+                username: user,
+                passwordOverride: pw
+            )
             self.isTestingProxy = false
             self.proxyTestOK = result.ok
             self.proxyTestStatus = result.message
@@ -227,15 +225,13 @@ final class RustCoreBridge {
         durationSecs: UInt32? = nil
     ) async -> FfiLyricsDocument? {
         guard let handle = await resolveHandle() else { return nil }
-        return await Task.detached(priority: .userInitiated) {
-            handle.fetchLyrics(
-                trackId: trackId,
-                title: title,
-                artist: artist,
-                album: album,
-                durationSecs: durationSecs
-            )
-        }.value
+        return await handle.fetchLyrics(
+            trackId: trackId,
+            title: title,
+            artist: artist,
+            album: album,
+            durationSecs: durationSecs
+        )
     }
 
     func translateLyrics(
@@ -243,16 +239,12 @@ final class RustCoreBridge {
         targetLang: String
     ) async throws -> FfiTranslatedLyrics? {
         guard let handle = await resolveHandle() else { return nil }
-        return try await Task.detached(priority: .userInitiated) {
-            try handle.translateLyrics(document: document, targetLang: targetLang)
-        }.value
+        return try await handle.translateLyrics(document: document, targetLang: targetLang)
     }
 
     func resolveCanvas(title: String, artist: String) async -> FfiCanvasAsset? {
         guard let handle = await resolveHandle() else { return nil }
-        return await Task.detached(priority: .utility) {
-            handle.resolveCanvas(title: title, artist: artist)
-        }.value
+        return await handle.resolveCanvas(title: title, artist: artist)
     }
 
     func listDownloadsAsync() async -> [FfiDownloadRecord] {
@@ -359,14 +351,12 @@ final class RustCoreBridge {
         listenedAtUnix: Int64
     ) async throws {
         guard let handle = await resolveHandle() else { return }
-        try await Task.detached(priority: .utility) {
-            try handle.submitListenbrainz(
-                userToken: token,
-                artist: artist,
-                title: title,
-                album: album,
-                listenedAtUnix: listenedAtUnix
-            )
-        }.value
+        try await handle.submitListenbrainz(
+            userToken: token,
+            artist: artist,
+            title: title,
+            album: album,
+            listenedAtUnix: listenedAtUnix
+        )
     }
 }
