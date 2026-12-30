@@ -2,7 +2,7 @@ pub mod tags;
 
 use kres_domain::CoreError;
 use kres_net::NetworkClient;
-use kres_store::{now_unix_secs, DownloadRecord, KresStore, LocalTrackRecord};
+use kres_store::{DownloadRecord, KresStore, LocalTrackRecord, now_unix_secs};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufWriter};
@@ -66,30 +66,29 @@ impl LibraryService {
         let mut writer = BufWriter::with_capacity(64 * 1024, file);
         let mut size_bytes: u64 = 0;
 
-        let write_result: Result<(), CoreError> = async {
-            while let Some(chunk) = resp
-                .chunk()
-                .await
-                .map_err(|e| CoreError::Network(format!("Failed reading download stream: {e}")))?
-            {
-                size_bytes = size_bytes.saturating_add(chunk.len() as u64);
-                if size_bytes > MAX_DOWNLOAD_BYTES {
-                    return Err(CoreError::Storage(format!(
-                        "Download exceeded maximum allowed size ({MAX_DOWNLOAD_BYTES} bytes)"
-                    )));
+        let write_result: Result<(), CoreError> =
+            async {
+                while let Some(chunk) = resp.chunk().await.map_err(|e| {
+                    CoreError::Network(format!("Failed reading download stream: {e}"))
+                })? {
+                    size_bytes = size_bytes.saturating_add(chunk.len() as u64);
+                    if size_bytes > MAX_DOWNLOAD_BYTES {
+                        return Err(CoreError::Storage(format!(
+                            "Download exceeded maximum allowed size ({MAX_DOWNLOAD_BYTES} bytes)"
+                        )));
+                    }
+                    writer
+                        .write_all(&chunk)
+                        .await
+                        .map_err(|e| CoreError::Storage(format!("Failed writing file: {e}")))?;
                 }
                 writer
-                    .write_all(&chunk)
+                    .flush()
                     .await
-                    .map_err(|e| CoreError::Storage(format!("Failed writing file: {e}")))?;
+                    .map_err(|e| CoreError::Storage(format!("Failed flushing file: {e}")))?;
+                Ok(())
             }
-            writer
-                .flush()
-                .await
-                .map_err(|e| CoreError::Storage(format!("Failed flushing file: {e}")))?;
-            Ok(())
-        }
-        .await;
+            .await;
 
         drop(writer);
         if let Err(err) = write_result {

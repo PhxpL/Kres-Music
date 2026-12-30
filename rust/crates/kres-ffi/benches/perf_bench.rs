@@ -1,9 +1,9 @@
-use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use kres_audio::SilenceDetector;
 use kres_innertube::extract_tracks_from_search_bytes;
 use kres_library::LibraryService;
 use kres_lyrics::{parse_lrc, parse_simple_ttml};
-use kres_stats::{aggregate_events, StatsService};
+use kres_stats::{StatsService, aggregate_events};
 use kres_store::{KresStore, LocalTrackRecord, PlayEventRecord};
 use std::hint::black_box;
 use std::path::PathBuf;
@@ -87,7 +87,11 @@ fn build_ttml_fixture(num_lines: usize) -> String {
         for w in 0..7 {
             let ws = start * 1000 + w * 380;
             let we = ws + 340;
-            let word = if w == 3 { "rock &amp; roll" } else { "syllable" };
+            let word = if w == 3 {
+                "rock &amp; roll"
+            } else {
+                "syllable"
+            };
             xml.push_str(&format!(
                 r#"<span begin="{ws}ms" end="{we}ms">{word}</span> "#
             ));
@@ -127,9 +131,7 @@ fn bench_silence_detector(c: &mut Criterion) {
     let mut group = c.benchmark_group("kres_audio/silence_detector");
     for &size in &[512usize, 4096] {
         let silent = vec![0.0_f32; size];
-        let music: Vec<f32> = (0..size)
-            .map(|i| (i as f32 * 0.05).sin() * 0.35)
-            .collect();
+        let music: Vec<f32> = (0..size).map(|i| (i as f32 * 0.05).sin() * 0.35).collect();
 
         group.bench_with_input(BenchmarkId::new("silent", size), &silent, |b, buf| {
             let mut det = SilenceDetector::default();

@@ -252,7 +252,9 @@ impl SecretStore for SecretStoreAdapter {
         if self.0.set_secret(key.to_string(), value.to_string()) {
             Ok(())
         } else {
-            Err(CoreError::SecretStore(format!("Failed to save secret '{key}'")))
+            Err(CoreError::SecretStore(format!(
+                "Failed to save secret '{key}'"
+            )))
         }
     }
 
@@ -260,7 +262,9 @@ impl SecretStore for SecretStoreAdapter {
         if self.0.delete_secret(key.to_string()) {
             Ok(())
         } else {
-            Err(CoreError::SecretStore(format!("Failed to delete secret '{key}'")))
+            Err(CoreError::SecretStore(format!(
+                "Failed to delete secret '{key}'"
+            )))
         }
     }
 }
@@ -322,7 +326,12 @@ impl KresCoreHandle {
     pub fn ping(&self) -> Result<String, KresFfiError> {
         let schema = self.store.schema_version()?;
         let endpoint = self.net.current_proxy().redacted_endpoint();
-        Ok(format!("kres-core v{} · SQLite schema v{} · Route: {}", env!("CARGO_PKG_VERSION"), schema, endpoint))
+        Ok(format!(
+            "kres-core v{} · SQLite schema v{} · Route: {}",
+            env!("CARGO_PKG_VERSION"),
+            schema,
+            endpoint
+        ))
     }
 
     pub fn get_proxy_config(&self) -> Result<FfiProxyConfig, KresFfiError> {
@@ -408,7 +417,9 @@ impl KresCoreHandle {
             protocol: protocol.into(),
             host: host.trim().to_string(),
             port,
-            username: username.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            username: username
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             password,
         };
 
@@ -960,7 +971,10 @@ mod tests {
             db_path.to_string_lossy().into_owned(),
             Box::new(MockSecretStore::default()),
         );
-        assert!(res.is_err(), "invalid stored proxy must not fail open to direct");
+        assert!(
+            res.is_err(),
+            "invalid stored proxy must not fail open to direct"
+        );
 
         let _ = std::fs::remove_file(&db_path);
         let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
@@ -972,14 +986,19 @@ mod tests {
         let db_path = temp_db_path();
         {
             let store = KresStore::open(&db_path).unwrap();
-            store.set_setting("network.proxy", "{not valid json").unwrap();
+            store
+                .set_setting("network.proxy", "{not valid json")
+                .unwrap();
         }
 
         let res = KresCoreHandle::open(
             db_path.to_string_lossy().into_owned(),
             Box::new(MockSecretStore::default()),
         );
-        assert!(res.is_err(), "corrupt proxy config must not fail open to direct");
+        assert!(
+            res.is_err(),
+            "corrupt proxy config must not fail open to direct"
+        );
 
         let _ = std::fs::remove_file(&db_path);
         let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
@@ -1005,12 +1024,13 @@ mod tests {
         let secrets = MockSecretStore::default();
         secrets.set_secret(PROXY_PASSWORD_SECRET_KEY.into(), "pw123".into());
 
-        let handle = KresCoreHandle::open(
-            db_path.to_string_lossy().into_owned(),
-            Box::new(secrets),
-        )
-        .unwrap();
-        assert_eq!(handle.net.current_proxy().password.as_deref(), Some("pw123"));
+        let handle =
+            KresCoreHandle::open(db_path.to_string_lossy().into_owned(), Box::new(secrets))
+                .unwrap();
+        assert_eq!(
+            handle.net.current_proxy().password.as_deref(),
+            Some("pw123")
+        );
         assert!(handle.ping().unwrap().contains("http://127.0.0.1:8888"));
 
         let _ = std::fs::remove_file(&db_path);

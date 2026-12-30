@@ -74,7 +74,9 @@ impl ProxyConfig {
             }
         }
         if self.port == 0 {
-            return Err(CoreError::InvalidProxy("Proxy port must be between 1 and 65535.".into()));
+            return Err(CoreError::InvalidProxy(
+                "Proxy port must be between 1 and 65535.".into(),
+            ));
         }
         Ok(())
     }
@@ -157,7 +159,12 @@ mod tests {
 
     #[test]
     fn rejects_host_with_port_or_url_delimiters() {
-        for bad in ["127.0.0.1:8080", "proxy.local?foo=1", "proxy.local#frag", "bad\\host"] {
+        for bad in [
+            "127.0.0.1:8080",
+            "proxy.local?foo=1",
+            "proxy.local#frag",
+            "bad\\host",
+        ] {
             let cfg = ProxyConfig {
                 protocol: ProxyProtocol::Http,
                 host: bad.into(),
@@ -165,7 +172,10 @@ mod tests {
                 username: None,
                 password: None,
             };
-            assert!(matches!(cfg.validate(), Err(CoreError::InvalidProxy(_))), "should reject {bad}");
+            assert!(
+                matches!(cfg.validate(), Err(CoreError::InvalidProxy(_))),
+                "should reject {bad}"
+            );
         }
     }
 }

@@ -98,7 +98,12 @@ impl NetworkClient {
         };
 
         let start = Instant::now();
-        match client.head(test_url).timeout(Duration::from_secs(8)).send().await {
+        match client
+            .head(test_url)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+        {
             Ok(resp) => {
                 let status = resp.status().as_u16();
                 let latency_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);

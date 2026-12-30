@@ -188,7 +188,8 @@ impl LyricsRepository {
 
         // Run batch 0 first to detect source language and early-exit if already in target language.
         let first_joined = batches[0].join(BATCH_DELIMITER);
-        let (first_text, first_lang) = translate_google_web(&client, &first_joined, &target).await?;
+        let (first_text, first_lang) =
+            translate_google_web(&client, &first_joined, &target).await?;
         if !first_lang.is_empty() {
             detected_source = normalize_lang(&first_lang);
         }
@@ -217,8 +218,8 @@ impl LyricsRepository {
             }
             let mut ordered: Vec<Option<(usize, String)>> = vec![None; batches.len() - 1];
             while let Some(res) = join_set.join_next().await {
-                let (batch_idx, expected, text) = res
-                    .map_err(|e| CoreError::Network(format!("Translation task failed: {e}")))??;
+                let (batch_idx, expected, text) =
+                    res.map_err(|e| CoreError::Network(format!("Translation task failed: {e}")))??;
                 ordered[batch_idx - 1] = Some((expected, text));
             }
             for item in ordered.into_iter().flatten() {
@@ -291,7 +292,11 @@ fn normalize_lang(tag: &str) -> String {
 }
 
 fn project_word_timings(orig: &LyricLine, translated: &str) -> Vec<LyricWord> {
-    let start = orig.words.first().map(|w| w.start_ms).unwrap_or(orig.time_ms);
+    let start = orig
+        .words
+        .first()
+        .map(|w| w.start_ms)
+        .unwrap_or(orig.time_ms);
     let end = orig
         .words
         .last()
@@ -484,14 +489,17 @@ fn select_best_lrc_red_hit<'a>(
     let overlaps = |lhs: &str, rhs: &str| {
         !lhs.is_empty() && !rhs.is_empty() && (lhs.contains(rhs) || rhs.contains(lhs))
     };
-    let hit_title = |hit: &LrcRedHit| {
-        match_key(hit.title.as_deref().or(hit.name.as_deref()).unwrap_or(""))
-    };
+    let hit_title =
+        |hit: &LrcRedHit| match_key(hit.title.as_deref().or(hit.name.as_deref()).unwrap_or(""));
     let duration_gap = |hit: &LrcRedHit| -> Option<f64> {
         let hit_dur = hit
             .duration
             .filter(|d| d.is_finite() && *d > 0.0)
-            .or_else(|| hit.duration_ms.filter(|ms| ms.is_finite() && *ms > 0.0).map(|ms| ms / 1000.0))?;
+            .or_else(|| {
+                hit.duration_ms
+                    .filter(|ms| ms.is_finite() && *ms > 0.0)
+                    .map(|ms| ms / 1000.0)
+            })?;
         let wanted = target_dur?;
         Some((hit_dur - wanted).abs())
     };
@@ -705,7 +713,13 @@ pub fn parse_simple_ttml(ttml: &str) -> Vec<LyricLine> {
             .unwrap_or(0);
         let end_ms = extract_attr(attrs, "end").and_then(parse_ttml_time);
 
-        parse_ttml_paragraph(inner, begin_ms, end_ms, p_role == SpanRole::Background, &mut out);
+        parse_ttml_paragraph(
+            inner,
+            begin_ms,
+            end_ms,
+            p_role == SpanRole::Background,
+            &mut out,
+        );
     }
     out
 }
@@ -778,12 +792,24 @@ fn parse_ttml_paragraph(
     while pos < inner.len() {
         let Some(rel_lt) = inner[pos..].find('<') else {
             let chunk = decode_xml_entities(&inner[pos..]);
-            push_ttml_text(&chunk, base_role, &mut stack, &mut main_text, &mut active_bg);
+            push_ttml_text(
+                &chunk,
+                base_role,
+                &mut stack,
+                &mut main_text,
+                &mut active_bg,
+            );
             break;
         };
         if rel_lt > 0 {
             let chunk = decode_xml_entities(&inner[pos..pos + rel_lt]);
-            push_ttml_text(&chunk, base_role, &mut stack, &mut main_text, &mut active_bg);
+            push_ttml_text(
+                &chunk,
+                base_role,
+                &mut stack,
+                &mut main_text,
+                &mut active_bg,
+            );
         }
         let tag_start = pos + rel_lt + 1;
         let Some(rel_gt) = inner[tag_start..].find('>') else {
@@ -1162,8 +1188,16 @@ mod tests {
             text: "hello world".into(),
             is_background: false,
             words: vec![
-                LyricWord { text: "hello".into(), start_ms: 1000, end_ms: 3000 },
-                LyricWord { text: "world".into(), start_ms: 3000, end_ms: 5000 },
+                LyricWord {
+                    text: "hello".into(),
+                    start_ms: 1000,
+                    end_ms: 3000,
+                },
+                LyricWord {
+                    text: "world".into(),
+                    start_ms: 3000,
+                    end_ms: 5000,
+                },
             ],
         };
         let projected = project_word_timings(&orig, "bonjour le monde");
@@ -1266,19 +1300,26 @@ mod tests {
         });
         let resp: LrcRedSearchResponse = serde_json::from_value(payload).unwrap();
         let hit = select_best_lrc_red_hit(&resp.hits, "Nude", &["Radiohead"], Some(256)).unwrap();
-        assert_eq!(sanitize_isrc(hit.isrc.as_deref().unwrap()).as_deref(), Some("GBBKS0700525"));
+        assert_eq!(
+            sanitize_isrc(hit.isrc.as_deref().unwrap()).as_deref(),
+            Some("GBBKS0700525")
+        );
 
         // Exact title + duration <= 2s fallback when artist spelling differs.
         let fallback = select_best_lrc_red_hit(&resp.hits, "Nude", &["レディオヘッド"], Some(256));
         assert!(fallback.is_some());
 
         // No match when title and duration don't match.
-        let none = select_best_lrc_red_hit(&resp.hits, "Completely Different", &["Nobody"], Some(120));
+        let none =
+            select_best_lrc_red_hit(&resp.hits, "Completely Different", &["Nobody"], Some(120));
         assert!(none.is_none());
 
         assert_eq!(sanitize_isrc("../../bad"), Some("BAD".into()));
         assert_eq!(sanitize_isrc("---"), None);
-        assert_eq!(sanitize_isrc("ABCDEFGHIJKLMNOPQRSTUVWXYZ").unwrap().len(), 16);
+        assert_eq!(
+            sanitize_isrc("ABCDEFGHIJKLMNOPQRSTUVWXYZ").unwrap().len(),
+            16
+        );
     }
 
     #[test]

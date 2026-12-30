@@ -55,7 +55,9 @@ impl ListenBrainzClient {
     ) -> Result<(), CoreError> {
         let token = user_token.trim();
         if token.is_empty() {
-            return Err(CoreError::SecretStore("ListenBrainz token is missing.".into()));
+            return Err(CoreError::SecretStore(
+                "ListenBrainz token is missing.".into(),
+            ));
         }
         let payload = build_submit_payload(artist, title, album, listened_at_unix);
         let resp = net
@@ -122,7 +124,11 @@ mod tests {
         });
         assert_eq!(none_val, expected);
         assert_eq!(empty_val, expected);
-        assert!(none_val["payload"][0]["track_metadata"].get("release_name").is_none());
+        assert!(
+            none_val["payload"][0]["track_metadata"]
+                .get("release_name")
+                .is_none()
+        );
     }
 
     #[tokio::test]

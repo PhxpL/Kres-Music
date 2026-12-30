@@ -28,11 +28,7 @@ pub struct CanvasResolver;
 impl CanvasResolver {
     /// Looks up a public animated artwork URL for `title` + `artist` via Apple Music's
     /// public iTunes search + catalog metadata (no user login required).
-    pub async fn resolve(
-        net: &NetworkClient,
-        title: &str,
-        artist: &str,
-    ) -> Option<CanvasAsset> {
+    pub async fn resolve(net: &NetworkClient, title: &str, artist: &str) -> Option<CanvasAsset> {
         let title = title.trim();
         let artist = artist.trim();
         if title.is_empty() && artist.is_empty() {
@@ -89,7 +85,9 @@ mod tests {
     #[test]
     fn matches_video_preview_urls_with_query_and_case() {
         assert!(is_video_preview_url("https://video.example.com/clip.m4v"));
-        assert!(is_video_preview_url("https://video.example.com/clip.MP4?token=abc"));
+        assert!(is_video_preview_url(
+            "https://video.example.com/clip.MP4?token=abc"
+        ));
         assert!(!is_video_preview_url("https://audio.example.com/clip.m4a"));
     }
 }

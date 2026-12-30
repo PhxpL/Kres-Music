@@ -1,5 +1,5 @@
 use kres_domain::{CoreError, ProxyConfig, ProxyProtocol};
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
@@ -115,7 +115,9 @@ impl KresStore {
     pub fn schema_version(&self) -> Result<i64, CoreError> {
         let conn = self.lock_read_conn()?;
         let version: Option<i64> = conn
-            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+                r.get(0)
+            })
             .optional()
             .map_err(|e| CoreError::Storage(e.to_string()))?
             .flatten();
@@ -132,7 +134,11 @@ impl KresStore {
         .map_err(|e| CoreError::Storage(e.to_string()))?;
 
         let current: i64 = conn
-            .query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| r.get(0))
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                [],
+                |r| r.get(0),
+            )
             .map_err(|e| CoreError::Storage(e.to_string()))?;
 
         if current < 1 {
@@ -492,7 +498,10 @@ impl KresStore {
     }
 
     /// Loads `(file_path, mtime)` for all tracks under `folder_id` so rescans can skip unchanged files.
-    pub fn list_local_track_mtimes(&self, folder_id: i64) -> Result<HashMap<String, i64>, CoreError> {
+    pub fn list_local_track_mtimes(
+        &self,
+        folder_id: i64,
+    ) -> Result<HashMap<String, i64>, CoreError> {
         let conn = self.lock_read_conn()?;
         let mut stmt = conn
             .prepare_cached("SELECT file_path, mtime FROM local_tracks WHERE folder_id = ?1")
@@ -524,9 +533,7 @@ impl KresStore {
             .map_err(|e| CoreError::Storage(e.to_string()))?;
         {
             let mut stmt = tx
-                .prepare_cached(
-                    "DELETE FROM local_tracks WHERE folder_id = ?1 AND file_path = ?2",
-                )
+                .prepare_cached("DELETE FROM local_tracks WHERE folder_id = ?1 AND file_path = ?2")
                 .map_err(|e| CoreError::Storage(e.to_string()))?;
             for path in paths {
                 stmt.execute(params![folder_id, path])
@@ -613,7 +620,10 @@ impl KresStore {
         Ok(())
     }
 
-    pub fn list_play_events_since(&self, since_unix: i64) -> Result<Vec<PlayEventRecord>, CoreError> {
+    pub fn list_play_events_since(
+        &self,
+        since_unix: i64,
+    ) -> Result<Vec<PlayEventRecord>, CoreError> {
         let conn = self.lock_read_conn()?;
         let mut stmt = conn
             .prepare_cached(
@@ -915,11 +925,19 @@ mod tests {
         let mut seen = Vec::new();
         store
             .for_each_play_event_since(0, |id, title, artist, ms| {
-                seen.push((id.to_string(), title.to_string(), artist.map(str::to_string), ms));
+                seen.push((
+                    id.to_string(),
+                    title.to_string(),
+                    artist.map(str::to_string),
+                    ms,
+                ));
             })
             .unwrap();
         assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0], ("t1".into(), "Song".into(), Some("Art".into()), 45_000));
+        assert_eq!(
+            seen[0],
+            ("t1".into(), "Song".into(), Some("Art".into()), 45_000)
+        );
     }
 
     #[test]
@@ -945,9 +963,15 @@ mod tests {
         store.put_cached_lyrics(&fresh).unwrap();
         store.put_cached_lyrics(&expired).unwrap();
 
-        assert_eq!(store.get_cached_lyrics("track:fresh", 3_600).unwrap(), Some(fresh.clone()));
+        assert_eq!(
+            store.get_cached_lyrics("track:fresh", 3_600).unwrap(),
+            Some(fresh.clone())
+        );
         assert_eq!(store.get_cached_lyrics("track:old", 3_600).unwrap(), None);
-        assert_eq!(store.get_cached_lyrics("track:missing", 3_600).unwrap(), None);
+        assert_eq!(
+            store.get_cached_lyrics("track:missing", 3_600).unwrap(),
+            None
+        );
 
         // Overwrite existing entry via upsert.
         let updated = CachedLyricsRecord {
@@ -956,11 +980,17 @@ mod tests {
             ..fresh
         };
         store.put_cached_lyrics(&updated).unwrap();
-        assert_eq!(store.get_cached_lyrics("track:fresh", 3_600).unwrap(), Some(updated.clone()));
+        assert_eq!(
+            store.get_cached_lyrics("track:fresh", 3_600).unwrap(),
+            Some(updated.clone())
+        );
 
         // Prune removes only the expired entry.
         assert_eq!(store.prune_expired_lyrics(3_600).unwrap(), 1);
         assert_eq!(store.get_cached_lyrics("track:old", 86_400).unwrap(), None);
-        assert_eq!(store.get_cached_lyrics("track:fresh", 3_600).unwrap(), Some(updated));
+        assert_eq!(
+            store.get_cached_lyrics("track:fresh", 3_600).unwrap(),
+            Some(updated)
+        );
     }
 }

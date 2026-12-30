@@ -322,12 +322,16 @@ pub fn extract_tracks_from_search(root: &serde_json::Value, limit: usize) -> Vec
                     continue;
                 };
                 let title = renderer
-                    .pointer("/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")
+                    .pointer(
+                        "/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text",
+                    )
                     .and_then(|v| v.as_str())
                     .unwrap_or("Unknown")
                     .to_string();
                 let artist = renderer
-                    .pointer("/flexColumns/1/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text")
+                    .pointer(
+                        "/flexColumns/1/musicResponsiveListItemFlexColumnRenderer/text/runs/0/text",
+                    )
                     .and_then(|v| v.as_str())
                     .unwrap_or("Unknown Artist")
                     .to_string();
@@ -401,6 +405,10 @@ mod tests {
         let raw = serde_json::to_vec(&fixture).unwrap();
         let typed = extract_tracks_from_search_bytes(&raw, 10).unwrap();
         assert_eq!(typed, tracks);
-        assert!(extract_tracks_from_search_bytes(&raw, 0).unwrap().is_empty());
+        assert!(
+            extract_tracks_from_search_bytes(&raw, 0)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

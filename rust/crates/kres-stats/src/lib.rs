@@ -1,5 +1,5 @@
 use kres_domain::CoreError;
-use kres_store::{now_unix_secs, KresStore, PlayEventRecord};
+use kres_store::{KresStore, PlayEventRecord, now_unix_secs};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -43,7 +43,8 @@ impl StatsService {
     /// Records a listening event if it meets qualification (`>=30s` or `completed`)
     /// and Private Session is off.
     pub fn record_play(store: &KresStore, input: &PlayEventInput<'_>) -> Result<bool, CoreError> {
-        if input.private_session || (!input.completed && input.listened_ms < MIN_QUALIFIED_LISTEN_MS)
+        if input.private_session
+            || (!input.completed && input.listened_ms < MIN_QUALIFIED_LISTEN_MS)
         {
             return Ok(false);
         }
@@ -194,7 +195,12 @@ fn lowercase_into(input: &str, buf: &mut String) {
 pub fn aggregate_events(events: &[PlayEventRecord], limit: usize) -> ReplaySummary {
     let mut acc = ReplayAccumulator::default();
     for ev in events {
-        acc.record(&ev.track_id, &ev.title, ev.artist.as_deref(), ev.listened_ms);
+        acc.record(
+            &ev.track_id,
+            &ev.title,
+            ev.artist.as_deref(),
+            ev.listened_ms,
+        );
     }
     acc.finish(limit)
 }
