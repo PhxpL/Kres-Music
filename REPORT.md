@@ -52,3 +52,30 @@ Audited `Sources/`, `WebRemote/`, `rust/crates/`, `docs/`, previous `REPORT.md`,
   - `KresUITests`: **141 tests in 24 suites passed**
 - **`cargo test --manifest-path rust/Cargo.toml --workspace`**: **`47` passed / `0` failed**
 - **`cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings`**: **clean (0 warnings)**
+
+---
+
+## 7. Pass 2 Deep Audit, Hardening, Latency Fixes & Roadmap
+
+**Commit:** `151d516` (local only, not pushed; unrelated concurrent workspace files were left untouched)  
+**Roadmap:** [ROADMAP.md](ROADMAP.md)
+
+### Bugs & Security Fixes
+1. **`CoreAudioOutputMonitor` `deinit` deadlock & Sendable hygiene** ([CoreAudioOutputMonitor.swift](Sources/RushCore/Playback/CoreAudioOutputMonitor.swift)): Replaced unconditional `queue.sync` in `deinit` with `DispatchSpecificKey` check + async cleanup of captured blocks (`nonisolated(unsafe)` locals for Swift 6 `#SendableClosureCaptures` cleanliness).
+2. **`TTMLParser` crash, nesting DoS & 2 MB copy fix** ([TTMLParser.swift](Sources/RushCore/Lyrics/TTMLParser.swift)): Guarded `parseTimestampMs` with `safeMs` (`isFinite && 0...86_400_000`) preventing `Int(_:)` traps on `NaN`/`Infinity`/huge values; capped `<span>` nesting depth at `32`; replaced `ttml.uppercased()` with case-insensitive `.range(of:)` (zero 2 MB copy).
+3. **`DualDeckAudioEngine+ABLoop` end clamp** ([DualDeckAudioEngine+ABLoop.swift](Sources/RushCore/Playback/DualDeckAudioEngine+ABLoop.swift)): Clamped `setABLoopEnd` to `duration` when `duration > 0`.
+4. **`DiscordIPCClient` artwork & URL hygiene** ([DiscordIPCClient.swift](Sources/RushCore/Integrations/DiscordIPCClient.swift)): Restricted `large_image` artwork URLs to `https` scheme and percent-encoded `track.id` in YouTube Music watch URLs.
+5. **`ScrobbleService` atomic `0600` temp file & size cap** ([ScrobbleService.swift](Sources/RushCore/Integrations/ScrobbleService.swift)): Eliminated the post-write permission race window in `saveQueue()` by writing temp files with `0600` permissions before atomic replace, and capped `ensureQueueLoaded()` at `2 MB`.
+6. **`kres-lyrics` Rust hardening** ([lib.rs](rust/crates/kres-lyrics/src/lib.rs)): Capped `sanitize_isrc` at 16 ASCII alphanumeric chars, rejected TTML payloads > `2 MB`, and capped `<span>` nesting depth at `32`.
+
+### Performance & Latency Fixes
+1. **`LyricsRepository` early-return latency win** ([LyricsRepository.swift](Sources/RushCore/Lyrics/LyricsRepository.swift)): Replaced `[await betterDoc, await lrcRedDoc, await simpMusicDoc, await lrclibDoc]` (which blocked on all 4 providers even after an early hit) with sequential priority awaits so the highest-priority hit returns immediately and cancels remaining lower-priority requests.
+2. **`PlaylistFileImport` 5 MB allocation win** ([PlaylistFileImport.swift](Sources/RushCore/Import/PlaylistFileImport.swift)): Replaced `stripped.uppercased()` with case-insensitive `.range(of: "<!ENTITY")` when parsing Apple Music Library XML.
+
+### Pass 2 Verification
+- `cargo clippy --workspace --all-targets` & `cargo test --workspace`: **Passed** (0 errors, 0 failures).
+- `swiftlint lint --strict` on `CoreAudioOutputMonitor.swift` & `DualDeckAudioEngine+ABLoop.swift`: **0 violations, 0 serious**.
+- Full `swift test` run:
+  - `RushTests`: **465 tests in 72 suites passed**.
+  - `KresUITests`: **141 tests in 24 suites passed** (note: reflects concurrent workspace commits `edc608c`, `ad17657`).
+- Targeted re-run after final `CoreAudioOutputMonitor.swift` Sendable cleanup: **15 tests in 3 suites passed** (`SecurityGuardTests`, `AudioDeviceProfileTests`, `ABLoopTests`).
