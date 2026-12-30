@@ -472,7 +472,15 @@ extension DualDeckAudioEngine {
     var outputVolume: Float { isScratching ? 0 : heardVolume }
     var heardVolume: Float {
         let shaped = isSmoothVolumeEnabled ? VolumeCurve.linearToGain(volume) : volume
-        return shaped * min(max(sleepFadeGain, 0), 1)
+        let deviceSafe = AudioDeviceProfileManager.shared.clampedVolume(
+            shaped,
+            for: AudioDeviceProfileManager.shared.activeDevice?.id
+        )
+        return deviceSafe * min(max(sleepFadeGain, 0), 1)
+    }
+
+    public func refreshOutputVolume() {
+        applyDeckVolumes()
     }
 
     func applyDeckVolumes() {

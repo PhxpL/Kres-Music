@@ -37,7 +37,7 @@ The iPhone and iPad app is no longer developed. It is kept on the [`archive/ios`
 | `kres-innertube` | YouTube Music requests |
 | `kres-integrations` | ListenBrainz scrobbling client (`ListenBrainzClient`); Discord, Last.fm, and remote control live in Swift `Sources/RushCore/Integrations/` |
 
-Some crates hold more than the app calls. Playback, YouTube Music browsing, lyrics fetching, Discord and the Web Remote still run in Swift.
+Some crates hold more than the app calls. Playback, YouTube Music browsing, lyrics fetching, Discord and the Web Remote still run in Swift on macOS 26. The Rust crates (`kres-innertube`, `kres-lyrics`, `kres-canvas`, `kres-integrations`, `kres-store`, `kres-library`, `kres-stats`, `kres-net`, `kres-audio`, `kres-domain`) are intentionally kept intact as the portable logic/API core for a future separate Windows app.
 
 ## Where the app uses Rust
 
