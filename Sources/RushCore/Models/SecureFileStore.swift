@@ -44,9 +44,9 @@ public enum SecureFileStore {
             fileManager: fileManager
         )
 
-        let tmp = directory.appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
+        let temporaryURL = directory.appendingPathComponent(".\(url.lastPathComponent).tmp-\(UUID().uuidString)")
         guard fileManager.createFile(
-            atPath: tmp.path,
+            atPath: temporaryURL.path,
             contents: data,
             attributes: [.posixPermissions: NSNumber(value: filePermissions)]
         ) else {
@@ -55,12 +55,12 @@ public enum SecureFileStore {
 
         do {
             if fileManager.fileExists(atPath: url.path) {
-                _ = try fileManager.replaceItemAt(url, withItemAt: tmp)
+                _ = try fileManager.replaceItemAt(url, withItemAt: temporaryURL)
             } else {
-                try fileManager.moveItem(at: tmp, to: url)
+                try fileManager.moveItem(at: temporaryURL, to: url)
             }
         } catch {
-            try? fileManager.removeItem(at: tmp)
+            try? fileManager.removeItem(at: temporaryURL)
             throw error
         }
 

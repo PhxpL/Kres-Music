@@ -128,10 +128,10 @@ public final class AmbientSoundscapeEngine {
             let lock = controlLock
             let scratch = RenderScratch()
             let node = AVAudioSourceNode(format: monoOrStereo) { _, _, frameCount, audioBufferList -> OSStatus in
-                let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
-                guard abl.count >= 2,
-                      let leftBuf = abl[0].mData?.assumingMemoryBound(to: Float.self),
-                      let rightBuf = abl[1].mData?.assumingMemoryBound(to: Float.self) else {
+                let bufferList = UnsafeMutableAudioBufferListPointer(audioBufferList)
+                guard bufferList.count >= 2,
+                      let leftChannel = bufferList[0].mData?.assumingMemoryBound(to: Float.self),
+                      let rightChannel = bufferList[1].mData?.assumingMemoryBound(to: Float.self) else {
                     return noErr
                 }
                 if let latest = lock.withLockIfAvailable({ $0 }) {
@@ -141,8 +141,8 @@ public final class AmbientSoundscapeEngine {
                 let mode = scratch.mode
                 let gain = scratch.volume * 0.25
                 for i in 0..<Int(frameCount) {
-                    leftBuf[i] = scratch.left.nextSample(mode: mode) * gain
-                    rightBuf[i] = scratch.right.nextSample(mode: mode) * gain
+                    leftChannel[i] = scratch.left.nextSample(mode: mode) * gain
+                    rightChannel[i] = scratch.right.nextSample(mode: mode) * gain
                 }
                 return noErr
             }

@@ -84,9 +84,9 @@ struct TopPicksHeroShelf: View {
 
             PagedHorizontalShelf(itemCount: section.items.count, alwaysShowArrows: true) {
                 LazyHStack(alignment: .top, spacing: 16) {
-                    ForEach(section.items.indices, id: \.self) { idx in
-                        TopPicksPortraitCard(item: section.items[idx], sectionItems: section.items)
-                            .id(idx)
+                    ForEach(section.items.indices, id: \.self) { itemIndex in
+                        TopPicksPortraitCard(item: section.items[itemIndex], sectionItems: section.items)
+                            .id(itemIndex)
                     }
                 }
                 .scrollTargetLayout()
@@ -365,10 +365,10 @@ struct FindYourMoodShelf: View {
 
             PagedHorizontalShelf(itemCount: cards.count) {
                 LazyHStack(spacing: 12) {
-                    ForEach(cards.indices, id: \.self) { idx in
-                        let card = cards[idx]
+                    ForEach(cards.indices, id: \.self) { cardIndex in
+                        let card = cards[cardIndex]
                         moodCard(card)
-                            .id(idx)
+                            .id(cardIndex)
                     }
                 }
                 .scrollTargetLayout()

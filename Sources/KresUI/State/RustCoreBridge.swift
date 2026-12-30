@@ -52,17 +52,17 @@ final class RustCoreBridge {
                     secretStore: secretStore
                 )
                 let status = (try? core.ping()) ?? "Connected"
-                let cfg = try? core.getProxyConfig()
-                let proxyPassword = (cfg?.username != nil)
+                let proxyConfig = try? core.getProxyConfig()
+                let proxyPassword = (proxyConfig?.username != nil)
                     ? secretStore.getSecret(key: "network.proxy.password")
                     : nil
-                let mirrored = cfg == nil ? Self.loadMirroredProxy(secretStore: secretStore) : nil
+                let mirrored = proxyConfig == nil ? Self.loadMirroredProxy(secretStore: secretStore) : nil
                 await MainActor.run {
                     guard let self else { return }
                     self.handle = core
                     self.coreStatus = status
-                    if let cfg {
-                        self.applyLoaded(cfg, password: proxyPassword)
+                    if let proxyConfig {
+                        self.applyLoaded(proxyConfig, password: proxyPassword)
                     } else {
                         self.applyRoute(mirrored)
                     }
@@ -87,26 +87,26 @@ final class RustCoreBridge {
         return await openTask?.value
     }
 
-    private func applyLoaded(_ cfg: FfiProxyConfig, password: String?) {
-        proxyProtocol = cfg.protocol
-        proxyHost = cfg.host
-        proxyPort = cfg.port > 0 ? String(cfg.port) : ""
-        proxyUsername = cfg.username ?? ""
-        proxyHasPassword = cfg.hasPassword
-        routeSwiftTraffic(cfg, password: password)
+    private func applyLoaded(_ proxyConfig: FfiProxyConfig, password: String?) {
+        proxyProtocol = proxyConfig.protocol
+        proxyHost = proxyConfig.host
+        proxyPort = proxyConfig.port > 0 ? String(proxyConfig.port) : ""
+        proxyUsername = proxyConfig.username ?? ""
+        proxyHasPassword = proxyConfig.hasPassword
+        routeSwiftTraffic(proxyConfig, password: password)
     }
 
     private nonisolated static let proxyMirrorKey = "rush.proxyMirror"
 
     /// Applies the Rust core's proxy to every Swift connection too.
-    private func routeSwiftTraffic(_ cfg: FfiProxyConfig, password: String?) {
+    private func routeSwiftTraffic(_ proxyConfig: FfiProxyConfig, password: String?) {
         var settings: ProxySettings?
-        if cfg.protocol != .off {
+        if proxyConfig.protocol != .off {
             settings = ProxySettings(
-                kind: cfg.protocol == .socks5 ? .socks5 : .http,
-                host: cfg.host,
-                port: cfg.port,
-                username: cfg.username
+                kind: proxyConfig.protocol == .socks5 ? .socks5 : .http,
+                host: proxyConfig.host,
+                port: proxyConfig.port,
+                username: proxyConfig.username
             )
         }
         // Password-free copy, used only if the Rust core cannot be opened.
@@ -146,20 +146,20 @@ final class RustCoreBridge {
     }
 
     func saveProxy(newPassword: String?, clearPassword: Bool = false) {
-        let proto = proxyProtocol
+        let selectedProtocol = proxyProtocol
         let host = proxyHost
         let parsedPort = UInt16(proxyPort.trimmingCharacters(in: .whitespaces)) ?? 0
-        let user = proxyUsername.isEmpty ? nil : proxyUsername
+        let username = proxyUsername.isEmpty ? nil : proxyUsername
 
         Task { [weak self] in
             guard let self, let handle = await self.resolveHandle() else { return }
             let result: Result<(FfiProxyConfig, String?, String?), Error> = await Task.detached(priority: .userInitiated) {
                 do {
                     let saved = try handle.saveProxyConfig(
-                        protocol: proto,
+                        protocol: selectedProtocol,
                         host: host,
                         port: parsedPort,
-                        username: user,
+                        username: username,
                         newPassword: newPassword,
                         clearPassword: clearPassword
                     )
@@ -189,11 +189,11 @@ final class RustCoreBridge {
     }
 
     func testProxy(passwordOverride: String?) {
-        let proto = proxyProtocol
+        let selectedProtocol = proxyProtocol
         let host = proxyHost
         let parsedPort = UInt16(proxyPort.trimmingCharacters(in: .whitespaces)) ?? 0
-        let user = proxyUsername.isEmpty ? nil : proxyUsername
-        let pw = (passwordOverride?.isEmpty == false) ? passwordOverride : nil
+        let username = proxyUsername.isEmpty ? nil : proxyUsername
+        let resolvedPassword = (passwordOverride?.isEmpty == false) ? passwordOverride : nil
 
         isTestingProxy = true
         proxyTestStatus = String(localized: "Testing connection…")
@@ -205,11 +205,11 @@ final class RustCoreBridge {
                 return
             }
             let result = await handle.testProxyConnection(
-                protocol: proto,
+                protocol: selectedProtocol,
                 host: host,
                 port: parsedPort,
-                username: user,
-                passwordOverride: pw
+                username: username,
+                passwordOverride: resolvedPassword
             )
             self.isTestingProxy = false
             self.proxyTestOK = result.ok
