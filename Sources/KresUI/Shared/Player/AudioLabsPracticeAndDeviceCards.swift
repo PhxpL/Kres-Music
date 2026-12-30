@@ -105,6 +105,7 @@ struct ABLoopPracticeCard: View {
 struct OutputDeviceProfileCard: View {
     @Environment(AppState.self) private var appState
     let engine: DualDeckAudioEngine
+    @State private var lastResetSettings: AudioDSPSettings?
 
     var body: some View {
         @Bindable var profiles = AudioDeviceProfileManager.shared
@@ -125,9 +126,23 @@ struct OutputDeviceProfileCard: View {
 
                 Spacer(minLength: 8)
 
+                if let previous = lastResetSettings {
+                    Button("Undo Reset") {
+                        engine.dspSettings = previous
+                        profiles.recordSettingsChange(previous)
+                        lastResetSettings = nil
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+
                 if profiles.isEnabled, profiles.activeDevice != nil {
                     Button("Reset Device") {
-                        _ = profiles.resetActiveDeviceProfile(currentSettings: engine.dspSettings)
+                        let snapshot = engine.dspSettings
+                        if let reset = profiles.resetActiveDeviceProfile(currentSettings: snapshot) {
+                            engine.dspSettings = reset
+                            lastResetSettings = snapshot
+                        }
                     }
                     .buttonStyle(.rush)
                     .controlSize(.small)
