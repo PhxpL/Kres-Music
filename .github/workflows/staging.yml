@@ -1,0 +1,90 @@
+# Branch-to-Environment: release/* -> staging
+# Builds an isolated KresMusic Staging.app + DMG for QA / UAT and publishes a GitHub Pre-release
+# (never touches Production releases/latest or Homebrew tap).
+name: Staging
+
+on:
+  push:
+    branches: [ 'release/**' ]
+    paths-ignore: [ '**.md', 'docs/**' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: staging-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  staging:
+    runs-on: macos-26
+    environment: staging
+    env:
+      KRES_ENV: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build Staging app and DMG
+        run: ./Scripts/build-dmg.sh
+      - name: Smoke-test isolated Staging app
+        run: |
+          mkdir -p "$RUNNER_TEMP/disk"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" build/KresMusic-Staging.dmg
+          app="$RUNNER_TEMP/disk/KresMusic Staging.app"
+          env_key="$(plutil -extract KresEnvironment raw "$app/Contents/Info.plist")"
+          bundle_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
+          echo "KresEnvironment=$env_key CFBundleIdentifier=$bundle_id"
+          [ "$env_key" = "staging" ]
+          [ "$bundle_id" = "com.kresmusic.player.staging" ]
+          codesign --verify --deep --strict "$app"
+          ./Scripts/check-intents.sh "$app"
+          "$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" > "$RUNNER_TEMP/app.log" 2>&1 &
+          app_pid=$!
+          sleep 40
+          if ! kill -0 "$app_pid" 2>/dev/null; then
+            status=0; wait "$app_pid" || status=$?
+            echo "::error::KresMusic Staging closed by itself, status $status"
+            tail -50 "$RUNNER_TEMP/app.log"
+            exit 1
+          fi
+          kill "$app_pid"; wait "$app_pid" || true
+          hdiutil detach "$RUNNER_TEMP/disk"
+      - name: Generate SHA-256 checksum
+        run: shasum -a 256 build/KresMusic-Staging.dmg > build/SHA256SUMS.txt
+      - name: Upload Staging artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-${{ github.run_number }}
+          path: |
+            build/KresMusic-Staging.dmg
+            build/SHA256SUMS.txt
+          retention-days: 14
+      - name: Publish Staging Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          slug="$(echo "${GITHUB_REF_NAME}" | tr '/.' '-' | tr '[:upper:]' '[:lower:]')"
+          tag="staging-${slug}"
+          title="Staging — ${GITHUB_REF_NAME} (${GITHUB_SHA::8})"
+          notes="QA / UAT Staging build for \`${GITHUB_REF_NAME}\` (commit \`${GITHUB_SHA::8}\`).
+
+          - **Environment:** \`staging\` (\`com.kresmusic.player.staging\`)
+          - **Isolated Data Folder:** \`~/Library/Application Support/KresMusic Staging/\`
+          - **Note:** This pre-release does not update \`releases/latest\` or Homebrew. Remember to merge any fixes on \`${GITHUB_REF_NAME}\` back into \`main\`."
+          git tag -f "$tag" "$GITHUB_SHA"
+          git push -f origin "$tag"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" build/KresMusic-Staging.dmg build/SHA256SUMS.txt --clobber
+            gh release edit "$tag" --title "$title" --notes "$notes" --prerelease --latest=false
+          else
+            gh release create "$tag" build/KresMusic-Staging.dmg build/SHA256SUMS.txt \
+              --title "$title" --notes "$notes" --prerelease --latest=false
+          fi

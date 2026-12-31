@@ -1,0 +1,103 @@
+# Branch-to-Environment: main (tag vX.Y.Z) -> production
+# Publishes the official KresMusic.dmg GitHub Release (latest) and optionally syncs Homebrew tap.
+name: Production
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+      - '!v*-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish from main (e.g., v1.6.0)'
+        required: true
+        type: string
+      sync_homebrew:
+        description: 'Update PhxpL/homebrew-tap if HOMEBREW_TAP_TOKEN secret is set'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+jobs:
+  production:
+    runs-on: macos-26
+    environment: production
+    env:
+      KRES_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify commit is on main
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "::error::Production releases must be dispatched from 'main' (got '${GITHUB_REF_NAME}')."
+            exit 1
+          fi
+          git fetch origin main --depth=500 || true
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Release commit $(git rev-parse --short HEAD) is not an ancestor of origin/main."
+            exit 1
+          fi
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+          components: clippy
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Run Rust & Swift test suites
+        run: |
+          cargo test --manifest-path rust/Cargo.toml
+          ./Scripts/build-rust.sh
+          swift test
+      - name: Build Production app and DMG
+        run: ./Scripts/build-dmg.sh
+      - name: Verify Production bundle & Siri intents
+        run: |
+          mkdir -p "$RUNNER_TEMP/disk"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" build/KresMusic.dmg
+          app="$RUNNER_TEMP/disk/KresMusic.app"
+          [ "$(plutil -extract KresEnvironment raw "$app/Contents/Info.plist")" = "production" ]
+          [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "com.kresmusic.player" ]
+          codesign --verify --deep --strict "$app"
+          ./Scripts/check-intents.sh "$app"
+          hdiutil detach "$RUNNER_TEMP/disk"
+      - name: Generate SHA-256 checksum
+        run: shasum -a 256 build/KresMusic.dmg > build/SHA256SUMS.txt
+      - name: Publish official GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" build/KresMusic.dmg build/SHA256SUMS.txt --clobber
+            gh release edit "$tag" --prerelease=false --latest
+          else
+            gh release create "$tag" build/KresMusic.dmg build/SHA256SUMS.txt \
+              --title "KresMusic ${tag}" --generate-notes --prerelease=false --latest
+          fi
+      - name: Sync Homebrew tap (optional)
+        if: ${{ github.event_name == 'push' || inputs.sync_homebrew }}
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "HOMEBREW_TAP_TOKEN secret not configured; skipping Homebrew tap sync."
+            exit 0
+          fi
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          version="${tag#v}"
+          sha256="$(awk '{print $1}' build/SHA256SUMS.txt)"
+          ./Scripts/sync-homebrew-tap.sh "$version" "$sha256"

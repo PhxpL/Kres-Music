@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Puts a finished `swift build` together as a signed .app with its widget, languages and Siri actions.
 # Usage: assemble-app.sh <folder with the binaries> <Debug|Release> <path of the .app>
-# KRES_BUNDLE_ID and KRES_APP_NAME make a test copy that can live next to the real app.
+# KRES_ENV (preview|staging|pentest|production) isolates bundle ID, app name, widget folder and data folder.
+# KRES_BUNDLE_ID and KRES_APP_NAME override those defaults if set.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,8 +12,35 @@ APP_DIR="$3"
 
 VERSION="1.5.1"
 BUILD="20"
-BUNDLE_ID="${KRES_BUNDLE_ID:-com.kresmusic.player}"
-APP_NAME="${KRES_APP_NAME:-KresMusic}"
+KRES_ENV="${KRES_ENV:-production}"
+case "$KRES_ENV" in
+    production)
+        DEFAULT_BUNDLE_ID="com.kresmusic.player"
+        DEFAULT_APP_NAME="KresMusic"
+        DATA_FOLDER="KresMusic"
+        ;;
+    preview)
+        DEFAULT_BUNDLE_ID="com.kresmusic.player.preview"
+        DEFAULT_APP_NAME="KresMusic Preview"
+        DATA_FOLDER="KresMusic Preview"
+        ;;
+    staging)
+        DEFAULT_BUNDLE_ID="com.kresmusic.player.staging"
+        DEFAULT_APP_NAME="KresMusic Staging"
+        DATA_FOLDER="KresMusic Staging"
+        ;;
+    pentest)
+        DEFAULT_BUNDLE_ID="com.kresmusic.player.pentest"
+        DEFAULT_APP_NAME="KresMusic Pentest"
+        DATA_FOLDER="KresMusic Pentest"
+        ;;
+    *)
+        echo "error: unsupported KRES_ENV='$KRES_ENV' (expected preview|staging|pentest|production)" >&2
+        exit 1
+        ;;
+esac
+BUNDLE_ID="${KRES_BUNDLE_ID:-$DEFAULT_BUNDLE_ID}"
+APP_NAME="${KRES_APP_NAME:-$DEFAULT_APP_NAME}"
 
 CONTENTS_DIR="$APP_DIR/Contents"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
@@ -62,6 +90,8 @@ shared_info() {
     <string>$VERSION</string>
     <key>CFBundleVersion</key>
     <string>$BUILD</string>
+    <key>KresEnvironment</key>
+    <string>$KRES_ENV</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
 PLIST
@@ -168,6 +198,12 @@ if [ "$CONFIGURATION" = "Release" ]; then
 fi
 
 # From the inside out: signing the app with --deep would drop the widget's entitlements.
-codesign --force --sign - --entitlements "$ROOT_DIR/Scripts/widget.entitlements" "$WIDGET_DIR"
+# Template a temporary entitlements file for non-production environments so the widget
+# can only read its own isolated Application Support folder.
+WIDGET_ENTITLEMENTS="$WORK_DIR/widget.entitlements"
+sed "s|/Library/Application Support/KresMusic/widget/|/Library/Application Support/${DATA_FOLDER}/widget/|g" \
+    "$ROOT_DIR/Scripts/widget.entitlements" > "$WIDGET_ENTITLEMENTS"
+plutil -lint -s "$WIDGET_ENTITLEMENTS"
+codesign --force --sign - --entitlements "$WIDGET_ENTITLEMENTS" "$WIDGET_DIR"
 codesign --force --sign - "$APP_DIR"
 codesign --verify --deep --strict "$APP_DIR"

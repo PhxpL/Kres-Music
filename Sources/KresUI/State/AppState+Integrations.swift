@@ -1,4 +1,5 @@
 import Foundation
+import KresShared
 import RushCore
 
 extension AppState {
@@ -23,9 +24,11 @@ extension AppState {
     }
 
     /// Looks once at launch and then daily, for people who never quit the app.
+    /// Non-production builds (`preview`, `staging`, `pentest`) skip automatic update checks
+    /// so they never prompt to replace a test build with the Production release.
     func scheduleUpdateChecks() {
         updateTask?.cancel()
-        guard checksForUpdates else {
+        guard checksForUpdates, KresEnvironment.current.checksProductionUpdates else {
             availableUpdate = nil
             return
         }

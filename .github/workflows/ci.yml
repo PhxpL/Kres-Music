@@ -3,10 +3,10 @@ name: CI
 # A change to the texts alone needs no Mac.
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'release/**' ]
     paths-ignore: [ '**.md', 'docs/**' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, 'release/**' ]
     paths-ignore: [ '**.md', 'docs/**' ]
 
 # GitHub has few Macs to lend: a newer push takes the place of the run before it.
