@@ -41,7 +41,7 @@ let package = Package(
         ),
         .target(
             name: "RushCore",
-            dependencies: ["KresStretch"],
+            dependencies: ["KresStretch", "KresShared"],
             path: "Sources/RushCore",
             linkerSettings: [
                 .linkedFramework("AVFoundation"),

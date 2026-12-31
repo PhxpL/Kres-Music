@@ -1,0 +1,72 @@
+# Auto-cleanup for Preview artifacts and retired Staging pre-releases.
+name: Cleanup Previews
+
+on:
+  pull_request:
+    types: [ closed ]
+  delete:
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  cleanup-pr-artifacts:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete preview artifacts for closed PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNum = String(context.payload.pull_request.number);
+            const headBranch = context.payload.pull_request.head.ref;
+            const branchSlug = headBranch.replace(/[/.]/g, '-').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+            const prefixes = [
+              `preview-app-${prNum}`,
+              `preview-dmg-${prNum}`,
+              `preview-opened-${prNum}`,
+              `preview-docs-${prNum}`,
+              `preview-app-${branchSlug}`,
+              `preview-dmg-${branchSlug}`,
+              `preview-opened-${branchSlug}`,
+              `preview-docs-${branchSlug}`,
+            ];
+
+            const { data } = await github.rest.actions.listArtifactsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 100,
+            });
+
+            let deleted = 0;
+            for (const artifact of data.artifacts) {
+              if (!artifact.expired && prefixes.includes(artifact.name)) {
+                await github.rest.actions.deleteArtifact({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  artifact_id: artifact.id,
+                });
+                console.log(`Deleted artifact: ${artifact.name} (${artifact.id})`);
+                deleted++;
+              }
+            }
+            console.log(`Total deleted preview artifacts: ${deleted}`);
+
+  cleanup-staging-release:
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Remove Staging pre-release for deleted release branch
+        run: |
+          branch="${{ github.event.ref }}"
+          slug="$(echo "$branch" | tr '/.' '-' | tr '[:upper:]' '[:lower:]')"
+          tag="staging-${slug}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release delete "$tag" --cleanup-tag --yes
+            echo "Deleted staging pre-release and tag: $tag"
+          else
+            echo "No staging pre-release found for tag: $tag"
+          fi

@@ -2,11 +2,36 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_PATH="$ROOT_DIR/build/KresMusic.app"
-DMG_PATH="$ROOT_DIR/build/KresMusic.dmg"
+KRES_ENV="${KRES_ENV:-production}"
+case "$KRES_ENV" in
+  production)
+    DEFAULT_APP_NAME="KresMusic"
+    DEFAULT_DMG_NAME="KresMusic.dmg"
+    ;;
+  preview)
+    DEFAULT_APP_NAME="KresMusic Preview"
+    DEFAULT_DMG_NAME="KresMusic-Preview.dmg"
+    ;;
+  staging)
+    DEFAULT_APP_NAME="KresMusic Staging"
+    DEFAULT_DMG_NAME="KresMusic-Staging.dmg"
+    ;;
+  pentest)
+    DEFAULT_APP_NAME="KresMusic Pentest"
+    DEFAULT_DMG_NAME="KresMusic-Pentest.dmg"
+    ;;
+  *)
+    echo "error: unsupported KRES_ENV='$KRES_ENV' (expected preview|staging|pentest|production)" >&2
+    exit 1
+    ;;
+esac
+APP_NAME="${KRES_APP_NAME:-$DEFAULT_APP_NAME}"
+APP_BUNDLE_NAME="${APP_NAME}.app"
+APP_PATH="${KRES_OUTPUT_APP:-$ROOT_DIR/build/${APP_BUNDLE_NAME}}"
+DMG_PATH="${KRES_OUTPUT_DMG:-$ROOT_DIR/build/${DEFAULT_DMG_NAME}}"
 RW_DMG_DIR="$(mktemp -d /tmp/kresmusic-rw.XXXXXX)"
 RW_DMG_PATH="$RW_DMG_DIR/KresMusic-rw.dmg"
-VOLUME_NAME="KresMusic"
+VOLUME_NAME="$APP_NAME"
 STAGE_DIR="$(mktemp -d /tmp/kresmusic-dmg.XXXXXX)"
 MOUNT_DIR=""
 
@@ -23,23 +48,31 @@ cleanup() {
 trap cleanup EXIT
 
 # Always built again, so an old app never ends up in a new DMG.
-echo "Building KresMusic.app first..."
-bash "$ROOT_DIR/Scripts/bundle-app.sh"
+echo "Building ${APP_BUNDLE_NAME} first (env: ${KRES_ENV})..."
+KRES_ENV="$KRES_ENV" KRES_APP_NAME="$APP_NAME" KRES_OUTPUT_APP="$APP_PATH" bash "$ROOT_DIR/Scripts/bundle-app.sh"
 
 echo "Verifying code signature..."
 codesign --verify --deep --strict "$APP_PATH"
 
 APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist")"
-echo "Generating DMG installer background for v${APP_VERSION}..."
-swift "$ROOT_DIR/Scripts/generate-dmg-background.swift" "$APP_VERSION" "$BG_ASSET"
+BG_TO_COPY="$BG_ASSET"
+if [[ "$KRES_ENV" == "production" ]]; then
+  echo "Generating DMG installer background for v${APP_VERSION}..."
+  swift "$ROOT_DIR/Scripts/generate-dmg-background.swift" "$APP_VERSION" "$BG_ASSET"
+else
+  BG_TO_COPY="$STAGE_DIR/background.tiff"
+  echo "Generating isolated DMG installer background for v${APP_VERSION} (${KRES_ENV})..."
+  swift "$ROOT_DIR/Scripts/generate-dmg-background.swift" "${APP_VERSION}-${KRES_ENV}" "$BG_TO_COPY"
+fi
 
-echo "Staging KresMusic.app, Applications shortcut, and assets..."
-ditto "$APP_PATH" "$STAGE_DIR/KresMusic.app"
+echo "Staging ${APP_BUNDLE_NAME}, Applications shortcut, and assets..."
+ditto "$APP_PATH" "$STAGE_DIR/${APP_BUNDLE_NAME}"
 ln -s /Applications "$STAGE_DIR/Applications"
 
-if [[ -f "$BG_ASSET" ]]; then
+if [[ -f "$BG_TO_COPY" ]]; then
   mkdir -p "$STAGE_DIR/.background"
-  cp "$BG_ASSET" "$STAGE_DIR/.background/background.tiff"
+  cp "$BG_TO_COPY" "$STAGE_DIR/.background/background.tiff"
+  [[ "$BG_TO_COPY" != "$BG_ASSET" ]] && rm -f "$BG_TO_COPY"
 fi
 
 if [[ -f "$VOL_ICON" ]]; then
@@ -99,7 +132,7 @@ with timeout of 25 seconds
     set icon size of viewOptions to 112
     set text size of viewOptions to 13
     set background picture of viewOptions to bgAlias
-    set position of item "KresMusic.app" of win to {185, 206}
+    set position of item "${APP_BUNDLE_NAME}" of win to {185, 206}
     set position of item "Applications" of win to {475, 206}
     try
       set position of item "README.txt" of win to {330, 560}
@@ -135,20 +168,24 @@ echo "Detaching writable DMG..."
 hdiutil detach "$MOUNT_DIR" >/dev/null
 MOUNT_DIR=""
 
-echo "Compressing final KresMusic.dmg..."
+echo "Compressing final $(basename "$DMG_PATH")..."
 rm -f "$DMG_PATH"
 hdiutil convert "$RW_DMG_PATH" -format UDZO -imagekey zlib-level=9 -o "$DMG_PATH" >/dev/null
 
-echo "Verifying KresMusic.dmg..."
+echo "Verifying $(basename "$DMG_PATH")..."
 hdiutil verify "$DMG_PATH"
 ls -lh "$DMG_PATH"
 
 if [[ "${1:-}" == "--install" ]]; then
-  echo "Installing KresMusic.app into /Applications..."
-  rm -rf /Applications/KresMusic.app
-  ditto "$APP_PATH" /Applications/KresMusic.app
-  codesign --verify --deep --strict /Applications/KresMusic.app
-  echo "Installed: /Applications/KresMusic.app"
+  if [[ "$KRES_ENV" != "production" ]]; then
+    echo "Installing ${APP_BUNDLE_NAME} into /Applications (side-by-side with Production)..."
+  else
+    echo "Installing ${APP_BUNDLE_NAME} into /Applications..."
+  fi
+  rm -rf "/Applications/${APP_BUNDLE_NAME}"
+  ditto "$APP_PATH" "/Applications/${APP_BUNDLE_NAME}"
+  codesign --verify --deep --strict "/Applications/${APP_BUNDLE_NAME}"
+  echo "Installed: /Applications/${APP_BUNDLE_NAME}"
 fi
 
 echo "Done: $DMG_PATH"

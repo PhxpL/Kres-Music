@@ -27,10 +27,22 @@ rm -rf "$ROOT_DIR/.build/out/Intermediates.noindex/XCBuildData"
 echo "Building Rush (arm64 Release)..."
 swift build -c release --arch arm64 "${SWIFT_BUILD_FLAGS[@]}"
 
+KRES_ENV="${KRES_ENV:-production}"
+case "$KRES_ENV" in
+    production) DEFAULT_APP_NAME="KresMusic" ;;
+    preview)    DEFAULT_APP_NAME="KresMusic Preview" ;;
+    staging)    DEFAULT_APP_NAME="KresMusic Staging" ;;
+    pentest)    DEFAULT_APP_NAME="KresMusic Pentest" ;;
+    *)
+        echo "error: unsupported KRES_ENV='$KRES_ENV' (expected preview|staging|pentest|production)" >&2
+        exit 1
+        ;;
+esac
+APP_NAME="${KRES_APP_NAME:-$DEFAULT_APP_NAME}"
 BIN_DIR="$(swift build -c release --arch arm64 "${SWIFT_BUILD_FLAGS[@]}" --show-bin-path)"
-APP_DIR="$ROOT_DIR/build/KresMusic.app"
+APP_DIR="${KRES_OUTPUT_APP:-$ROOT_DIR/build/${APP_NAME}.app}"
 
-echo "Assembling KresMusic.app with its widget, languages and Siri actions..."
-"$ROOT_DIR/Scripts/assemble-app.sh" "$BIN_DIR" Release "$APP_DIR"
+echo "Assembling ${APP_NAME}.app (env: ${KRES_ENV}) with its widget, languages and Siri actions..."
+KRES_ENV="$KRES_ENV" "$ROOT_DIR/Scripts/assemble-app.sh" "$BIN_DIR" Release "$APP_DIR"
 
 echo "Done: $APP_DIR"

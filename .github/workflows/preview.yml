@@ -1,0 +1,223 @@
+# Branch-to-Environment: feature/* (and PRs) -> preview
+# Builds an isolated KresMusic Preview.app + DMG (and a noindex docs preview if docs/** changed).
+name: Preview
+
+on:
+  pull_request:
+    branches: [ main, 'release/**' ]
+    types: [ opened, synchronize, reopened ]
+  push:
+    branches:
+      - 'feature/**'
+      - 'feat/**'
+      - 'fix/**'
+      - 'refactor/**'
+      - 'perf/**'
+      - 'chore/**'
+    paths-ignore: [ '**.md', 'docs/**' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: preview-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+      docs: ${{ steps.filter.outputs.docs }}
+      slug: ${{ steps.filter.outputs.slug }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: filter
+        shell: bash
+        run: |
+          ref_key="${{ github.event.pull_request.number || github.ref_name }}"
+          slug="$(echo "$ref_key" | tr '/.' '-' | tr -cd '[:alnum:]-_' | tr '[:upper:]' '[:lower:]')"
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+            changed="$(git diff --name-only "$base" "$head" 2>/dev/null || git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "all")"
+          else
+            changed="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "all")"
+          fi
+          app=false
+          docs=false
+          if [ "$changed" = "all" ]; then
+            app=true
+          else
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                docs/*) docs=true ;;
+                *.md) ;;
+                *) app=true ;;
+              esac
+            done <<< "$changed"
+          fi
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "docs=$docs" >> "$GITHUB_OUTPUT"
+
+  docs-preview:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build noindex docs preview bundle
+        shell: bash
+        run: |
+          rm -rf build/docs-preview
+          mkdir -p build/docs-preview
+          cp -R docs/* build/docs-preview/
+          # Prevent search engines from indexing preview sites.
+          cat > build/docs-preview/robots.txt << 'EOF'
+          User-agent: *
+          Disallow: /
+          EOF
+          python3 - << 'PY'
+          import pathlib
+          for html in pathlib.Path("build/docs-preview").rglob("*.html"):
+              text = html.read_text(encoding="utf-8")
+              if 'name="robots"' not in text.lower() and "</head>" in text:
+                  text = text.replace(
+                      "</head>",
+                      '  <meta name="robots" content="noindex, nofollow" />\n</head>',
+                      1,
+                  )
+                  html.write_text(text, encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-docs-${{ needs.changes.outputs.slug }}
+          path: build/docs-preview
+          retention-days: 7
+
+  app-preview:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: macos-26
+    env:
+      KRES_ENV: preview
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build Preview app and DMG
+        run: ./Scripts/build-dmg.sh
+      - name: Smoke-test isolated Preview app
+        run: |
+          mkdir -p "$RUNNER_TEMP/disk"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" build/KresMusic-Preview.dmg
+          app="$RUNNER_TEMP/disk/KresMusic Preview.app"
+          env_key="$(plutil -extract KresEnvironment raw "$app/Contents/Info.plist")"
+          bundle_id="$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")"
+          echo "KresEnvironment=$env_key CFBundleIdentifier=$bundle_id"
+          [ "$env_key" = "preview" ]
+          [ "$bundle_id" = "com.kresmusic.player.preview" ]
+          codesign --verify --deep --strict "$app"
+          ./Scripts/check-intents.sh "$app"
+          "$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" > "$RUNNER_TEMP/app.log" 2>&1 &
+          app_pid=$!
+          sleep 40
+          if ! kill -0 "$app_pid" 2>/dev/null; then
+            status=0; wait "$app_pid" || status=$?
+            echo "::error::KresMusic Preview closed by itself, status $status"
+            tail -50 "$RUNNER_TEMP/app.log"
+            exit 1
+          fi
+          screencapture -x build/opened.png || true
+          kill "$app_pid"; wait "$app_pid" || true
+          hdiutil detach "$RUNNER_TEMP/disk"
+      - name: Zip Preview app
+        run: ditto -c -k --keepParent "build/KresMusic Preview.app" build/KresMusic-Preview.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-app-${{ needs.changes.outputs.slug }}
+          path: build/KresMusic-Preview.zip
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-dmg-${{ needs.changes.outputs.slug }}
+          path: build/KresMusic-Preview.dmg
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preview-opened-${{ needs.changes.outputs.slug }}
+          path: build/opened.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  comment-pr:
+    needs: [ changes, docs-preview, app-preview ]
+    if: always() && github.event_name == 'pull_request' && (needs.docs-preview.result != 'skipped' || needs.app-preview.result != 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post or update preview comment on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = '<!-- kres-preview-comment -->';
+            const appResult = '${{ needs.app-preview.result }}';
+            const docsResult = '${{ needs.docs-preview.result }}';
+            const prNum = context.payload.pull_request.number;
+            const sha = context.payload.pull_request.head.sha.slice(0, 8);
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const baseRef = context.payload.pull_request.base.ref;
+
+            const lines = [
+              marker,
+              '### Preview Build (`preview` environment)',
+              '',
+              `- **Commit:** \`${sha}\``,
+              `- **App Preview (\`com.kresmusic.player.preview\`):** ${appResult}`,
+              `- **Docs Preview (\`noindex\`):** ${docsResult}`,
+              `- **Data Isolation:** \`~/Library/Application Support/KresMusic Preview/\` (does not touch Production)`,
+              `- **Artifacts & Logs:** [Workflow Run #${context.runNumber}](${runUrl}) *(auto-deleted when PR closes or after 7 days)*`,
+            ];
+            if (baseRef.startsWith('release/')) {
+              lines.push('', '> **Release branch reminder:** After merging a fix into `' + baseRef + '`, remember to merge `' + baseRef + '` back into `main` so no fix is lost.');
+            }
+            const body = lines.join('\n');
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNum,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNum,
+                body,
+              });
+            }

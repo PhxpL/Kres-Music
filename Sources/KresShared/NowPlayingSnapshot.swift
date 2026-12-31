@@ -44,13 +44,19 @@ public struct NowPlayingSnapshot: Codable, Equatable, Sendable {
 }
 
 public enum KresWidgetLink {
-    public static let kind = "KresNowPlaying"
+    public static var kind: String { KresEnvironment.current.widgetKind }
 
-    /// Must match the folder the widget's entitlement allows, in Scripts/widget.entitlements.
+    /// Must match the folder the widget's entitlement allows, in Scripts/widget.entitlements
+    /// (templated per KRES_ENV by Scripts/assemble-app.sh).
     /// Asks for the real home folder, because the widget's own is inside its sandbox.
     public static var folder: URL {
+        folder(for: .current)
+    }
+
+    public static func folder(for environment: KresEnvironment) -> URL {
         let home = getpwuid(getuid()).flatMap { String(validatingCString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
-        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/KresMusic/widget")
+        return URL(fileURLWithPath: home)
+            .appendingPathComponent("Library/Application Support/\(environment.appFolderName)/widget")
     }
 }
 
@@ -58,5 +64,11 @@ public enum KresWidgetLink {
 public enum PlayerCommand: String, CaseIterable, Sendable {
     case playPause, next, previous
 
-    public var notification: Notification.Name { .init("com.kresmusic.player.command.\(rawValue)") }
+    public var notification: Notification.Name {
+        notification(for: .current)
+    }
+
+    public func notification(for environment: KresEnvironment) -> Notification.Name {
+        .init("\(environment.commandPrefix).\(rawValue)")
+    }
 }
