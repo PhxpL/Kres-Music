@@ -27,7 +27,7 @@ struct WordSyncedLyricsView: View {
                     lyricsScrollContent(
                         doc: doc,
                         activeIndex: activeLineIndex,
-                        offsetSeconds: appState.lyricsOffsetSeconds,
+                        offsetSeconds: appState.sungOffsetSeconds,
                         isPlaying: appState.engine.isPlaying
                     )
                     .trackingActiveLine(of: doc, appState: appState, index: $activeLineIndex)
@@ -121,9 +121,19 @@ struct WordSyncedLyricsView: View {
         }
     }
 
-    private func seek(to line: LyricLine, in doc: LyricDocument, offsetSeconds: Double) {
+    private func seek(
+        to line: LyricLine,
+        at idx: Int,
+        in doc: LyricDocument,
+        offsetSeconds: Double,
+        proxy: ScrollViewProxy
+    ) {
         guard doc.isSynced else { return }
         appState.engine.seek(to: line.seekTime(offsetSeconds: offsetSeconds))
+        activeLineIndex = idx
+        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
+            proxy.scrollTo(line.id, anchor: .center)
+        }
         RushHaptics.alignment()
     }
 
@@ -149,7 +159,8 @@ struct WordSyncedLyricsView: View {
                             idx: idx,
                             activeIndex: activeIndex,
                             isPlaying: isPlaying,
-                            blurUnfocused: shouldBlurUnfocused
+                            blurUnfocused: shouldBlurUnfocused,
+                            proxy: proxy
                         )
                     }
 
@@ -181,9 +192,10 @@ struct WordSyncedLyricsView: View {
         idx: Int,
         activeIndex: Int?,
         isPlaying: Bool,
-        blurUnfocused: Bool
+        blurUnfocused: Bool,
+        proxy: ScrollViewProxy
     ) -> some View {
-        let offsetSeconds = doc.isSynced ? appState.lyricsOffsetSeconds : 0
+        let offsetSeconds = doc.isSynced ? appState.sungOffsetSeconds : 0
         let line = doc.lines[idx]
         let isActive = idx == activeIndex
         let isPast = activeIndex.map { idx < $0 } ?? false
@@ -212,7 +224,7 @@ struct WordSyncedLyricsView: View {
         // One stop for VoiceOver per line.
         .accessibilityElement(children: .combine)
         .onTapGesture {
-            seek(to: line, in: doc, offsetSeconds: offsetSeconds)
+            seek(to: line, at: idx, in: doc, offsetSeconds: offsetSeconds, proxy: proxy)
         }
         .contextMenu {
             if doc.isSynced {
@@ -255,7 +267,7 @@ struct WordSyncedLyricsView: View {
             }
         }
         .accessibilityAddTraits(doc.isSynced ? .isButton : [])
-        .accessibilityAction { seek(to: line, in: doc, offsetSeconds: offsetSeconds) }
+        .accessibilityAction { seek(to: line, at: idx, in: doc, offsetSeconds: offsetSeconds, proxy: proxy) }
         .accessibilityHint(doc.isSynced ? "Seek to this line" : "")
     }
 
