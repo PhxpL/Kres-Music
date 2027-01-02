@@ -5,6 +5,8 @@ public struct AutoEqFilter: Sendable, Equatable, Codable {
         case peaking = "PK"
         case lowShelf = "LS"
         case highShelf = "HS"
+        case highPass = "HP"
+        case lowPass = "LP"
     }
 
     public let kind: Kind
@@ -56,6 +58,14 @@ public struct AutoEqProfile: Sendable, Equatable, Codable {
                     sum += logCenter <= log2(filter.frequencyHz) ? filter.gainDb : filter.gainDb * exp(-pow(logDist / bandwidthOctaves, 2))
                 case .highShelf:
                     sum += logCenter >= log2(filter.frequencyHz) ? filter.gainDb : filter.gainDb * exp(-pow(logDist / bandwidthOctaves, 2))
+                case .highPass:
+                    if logCenter < log2(filter.frequencyHz) {
+                        sum -= min(12.0, (log2(filter.frequencyHz) - logCenter) * 6.0)
+                    }
+                case .lowPass:
+                    if logCenter > log2(filter.frequencyHz) {
+                        sum -= min(12.0, (logCenter - log2(filter.frequencyHz)) * 6.0)
+                    }
                 }
             }
             return Float(min(max(sum, -12.0), 12.0))
@@ -106,10 +116,19 @@ public enum AutoEqProfileParser {
                       onIdx + 1 < parts.count,
                       let kind = parseKind(parts[onIdx + 1]),
                       let fc = valueAfter("FC", in: parts), (10.0...24_000.0).contains(fc),
-                      let gain = valueAfter("GAIN", in: parts), (-24.0...24.0).contains(gain),
                       let q = valueAfter("Q", in: parts), (0.1...20.0).contains(q)
                 else {
                     throw AutoEqParserError.invalidFilter(line: index + 1)
+                }
+                let gain: Double
+                if kind == .highPass || kind == .lowPass {
+                    gain = valueAfter("GAIN", in: parts) ?? 0.0
+                    guard (-24.0...24.0).contains(gain) else { throw AutoEqParserError.invalidFilter(line: index + 1) }
+                } else {
+                    guard let parsedGain = valueAfter("GAIN", in: parts), (-24.0...24.0).contains(parsedGain) else {
+                        throw AutoEqParserError.invalidFilter(line: index + 1)
+                    }
+                    gain = parsedGain
                 }
                 filters.append(AutoEqFilter(kind: kind, frequencyHz: fc, gainDb: gain, q: q))
             }
@@ -128,6 +147,8 @@ public enum AutoEqProfileParser {
         case "PK", "PEQ": return .peaking
         case "LS", "LSC", "LSQ": return .lowShelf
         case "HS", "HSC", "HSQ": return .highShelf
+        case "HP", "HPQ": return .highPass
+        case "LP", "LPQ": return .lowPass
         default: return nil
         }
     }

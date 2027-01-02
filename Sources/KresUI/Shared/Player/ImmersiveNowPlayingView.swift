@@ -221,6 +221,24 @@ struct ImmersiveNowPlayingView: View {
                 StationAmbientVideoCoordinator.shared.setActive(false, for: "immersive", engine: engine)
             }
             .gesture(dismissDragGesture)
+            .onKeyPress(characters: CharacterSet(charactersIn: "[]\\"), phases: .down) { press in
+                guard !press.modifiers.contains(.command), !press.modifiers.contains(.control) else { return .ignored }
+                switch press.characters {
+                case "[":
+                    engine.setABLoopStart()
+                    return .handled
+                case "]":
+                    _ = engine.setABLoopEnd()
+                    return .handled
+                case "\\":
+                    if engine.abLoop.isActive || engine.abLoop.startSeconds != nil {
+                        engine.toggleABLoopEnabled()
+                    }
+                    return .handled
+                default:
+                    return .ignored
+                }
+            }
     }
 
     @ViewBuilder

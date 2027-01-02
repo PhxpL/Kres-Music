@@ -44,4 +44,20 @@ struct AutoEqProfileParserTests {
             try AutoEqProfileParser.parse(tooManyLines)
         }
     }
+
+    @Test("Parses HP and LP filters without requiring Gain")
+    func parsesHighAndLowPassFilters() throws {
+        let text = """
+        Preamp: -1.0 dB
+        Filter 1: ON HPQ Fc 40 Hz Q 0.71
+        Filter 2: ON LPQ Fc 14000 Hz Q 0.71
+        """
+        let profile = try AutoEqProfileParser.parse(text, name: "Band Limited")
+        #expect(profile.filters.count == 2)
+        #expect(profile.filters[0].kind == .highPass)
+        #expect(profile.filters[1].kind == .lowPass)
+        let bands = profile.bandGains10()
+        #expect(bands[0] < 0)
+        #expect(bands[9] < 0)
+    }
 }
