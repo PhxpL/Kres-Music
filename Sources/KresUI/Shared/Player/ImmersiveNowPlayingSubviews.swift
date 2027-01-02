@@ -528,6 +528,10 @@ struct ImmersiveScrubberCluster: View {
     @State private var dragPosition: TimeInterval = 0
 
     var body: some View {
+        let isLive = engine.currentAsset?.isLive == true
+        let liveRed = Color(red: 1.0, green: 0.23, blue: 0.19)
+        let scrubberAccent = isLive ? liveRed : accent
+
         VStack(spacing: 5) {
             let dur = max(1.0, engine.duration)
             let displayedPos = isDraggingSeek ? dragPosition : engine.position
@@ -541,7 +545,7 @@ struct ImmersiveScrubberCluster: View {
                 ),
                 range: 0...dur,
                 scale: 0.90,
-                accent: accent,
+                accent: scrubberAccent,
                 reduceTransparencyOverride: reduceTransparencyOverride,
                 reduceMotionOverride: reduceMotionOverride,
                 onEditingChanged: { editing in
@@ -553,23 +557,36 @@ struct ImmersiveScrubberCluster: View {
                         isDraggingSeek = false
                     }
                 },
-                valueText: { formatTimeDuration($0) }
+                valueText: { isLive ? String(localized: "Live") : formatTimeDuration($0) }
             )
-            .accessibilityLabel("Playback Position")
+            .accessibilityLabel(isLive ? "Live Broadcast" : "Playback Position")
 
-            HStack {
-                Text(formatTimeDuration(displayedPos))
-                Spacer()
-                PlayerRemainingTimeButton(
-                    position: displayedPos,
-                    duration: engine.duration,
-                    playbackRate: Double(engine.playbackRate),
-                    foregroundColor: .white.opacity(0.68)
-                )
+            if isLive {
+                HStack(spacing: 6) {
+                    Spacer()
+                    Circle()
+                        .fill(liveRed)
+                        .frame(width: 7, height: 7)
+                    Text("Live")
+                        .font(.kres(11.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.92))
+                    Spacer()
+                }
+            } else {
+                HStack {
+                    Text(formatTimeDuration(displayedPos))
+                    Spacer()
+                    PlayerRemainingTimeButton(
+                        position: displayedPos,
+                        duration: engine.duration,
+                        playbackRate: Double(engine.playbackRate),
+                        foregroundColor: .white.opacity(0.68)
+                    )
+                }
+                .font(.kres(11, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.68))
             }
-            .font(.kres(11, weight: .medium))
-            .monospacedDigit()
-            .foregroundStyle(.white.opacity(0.68))
         }
         .environment(\.layoutDirection, .leftToRight)
     }

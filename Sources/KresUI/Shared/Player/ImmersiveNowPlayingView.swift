@@ -99,7 +99,7 @@ struct ImmersiveNowPlayingView: View {
         }
     }
 
-    private var showsOnlyCover: Bool { appState.nowPlayingPane == .cover }
+    private var showsOnlyCover: Bool { isLiveStation || appState.nowPlayingPane == .cover }
     private var layout: NowPlayingLayout { showsOnlyCover ? layouts.cover : layouts.split }
     private var movingCoverKey: String? {
         guard appState.showsMovingCovers, !reduceMotion else { return nil }
@@ -261,7 +261,10 @@ struct ImmersiveNowPlayingView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                if appState.customization.playerLayout == .centered && !appState.isCoverLyricsFullScreen {
+                if appState.isCoverLyricsFullScreen && isLiveStation {
+                    stationFullScreenLayout(engine: engine)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if appState.customization.playerLayout == .centered && showsOnlyCover && !appState.isCoverLyricsFullScreen {
                     centeredPlayerLayout(engine: engine, state: state)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if layout.isStacked {
@@ -334,24 +337,47 @@ struct ImmersiveNowPlayingView: View {
 
     @ViewBuilder
     private var bottomPaneBarContainer: some View {
-        // The three views are chosen at the bottom, aligned under the right column on wide classic layouts.
-        if appState.customization.playerLayout != .centered && !layout.isStacked && !showsOnlyCover {
-            HStack(spacing: layout.columnSpacing) {
-                Color.clear
-                    .frame(width: max(layout.columnWidth, layout.artSize), height: 1)
-                paneBar
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: 1180)
-            .padding(.horizontal, layout.horizontalPadding)
-            .padding(.bottom, 24)
-            .transition(.opacity.combined(with: .move(edge: .bottom)))
-        } else {
-            paneBar
-                .padding(.horizontal, 24)
+        if !isLiveStation {
+            // The three views are chosen at the bottom, aligned under the right column on wide classic layouts.
+            if appState.customization.playerLayout != .centered && !layout.isStacked && !showsOnlyCover {
+                HStack(spacing: layout.columnSpacing) {
+                    Color.clear
+                        .frame(width: max(layout.columnWidth, layout.artSize), height: 1)
+                    paneBar
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxWidth: 1180)
+                .padding(.horizontal, layout.horizontalPadding)
                 .padding(.bottom, 24)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
+            } else {
+                paneBar
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 24)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
+    }
+
+    private func stationFullScreenLayout(engine: DualDeckAudioEngine) -> some View {
+        VStack(spacing: 24) {
+            heroArtwork(engine: engine, hasTrack: engine.currentTrack != nil, sizeOverride: min(layout.artSize + 80, 420))
+            VStack(spacing: 6) {
+                Text(engine.currentTrack?.title ?? String(localized: "Station"))
+                    .font(.kres(26, weight: .bold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                if let artist = engine.currentTrack?.artistDisplay, !artist.isEmpty {
+                    Text(artist)
+                        .font(.kres(15, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 32)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var escHintBanner: some View {
@@ -607,7 +633,7 @@ struct ImmersiveNowPlayingView: View {
 
     @ViewBuilder
     private func inlineLyricsPreview(engine: DualDeckAudioEngine) -> some View {
-        if !appState.customization.hideLyricsPreview, !appState.isCoverLyricsFullScreen {
+        if !isLiveStation, !appState.customization.hideLyricsPreview, !appState.isCoverLyricsFullScreen {
             let showPreview = appState.nowPlayingPane != .lyrics
             ZStack(alignment: .center) {
                 if let doc = appState.currentLyrics, !doc.lines.isEmpty {
@@ -840,7 +866,7 @@ struct ImmersiveNowPlayingView: View {
                 Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.fill")
                     .font(.kres(.micro, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.72))
-                    .frame(width: 22, height: 22)
+                    .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -866,7 +892,7 @@ struct ImmersiveNowPlayingView: View {
             Image(systemName: "speaker.wave.3.fill")
                 .font(.kres(.micro, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.72))
-                .frame(width: 22, height: 22)
+                .frame(width: 28, height: 28)
                 .accessibilityHidden(true)
         }
         .frame(width: min(showsOnlyCover ? layout.columnWidth : 288, layout.columnWidth))

@@ -372,7 +372,7 @@ private struct BrowserLinkGraphic: View {
                                                         .foregroundStyle(.black)
                                                 }
                                             Text("SCAN")
-                                                .font(.kres(10, weight: .bold))
+                                                .font(.kres(11, weight: .bold))
                                                 .foregroundStyle(.white.opacity(0.8))
                                         }
                                     }

@@ -191,10 +191,10 @@ private struct Bars: View {
                 ForEach(values.indices, id: \.self) { index in
                     Color.clear
                         .frame(maxWidth: .infinity)
-                        .frame(height: 13)
+                        .frame(height: 14)
                         .overlay(alignment: index == 0 ? .leading : index == values.count - 1 ? .trailing : .center) {
                             if shownNames.contains(index) {
-                                names[index].font(.kres(10)).foregroundStyle(RushTheme.secondaryText).lineLimit(1).fixedSize()
+                                names[index].font(.kres(11)).foregroundStyle(RushTheme.secondaryText).lineLimit(1).fixedSize()
                             }
                         }
                 }

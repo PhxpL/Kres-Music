@@ -163,7 +163,7 @@ struct SupportPage: View {
                         .font(.kres(15, weight: .bold))
                         .foregroundStyle(.white)
                     Text("MIT")
-                        .font(.kres(10, weight: .bold))
+                        .font(.kres(11, weight: .bold))
                         .foregroundStyle(appState.onAccent)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)

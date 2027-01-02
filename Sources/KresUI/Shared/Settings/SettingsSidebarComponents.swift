@@ -196,9 +196,8 @@ struct SettingsSearchField: View {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.white.opacity(0.56))
-                        .frame(width: 22, height: 22)
+                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
-                        .fingerSized()
                 }
                 .buttonStyle(.plain)
                 .iconHelp("Clear Search")

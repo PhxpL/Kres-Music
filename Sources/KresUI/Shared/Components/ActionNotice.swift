@@ -139,7 +139,8 @@ struct DataSaverBannerView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(RushTheme.secondaryText)
-                            .frame(width: 22, height: 22)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Dismiss")

@@ -168,8 +168,22 @@ struct WordSyncedLyricsView: View {
                 }
                 .padding(.horizontal, compact ? 4 : 0)
             }
-            // Native soft scroll-edge fade without an offscreen mask pass
+            // Soft gradient edge fade so top/bottom lyrics dissolve smoothly instead of hard-clipping mid-glyph.
             .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black.opacity(0.35), location: 0.045),
+                        .init(color: .black, location: compact ? 0.10 : 0.13),
+                        .init(color: .black, location: compact ? 0.90 : 0.87),
+                        .init(color: .black.opacity(0.35), location: 0.955),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
             // The lines grow when their translation arrives, which would push the one being sung away.
             .onChange(of: extraLines) { _, _ in
                 guard let activeIndex, activeIndex < doc.lines.count else { return }
@@ -349,13 +363,14 @@ struct WordSyncedLyricsView: View {
     }
 
     private func sourceAndActionsCapsule(doc: LyricDocument, short: Bool, showsSource: Bool, tint: Color, canRead: Bool) -> some View {
-        HStack(spacing: short ? 3 : 6) {
-            sourceStatusLabel(doc: doc, short: short, showsSource: showsSource)
+        let revealDetails = isHoveringFooter && showsSource
+        return HStack(spacing: short ? 2 : 4) {
+            sourceStatusLabel(doc: doc, short: short, showsSource: revealDetails)
 
             Rectangle()
                 .fill(Color.white.opacity(0.16))
-                .frame(width: 0.75, height: 14)
-                .padding(.horizontal, short ? 0 : 4)
+                .frame(width: 0.75, height: 12)
+                .padding(.horizontal, 2)
 
             RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Reload Lyrics") {
                 appState.refreshLyrics()
@@ -363,7 +378,7 @@ struct WordSyncedLyricsView: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.kres(.caption, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.84))
-                    .frame(width: 28, height: 28)
+                    .frame(width: 24, height: 24)
                     .contentShape(Circle())
             }
 
@@ -383,32 +398,36 @@ struct WordSyncedLyricsView: View {
         }
         // In the side panel a long source name gives way, so the panel keeps its width.
         .fixedSize(horizontal: !short, vertical: false)
-        .padding(.leading, 11)
-        .padding(.trailing, 4)
-        .padding(.vertical, 3)
+        .padding(.leading, revealDetails ? 10 : 8)
+        .padding(.trailing, 3)
+        .padding(.vertical, 2)
         .modifier(LyricsFooterCapsuleSurface(onGlass: compact, tint: tint, reduceTransparency: reduceTransparency))
     }
 
     @ViewBuilder
     private func sourceStatusLabel(doc: LyricDocument, short: Bool, showsSource: Bool) -> some View {
+        let kindLabel = doc.isWordSynced ? "Word-Synced" : (doc.isSynced ? "Synced" : "Plain")
+        let summary = "\(doc.source.rawValue) · \(kindLabel)"
         Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
             .font(.kres(.micro, weight: .semibold))
             .foregroundStyle(appState.accent)
-            .help(Text(verbatim: doc.source.rawValue))
-            .accessibilityLabel(Text(verbatim: doc.source.rawValue))
+            .help(Text(verbatim: summary))
+            .accessibilityLabel(Text(verbatim: summary))
             .accessibilityHidden(showsSource)
         if showsSource {
             Text(doc.source.rawValue)
                 .font(.kres(11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.90))
                 .lineLimit(1)
-                .help(Text(verbatim: doc.source.rawValue))
-        }
-        if !short {
-            Text(doc.isWordSynced ? "· Word-Synced" : (doc.isSynced ? "· Synced" : "· Plain"))
-                .font(.kres(11, weight: .medium))
-                .foregroundStyle(.white.opacity(0.62))
-                .lineLimit(1)
+                .help(Text(verbatim: summary))
+                .transition(.opacity.combined(with: .move(edge: .leading)))
+            if !short {
+                Text(verbatim: "· \(kindLabel)")
+                    .font(.kres(11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
+                    .transition(.opacity)
+            }
         }
     }
 
@@ -423,7 +442,7 @@ struct WordSyncedLyricsView: View {
             if extras.isTranslating {
                 ProgressView()
                     .controlSize(.mini)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 24, height: 24)
             } else {
                 footerIcon("translate", isOn: extras.showsTranslation)
             }
@@ -458,8 +477,8 @@ struct WordSyncedLyricsView: View {
             .font(.kres(.caption, weight: .semibold))
             // Dark on a white circle, because the accent can be close to the color of the glass.
             .foregroundStyle(isOn ? .black.opacity(0.82) : .white.opacity(0.84))
-            .frame(width: 28, height: 28)
-            .background { if isOn { Circle().fill(.white.opacity(0.9)).padding(2) } }
+            .frame(width: 24, height: 24)
+            .background { if isOn { Circle().fill(.white.opacity(0.9)).padding(1.5) } }
             .contentShape(Circle())
     }
 
