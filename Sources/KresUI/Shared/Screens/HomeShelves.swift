@@ -109,10 +109,8 @@ struct TopPicksPortraitCard: View {
     @State private var liveLoopFile: URL?
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
     private var canAnimatePreview: Bool {
         AppFocusObserver.shared.isAppActive
             && appState.movingCoversEnabled
@@ -205,13 +203,8 @@ struct TopPicksPortraitCard: View {
                         .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
                         .background(
-                            isHovering ? appState.accentFill : Color.white.opacity(0.22),
+                            isHovering ? appState.accentFill : Color.black.opacity(0.46),
                             in: Circle()
-                        )
-                        .rushChromeGlass(
-                            in: Circle(),
-                            tint: isHovering ? appState.accent.opacity(0.35) : nil,
-                            reduceTransparency: reduceTransparency
                         )
                         .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
                 }
@@ -223,9 +216,9 @@ struct TopPicksPortraitCard: View {
                 shape
                     .fill(RushTheme.elevatedSurface)
                     .shadow(
-                        color: .black.opacity(isHovering ? 0.45 : 0.26),
-                        radius: isHovering ? 14 : 8,
-                        y: isHovering ? 6 : 3
+                        color: isHovering ? .black.opacity(0.42) : .clear,
+                        radius: isHovering ? 12 : 0,
+                        y: isHovering ? 5 : 0
                     )
             }
             .rushHairlineBorder(shape, color: isHovering ? RushTheme.strongHairline : RushTheme.hairline)
@@ -508,9 +501,9 @@ struct FindYourMoodShelf: View {
                 )
             }
             .shadow(
-                color: .black.opacity(isHovering ? 0.38 : 0.2),
-                radius: isHovering ? 12 : 6,
-                y: isHovering ? 5 : 2
+                color: isHovering ? .black.opacity(0.36) : .clear,
+                radius: isHovering ? 10 : 0,
+                y: isHovering ? 4 : 0
             )
             .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
             .contentShape(shape)
@@ -525,121 +518,73 @@ struct FindYourMoodShelf: View {
     }
 }
 
+/// GPU-composited ambient motion for mood cards — uses CoreAnimation repeating transforms
+/// instead of per-card `TimelineView` loops so scrolling at 120/144 Hz stays hitch-free.
 private struct MoodMotionGraphic: View {
     let card: MoodGradientCardModel
     let isHovering: Bool
     let isAnimating: Bool
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isAnimating)) { context in
-            let elapsed = isAnimating ? context.date.timeIntervalSinceReferenceDate : 0
-            let phase = motionState(for: card.mood, time: elapsed)
+    @State private var phase = false
 
-            ZStack(alignment: .topTrailing) {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color.white.opacity(isHovering ? 0.26 : 0.16),
-                                Color.white.opacity(0.0),
-                            ],
-                            center: .center,
-                            startRadius: 2,
-                            endRadius: 72
-                        )
-                    )
-                    .frame(width: 140, height: 140)
-                    .offset(x: 24 + phase.glowX, y: -32 + phase.glowY)
-                    .scaleEffect(phase.glowScale)
-
-                Image(systemName: card.icon)
-                    .font(.system(size: 56, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(isHovering ? 0.28 : 0.19))
-                    .offset(x: phase.iconX, y: phase.iconY)
-                    .scaleEffect(phase.iconScale)
-                    .rotationEffect(.degrees(phase.rotation))
-                    .padding(14)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+    private var config: (dx: CGFloat, dy: CGFloat, scale: CGFloat, angle: Double, duration: Double) {
+        switch card.mood {
+        case .energize: return (1.5, -3.5, 1.07, 4.5, 1.8)
+        case .relax: return (6.0, 2.5, 1.04, 3.5, 3.4)
+        case .focus: return (3.0, -4.0, 1.06, 7.0, 3.0)
+        case .sleep: return (2.5, 3.0, 1.03, 5.0, 4.2)
+        case .workout: return (0.0, -4.5, 1.09, 3.0, 1.4)
+        case .feelGood: return (2.0, -2.0, 1.05, 12.0, 3.6)
+        default: return (0, 0, 1.0, 0, 3.0)
         }
     }
 
-    private struct MotionState {
-        var iconX: CGFloat = 0
-        var iconY: CGFloat = 0
-        var iconScale: CGFloat = 1
-        var rotation: Double = 0
-        var glowX: CGFloat = 0
-        var glowY: CGFloat = 0
-        var glowScale: CGFloat = 1
-    }
+    var body: some View {
+        let active = isAnimating && phase
+        let cfg = config
 
-    private func motionState(for mood: HomeMood, time t: TimeInterval) -> MotionState {
-        switch mood {
-        case .energize:
-            let pulse = (sin(t * 3.4) + 1) * 0.5
-            return MotionState(
-                iconX: sin(t * 6.8) * 1.4,
-                iconY: cos(t * 3.4) * -3.5,
-                iconScale: 1.0 + pulse * 0.10,
-                rotation: sin(t * 2.4) * 5.0,
-                glowX: sin(t * 1.7) * 8,
-                glowY: cos(t * 1.3) * 6,
-                glowScale: 0.94 + pulse * 0.18
-            )
-        case .relax:
-            return MotionState(
-                iconX: sin(t * 1.1) * 8.0,
-                iconY: cos(t * 0.8) * 3.0,
-                iconScale: 0.97 + (sin(t * 1.0) + 1) * 0.03,
-                rotation: sin(t * 0.7) * 4.0,
-                glowX: cos(t * 0.7) * 14,
-                glowY: sin(t * 0.5) * 6,
-                glowScale: 1.0 + sin(t * 0.9) * 0.10
-            )
-        case .focus:
-            return MotionState(
-                iconX: sin(t * 0.9) * 3.5,
-                iconY: cos(t * 1.2) * 5.0,
-                iconScale: 0.95 + (sin(t * 1.6) + 1) * 0.06,
-                rotation: sin(t * 0.8) * 9.0,
-                glowX: sin(t * 0.6) * 10,
-                glowY: cos(t * 0.8) * 8,
-                glowScale: 0.92 + (cos(t * 1.3) + 1) * 0.10
-            )
-        case .sleep:
-            return MotionState(
-                iconX: sin(t * 0.6) * 3.0,
-                iconY: cos(t * 0.5) * 4.0,
-                iconScale: 0.98 + (sin(t * 0.7) + 1) * 0.025,
-                rotation: sin(t * 0.65) * 6.5,
-                glowX: cos(t * 0.45) * 8,
-                glowY: sin(t * 0.45) * 8,
-                glowScale: 0.9 + (sin(t * 0.7) + 1) * 0.12
-            )
-        case .workout:
-            let beat = pow(max(0, sin(t * 4.2)), 2)
-            return MotionState(
-                iconX: 0,
-                iconY: -beat * 5.0,
-                iconScale: 0.96 + beat * 0.14,
-                rotation: sin(t * 2.1) * 4.0,
-                glowX: sin(t * 1.5) * 6,
-                glowY: -beat * 6,
-                glowScale: 0.92 + beat * 0.22
-            )
-        case .feelGood:
-            return MotionState(
-                iconX: sin(t * 0.8) * 2.5,
-                iconY: cos(t * 0.8) * 2.5,
-                iconScale: 0.96 + (sin(t * 1.5) + 1) * 0.04,
-                rotation: (t * 20.0).truncatingRemainder(dividingBy: 360.0),
-                glowX: cos(t * 0.7) * 9,
-                glowY: sin(t * 0.7) * 9,
-                glowScale: 0.95 + (sin(t * 1.2) + 1) * 0.10
-            )
-        default:
-            return MotionState()
+        ZStack(alignment: .topTrailing) {
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color.white.opacity(isHovering ? 0.26 : 0.16),
+                            Color.white.opacity(0.0),
+                        ],
+                        center: .center,
+                        startRadius: 2,
+                        endRadius: 72
+                    )
+                )
+                .frame(width: 140, height: 140)
+                .offset(x: 24 + (active ? cfg.dx * 1.6 : 0), y: -32 + (active ? cfg.dy * 1.2 : 0))
+                .scaleEffect(active ? 1.09 : 0.96)
+
+            Image(systemName: card.icon)
+                .font(.system(size: 56, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(isHovering ? 0.28 : 0.19))
+                .offset(x: active ? cfg.dx : -cfg.dx * 0.4, y: active ? cfg.dy : -cfg.dy * 0.4)
+                .scaleEffect(active ? cfg.scale : 0.98)
+                .rotationEffect(.degrees(active ? cfg.angle : -cfg.angle * 0.5))
+                .padding(14)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .onAppear {
+            guard isAnimating else { return }
+            withAnimation(.easeInOut(duration: cfg.duration).repeatForever(autoreverses: true)) {
+                phase = true
+            }
+        }
+        .onChange(of: isAnimating) { _, shouldRun in
+            if shouldRun {
+                withAnimation(.easeInOut(duration: cfg.duration).repeatForever(autoreverses: true)) {
+                    phase = true
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    phase = false
+                }
+            }
         }
     }
 }
@@ -675,10 +620,8 @@ private struct StationCard: View {
     @State private var isHovering = false
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
     private var isCurrent: Bool { appState.engine.currentTrack?.id == track.id }
     private var isPlayingCurrent: Bool { isCurrent && appState.engine.isPlaying }
 
@@ -733,13 +676,8 @@ private struct StationCard: View {
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
                             .background(
-                                (isHovering || isCurrent) ? appState.accentFill : Color.white.opacity(0.22),
+                                (isHovering || isCurrent) ? appState.accentFill : Color.black.opacity(0.46),
                                 in: Circle()
-                            )
-                            .rushChromeGlass(
-                                in: Circle(),
-                                tint: (isHovering || isCurrent) ? appState.accent.opacity(0.35) : nil,
-                                reduceTransparency: reduceTransparency
                             )
                             .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
                     }
@@ -756,9 +694,9 @@ private struct StationCard: View {
                 )
             }
             .shadow(
-                color: .black.opacity(isHovering ? 0.42 : 0.24),
-                radius: isHovering ? 12 : 6,
-                y: isHovering ? 5 : 2
+                color: isHovering ? .black.opacity(0.40) : .clear,
+                radius: isHovering ? 12 : 0,
+                y: isHovering ? 5 : 0
             )
             .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
             .contentShape(shape)
@@ -800,18 +738,28 @@ private struct StationBadgePill: View {
 
 private struct StationPulseModifier: ViewModifier {
     let active: Bool
+    @State private var pulsing = false
 
     func body(content: Content) -> some View {
-        if active {
-            TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                let pulse = 0.55 + 0.45 * (sin(t * 3.8) + 1) * 0.5
-                content
-                    .opacity(pulse)
-                    .scaleEffect(0.88 + pulse * 0.22)
+        content
+            .opacity(active ? (pulsing ? 0.55 : 1.0) : 1.0)
+            .scaleEffect(active ? (pulsing ? 0.88 : 1.08) : 1.0)
+            .onAppear {
+                guard active else { return }
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                    pulsing = true
+                }
             }
-        } else {
-            content
-        }
+            .onChange(of: active) { _, shouldPulse in
+                if shouldPulse {
+                    withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                        pulsing = true
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        pulsing = false
+                    }
+                }
+            }
     }
 }

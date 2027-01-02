@@ -23,7 +23,8 @@ struct TurntableCover: View {
 
     var body: some View {
         let isStill = !engine.isPlaying && !engine.isScratching && handAngle == nil
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: isStill || (reduceMotion && !engine.isScratching))) { context in
+        let interval = RushMotion.frameInterval(reduceMotion: reduceMotion, batterySaver: appState.isBatterySaverActive)
+        TimelineView(.animation(minimumInterval: interval, paused: isStill || (reduceMotion && !engine.isScratching))) { context in
             let time = engine.scratchTime ?? engine.interpolatedPosition(at: context.date)
             ZStack {
                 plinth

@@ -121,10 +121,14 @@ enum RushTheme {
 // MARK: - Apple Fluid Motion & Accessibility Springs
 
 enum RushMotion {
-    /// The time between frames of a continuous animation. Nil follows the display, up to
-    /// 120 per second on a ProMotion screen.
-    static func frameInterval(reduceMotion: Bool) -> Double? {
-        reduceMotion ? 1.0 / 15.0 : nil
+    /// The time between frames of a continuous animation, adapted to the current display refresh rate
+    /// (`1/60` on 60 Hz, `nil` to unlock native cadence on 120/144 Hz, `1/30` in Battery Saver, `1/15` in Reduce Motion).
+    @MainActor
+    static func frameInterval(reduceMotion: Bool, batterySaver: Bool = false) -> Double? {
+        DisplayRefreshMonitor.shared.preferredFrameInterval(
+            reduceMotion: reduceMotion,
+            batterySaver: batterySaver
+        )
     }
 
     /// `RustGlassTuning.smooth` (0.38, 0.86) — default UI motion

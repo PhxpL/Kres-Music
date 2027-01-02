@@ -966,8 +966,11 @@ private struct InstrumentalNoteWave: View {
 
     private static let symbols = ["music.note", "music.quarternote.3", "music.note"]
 
+    @Environment(\.rushBatterySaver) private var batterySaver
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || reduceMotion)) { context in
+        let interval = RushMotion.frameInterval(reduceMotion: reduceMotion, batterySaver: batterySaver)
+        TimelineView(.animation(minimumInterval: interval, paused: !isPlaying || reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 5) {
                 ForEach(0..<Self.symbols.count, id: \.self) { index in

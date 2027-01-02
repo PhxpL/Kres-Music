@@ -18,7 +18,9 @@ struct Visualizer: View {
     var body: some View {
         if style != .off, !reduceMotion {
             let isPlaying = appState.engine.isPlaying
-            TimelineView(.animation(minimumInterval: 1 / 60, paused: !isSeen || !(isPlaying || isAwake))) { context in
+            let interval = RushMotion.frameInterval(reduceMotion: reduceMotion, batterySaver: appState.isBatterySaverActive)
+            let isPaused = !isSeen || !(isPlaying || isAwake) || !AppFocusObserver.shared.isAppActive
+            TimelineView(.animation(minimumInterval: interval, paused: isPaused)) { context in
                 let drawing = VisualizerDrawing(
                     moment: MusicPulse.shared.moment(at: context.date),
                     time: context.date.timeIntervalSinceReferenceDate,

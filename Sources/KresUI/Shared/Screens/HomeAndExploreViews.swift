@@ -218,12 +218,6 @@ struct HomeAndExploreView: View {
                                         .fill(Color.white.opacity(0.08))
                                 }
                             }
-                            .rushChromeGlass(
-                                in: Capsule(),
-                                tint: isSelected ? appState.accent.opacity(0.28) : nil,
-                                interactive: true,
-                                reduceTransparency: reduceTransparency
-                            )
                             .rushHairlineBorder(
                                 Capsule(),
                                 color: isSelected ? appState.accent.opacity(0.55) : RushTheme.hairline
@@ -797,10 +791,14 @@ private struct HomeCardView: View {
                     ArtworkImage(url: item.artworkURL, cornerRadius: 10, targetSize: size.side)
                         .frame(width: size.side, height: size.side)
                         .background {
-                            // Cast the shadow from the opaque rounded shape instead of alpha-blurring the artwork pixels.
+                            // Cast the shadow only on hover so resting cards inside LazyHStack skip blur passes while scrolling.
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(RushTheme.elevatedSurface)
-                                .shadow(color: .black.opacity(isHovering ? 0.45 : 0.25), radius: isHovering ? 16 : 8, y: isHovering ? 8 : 4)
+                                .shadow(
+                                    color: isHovering ? .black.opacity(0.42) : .clear,
+                                    radius: isHovering ? 14 : 0,
+                                    y: isHovering ? 6 : 0
+                                )
                         }
                         .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
 

@@ -136,10 +136,12 @@ struct LiveLyricLine: View {
     let fontSize: CGFloat
     let alignment: HorizontalAlignment
     let reduceMotion: Bool
+    @Environment(\.rushBatterySaver) private var batterySaver
 
     var body: some View {
         if line.alignment == .instrumental || line.isWordSynced {
-            TimelineView(.animation(minimumInterval: RushMotion.frameInterval(reduceMotion: reduceMotion), paused: !isPlaying)) { context in
+            let interval = RushMotion.frameInterval(reduceMotion: reduceMotion, batterySaver: batterySaver)
+            TimelineView(.animation(minimumInterval: interval, paused: !isPlaying)) { context in
                 let currentMs = Int(((engine.interpolatedPosition(at: context.date) + offsetSeconds) * 1000.0).rounded())
                 if line.alignment == .instrumental {
                     InstrumentalDotsView(startMs: line.startMs, endMs: line.endMs, currentMs: currentMs, isActive: true)
