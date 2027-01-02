@@ -15,6 +15,7 @@ use tokio::runtime::{Builder as RuntimeBuilder, Runtime};
 uniffi::setup_scaffolding!();
 
 const PROXY_PASSWORD_SECRET_KEY: &str = "network.proxy.password";
+const LYRICS_CACHE_TTL_SECS: i64 = 30 * 86_400;
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum KresFfiError {
@@ -302,6 +303,9 @@ impl KresCoreHandle {
 
         // Fail closed: never fall back to a direct connection if an enabled proxy fails to load or build.
         let net = open_startup_network(&store, secrets.as_ref())?;
+
+        // Best-effort startup maintenance: prune expired lyrics cache rows.
+        let _ = store.prune_expired_lyrics(LYRICS_CACHE_TTL_SECS);
 
         let rt = RuntimeBuilder::new_multi_thread()
             .worker_threads(2)
@@ -921,7 +925,7 @@ mod tests {
         )
         .unwrap();
 
-        assert!(handle.ping().unwrap().contains("SQLite schema v2"));
+        assert!(handle.ping().unwrap().contains("SQLite schema v3"));
         assert!(
             handle
                 .record_play(
@@ -1033,6 +1037,59 @@ mod tests {
         );
         assert!(handle.ping().unwrap().contains("http://127.0.0.1:8888"));
 
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
+        let _ = std::fs::remove_file(db_path.with_extension("db-shm"));
+    }
+
+    #[test]
+    fn startup_prunes_expired_lyrics_cache_rows() {
+        let db_path = temp_db_path();
+        let now = kres_store::now_unix_secs();
+        {
+            let store = KresStore::open(&db_path).unwrap();
+            store
+                .put_cached_lyrics(&kres_store::CachedLyricsRecord {
+                    cache_key: "track:expired".into(),
+                    provider: "LRCLIB".into(),
+                    format: "lrc".into(),
+                    payload: "[00:01.00]old".into(),
+                    fetched_at: now - LYRICS_CACHE_TTL_SECS - 60,
+                })
+                .unwrap();
+            store
+                .put_cached_lyrics(&kres_store::CachedLyricsRecord {
+                    cache_key: "track:fresh".into(),
+                    provider: "lrc.red".into(),
+                    format: "ttml".into(),
+                    payload: "<tt/>".into(),
+                    fetched_at: now,
+                })
+                .unwrap();
+        }
+
+        let handle = KresCoreHandle::open(
+            db_path.to_string_lossy().into_owned(),
+            Box::new(MockSecretStore::default()),
+        )
+        .unwrap();
+
+        assert_eq!(
+            handle
+                .store
+                .get_cached_lyrics("track:expired", i64::MAX / 2)
+                .unwrap(),
+            None
+        );
+        assert!(
+            handle
+                .store
+                .get_cached_lyrics("track:fresh", LYRICS_CACHE_TTL_SECS)
+                .unwrap()
+                .is_some()
+        );
+
+        drop(handle);
         let _ = std::fs::remove_file(&db_path);
         let _ = std::fs::remove_file(db_path.with_extension("db-wal"));
         let _ = std::fs::remove_file(db_path.with_extension("db-shm"));

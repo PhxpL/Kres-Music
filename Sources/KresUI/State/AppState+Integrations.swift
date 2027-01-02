@@ -68,26 +68,29 @@ extension AppState {
         async let playback: Void = restorePlayback()
         async let spotify: Void = syncSpotifySnapshot()
         let auth = await fetchAndApplyAuthSnapshot()
+        let switchGen = authSwitchGeneration
 
-        if homeSections.isEmpty,
-           let cached = await HomeFeedCache.shared.load(
-               accountId: auth.cacheAccountId,
-               authGeneration: auth.authGeneration
-           ) {
-            homeSections = cached
-        }
-
-        // Home starts immediately while auth refresh (only if stale) and library load run concurrently.
+        // Home starts immediately while cached Home warm-up, auth refresh (only if stale), and library load run concurrently.
+        async let cacheWarm: Void = warmHomeCacheIfNeeded(auth: auth, switchGeneration: switchGen)
         async let home: Void = loadHome()
         if auth.isSignedIn {
             async let libraryRefresh: Void = refreshSessionIfStaleAndLoadLibrary(from: auth)
-            await home
-            if homeSections.isEmpty { await loadHome() }
-            await libraryRefresh
+            _ = await (home, libraryRefresh, cacheWarm)
         } else {
-            await home
+            _ = await (home, cacheWarm)
         }
         _ = await (playback, spotify)
+    }
+
+    private func warmHomeCacheIfNeeded(auth: YouTubeAuthSnapshot, switchGeneration: UInt64) async {
+        guard homeSections.isEmpty else { return }
+        guard let cached = await HomeFeedCache.shared.load(
+            accountId: auth.cacheAccountId,
+            authGeneration: auth.authGeneration
+        ) else { return }
+        if homeSections.isEmpty && authSwitchGeneration == switchGeneration {
+            homeSections = cached
+        }
     }
 
     func syncSpotifySnapshot() async {

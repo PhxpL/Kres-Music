@@ -10,6 +10,7 @@ struct HomeAndExploreView: View {
     let onRefresh: () -> Void
 
     @Environment(AppState.self) private var appState
+    @Environment(\.uiDensity) private var density
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
@@ -43,7 +44,7 @@ struct HomeAndExploreView: View {
         let showFindYourMood = isHome && !custom.hideFindYourMood
 
         RushPullToRefreshScrollView(isRefreshing: isLoading, onRefresh: handleRefresh) {
-            LazyVStack(alignment: .leading, spacing: 30) {
+            LazyVStack(alignment: .leading, spacing: density.sectionSpacing) {
                 HStack(alignment: .center) {
                     Text(title)
                         .font(RushTheme.pageTitle(28))
@@ -378,19 +379,10 @@ struct HomeAndExploreView: View {
     }
 
     private var signInBanner: some View {
-        Group {
-            if SystemDevice.isTouch {
-                SideOrBelow(minimumText: 260) {
-                    signInText
-                    signInButton
-                }
-            } else {
-                HStack(spacing: 16) {
-                    signInText
-                    Spacer()
-                    signInButton
-                }
-            }
+        HStack(spacing: 16) {
+            signInText
+            Spacer()
+            signInButton
         }
         .padding(RushTheme.spaceLG)
         .rushElevatedCard(cornerRadius: RushTheme.cardRadius, fill: RushTheme.insetFill)
@@ -403,7 +395,7 @@ struct HomeAndExploreView: View {
                     .fill(RushTheme.insetFill)
                     .frame(width: 42, height: 42)
                 Image(systemName: "person.crop.circle.badge.plus")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.kres(.title3, weight: .semibold))
                     .foregroundStyle(appState.accent)
             }
             .accessibilityHidden(true)
@@ -472,6 +464,7 @@ private struct HomeSectionView: View {
     let isFirst: Bool
 
     @Environment(AppState.self) private var appState
+    @Environment(\.uiDensity) private var density
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @Namespace private var recentsToggleNamespace
@@ -532,11 +525,11 @@ private struct HomeSectionView: View {
     }
 
     private var cards: some View {
-        PagedHorizontalShelf(itemCount: section.items.count) {
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(section.items.indices, id: \.self) { idx in
-                    HomeCardView(item: section.items[idx], sectionItems: section.items, size: cardSize)
-                        .id(idx)
+        let entries = ShelfIdentifiableItem.makeUnique(from: section.items, id: \.id)
+        return PagedHorizontalShelf(itemIDs: entries.map(\.id)) {
+            HStack(alignment: .top, spacing: density.cardGap) {
+                ForEach(entries) { entry in
+                    HomeCardView(item: entry.value, sectionItems: section.items, size: cardSize)
                 }
             }
             .scrollTargetLayout()
@@ -545,59 +538,34 @@ private struct HomeSectionView: View {
         .frame(height: cardSize.height)
     }
 
-    /// Balanced full-width multi-column track grid on macOS (no ragged 1/3 right gap);
-    /// keeps paged 4-row columns on touch devices.
-    @ViewBuilder
+    /// Balanced full-width multi-column track grid on macOS (no ragged 1/3 right gap).
     private func songColumns(_ tracks: [Track]) -> some View {
-        if SystemDevice.isTouch {
-            let perColumn = 4
-            let columns = stride(from: 0, to: tracks.count, by: perColumn).map {
-                Array(tracks[$0..<min($0 + perColumn, tracks.count)])
-            }
-            let rows = CGFloat(min(perColumn, tracks.count))
-            PagedHorizontalShelf(itemCount: columns.count) {
-                LazyHStack(alignment: .top, spacing: 16) {
-                    ForEach(columns.indices, id: \.self) { idx in
-                        VStack(spacing: 2) {
-                            ForEach(columns[idx]) { track in
-                                CompactTrackRowView(track: track, queue: tracks)
-                            }
-                        }
-                        .songColumnWidth()
-                        .id(idx)
-                    }
-                }
-                .scrollTargetLayout()
-                .padding(.horizontal, RushTheme.pageGutter)
-            }
-            .frame(height: rows * CompactTrackRowView.height(for: textSize) * max(1, textScale) + (rows - 1) * 2)
-        } else {
-            let columnCount = tracks.count >= 12 ? 4 : (tracks.count >= 6 ? 2 : 1)
-            let rowCount = (tracks.count + columnCount - 1) / columnCount
-            let rowHeight = CompactTrackRowView.height(for: textSize) * max(1, textScale)
-            let gridHeight = CGFloat(rowCount) * rowHeight + CGFloat(max(0, rowCount - 1)) * 6
+        let columnCount = tracks.count >= 12 ? 4 : (tracks.count >= 6 ? 2 : 1)
+        let rowCount = (tracks.count + columnCount - 1) / columnCount
+        let densityDelta = (density.rowVerticalPadding - UIDensity.studio.rowVerticalPadding) * 2
+        let rowHeight = CompactTrackRowView.height(for: textSize) * max(1, textScale) + densityDelta
+        let gridHeight = CGFloat(rowCount) * rowHeight + CGFloat(max(0, rowCount - 1)) * 6
 
-            // Eager fixed-height rows instead of LazyVGrid nested inside LazyVStack.
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(0..<rowCount, id: \.self) { row in
-                    HStack(spacing: 16) {
-                        ForEach(0..<columnCount, id: \.self) { col in
-                            let index = row * columnCount + col
-                            if index < tracks.count {
-                                CompactTrackRowView(track: tracks[index], queue: tracks)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            } else {
-                                Color.clear
-                                    .frame(maxWidth: .infinity, maxHeight: rowHeight)
-                            }
+        // Eager fixed-height rows instead of LazyVGrid nested inside LazyVStack.
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(0..<rowCount, id: \.self) { row in
+                HStack(spacing: density.cardGap) {
+                    ForEach(0..<columnCount, id: \.self) { col in
+                        let index = row * columnCount + col
+                        if index < tracks.count {
+                            CompactTrackRowView(track: tracks[index], queue: tracks)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Color.clear
+                                .frame(maxWidth: .infinity, maxHeight: rowHeight)
                         }
                     }
-                    .frame(height: rowHeight)
                 }
+                .frame(height: rowHeight)
             }
-            .frame(height: gridHeight)
-            .padding(.horizontal, RushTheme.pageGutter)
         }
+        .frame(height: gridHeight)
+        .padding(.horizontal, RushTheme.pageGutter)
     }
 
     private var layoutModePicker: some View {
@@ -617,7 +585,7 @@ private struct HomeSectionView: View {
             }
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.kres(.caption, weight: .semibold))
                 .foregroundStyle(selected ? .white : RushTheme.secondaryText)
                 .frame(width: 28, height: 24)
                 .background {
@@ -653,6 +621,26 @@ private extension Track {
     }
 }
 
+/// Per-occurrence wrapper giving horizontal shelf items stable `String` identities across refreshes.
+struct ShelfIdentifiableItem<Value>: Identifiable {
+    let id: String
+    let value: Value
+
+    static func makeUnique<ID: Hashable>(
+        from items: [Value],
+        id keyPath: (Value) -> ID
+    ) -> [ShelfIdentifiableItem<Value>] {
+        var counts: [ID: Int] = [:]
+        counts.reserveCapacity(items.count)
+        return items.map { item in
+            let rawID = keyPath(item)
+            let occurrence = counts[rawID, default: 0]
+            counts[rawID] = occurrence + 1
+            return ShelfIdentifiableItem(id: "\(rawID)#\(occurrence)", value: item)
+        }
+    }
+}
+
 /// Where a shelf's arrows go: one screenful on, from what is on screen now, however it got there.
 /// A class, so that noting what is on screen does not redraw the row.
 @MainActor
@@ -684,14 +672,16 @@ final class ShelfPaging {
 }
 
 /// Horizontal scroll shelf with paging arrows that show on hover (or persistently when requested).
-/// Its content is a stack of views with their index as id, marked with `scrollTargetLayout()`.
+/// Supports either integer-indexed or stable `String`-identified `scrollTargetLayout()` children.
 struct PagedHorizontalShelf<Content: View>: View {
-    let itemCount: Int
-    var alwaysShowArrows: Bool = false
-    @ViewBuilder let content: () -> Content
+    private let itemCount: Int
+    private let itemIDs: [String]?
+    private let alwaysShowArrows: Bool
+    @ViewBuilder private let content: () -> Content
 
     @State private var isHovering = false
     @State private var scrollPos = ScrollPosition(idType: Int.self)
+    @State private var stringScrollPos = ScrollPosition(idType: String.self)
     @State private var paging = ShelfPaging()
     @State private var canGoBack = false
     @State private var canGoForward = true
@@ -700,21 +690,51 @@ struct PagedHorizontalShelf<Content: View>: View {
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
 
+    init(itemCount: Int, alwaysShowArrows: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.itemCount = itemCount
+        self.itemIDs = nil
+        self.alwaysShowArrows = alwaysShowArrows
+        self.content = content
+    }
+
+    init(itemIDs: [String], alwaysShowArrows: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.itemCount = itemIDs.count
+        self.itemIDs = itemIDs
+        self.alwaysShowArrows = alwaysShowArrows
+        self.content = content
+    }
+
     var body: some View {
         ZStack {
-            ScrollView(.horizontal, showsIndicators: false) {
-                content()
-            }
-            .scrollPosition($scrollPos)
-            .modifier(
-                ShelfVisibilityTracker(
-                    enabled: itemCount > 1 && (alwaysShowArrows || isHovering),
-                    itemCount: itemCount,
-                    paging: paging,
-                    canGoBack: $canGoBack,
-                    canGoForward: $canGoForward
+            if let itemIDs {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    content()
+                }
+                .scrollPosition($stringScrollPos)
+                .modifier(
+                    ShelfStringVisibilityTracker(
+                        enabled: itemCount > 1 && (alwaysShowArrows || isHovering),
+                        itemIDs: itemIDs,
+                        paging: paging,
+                        canGoBack: $canGoBack,
+                        canGoForward: $canGoForward
+                    )
                 )
-            )
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    content()
+                }
+                .scrollPosition($scrollPos)
+                .modifier(
+                    ShelfVisibilityTracker(
+                        enabled: itemCount > 1 && (alwaysShowArrows || isHovering),
+                        itemCount: itemCount,
+                        paging: paging,
+                        canGoBack: $canGoBack,
+                        canGoForward: $canGoForward
+                    )
+                )
+            }
 
             if (isHovering || alwaysShowArrows) && itemCount > 1 {
                 HStack {
@@ -743,14 +763,19 @@ struct PagedHorizontalShelf<Content: View>: View {
 
     private func scroll(to index: Int) {
         withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-            scrollPos.scrollTo(id: index, anchor: .leading)
+            if let itemIDs {
+                guard itemIDs.indices.contains(index) else { return }
+                stringScrollPos.scrollTo(id: itemIDs[index], anchor: .leading)
+            } else {
+                scrollPos.scrollTo(id: index, anchor: .leading)
+            }
         }
     }
 
     private func pagingArrow(systemName: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 13, weight: .bold))
+                .font(.kres(.body, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
                 .background(Color.black.opacity(0.68), in: Circle())
@@ -784,6 +809,32 @@ private struct ShelfVisibilityTracker: ViewModifier {
     }
 }
 
+private struct ShelfStringVisibilityTracker: ViewModifier {
+    let enabled: Bool
+    let itemIDs: [String]
+    let paging: ShelfPaging
+    @Binding var canGoBack: Bool
+    @Binding var canGoForward: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onScrollTargetVisibilityChange(idType: String.self, threshold: 0.95) { shownIDs in
+                let indexByID = Dictionary(
+                    itemIDs.enumerated().map { ($1, $0) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                paging.update(shown: shownIDs.compactMap { indexByID[$0] })
+                if canGoBack != paging.canGoBack { canGoBack = paging.canGoBack }
+                let hasMore = paging.canGoForward(count: itemIDs.count)
+                if canGoForward != hasMore { canGoForward = hasMore }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// Worked out once for a whole row, so no card is asked for its height.
 struct HomeCardSize {
     let side: CGFloat
@@ -792,7 +843,7 @@ struct HomeCardSize {
     var height: CGFloat { side + 8 + textHeight }
     var isLarge: Bool { side > 160 }
 
-    init(side: CGFloat, textScale: CGFloat, titleLines: Int = 1, isTouch: Bool = SystemDevice.isTouch) {
+    init(side: CGFloat, textScale: CGFloat, titleLines: Int = 1, isTouch: Bool = false) {
         self.side = side
         self.titleLines = titleLines
         let oneTitleLine: CGFloat = side > 160 ? 46 : 42
@@ -802,16 +853,9 @@ struct HomeCardSize {
 }
 
 extension View {
-    /// A column of songs in a sideways row. On a phone it is as wide as the page, less a glimpse of the next.
-    @ViewBuilder
+    /// A column of songs in a sideways row.
     func songColumnWidth() -> some View {
-        if SystemDevice.isTouch {
-            containerRelativeFrame(.horizontal, alignment: .leading) { page, _ in
-                min(page >= 700 ? 380 : 344, page - RushTheme.pageGutter - 26)
-            }
-        } else {
-            frame(width: 344)
-        }
+        frame(width: 344)
     }
 }
 
@@ -850,7 +894,7 @@ private struct HomeCardView: View {
 
                     if isHovering {
                         Image(systemName: "play.fill")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.kres(.body, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
                             .background(Color.black.opacity(0.66), in: Circle())

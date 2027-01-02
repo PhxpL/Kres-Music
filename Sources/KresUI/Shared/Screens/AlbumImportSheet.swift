@@ -7,7 +7,6 @@ struct AlbumImportSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private enum Phase: Equatable {
         case link
@@ -285,10 +284,7 @@ struct AlbumImportSheet: View {
     }
 
     private var footer: some View {
-        // A phone has no room for the sign-in line beside the buttons.
-        let isNarrow = SystemDevice.isTouch && sizeClass == .compact
-        let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 10)) : AnyLayout(HStackLayout())
-        return layout {
+        HStack {
             if !appState.isSignedIn {
                 HStack {
                     Text("Sign in to YouTube Music to save playlists.")
@@ -298,7 +294,7 @@ struct AlbumImportSheet: View {
                         .controlSize(.small)
                 }
             }
-            if !isNarrow { Spacer() }
+            Spacer()
             HStack {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)

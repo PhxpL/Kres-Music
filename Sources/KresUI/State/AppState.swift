@@ -59,6 +59,23 @@ struct ArtistPageData: Sendable, Hashable {
     let albums: [PlaylistSummary]
 }
 
+/// Scoped per-track UI state so track/play/like updates only invalidate rows for affected track IDs.
+@MainActor
+@Observable
+final class TrackRowUIState {
+    let trackId: String
+    var isCurrent: Bool
+    var isPlaying: Bool
+    var isLiked: Bool
+
+    init(trackId: String, isCurrent: Bool, isPlaying: Bool, isLiked: Bool) {
+        self.trackId = trackId
+        self.isCurrent = isCurrent
+        self.isPlaying = isPlaying
+        self.isLiked = isLiked
+    }
+}
+
 @MainActor
 @Observable
 final class AppState {
@@ -150,7 +167,11 @@ final class AppState {
         }
     }
     var likedPlaylist: PlaylistDetail?
-    var likedTrackIds: Set<String> = []
+    var likedTrackIds: Set<String> = [] {
+        didSet {
+            syncTrackRowLikedState(previous: oldValue, current: likedTrackIds)
+        }
+    }
     var dislikedTrackIds: Set<String>
     var isLoadingLibrary: Bool = false
     var activePlaylistDetail: PlaylistDetail?
@@ -245,9 +266,12 @@ final class AppState {
         }
     }
 
-    var subsonicConfig: SubsonicServerConfig? = SubsonicStore.load()
+    var subsonicConfig: SubsonicServerConfig? = nil
 
     // Appearance & Liquid Glass Optical Tuning
+    var uiDensity: UIDensity {
+        didSet { UserDefaults.standard.set(uiDensity.rawValue, forKey: UIDensity.storageKey) }
+    }
     var glassTintLevel: Double {
         didSet { UserDefaults.standard.set(glassTintLevel, forKey: "rush.glassTintLevel") }
     }
@@ -446,6 +470,13 @@ final class AppState {
     @ObservationIgnored var hasRestoredPlayback = false
     @ObservationIgnored var savedQueueRevision: UInt64?
     @ObservationIgnored var savedSpot: SavedSpot?
+    @ObservationIgnored private var trackRowStates: [String: TrackRowUIState] = [:]
+    @ObservationIgnored private var trackRowStateOrder: [String] = []
+    @ObservationIgnored static let trackRowStateCapacity = 512
+    @ObservationIgnored private var rowStateCurrentTrackId: String?
+    @ObservationIgnored private var rowStateIsPlaying: Bool = false
+    @ObservationIgnored private var rowStateLikedIds: Set<String> = []
+    @ObservationIgnored var trackRowObservationTask: Task<Void, Never>?
 
     init() {
         let supportLinks = SupportLinks()
@@ -461,6 +492,7 @@ final class AppState {
         self.dislikedTrackIds = Set(UserDefaults.standard.stringArray(forKey: Self.dislikedStorageKey) ?? [])
         self.defaultLyricsOffsetSeconds = savedOffset
         self.lyricsOffsetSeconds = savedOffset
+        self.uiDensity = UIDensity.loadInitial()
         self.glassTintLevel = UserDefaults.standard.object(forKey: "rush.glassTintLevel") as? Double ?? RustGlassMaterial.defaultGlassTint
         self.windowMaterialMode = WindowMaterialMode.loadInitial()
         self.windowMaterialSmartAuto = UserDefaults.standard.object(forKey: WindowMaterialMode.smartAutoStorageKey) as? Bool ?? true
@@ -508,8 +540,18 @@ final class AppState {
             AccessibilityNotification.Announcement("\(notice.title). \(notice.subtitle)").post()
         }
 
+        rowStateCurrentTrackId = engine.currentTrack?.id
+        rowStateIsPlaying = engine.isPlaying
+        rowStateLikedIds = likedTrackIds
         wireEngineCallbacks()
-        Task { [weak self] in await self?.hydrateKeychainSecrets() }
+        startTrackRowObservations()
+        Task { [weak self] in
+            async let subsonic = Task.detached(priority: .utility) { SubsonicStore.load() }.value
+            await self?.hydrateKeychainSecrets()
+            if let loadedSubsonic = await subsonic, let self, self.subsonicConfig == nil {
+                self.subsonicConfig = loadedSubsonic
+            }
+        }
         Task { await bootstrap() }
     }
 }
@@ -538,8 +580,8 @@ extension AppState {
 
     func pageScrolled(to position: Double, furthest: Double) {
         pagePosition = position
-        let small = playerBarRule.scrolled(to: position, furthest: furthest) && SystemDevice.isTouch
-        if small != isPlayerBarSmall { isPlayerBarSmall = small }
+        _ = playerBarRule.scrolled(to: position, furthest: furthest)
+        if isPlayerBarSmall { isPlayerBarSmall = false }
     }
 
     func showFullPlayerBar() {
@@ -607,5 +649,78 @@ extension AppState {
         }
         let summary = PlaylistSummary(id: id, title: name, subtitle: "Artist", artworkURL: nil, isAlbum: false, browseId: id)
         navigate(to: .artist(summary))
+    }
+}
+
+// MARK: - Scoped Track Row UI State
+
+extension AppState {
+    var cachedTrackRowStateCount: Int { trackRowStates.count }
+
+    /// Returns a per-track observable state object without subscribing the caller to `engine` or `likedTrackIds`.
+    func trackRowState(for trackId: String) -> TrackRowUIState {
+        if let existing = trackRowStates[trackId] {
+            return existing
+        }
+        let isCurrent = rowStateCurrentTrackId == trackId
+        let state = TrackRowUIState(
+            trackId: trackId,
+            isCurrent: isCurrent,
+            isPlaying: isCurrent && rowStateIsPlaying,
+            isLiked: rowStateLikedIds.contains(trackId)
+        )
+        trackRowStates[trackId] = state
+        trackRowStateOrder.append(trackId)
+        while trackRowStateOrder.count > Self.trackRowStateCapacity {
+            let evicted = trackRowStateOrder.removeFirst()
+            trackRowStates.removeValue(forKey: evicted)
+        }
+        return state
+    }
+
+    func startTrackRowObservations() {
+        trackRowObservationTask?.cancel()
+        let engine = self.engine
+        trackRowObservationTask = Task { @MainActor [weak self] in
+            for await snapshot in Observations({ (trackId: engine.currentTrack?.id, isPlaying: engine.isPlaying) }) {
+                guard let self else { break }
+                self.syncTrackRowPlaybackState(currentTrackId: snapshot.trackId, isPlaying: snapshot.isPlaying)
+            }
+        }
+    }
+
+    func syncTrackRowPlaybackState(currentTrackId: String?, isPlaying: Bool) {
+        let oldId = rowStateCurrentTrackId
+        let oldPlaying = rowStateIsPlaying
+        guard oldId != currentTrackId || oldPlaying != isPlaying else { return }
+
+        rowStateCurrentTrackId = currentTrackId
+        rowStateIsPlaying = isPlaying
+
+        if oldId != currentTrackId {
+            if let oldId, let oldState = trackRowStates[oldId] {
+                if oldState.isCurrent { oldState.isCurrent = false }
+                if oldState.isPlaying { oldState.isPlaying = false }
+            }
+            if let currentTrackId, let newState = trackRowStates[currentTrackId] {
+                if !newState.isCurrent { newState.isCurrent = true }
+                if newState.isPlaying != isPlaying { newState.isPlaying = isPlaying }
+            }
+        } else if let currentTrackId, let currentState = trackRowStates[currentTrackId] {
+            if currentState.isPlaying != isPlaying {
+                currentState.isPlaying = isPlaying
+            }
+        }
+    }
+
+    private func syncTrackRowLikedState(previous: Set<String>, current: Set<String>) {
+        guard previous != current else { return }
+        rowStateLikedIds = current
+        for entry in trackRowStates.values {
+            let nowLiked = current.contains(entry.trackId)
+            if entry.isLiked != nowLiked {
+                entry.isLiked = nowLiked
+            }
+        }
     }
 }

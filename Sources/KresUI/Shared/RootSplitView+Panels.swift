@@ -26,22 +26,9 @@ extension RootSplitView {
                     }
                 }
                 .animation(RushMotion.ui(reduceMotion: reduceMotion), value: appState.sessionExpired)
-                // The menu button has the top left corner to itself.
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if SystemDevice.isTouch {
-                        Color.clear
-                            .frame(height: FoldingMenu<EmptyView>.room + windowButtonsHeight)
-                            .allowsHitTesting(false)
-                    }
-                }
                 // From zero, so a page that is too wide cannot push the sidebar off the screen.
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .modifier(FadesUnderPlayerBar(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion))
-                .modifier(
-                    FadesUnderTopRow(
-                        height: SystemDevice.isTouch ? FoldingMenu<EmptyView>.room + windowButtonsHeight : 0
-                    )
-                )
                 .trackpadSwipeNavigate(
                     canGoBack: appState.canGoBack && !appState.isNowPlayingExpanded,
                     canGoForward: appState.canGoForward && !appState.isNowPlayingExpanded,
@@ -50,13 +37,7 @@ extension RootSplitView {
                     onForward: { appState.goForward() }
                 )
 
-            if SystemDevice.isTouch {
-                panelBox
-                    .modifier(
-                        FillsPlayerBarRoom(place: playerBarPlace, barHeight: playerBarReach, reduceMotion: reduceMotion)
-                    )
-                    .zIndex(10)
-            } else if !isPageHidden, let panel = appState.sidePanel {
+            if !isPageHidden, let panel = appState.sidePanel {
                 // It floats over the page, which keeps its width and its buttons their places.
                 sidePanel(panel)
                     .shadow(color: .black.opacity(0.4), radius: 24, y: 8)
@@ -290,15 +271,8 @@ struct SidePanelColumn: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // On a touch screen a list draws on into the room kept for the player, below the box.
-        .clipShape(panelShape.inset(by: SystemDevice.isTouch ? 0 : -2000))
+        .clipShape(panelShape.inset(by: -2000))
         .chromeTextSize()
-        .background {
-            // The box lies on the page's covers on a touch screen, and a bright one hides the words.
-            if SystemDevice.isTouch, !reduceTransparency {
-                panelShape.fill(.black.opacity(0.55))
-            }
-        }
         .rushChromeGlass(
             in: panelShape,
             tint: chromeTint,
@@ -351,8 +325,7 @@ struct SidePanelColumn: View {
 
             Spacer(minLength: 4)
 
-                        let closeHelp: LocalizedStringKey = SystemDevice.isTouch ? "Close" : "Close (Esc)"
-                        RustGlassInnerButton(kind: .subtle, shape: .circle, help: closeHelp) { onClose() } label: {
+            RustGlassInnerButton(kind: .subtle, shape: .circle, help: "Close (Esc)") { onClose() } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white.opacity(0.85))

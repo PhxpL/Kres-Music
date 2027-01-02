@@ -209,13 +209,11 @@ struct AudioLabsSheet: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: SystemDevice.isTouch ? nil : 150)
-                            // A menu brings its own room at the sides on a touch screen.
-                            .padding(.leading, SystemDevice.isTouch ? -12 : 0)
+                            .frame(width: 150)
                         }
 
                         // Vertical 10-band sliders
-                        HStack(alignment: .bottom, spacing: SystemDevice.isTouch ? 3 : 10) {
+                        HStack(alignment: .bottom, spacing: 10) {
                             ForEach(0..<min(10, engine.dspSettings.bandGains.count), id: \.self) { idx in
                                 VStack(spacing: 6) {
                                     Text(verbatim: equalizerGainText(engine.dspSettings.bandGains[idx]))
@@ -307,7 +305,7 @@ struct AudioLabsSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "dot.radiowaves.left.and.right")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.kres(.caption, weight: .semibold))
                                         .foregroundStyle(appState.accent)
                                     Text("Dolby Atmos & Spatial Audio")
                                         .font(.kres(13, weight: .semibold))
@@ -433,8 +431,7 @@ struct AudioLabsSheet: View {
             }
         }
         .background(RushTheme.baseBackground)
-        // An iPad has the height to show the equalizer's frequencies without scrolling.
-        .sheetSize(width: 600, height: SystemDevice.isTouch ? 760 : 610)
+        .sheetSize(width: 600, height: 610)
         .onAppear {
             headroomDb = engine.dspSettings.computedHeadroomAttenuationDb()
         }
@@ -443,20 +440,13 @@ struct AudioLabsSheet: View {
         }
     }
 
-    /// A name with its control at the other end of the row, or below it on a phone.
+    /// A name with its control at the other end of the row.
     @ViewBuilder
     private func labsRow(@ViewBuilder name: () -> some View, @ViewBuilder control: () -> some View) -> some View {
-        if SystemDevice.isTouch {
-            SideOrBelow(minimumText: 200) {
-                name()
-                control()
-            }
-        } else {
-            HStack {
-                name()
-                Spacer()
-                control()
-            }
+        HStack {
+            name()
+            Spacer()
+            control()
         }
     }
 

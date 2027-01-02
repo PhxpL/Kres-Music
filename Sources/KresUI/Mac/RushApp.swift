@@ -8,7 +8,9 @@ public struct RushApp: App {
     @State private var appState = AppState.shared
 
     public init() {
-        SessionPrivacy.purgeSavedCopies()
+        Task.detached(priority: .utility) {
+            SessionPrivacy.purgeSavedCopies()
+        }
         AppState.surfaces = MacSurfaces()
         AppLanguage.applyWritingDirection()
         NSApplication.shared.setActivationPolicy(.regular)

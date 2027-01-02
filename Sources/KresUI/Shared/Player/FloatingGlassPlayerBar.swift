@@ -127,7 +127,7 @@ struct FloatingGlassPlayerBar: View {
         }
         .onGeometryChange(for: PlayerBarLayoutTier.self) { PlayerBarLayoutTier(pageWidth: $0.size.width) } action: { layoutTier = $0 }
         .onGeometryChange(for: Bool.self) {
-            Self.mediumShowsAll(pageWidth: $0.size.width, isTouch: SystemDevice.isTouch)
+            Self.mediumShowsAll(pageWidth: $0.size.width, isTouch: false)
         } action: { mediumShowsAll = $0 }
         .onGeometryChange(for: CGFloat.self) { Self.titleRoom(pageWidth: $0.size.width) } action: { titleRoom = $0 }
     }
@@ -278,7 +278,7 @@ struct FloatingGlassPlayerBar: View {
                             }
                             if appState.isPrivateSession {
                                 Image(systemName: "eye.slash.fill")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.kres(.micro, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.78))
                                     .iconHelp("Private Session Active")
                             }
@@ -305,7 +305,7 @@ struct FloatingGlassPlayerBar: View {
                     TrackContextMenu(track: track, queue: engine.queue)
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.kres(.subhead, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.78))
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
@@ -320,13 +320,8 @@ struct FloatingGlassPlayerBar: View {
         }
     }
 
-    @ViewBuilder
     private func title(_ text: String) -> some View {
-        if SystemDevice.isTouch {
-            ScrollingTitle(text: text, reduceMotion: reduceMotion)
-        } else {
-            Text(text)
-        }
+        Text(text)
     }
 
     private func likeButton(track: Track) -> some View {
@@ -339,7 +334,7 @@ struct FloatingGlassPlayerBar: View {
             appState.toggleLike(track: track)
         } label: {
             Image(systemName: liked ? "heart.fill" : "heart")
-                .font(.system(size: isCompact ? 13 : 14, weight: .semibold))
+                .font(.kres(isCompact ? .body : .subhead, weight: .semibold))
                 .foregroundStyle(liked ? appState.accent : .white.opacity(0.78))
                 .symbolEffect(.bounce, value: liked && !reduceMotion)
                 .contentTransition(.symbolEffect(.replace))
@@ -356,7 +351,7 @@ struct FloatingGlassPlayerBar: View {
             onHoldStep: { engine.seekBy(-4) },
             label: {
                 Image(systemName: "backward.fill")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.kres(.subhead, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
                     .contentShape(Circle())
@@ -368,7 +363,7 @@ struct FloatingGlassPlayerBar: View {
             onHoldStep: { engine.seekBy(4) },
             label: {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.kres(.subhead, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
                     .contentShape(Circle())
@@ -388,7 +383,7 @@ struct FloatingGlassPlayerBar: View {
             engine.toggleShuffle()
         } label: {
             Image(systemName: "shuffle")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.kres(.subhead, weight: .semibold))
                 .foregroundStyle(engine.isShuffleEnabled ? appState.accent : .white.opacity(0.76))
                 .frame(width: 34, height: 34)
                 .contentShape(Circle())
@@ -414,7 +409,7 @@ struct FloatingGlassPlayerBar: View {
             engine.cycleRepeatMode()
         } label: {
             Image(systemName: engine.repeatMode == .one ? "repeat.1" : "repeat")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.kres(.subhead, weight: .semibold))
                 .foregroundStyle(engine.repeatMode == .off ? .white.opacity(0.76) : appState.accent)
                 .frame(width: 34, height: 34)
                 .contentShape(Circle())
@@ -430,7 +425,7 @@ struct FloatingGlassPlayerBar: View {
                     .controlSize(.small)
             } else {
                 Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.kres(.title3, weight: .bold))
                     .foregroundStyle(hasTrack ? appState.onAccent : .white)
                     .contentTransition(.symbolEffect(.replace))
             }
@@ -466,7 +461,7 @@ struct FloatingGlassPlayerBar: View {
         HStack(spacing: 6) {
             if showExtraIcons {
                 AirPlayRoutePickerView(activeTint: appState.accent, buttonTint: .white.opacity(0.80))
-                    .frame(width: SystemDevice.isTouch ? 44 : 28, height: SystemDevice.isTouch ? 44 : 28)
+                    .frame(width: 28, height: 28)
                     .iconHelp("AirPlay Audio Output")
             }
 
@@ -477,7 +472,7 @@ struct FloatingGlassPlayerBar: View {
                     appState.toggleMiniPlayer()
                 } label: {
                     Image(systemName: "pip")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.kres(.body, weight: .semibold))
                         .foregroundStyle(appState.isMiniPlayerVisible ? appState.accent : .white.opacity(0.78))
                         .frame(width: 34, height: 34)
                         .contentShape(Circle())
@@ -505,7 +500,7 @@ struct FloatingGlassPlayerBar: View {
             showAudioControlsPopover.toggle()
         } label: {
             Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.kres(.subhead, weight: .semibold))
                 .foregroundStyle(iconColor)
                 .frame(width: 34, height: 34)
                 .contentShape(Circle())
@@ -523,7 +518,7 @@ struct FloatingGlassPlayerBar: View {
             showVolumePopover.toggle()
         } label: {
             Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.kres(.body, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.78))
                 .frame(width: 34, height: 34)
                 .contentShape(Circle())
@@ -539,7 +534,7 @@ struct FloatingGlassPlayerBar: View {
                 RushHaptics.alignment()
             } label: {
                 Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.kres(.caption, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.78))
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
@@ -576,7 +571,7 @@ struct FloatingGlassPlayerBar: View {
             withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) { appState.isNowPlayingExpanded = true }
         } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: iconSize, weight: .semibold))
+                .font(.kres(iconSize, weight: .semibold))
                 .foregroundStyle(.white.opacity(hasTrack ? 0.85 : 0.35))
                 .frame(width: buttonSize, height: buttonSize)
                 .contentShape(Circle())

@@ -55,10 +55,14 @@ public actor HomeFeed {
 
     private let source: Source
     private let order: @Sendable ([MoodCategory]) -> [MoodCategory]
+    private let loadFavorites: (@Sendable () async -> [Track])?
 
     private var nextPage: String?
     private var shownItems = Set<String>()
     private var favorites: [Track]
+    private var hasLoadedFavorites: Bool
+    private var favoritesTask: Task<[Track], Never>?
+    private var favoritesTaskID: UInt64 = 0
     /// Songs already on the page, the newest last.
     private var shownSongs: [Track] = []
     private var usedSeeds = Set<String>()
@@ -73,7 +77,21 @@ public actor HomeFeed {
         order: @escaping @Sendable ([MoodCategory]) -> [MoodCategory] = { $0.shuffled() }
     ) {
         self.source = source
+        self.loadFavorites = nil
         self.favorites = favorites
+        self.hasLoadedFavorites = true
+        self.order = order
+    }
+
+    public init(
+        source: Source = .youTubeMusic,
+        lazyFavorites: @escaping @Sendable () async -> [Track],
+        order: @escaping @Sendable ([MoodCategory]) -> [MoodCategory] = { $0.shuffled() }
+    ) {
+        self.source = source
+        self.loadFavorites = lazyFavorites
+        self.favorites = []
+        self.hasLoadedFavorites = false
         self.order = order
     }
 
@@ -101,8 +119,36 @@ public actor HomeFeed {
 
     // MARK: - Rows beyond YouTube's Home
 
+    private func ensureFavoritesLoaded() async {
+        guard !hasLoadedFavorites, let loadFavorites else { return }
+        if let existingTask = favoritesTask {
+            let loaded = await existingTask.value
+            guard !Task.isCancelled else { return }
+            if !hasLoadedFavorites {
+                favorites = loaded.filter { !usedSeeds.contains($0.id) }
+                hasLoadedFavorites = true
+            }
+            return
+        }
+        favoritesTaskID &+= 1
+        let taskID = favoritesTaskID
+        let task = Task { await loadFavorites() }
+        favoritesTask = task
+        let loaded = await task.value
+        if favoritesTaskID == taskID {
+            favoritesTask = nil
+        }
+        guard !Task.isCancelled else { return }
+        if !hasLoadedFavorites {
+            favorites = loaded.filter { !usedSeeds.contains($0.id) }
+            hasLoadedFavorites = true
+        }
+    }
+
     private func inventRows() async throws -> [HomeSection] {
         if unopenedMoods == nil { unopenedMoods = order(try await source.moods()) }
+        await ensureFavoritesLoaded()
+        try Task.checkCancellation()
         let seeds = takeSeeds(Self.mixesPerRound)
         let moods = takeMoods(Self.moodsPerRound)
 

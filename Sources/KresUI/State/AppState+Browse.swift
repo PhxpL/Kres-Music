@@ -140,7 +140,7 @@ extension AppState {
             let trackURLs = detail.tracks.prefix(16).compactMap(\.mediumArtworkURL)
             let albumURLs = albums.prefix(8).compactMap(\.highResArtworkURL)
             async let trackPrefetch: Void = prefetchArtworkIfAllowed(urls: trackURLs, maxPixelSize: 128)
-            async let albumPrefetch: Void = prefetchArtworkIfAllowed(urls: albumURLs, maxPixelSize: 512)
+            async let albumPrefetch: Void = prefetchArtworkIfAllowed(urls: albumURLs, maxPixelSize: 320)
             _ = await (trackPrefetch, albumPrefetch)
         }
     }
@@ -160,7 +160,12 @@ extension AppState {
                 if !hasLoadedHome { hasLoadedHome = true }
             }
         }
-        let feed = HomeFeed(favorites: await songsToStartMixes())
+        let feed = HomeFeed(
+            source: .youTubeMusic,
+            lazyFavorites: { [weak self] in
+                await self?.songsToStartMixes() ?? []
+            }
+        )
         guard let sections = try? await feed.start() else { return }
         guard loadID == homeLoadID,
               requestAccountId == authCacheAccountId,
@@ -225,7 +230,7 @@ extension AppState {
         return Array((mostPlayed + (likedPlaylist?.tracks.prefix(60) ?? [])).shuffled().prefix(30))
     }
 
-    func prefetchArtworkIfAllowed(urls: [URL], maxPixelSize: Int, maxConcurrent: Int = 4) async {
+    func prefetchArtworkIfAllowed(urls: [URL], maxPixelSize: Int, maxConcurrent: Int = 2) async {
         guard !isDataSaverActive, !urls.isEmpty else { return }
         await ImageCache.shared.prefetch(urls: urls, maxPixelSize: maxPixelSize, maxConcurrent: maxConcurrent)
     }
@@ -246,7 +251,7 @@ extension AppState {
         if let sections = try? await InnerTubeClient.shared.explore() {
             if exploreSections != sections { exploreSections = sections }
             let urls = Array(sections.prefix(4).flatMap { $0.items.prefix(6).compactMap(\.artworkURL) }.prefix(16))
-            Task { await self.prefetchArtworkIfAllowed(urls: urls, maxPixelSize: 512) }
+            Task { await self.prefetchArtworkIfAllowed(urls: urls, maxPixelSize: 320) }
         }
     }
 
@@ -295,7 +300,7 @@ extension AppState {
             }
         }
         let urls = userPlaylists.prefix(12).compactMap(\.highResArtworkURL)
-        Task { await self.prefetchArtworkIfAllowed(urls: urls, maxPixelSize: 512) }
+        Task { await self.prefetchArtworkIfAllowed(urls: urls, maxPixelSize: 320) }
     }
 
     private func showLikedMusic(_ detail: PlaylistDetail, loadID: Int) {
@@ -485,7 +490,7 @@ extension AppState {
             searchCacheOrder.append(key)
             if searchCacheOrder.count > 20 { searchCache[searchCacheOrder.removeFirst()] = nil }
             await prefetchArtworkIfAllowed(urls: res.tracks.prefix(12).compactMap(\.mediumArtworkURL), maxPixelSize: 128)
-            await prefetchArtworkIfAllowed(urls: res.albums.prefix(6).compactMap(\.highResArtworkURL), maxPixelSize: 512)
+            await prefetchArtworkIfAllowed(urls: res.albums.prefix(6).compactMap(\.highResArtworkURL), maxPixelSize: 320)
         } catch {
             guard !Task.isCancelled else { return }
             searchResults = SearchResults()

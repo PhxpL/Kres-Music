@@ -10,6 +10,8 @@ extension DualDeckAudioEngine {
     private struct PreparedItem {
         let asset: StreamAsset
         let item: AVPlayerItem
+        let avAsset: AVURLAsset
+        let audioTrack: AVAssetTrack?
         let pendingFormat: PendingAudioFormat
     }
 
@@ -94,7 +96,7 @@ extension DualDeckAudioEngine {
                 track: track, prepared: prepared, startAt: startAt,
                 wasPlayingPrevious: wasPlayingPrevious, generation: generation
             )
-            scheduleUpcomingPrefetchOrAutoPlay(for: track, needMP4: needMP4)
+            scheduleUpcomingPrefetchOrAutoPlay(for: track, needMP4: needMP4 || dspSettings.needsTap)
         } catch {
             guard generation == loadGeneration, !Task.isCancelled else { return }
             handleLoadFailure(track: track, error: error)
@@ -131,9 +133,10 @@ extension DualDeckAudioEngine {
     private func resolveAndPrepareItem(for track: Track, needMP4: Bool, generation: UInt64) async throws -> PreparedItem? {
         await AppNetwork.shared.waitUntilConfigured()
         let quality = effectiveAudioQuality
-        var asset = try await streams.resolve(videoId: track.id, quality: quality, preferProgressiveMP4: needMP4)
+        let preferProgressive = needMP4 || dspSettings.needsTap
+        var asset = try await streams.resolve(videoId: track.id, quality: quality, preferProgressiveMP4: preferProgressive)
         guard generation == loadGeneration, !Task.isCancelled else { return nil }
-        if asset.isHLS && !needMP4 && dspSettings.needsTap {
+        if asset.isHLS && !preferProgressive && dspSettings.needsTap {
             asset = try await streams.resolve(videoId: track.id, quality: quality, preferProgressiveMP4: true)
             guard generation == loadGeneration, !Task.isCancelled else { return nil }
         }
@@ -142,7 +145,13 @@ extension DualDeckAudioEngine {
         guard generation == loadGeneration, !Task.isCancelled else { return nil }
         let prepared = await makePlayerItem(playbackURL: playbackURL, asset: asset)
         guard generation == loadGeneration, !Task.isCancelled else { return nil }
-        return PreparedItem(asset: asset, item: prepared.item, pendingFormat: prepared.pendingFormat)
+        return PreparedItem(
+            asset: asset,
+            item: prepared.item,
+            avAsset: prepared.avAsset,
+            audioTrack: prepared.audioTrack,
+            pendingFormat: prepared.pendingFormat
+        )
     }
 
     private func commitPreparedPlayback(
@@ -169,6 +178,8 @@ extension DualDeckAudioEngine {
         } else {
             isStationAmbientVideoActive = false
         }
+        liveAudioFormat = nil
+        liveSampleRateHz = 0
         commitAudioFormat(prepared.pendingFormat)
 
         let targetVol = outputVolume * EqualPowerCrossfade.loudnessGain(loudnessDb: activeLoudnessDb, enabled: loudnessNormalization)
@@ -176,6 +187,12 @@ extension DualDeckAudioEngine {
         activeDeck.volume = fadeIn ? 0 : targetVol
         if playWhenReady { activeDeck.playImmediately(atRate: playbackRate) }
         if fadeIn { fadeInActiveDeck(to: targetVol, duration: 0.18) }
+        inspectAudioFormatAfterCommit(
+            for: prepared.item,
+            avAsset: prepared.avAsset,
+            audioTrack: prepared.audioTrack,
+            generation: generation
+        )
         isPlaying = playWhenReady
         isLoading = false
         lastAnchorTimestamp = Date()
@@ -225,6 +242,8 @@ extension DualDeckAudioEngine {
         activeDeckIsRetired = false
         activeLoudnessDb = asset.loudnessDb
         currentAsset = asset
+        liveAudioFormat = nil
+        liveSampleRateHz = 0
         commitAudioFormat(prepared.pendingFormat)
         applyDeckVolumes()
         attachObservers(to: activeDeck, item: prepared.item)
@@ -236,6 +255,12 @@ extension DualDeckAudioEngine {
             lastAnchorPosition = resumeAt
             lastAnchorTimestamp = Date()
         }
+        inspectAudioFormatAfterCommit(
+            for: prepared.item,
+            avAsset: prepared.avAsset,
+            audioTrack: prepared.audioTrack,
+            generation: generation
+        )
         seekRevision &+= 1
         notifyObservers(force: true)
     }

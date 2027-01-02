@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const LATEST_SCHEMA_VERSION: i64 = 2;
+const LATEST_SCHEMA_VERSION: i64 = 3;
 
 const UPSERT_LOCAL_TRACK_SQL: &str =
     "INSERT INTO local_tracks (id, folder_id, file_path, mtime, title, artist, album, duration_ms, codec, sample_rate, bit_depth, artwork_hash)
@@ -74,10 +74,15 @@ impl KresStore {
             let _ = ro.execute_batch(
                 "PRAGMA busy_timeout = 5000;
                  PRAGMA temp_store = MEMORY;
-                 PRAGMA cache_size = -16000;",
+                 PRAGMA cache_size = -16000;
+                 PRAGMA mmap_size = 67108864;",
             );
             store.read_conn = Some(Mutex::new(ro));
         }
+
+        #[cfg(unix)]
+        restrict_sidecar_permissions(path);
+
         Ok(store)
     }
 
@@ -95,7 +100,8 @@ impl KresStore {
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 5000;
              PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -16000;",
+             PRAGMA cache_size = -16000;
+             PRAGMA mmap_size = 67108864;",
         )
         .map_err(|e| CoreError::Storage(format!("Failed to configure SQLite PRAGMAs: {e}")))?;
 
@@ -251,12 +257,32 @@ impl KresStore {
 
             tx.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
-                params![LATEST_SCHEMA_VERSION, now_unix()],
+                params![2_i64, now_unix()],
             )
             .map_err(|e| CoreError::Storage(e.to_string()))?;
 
             tx.commit()
                 .map_err(|e| CoreError::Storage(format!("Failed to commit migration v2: {e}")))?;
+        }
+
+        if current < 3 {
+            let tx = conn
+                .transaction()
+                .map_err(|e| CoreError::Storage(format!("Failed to start migration v3 tx: {e}")))?;
+            tx.execute_batch(
+                "DROP INDEX IF EXISTS idx_play_events_started_at;
+                 CREATE INDEX IF NOT EXISTS idx_lyrics_cache_fetched_at ON lyrics_cache(fetched_at);",
+            )
+            .map_err(|e| CoreError::Storage(format!("Migration v3 failed: {e}")))?;
+
+            tx.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![LATEST_SCHEMA_VERSION, now_unix()],
+            )
+            .map_err(|e| CoreError::Storage(e.to_string()))?;
+
+            tx.commit()
+                .map_err(|e| CoreError::Storage(format!("Failed to commit migration v3: {e}")))?;
         }
         Ok(())
     }
@@ -722,6 +748,30 @@ impl KresStore {
     }
 }
 
+impl Drop for KresStore {
+    fn drop(&mut self) {
+        if let Ok(conn) = self.conn.get_mut() {
+            // Best-effort query planner maintenance before closing the database.
+            let _ = conn.execute_batch("PRAGMA optimize;");
+        }
+    }
+}
+
+#[cfg(unix)]
+fn restrict_sidecar_permissions(path: &Path) {
+    use std::ffi::OsString;
+    use std::os::unix::fs::PermissionsExt;
+
+    for suffix in ["-wal", "-shm"] {
+        let mut sidecar = OsString::from(path.as_os_str());
+        sidecar.push(suffix);
+        let sidecar_path = Path::new(&sidecar);
+        if sidecar_path.exists() {
+            let _ = std::fs::set_permissions(sidecar_path, std::fs::Permissions::from_mode(0o600));
+        }
+    }
+}
+
 fn saturating_i64(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
@@ -1017,7 +1067,48 @@ mod tests {
         assert_eq!(dir_mode, 0o700);
         assert_eq!(file_mode, 0o600);
 
+        for suffix in ["-wal", "-shm"] {
+            let mut sidecar = std::ffi::OsString::from(db_path.as_os_str());
+            sidecar.push(suffix);
+            let sidecar_path = Path::new(&sidecar);
+            if sidecar_path.exists() {
+                let mode = std::fs::metadata(sidecar_path)
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777;
+                assert_eq!(mode, 0o600, "sidecar {suffix} must be 0o600");
+            }
+        }
+
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migration_v3_updates_indexes() {
+        let store = KresStore::open_in_memory().unwrap();
+        assert_eq!(store.schema_version().unwrap(), 3);
+
+        let conn = store.lock_read_conn().unwrap();
+        let dropped: Option<String> = conn
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_play_events_started_at'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(dropped, None);
+
+        let created: Option<String> = conn
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_lyrics_cache_fetched_at'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(created.as_deref(), Some("idx_lyrics_cache_fetched_at"));
     }
 }

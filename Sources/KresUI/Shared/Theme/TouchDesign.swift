@@ -19,7 +19,7 @@ enum TouchDesign {
     }
 
     /// The side of a cover in a row of cards.
-    static func coverSide(isTouch: Bool = SystemDevice.isTouch, isWide: Bool) -> CGFloat {
+    static func coverSide(isTouch: Bool = false, isWide: Bool) -> CGFloat {
         isTouch && isWide ? 200 : 160
     }
 
@@ -27,13 +27,10 @@ enum TouchDesign {
 }
 
 extension Font {
-    /// The app's text: snapped to the canonical 7-step integer scale (11pt floor) on a Mac,
-    /// and a Dynamic Type style on touch devices.
+    /// The app's text, snapped to the canonical 7-step integer scale (11pt floor).
     static func kres(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
         let normalized = RushTheme.snappedFontSize(size)
-        return SystemDevice.isTouch
-            ? .system(TouchDesign.textStyle(forMacSize: normalized), design: design, weight: weight)
-            : .system(size: normalized, weight: weight, design: design)
+        return .system(size: normalized, weight: weight, design: design)
     }
 }
 
@@ -48,29 +45,16 @@ struct FingerArea: Shape {
 }
 
 extension View {
-    /// Lets a finger hit a small control. The control looks the same and takes no more room.
-    @ViewBuilder
-    func fingerSized() -> some View {
-        if SystemDevice.isTouch {
-            contentShape(.interaction, FingerArea())
-        } else {
-            self
-        }
-    }
+    /// No-op on macOS; retained for call-site compatibility.
+    func fingerSized() -> some View { self }
 }
 
 extension View {
-    /// The player, the side menu and the panels have a fixed place, so their text stops growing earlier than a page's.
-    @ViewBuilder
-    func chromeTextSize() -> some View {
-        if SystemDevice.isTouch { dynamicTypeSize(...DynamicTypeSize.xLarge) } else { self }
-    }
+    /// No-op on macOS; retained for call-site compatibility.
+    func chromeTextSize() -> some View { self }
 
-    /// Past this size a song's name no longer fits beside its cover.
-    @ViewBuilder
-    func pageTextSize() -> some View {
-        if SystemDevice.isTouch { dynamicTypeSize(...DynamicTypeSize.accessibility2) } else { self }
-    }
+    /// No-op on macOS; retained for call-site compatibility.
+    func pageTextSize() -> some View { self }
 }
 
 /// What is typed into a field, which chooses the keyboard on a touch screen.
@@ -153,15 +137,12 @@ struct SideOrBelow: Layout {
     }
 }
 
-/// Fields side by side, or under each other on a phone.
+/// Fields laid out side by side.
 struct FieldRow<Content: View>: View {
     @ViewBuilder let content: Content
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        let isNarrow = SystemDevice.isTouch && sizeClass == .compact
-        let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        layout { content }
+        HStack(spacing: 10) { content }
     }
 }
 

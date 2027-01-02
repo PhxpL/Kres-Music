@@ -9,11 +9,9 @@ struct RootSplitView: View {
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @AppStorage("kres.sidebar.playlistsExpanded") var isPlaylistsExpanded: Bool = true
     @State private var isCompactWidth: Bool = false
-    let playerBarPlace: PlayerBarPlace = SystemDevice.isTouch ? .bottom : .top
+    let playerBarPlace: PlayerBarPlace = .top
     @State private var isSidebarExpanded: Bool = true
     @State private var userToggledSidebar: Bool = false
-    /// The height of an iPad window's own buttons. None while the app fills the screen.
-    @State var windowButtonsHeight: CGFloat = 0
     @State private var playerBarHeight: CGFloat = 78
     @State private var playerBarSink: CGFloat = 0
     @State private var rootHeight: CGFloat = 0
@@ -31,14 +29,13 @@ struct RootSplitView: View {
     var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
-    /// A message stays above the player at the bottom, or the row of buttons of the full-screen player.
+    /// A message stays above the bottom edge, or above the row of buttons of the full-screen player.
     private var noticeGap: CGFloat {
-        if appState.isNowPlayingExpanded { return SystemDevice.isTouch ? 72 : 88 }
-        return playerBarPlace == .bottom ? FloatingGlassPlayerBar.room(barHeight: playerBarReach) : 24
+        appState.isNowPlayingExpanded ? 88 : 24
     }
 
-    /// An icon of the sidebar: big enough for a finger, and as it was for a pointer.
-    static var iconSide: CGFloat { SystemDevice.isTouch ? TouchDesign.fingerSize : 38 }
+    /// Sidebar icon dimension.
+    static var iconSide: CGFloat { 38 }
 
     /// The full-screen player and karaoke use every part of the window.
     private var coversWholeWindow: Bool { appState.isNowPlayingExpanded || appState.isKaraokeActive }
@@ -46,13 +43,7 @@ struct RootSplitView: View {
     /// The page stays in place under the full-screen player, so it is there the moment that moves.
     var isPageHidden: Bool { appState.isNowPlayingExpanded && isPlayerSettled && !isPlayerPulledDown }
 
-    /// On a touch screen the open sidebar slides over the page. A phone has no room beside it.
-    private var sidebarCoversPage: Bool { playerBarPlace == .bottom }
-
-    func closeSidebarOverPage() {
-        guard sidebarCoversPage else { return }
-        withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) { isSidebarExpanded = false }
-    }
+    func closeSidebarOverPage() {}
 
     func setSidebar(expanded: Bool) {
         withAnimation(RustGlassTuning.smooth(reduceMotion: reduceMotion)) {
@@ -87,9 +78,8 @@ struct RootSplitView: View {
 
     var body: some View {
         @Bindable var state = appState
-        let showExpanded = userToggledSidebar ? isSidebarExpanded : !isCompactWidth && !sidebarCoversPage
+        let showExpanded = userToggledSidebar ? isSidebarExpanded : !isCompactWidth
         let sidebarWidth: CGFloat = showExpanded ? RushTheme.sidebarWidth : RushTheme.collapsedSidebarWidth
-        let isPageCovered = showExpanded && sidebarCoversPage
         let effectiveMode = appState.effectiveWindowMaterialMode(reduceTransparency: reduceTransparency)
         let chromeVeilOpacity = WindowMaterialMode.darkVeilOpacity(for: appState.backdropTransparency)
 
@@ -100,98 +90,67 @@ struct RootSplitView: View {
                 .animation(nil, value: isPageHidden)
 
             HStack(spacing: 0) {
-                if !SystemDevice.isTouch {
-                    collapsibleSidebar(isExpanded: showExpanded)
-                        .chromeTextSize()
-                        .frame(width: sidebarWidth)
+                collapsibleSidebar(isExpanded: showExpanded)
+                    .chromeTextSize()
+                    .frame(width: sidebarWidth)
+                    .background {
+                        chromeBackdrop(
+                            mode: effectiveMode,
+                            veilOpacity: chromeVeilOpacity,
+                            showsSongTint: appState.followsSongColor,
+                            palette: appState.palette
+                        )
+                        .ignoresSafeArea(edges: .top)
+                    }
+                    .overlay(alignment: .trailing) {
+                        Rectangle()
+                            .fill(RushTheme.hairline)
+                            .frame(width: 0.5)
+                            .ignoresSafeArea(edges: .top)
+                    }
+                    .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: showExpanded)
+                    .zIndex(1)
+
+                // Keep the glass player bar in its own non-overlapping header band above the
+                // ScrollView on macOS so Liquid Glass never re-samples moving album artwork
+                // under the full-width bar during scrolling.
+                VStack(spacing: 0) {
+                    FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight)
+                        .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
                         .background {
                             chromeBackdrop(
                                 mode: effectiveMode,
                                 veilOpacity: chromeVeilOpacity,
                                 showsSongTint: appState.followsSongColor,
-                                palette: appState.palette
+                                palette: appState.palette,
+                                opaqueWhenSolid: true,
+                                clearWhenFullWindow: true
                             )
                             .ignoresSafeArea(edges: .top)
                         }
-                        .overlay(alignment: .trailing) {
-                            Rectangle()
-                                .fill(RushTheme.hairline)
-                                .frame(width: 0.5)
-                                .ignoresSafeArea(edges: .top)
+                        .overlay(alignment: .bottom) {
+                            if effectiveMode != .fullWindow {
+                                Rectangle()
+                                    .fill(RushTheme.hairline)
+                                    .frame(height: 0.5)
+                            }
                         }
-                        .animation(RustGlassTuning.smooth(reduceMotion: reduceMotion), value: showExpanded)
-                        .zIndex(1)
-                }
+                        .zIndex(2)
 
-                if playerBarPlace == .top {
-                    // Keep the glass player bar in its own non-overlapping header band above the
-                    // ScrollView on macOS so Liquid Glass never re-samples moving album artwork
-                    // under the full-width bar during scrolling.
-                    VStack(spacing: 0) {
-                        FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight)
-                            .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
-                            .background {
-                                chromeBackdrop(
-                                    mode: effectiveMode,
-                                    veilOpacity: chromeVeilOpacity,
-                                    showsSongTint: appState.followsSongColor,
-                                    palette: appState.palette,
-                                    opaqueWhenSolid: true,
-                                    clearWhenFullWindow: true
-                                )
-                                .ignoresSafeArea(edges: .top)
-                            }
-                            .overlay(alignment: .bottom) {
-                                if effectiveMode != .fullWindow {
-                                    Rectangle()
-                                        .fill(RushTheme.hairline)
-                                        .frame(height: 0.5)
-                                }
-                            }
-                            .zIndex(2)
-
-                        detailContent
-                            .accessibilityHidden(isPageCovered)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background {
-                                if effectiveMode != .fullWindow {
-                                    OpaqueContentBackdrop(
-                                        palette: appState.palette,
-                                        showsSongTint: effectiveMode == .chromeGlass && appState.followsSongColor,
-                                        reduceMotion: reduceMotion
-                                    )
-                                }
-                            }
-                            .clipped()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
                     detailContent
-                        // The open sidebar covers the page on a touch screen: VoiceOver stays in the menu.
-                        .accessibilityHidden(isPageCovered)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        // The room for the bar stays when the bar is small, so the page never jumps.
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            Color.clear
-                                .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
-                                .allowsHitTesting(false)
+                        .background {
+                            if effectiveMode != .fullWindow {
+                                OpaqueContentBackdrop(
+                                    palette: appState.palette,
+                                    showsSongTint: effectiveMode == .chromeGlass && appState.followsSongColor,
+                                    reduceMotion: reduceMotion
+                                )
+                            }
                         }
+                        .clipped()
                 }
-            }
-            .overlay {
-                if playerBarPlace == .bottom {
-                    FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight, sink: $playerBarSink, place: .bottom)
-                        .chromeTextSize()
-                        .accessibilityHidden(isPageCovered)
-                }
-            }
-            // Over the player, which a long menu may reach.
-            .overlay {
-                if SystemDevice.isTouch {
-                    touchMenu(isOpen: showExpanded)
-                        .padding(.top, windowButtonsHeight)
-                        .chromeTextSize()
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             // The keyboard covers the player instead of pushing it up over what you are searching.
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -201,14 +160,6 @@ struct RootSplitView: View {
             .allowsHitTesting(!appState.isNowPlayingExpanded)
             .opacity(isPageHidden ? 0 : 1)
             .animation(nil, value: isPageHidden)
-            .simultaneousGesture(
-                edgeSwipe(
-                    isMenuOpen: isPageCovered,
-                    containerHeight: rootHeight,
-                    bottomExclusion: playerBarPlace == .bottom ? FloatingGlassPlayerBar.room(barHeight: playerBarHeight) : 0
-                ),
-                isEnabled: SystemDevice.isTouch && !coversWholeWindow
-            )
             .mainWindowChrome(isHidden: coversWholeWindow) {
                 Button {
                     setSidebar(expanded: !showExpanded)
@@ -237,7 +188,7 @@ struct RootSplitView: View {
             if appState.isNowPlayingExpanded {
                 ImmersiveNowPlayingView(namespace: playerNamespace, isPulledDown: $isPlayerPulledDown)
                     // It keeps clear of the Mac's window buttons by itself.
-                    .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
+                    .ignoresSafeArea(.container, edges: .top)
                     .accessibilityHidden(appState.isKaraokeActive)
                     .zIndex(20)
                     // Up from the bottom and back down, however it was opened or closed.
@@ -258,7 +209,7 @@ struct RootSplitView: View {
                 showAppSettings()
             }
             .chromeTextSize()
-            .padding(.horizontal, SystemDevice.isTouch ? 16 : 24)
+            .padding(.horizontal, 24)
             .padding(.bottom, noticeGap + (appState.actionNotice == nil ? 0 : 48))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -266,8 +217,7 @@ struct RootSplitView: View {
 
             ActionNoticeView(reduceMotion: reduceMotion)
                 .chromeTextSize()
-                // Clear of the small player in the corner.
-                .padding(.horizontal, SystemDevice.isTouch ? 76 : 24)
+                .padding(.horizontal, 24)
                 .padding(.bottom, noticeGap)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -295,9 +245,6 @@ struct RootSplitView: View {
                 isSidebarExpanded = !newCollapsed
             }
         }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            SystemDevice.isTouch ? max(0, proxy.containerCornerInsets.topLeading.height - proxy.safeAreaInsets.top) : 0
-        } action: { windowButtonsHeight = $0 }
         .task(id: appState.isNowPlayingExpanded) {
             isPlayerSettled = false
             isPlayerPulledDown = false
@@ -383,6 +330,7 @@ struct RootSplitView: View {
             }
         }
         // After the sheets, so their sliders follow the song's colour too.
+        .environment(\.uiDensity, appState.uiDensity)
         .tint(appState.accent)
         .onKeyPress(.escape) {
             handleEscapeKey() ? .handled : .ignored
@@ -541,46 +489,10 @@ struct FadesUnderPlayerBar: ViewModifier {
     let place: PlayerBarPlace
     let barHeight: CGFloat
     let reduceMotion: Bool
-    @Environment(AppState.self) private var appState
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if SystemDevice.isTouch {
-            content.mask {
-                GeometryReader { area in
-                    let isSmall = appState.isPlayerBarSmall
-                    let room = FloatingGlassPlayerBar.room(barHeight: barHeight)
-                    let top = area.safeAreaInsets.top
-                    VStack(spacing: 0) {
-                        fade(from: .top, to: .bottom, halfAt: 0.80)
-                            .frame(height: max(0, place == .top && isSmall ? top - room + 44 : top))
-                        Color.black
-                        if place == .bottom {
-                            fade(from: .bottom, to: .top, halfAt: 0.88)
-                                .frame(height: isSmall ? 0 : area.safeAreaInsets.bottom + 24)
-                        }
-                    }
-                    .ignoresSafeArea()
-                    .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
-                }
-            }
-        } else {
-            // On macOS, the player bar now lives in its own header band above the ScrollView,
-            // so no fade mask or scroll-edge blur pass is needed over scrolling content.
-            content
-        }
-    }
-
-    private func fade(from edge: UnitPoint, to page: UnitPoint, halfAt half: Double) -> LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: .black.opacity(0), location: 0.15),
-                .init(color: .black.opacity(0.10), location: half - 0.30),
-                .init(color: .black.opacity(0.45), location: half),
-                .init(color: .black, location: 1)
-            ],
-            startPoint: edge,
-            endPoint: page
-        )
+        // On macOS, the player bar lives in its own header band above the ScrollView,
+        // so no fade mask or scroll-edge blur pass is needed over scrolling content.
+        content
     }
 }

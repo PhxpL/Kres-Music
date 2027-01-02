@@ -282,19 +282,11 @@ struct SettingsView: View {
                 reduceTransparency: reduceTransparency,
                 onMove: move
             )
-            .ignoresSafeArea(.container, edges: SystemDevice.isTouch ? [] : .top)
+            .ignoresSafeArea(.container, edges: .top)
             Color.white.opacity(0.10)
                 .frame(width: 0.5)
                 .ignoresSafeArea()
             VStack(spacing: 0) {
-                // A sheet on a touch screen has no window button to close it with.
-                if SystemDevice.isTouch {
-                    Button("Done") { dismiss() }
-                        .fingerSized()
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.trailing, 24)
-                        .padding(.top, 20)
-                }
                 sections(visiblePages: currentVisible, matchingPages: matchingPages)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -402,8 +394,8 @@ struct SettingsView: View {
                     }
                 }
             }
-            .padding(.horizontal, SystemDevice.isTouch ? 18 : 32)
-            .padding(.top, SystemDevice.isTouch ? 12 : 34)
+            .padding(.horizontal, 32)
+            .padding(.top, 34)
             .padding(.bottom, 28)
         }
         // A number pad has no key that closes it.

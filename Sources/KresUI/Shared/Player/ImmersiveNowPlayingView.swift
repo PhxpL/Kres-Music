@@ -99,9 +99,6 @@ struct ImmersiveNowPlayingView: View {
         }
     }
 
-    /// Large enough for a finger, and as it was for a pointer.
-    private func side(_ size: CGFloat) -> CGFloat { SystemDevice.isTouch ? max(44, size) : size }
-
     private var showsOnlyCover: Bool { appState.nowPlayingPane == .cover }
     private var layout: NowPlayingLayout { showsOnlyCover ? layouts.cover : layouts.split }
     private var movingCoverKey: String? {
@@ -288,9 +285,7 @@ struct ImmersiveNowPlayingView: View {
                 StationLiveBadge()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.trailing, layout.compactChrome ? 18 : 32)
-                    .padding(.top, topAlignedWithChrome
-                        ? (SystemDevice.isTouch ? 8 : 36)
-                        : (SystemDevice.isTouch ? 64 : 86))
+                    .padding(.top, topAlignedWithChrome ? 36 : 86)
                     .transition(.opacity)
             }
         }
@@ -349,12 +344,12 @@ struct ImmersiveNowPlayingView: View {
             }
             .frame(maxWidth: 1180)
             .padding(.horizontal, layout.horizontalPadding)
-            .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
+            .padding(.bottom, 24)
             .transition(.opacity.combined(with: .move(edge: .bottom)))
         } else {
             paneBar
                 .padding(.horizontal, 24)
-                .padding(.bottom, SystemDevice.isTouch ? 8 : 24)
+                .padding(.bottom, 24)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
     }
@@ -468,7 +463,7 @@ struct ImmersiveNowPlayingView: View {
     #endif
 
     // A Mac window has its top row lower for the window buttons, so all of the bottom row comes off the cover.
-    private nonisolated static let paneBarRoom: CGFloat = SystemDevice.isTouch ? 24 : 96
+    private nonisolated static let paneBarRoom: CGFloat = 96
 
     /// Cover, Lyrics and Queue as icons in one row.
     private var paneBar: some View {
@@ -481,7 +476,7 @@ struct ImmersiveNowPlayingView: View {
                     }
                 } label: {
                     Image(systemName: mode.icon)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.kres(.title3, weight: .semibold))
                         .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.9))
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
@@ -662,7 +657,7 @@ struct ImmersiveNowPlayingView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "sparkles")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.kres(.micro, weight: .semibold))
                         Text("Best Part")
                             .font(.kres(11.5, weight: .semibold))
                     }
@@ -843,9 +838,9 @@ struct ImmersiveNowPlayingView: View {
                 RushHaptics.alignment()
             } label: {
                 Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.fill")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.kres(.micro, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.72))
-                    .frame(width: side(22), height: side(22))
+                    .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -869,7 +864,7 @@ struct ImmersiveNowPlayingView: View {
             .accessibilityLabel("Volume")
 
             Image(systemName: "speaker.wave.3.fill")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.kres(.micro, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.72))
                 .frame(width: 22, height: 22)
                 .accessibilityHidden(true)
@@ -944,7 +939,7 @@ private struct ImmersiveLyricsPreviewLine: View {
                     )
                 }
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.kres(.micro, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.56))
             }
             .frame(maxWidth: .infinity, alignment: .center)
@@ -977,7 +972,7 @@ private struct InstrumentalNoteWave: View {
                     let phase = Double(index) * 0.9
                     let wave = (isPlaying && !reduceMotion) ? sin(t * 4.2 - phase) : 0
                     Image(systemName: Self.symbols[index])
-                        .font(.system(size: index == 1 ? 12.5 : 11.5, weight: .semibold))
+                        .font(.kres(index == 1 ? .body : .caption, weight: .semibold))
                         .foregroundStyle(.white.opacity(isPlaying ? 0.62 + 0.28 * ((wave + 1) * 0.5) : 0.52))
                         .offset(y: CGFloat(-wave * 3.0))
                 }

@@ -49,7 +49,6 @@ private struct RushButtonBody: View {
         configuration.label
             .font(.kres(metrics.font, weight: .semibold))
             .lineLimit(1)
-            .minimumScaleFactor(SystemDevice.isTouch ? 0.6 : 1)
             .foregroundStyle(foreground)
             .padding(.horizontal, kind == .icon ? 0 : metrics.padding)
             .frame(width: kind == .icon ? height : nil, height: height)
@@ -93,16 +92,7 @@ private struct RushButtonBody: View {
     }
 
     private var metrics: ButtonMetrics {
-        // On a touch screen a little bigger, as the text is.
-        if SystemDevice.isTouch {
-            return switch controlSize {
-            case .mini: ButtonMetrics(height: 26, padding: 10, font: 11)
-            case .small: ButtonMetrics(height: 32, padding: 12, font: 12)
-            case .large, .extraLarge: ButtonMetrics(height: 44, padding: 20, font: 14)
-            default: ButtonMetrics(height: 36, padding: 15, font: 13)
-            }
-        }
-        return switch controlSize {
+        switch controlSize {
         case .mini: ButtonMetrics(height: 22, padding: 9, font: 11)
         case .small: ButtonMetrics(height: 26, padding: 11, font: 12)
         case .large, .extraLarge: ButtonMetrics(height: 40, padding: 20, font: 14)

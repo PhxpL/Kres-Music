@@ -195,7 +195,7 @@ struct PlaylistDetailView: View {
     private var filterSearchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12))
+                .font(.kres(.caption))
                 .foregroundStyle(RushTheme.secondaryText)
             TextField("Filter tracks…", text: $filterText)
                 .textFieldStyle(.plain)
@@ -230,8 +230,7 @@ struct PlaylistDetailView: View {
 
     private func tracksList(entries: [PlaylistTrackEntry], tracks: [Track]) -> some View {
         LazyVStack(spacing: 0) {
-            ForEach(entries.indices, id: \.self) { idx in
-                let entry = entries[idx]
+            ForEach(Array(entries.enumerated()), id: \.element.id) { idx, entry in
                 TrackRowView(
                     track: entry.track,
                     queue: tracks,
@@ -248,9 +247,7 @@ struct PlaylistDetailView: View {
     }
 
     private var emptyPlaylistPlaceholder: some View {
-        let retryHint = SystemDevice.isTouch
-            ? "Check your connection, then pull down to try again."
-            : "Check your connection, then press ⌘R to try again."
+        let retryHint = "Check your connection, then press ⌘R to try again."
 
         return VStack(alignment: .leading, spacing: 0) {
             // Liked Music is a page of its own, so it keeps its name with nothing to list.
@@ -381,23 +378,13 @@ struct PlaylistDetailView: View {
         }
     }
 
-    @ViewBuilder
     private func collectionActionBar(detail: PlaylistDetail, filteredTracks: [Track]) -> some View {
         let activeTracks = (isFiltering && cachedHasActiveFilter) ? filteredTracks : detail.tracks
-        if SystemDevice.isTouch {
-            // A name cut to one letter says less than its icon.
-            ViewThatFits(in: .horizontal) {
-                actionButtons(activeTracks: activeTracks, showsShuffleName: true)
-                actionButtons(activeTracks: activeTracks, showsShuffleName: false)
-                actionButtons(activeTracks: activeTracks, showsShuffleName: false, showsPlayName: false)
-            }
-        } else {
-            actionButtons(activeTracks: activeTracks, showsShuffleName: true)
-        }
+        return actionButtons(activeTracks: activeTracks, showsShuffleName: true)
     }
 
     private func actionButtons(activeTracks: [Track], showsShuffleName: Bool, showsPlayName: Bool = true) -> some View {
-        let sortButtonSize: CGFloat = SystemDevice.isTouch ? TouchDesign.fingerSize : 32
+        let sortButtonSize: CGFloat = 32
 
         return GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
@@ -472,7 +459,7 @@ struct PlaylistDetailView: View {
             }
         } label: {
             Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.kres(.body, weight: .semibold))
                 .foregroundStyle(sortMode == .defaultOrder ? .white : appState.accent)
                 .frame(width: size, height: size)
                 .contentShape(Circle())
@@ -482,7 +469,6 @@ struct PlaylistDetailView: View {
         .frame(width: size, height: size)
         .background {
             RustGlassInnerSurface(kind: .filled, shapeStyle: .circle, isHovered: false, isPressed: false)
-                .padding(SystemDevice.isTouch ? 4 : 0)
         }
         .iconHelp("Sort Tracks")
     }

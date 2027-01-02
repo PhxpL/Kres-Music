@@ -85,9 +85,12 @@ public final class AppNetwork: Sendable {
             state.sessions = []
             return (!wasHolding, waiters, stale)
         }
-        // Cancel rather than invalidate: a caller may still be about to use the old session.
+        // Cancel in-flight tasks and invalidate stale sessions so connection pools do not leak.
         for session in stale {
-            session.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
+            session.getAllTasks { tasks in
+                tasks.forEach { $0.cancel() }
+                session.finishTasksAndInvalidate()
+            }
         }
         waiters.forEach { $0.resume() }
         return changed

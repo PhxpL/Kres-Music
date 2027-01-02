@@ -236,15 +236,15 @@ struct QueuePanelView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "infinity")
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.kres(.micro, weight: .bold))
                 Text("AutoPlay")
                     .lineLimit(1)
                     .fixedSize()
                     .font(.kres(10.5, weight: .semibold))
             }
             .foregroundStyle(choiceText(isOn: engine.isAutoPlayEnabled))
-            .padding(.horizontal, SystemDevice.isTouch ? 10 : 8)
-            .padding(.vertical, SystemDevice.isTouch ? 7 : 4)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .contentShape(Capsule())
         }
 
@@ -272,8 +272,8 @@ struct QueuePanelView: View {
     }
 
     private func choiceText(isOn: Bool) -> Color {
-        guard isOn else { return .white.opacity(SystemDevice.isTouch ? 0.84 : 0.66) }
-        return SystemDevice.isTouch ? appState.onAccent : appState.accent
+        guard isOn else { return .white.opacity(0.66) }
+        return appState.accent
     }
 
     private func sectionHeader(_ title: LocalizedStringKey) -> some View {
@@ -301,7 +301,7 @@ private struct PartyButton: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "party.popper.fill")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.kres(.micro, weight: .bold))
                     Text("Party")
                         .lineLimit(1)
                         .fixedSize()
@@ -309,11 +309,11 @@ private struct PartyButton: View {
                 }
                 .foregroundStyle(
                     appState.isPartyActive
-                        ? (SystemDevice.isTouch ? appState.onAccent : appState.accent)
-                        : .white.opacity(SystemDevice.isTouch ? 0.84 : 0.66)
+                        ? appState.accent
+                        : .white.opacity(0.66)
                 )
-                .padding(.horizontal, SystemDevice.isTouch ? 10 : 8)
-                .padding(.vertical, SystemDevice.isTouch ? 7 : 4)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
                 .contentShape(Capsule())
             }
         }
@@ -336,7 +336,7 @@ private struct KaraokeButton: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "music.microphone")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.kres(.micro, weight: .bold))
                 Text("Karaoke")
                     .lineLimit(1)
                     .fixedSize()
@@ -344,11 +344,11 @@ private struct KaraokeButton: View {
             }
             .foregroundStyle(
                 isActive
-                    ? (SystemDevice.isTouch ? appState.onAccent : appState.accent)
-                    : .white.opacity(SystemDevice.isTouch ? 0.84 : 0.66)
+                    ? appState.accent
+                    : .white.opacity(0.66)
             )
-            .padding(.horizontal, SystemDevice.isTouch ? 10 : 8)
-            .padding(.vertical, SystemDevice.isTouch ? 7 : 4)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .contentShape(Capsule())
         }
         .disabled(!hasTrack && !isActive)
@@ -432,11 +432,11 @@ private struct QueueTrackRow: View {
 
                 if isCurrent && isPlaying {
                     Image(systemName: "speaker.wave.2.fill")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.kres(.caption, weight: .semibold))
                         .foregroundStyle(accent)
                 } else if isDraggable && isHovering {
                     Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.kres(.caption, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.65))
                 } else {
                     Text(songLength(track.durationSeconds) ?? "")

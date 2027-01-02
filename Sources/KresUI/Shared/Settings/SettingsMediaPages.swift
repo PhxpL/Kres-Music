@@ -115,7 +115,7 @@ struct LyricsSettings: View {
         SettingsGroup {
             SettingsRow("Translate Lyrics Into", icon: "character.book.closed") {
                 Picker("Translate Lyrics Into", selection: $extras.chosenTarget) {
-                    Text(SystemDevice.isTouch ? "Same as This Device" : "Same as This Mac").tag(String?.none)
+                    Text("Same as This Mac").tag(String?.none)
                     Divider()
                     ForEach(LyricExtras.targets, id: \.self) { target in
                         Text(verbatim: LyricExtras.name(of: target)).tag(String?.some(target))
@@ -142,8 +142,7 @@ struct NotchPlayerSettings: View {
         @Bindable var state = appState
         let custom = Bindable(appState.customization)
 
-        if !SystemDevice.isTouch {
-            SettingsGroup {
+        SettingsGroup {
                 SettingsToggle("Notch Player", icon: "macbook", isOn: $state.isNotchPlayerEnabled)
                 if appState.isNotchPlayerEnabled {
                     SettingsRow("Display Placement", icon: "display") {
@@ -275,7 +274,6 @@ struct NotchPlayerSettings: View {
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -289,8 +287,7 @@ struct QuickSearchSettings: View {
         @Bindable var state = appState
         let custom = Bindable(appState.customization)
 
-        if !SystemDevice.isTouch {
-            SettingsGroup {
+        SettingsGroup {
                 SettingsRow("Quick Search", icon: "sparkle.magnifyingglass") {
                     Button(appState.isQuickSearchVisible ? "Close" : "Open…") {
                         AppState.surfaces?.toggleQuickSearch(appState: appState)
@@ -386,7 +383,6 @@ struct QuickSearchSettings: View {
                     SettingsToggle("Show Source Tags", icon: "tag", isOn: custom.quickSearchShowSourceTags)
                     SettingsToggle("Close Automatically After Playing", icon: "xmark.circle", isOn: custom.quickSearchAutoClose)
                 }
-            }
         }
     }
 }

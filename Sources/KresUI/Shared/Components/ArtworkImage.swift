@@ -34,18 +34,36 @@ struct ArtworkImage: View {
         targetSize ?? measuredPointSide
     }
 
+    private func resolveRenderImage(
+        key: LoadKey,
+        resolvedFetchURL: URL?,
+        basePixelSize: Int
+    ) -> (image: PlatformImage?, exactMatch: Bool) {
+        if loadedKey == key, let loadedImage {
+            return (loadedImage, true)
+        }
+        if let cached = ImageCache.shared.cachedRenderImage(
+            primaryURL: resolvedFetchURL,
+            primaryPixelSize: key.pixelSize,
+            alternateURL: isDataSaver ? url : nil,
+            alternatePixelSize: isDataSaver ? basePixelSize : nil
+        ) {
+            return (cached.image, cached.isExact)
+        }
+        // Hold the previous loadedImage briefly while the next song's cover fetches to avoid placeholder flashes.
+        return (url != nil ? loadedImage : nil, false)
+    }
+
     var body: some View {
         let basePixelSize = ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)
         let targetPixelSize = isDataSaver ? min(basePixelSize, 256) : basePixelSize
         let key = LoadKey(url: url, pixelSize: targetPixelSize)
         let resolvedFetchURL: URL? = isDataSaver ? (ArtworkURLHelper.upgrade(url, size: 300) ?? url) : url
-        let fullCached = isDataSaver ? ImageCache.shared.cachedImage(for: url, maxPixelSize: basePixelSize) : nil
-        let exactCached = fullCached ?? ImageCache.shared.cachedImage(for: resolvedFetchURL, maxPixelSize: key.pixelSize)
-        // Hold the previous loadedImage briefly while the next song's cover fetches to avoid placeholder flashes.
-        let activeImage = exactCached
-            ?? (loadedKey == key ? loadedImage : nil)
-            ?? ImageCache.shared.cachedImage(for: url, maxPixelSize: key.pixelSize, allowAnyBucketFallback: true)
-            ?? (url != nil ? loadedImage : nil)
+        let (activeImage, exactMatch) = resolveRenderImage(
+            key: key,
+            resolvedFetchURL: resolvedFetchURL,
+            basePixelSize: basePixelSize
+        )
 
         Group {
             if let activeImage {
@@ -80,7 +98,7 @@ struct ArtworkImage: View {
             }
             // Skip state writes when the memory cache already satisfied the frame synchronously,
             // avoiding redundant view invalidations during scrolling.
-            if exactCached != nil {
+            if exactMatch {
                 return
             }
             let fetched = await ImageCache.shared.image(for: targetURL, maxPixelSize: key.pixelSize)

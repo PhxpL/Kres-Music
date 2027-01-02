@@ -72,8 +72,10 @@ private struct MoodGradientCardModel: Identifiable {
 
 struct TopPicksHeroShelf: View {
     let section: HomeSection
+    @Environment(\.uiDensity) private var density
 
     var body: some View {
+        let entries = ShelfIdentifiableItem.makeUnique(from: section.items, id: \.id)
         VStack(alignment: .leading, spacing: 12) {
             Text("Top Picks for You")
                 .font(RushTheme.sectionTitle(20))
@@ -82,11 +84,10 @@ struct TopPicksHeroShelf: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, RushTheme.pageGutter)
 
-            PagedHorizontalShelf(itemCount: section.items.count, alwaysShowArrows: true) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(section.items.indices, id: \.self) { itemIndex in
-                        TopPicksPortraitCard(item: section.items[itemIndex], sectionItems: section.items)
-                            .id(itemIndex)
+            PagedHorizontalShelf(itemIDs: entries.map(\.id), alwaysShowArrows: true) {
+                HStack(alignment: .top, spacing: density.cardGap) {
+                    ForEach(entries) { entry in
+                        TopPicksPortraitCard(item: entry.value, sectionItems: section.items)
                     }
                 }
                 .scrollTargetLayout()
@@ -196,7 +197,7 @@ struct TopPicksPortraitCard: View {
                     Spacer(minLength: 0)
 
                     Image(systemName: "play.fill")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.kres(.body, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
                         .background(
@@ -285,16 +286,20 @@ struct TopPicksPortraitCard: View {
 // MARK: - Recents Compact 4-Column Grid
 
 struct HomeRecentsGridSection: View {
-    private static let rowHeight: CGFloat = 56
     private static let rowSpacing: CGFloat = 6
 
     let tracks: [Track]
+    @Environment(\.uiDensity) private var density
     @State private var columnCount: Int = 4
+
+    private var rowHeight: CGFloat {
+        38 + density.rowVerticalPadding * 2
+    }
 
     var body: some View {
         let cols = max(1, columnCount)
         let rowCount = (tracks.count + cols - 1) / cols
-        let gridHeight = CGFloat(rowCount) * Self.rowHeight + CGFloat(max(0, rowCount - 1)) * Self.rowSpacing
+        let gridHeight = CGFloat(rowCount) * rowHeight + CGFloat(max(0, rowCount - 1)) * Self.rowSpacing
 
         VStack(alignment: .leading, spacing: 12) {
             Text("Recents")
@@ -308,19 +313,19 @@ struct HomeRecentsGridSection: View {
             // so the outer ScrollView never re-measures grid height while scrolling vertically.
             VStack(alignment: .leading, spacing: Self.rowSpacing) {
                 ForEach(0..<rowCount, id: \.self) { row in
-                    HStack(spacing: 16) {
+                    HStack(spacing: density.cardGap) {
                         ForEach(0..<cols, id: \.self) { col in
                             let index = row * cols + col
                             if index < tracks.count {
-                                RecentGridTrackRow(track: tracks[index], queue: tracks)
+                                RecentGridTrackRow(track: tracks[index], queue: tracks, rowHeight: rowHeight)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             } else {
                                 Color.clear
-                                    .frame(maxWidth: .infinity, maxHeight: Self.rowHeight)
+                                    .frame(maxWidth: .infinity, maxHeight: rowHeight)
                             }
                         }
                     }
-                    .frame(height: Self.rowHeight)
+                    .frame(height: rowHeight)
                 }
             }
             .frame(height: gridHeight)
@@ -343,15 +348,19 @@ struct HomeRecentsGridSection: View {
 private struct RecentGridTrackRow: View {
     let track: Track
     let queue: [Track]
+    let rowHeight: CGFloat
 
     @State private var isHovering = false
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var isCurrent: Bool { appState.engine.currentTrack?.id == track.id }
 
     var body: some View {
+        let rowState = appState.trackRowState(for: track.id)
+        let isCurrent = rowState.isCurrent
+        let isPlaying = rowState.isPlaying
+
         HStack(spacing: 10) {
             Button {
                 appState.engine.play(track: track, inQueue: queue)
@@ -366,20 +375,20 @@ private struct RecentGridTrackRow: View {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(Color.black.opacity(0.55))
                                 .frame(width: 44, height: 44)
-                            Image(systemName: (isCurrent && appState.engine.isPlaying) ? "speaker.wave.2.fill" : "play.fill")
-                                .font(.system(size: 12, weight: .semibold))
+                            Image(systemName: isPlaying ? "speaker.wave.2.fill" : "play.fill")
+                                .font(.kres(.caption, weight: .semibold))
                                 .foregroundStyle(isCurrent ? appState.accent : .white)
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title)
-                            .font(.kres(13, weight: isCurrent ? .semibold : .medium))
+                            .font(.kres(.body, weight: isCurrent ? .semibold : .medium))
                             .foregroundStyle(isCurrent ? appState.accent : RushTheme.primaryText)
                             .lineLimit(1)
 
                         Text(track.artistDisplay)
-                            .font(.kres(12))
+                            .font(.kres(.caption))
                             .foregroundStyle(RushTheme.secondaryText)
                             .lineLimit(1)
                     }
@@ -394,7 +403,7 @@ private struct RecentGridTrackRow: View {
                 TrackContextMenu(track: track, queue: queue)
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.kres(.caption, weight: .semibold))
                     .foregroundStyle(RushTheme.secondaryText.opacity(isHovering ? 1.0 : 0.7))
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
@@ -406,7 +415,7 @@ private struct RecentGridTrackRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .frame(height: 56)
+        .frame(height: rowHeight)
         .background(
             isHovering || isCurrent ? RushTheme.surfaceCard : Color.clear,
             in: RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -434,6 +443,7 @@ struct FindYourMoodShelf: View {
 
     @State private var hoveredID: String?
     @Environment(AppState.self) private var appState
+    @Environment(\.uiDensity) private var density
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
@@ -442,7 +452,7 @@ struct FindYourMoodShelf: View {
     }
 
     var body: some View {
-        let cards = MoodGradientCardModel.presets
+        let entries = ShelfIdentifiableItem.makeUnique(from: MoodGradientCardModel.presets, id: \.id)
         VStack(alignment: .leading, spacing: 12) {
             Text("Find Your Mood")
                 .font(RushTheme.sectionTitle(20))
@@ -451,12 +461,10 @@ struct FindYourMoodShelf: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, RushTheme.pageGutter)
 
-            PagedHorizontalShelf(itemCount: cards.count) {
-                HStack(spacing: 16) {
-                    ForEach(cards.indices, id: \.self) { cardIndex in
-                        let card = cards[cardIndex]
-                        moodCard(card)
-                            .id(cardIndex)
+            PagedHorizontalShelf(itemIDs: entries.map(\.id)) {
+                HStack(spacing: density.cardGap) {
+                    ForEach(entries) { entry in
+                        moodCard(entry.value)
                     }
                 }
                 .scrollTargetLayout()
@@ -611,6 +619,13 @@ private struct MoodMotionGraphic: View {
                 }
             }
         }
+        .onDisappear {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                phase = false
+            }
+        }
     }
 }
 
@@ -649,13 +664,14 @@ enum StationPresentation {
 
 struct StationCardsShelf: View {
     let tracks: [Track]
+    @Environment(\.uiDensity) private var density
 
     var body: some View {
-        PagedHorizontalShelf(itemCount: tracks.count, alwaysShowArrows: true) {
-            HStack(alignment: .top, spacing: RushTheme.shelfItemSpacing) {
-                ForEach(tracks.indices, id: \.self) { index in
-                    StationCard(track: tracks[index], queue: tracks)
-                        .id(index)
+        let entries = ShelfIdentifiableItem.makeUnique(from: tracks, id: \.id)
+        PagedHorizontalShelf(itemIDs: entries.map(\.id), alwaysShowArrows: true) {
+            HStack(alignment: .top, spacing: density.cardGap) {
+                ForEach(entries) { entry in
+                    StationCard(track: entry.value, queue: tracks)
                 }
             }
             .scrollTargetLayout()
@@ -681,13 +697,14 @@ private struct StationCard: View {
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var isCurrent: Bool { appState.engine.currentTrack?.id == track.id }
-    private var isPlayingCurrent: Bool { isCurrent && appState.engine.isPlaying }
     private var displayTitle: String {
         StationPresentation.displayTitle(for: track.title, artist: track.artistDisplay)
     }
 
     var body: some View {
+        let rowState = appState.trackRowState(for: track.id)
+        let isCurrent = rowState.isCurrent
+        let isPlayingCurrent = rowState.isPlaying
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         Button {
             appState.engine.play(track: track, inQueue: queue)
@@ -721,7 +738,7 @@ private struct StationCard: View {
                             HStack {
                                 Spacer()
                                 Image(systemName: isPlayingCurrent ? "speaker.wave.2.fill" : "play.fill")
-                                    .font(.system(size: 12, weight: .bold))
+                                    .font(.kres(.caption, weight: .bold))
                                     .foregroundStyle(.white)
                                     .frame(width: 34, height: 34)
                                     .background(
@@ -837,6 +854,13 @@ private struct StationPulseModifier: ViewModifier {
                     withAnimation(.easeOut(duration: 0.2)) {
                         pulsing = false
                     }
+                }
+            }
+            .onDisappear {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    pulsing = false
                 }
             }
     }

@@ -54,27 +54,26 @@ extension DualDeckAudioEngine {
     func makePlayerItem(
         playbackURL: URL,
         asset: StreamAsset
-    ) async -> (item: AVPlayerItem, pendingFormat: PendingAudioFormat) {
-        let item: AVPlayerItem
-        let inspected: LiveAudioFormat?
-        let passthrough: Bool
+    ) async -> (item: AVPlayerItem, avAsset: AVURLAsset, audioTrack: AVAssetTrack?, pendingFormat: PendingAudioFormat) {
+        let avAsset: AVURLAsset
         if asset.isHLS && !asset.mediaHeaders.isEmpty {
-            let avAsset = AVURLAsset(url: playbackURL, options: ["AVURLAssetHTTPHeaderFieldsKey": asset.mediaHeaders])
-            inspected = await LiveAudioFormat.inspect(asset: avAsset)
-            passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: dolbyAtmosMode, format: inspected)
-            item = AVPlayerItem(asset: avAsset)
+            avAsset = AVURLAsset(url: playbackURL, options: ["AVURLAssetHTTPHeaderFieldsKey": asset.mediaHeaders])
         } else {
-            let avAsset = AVURLAsset(url: playbackURL)
-            inspected = await LiveAudioFormat.inspect(asset: avAsset)
-            passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: dolbyAtmosMode, format: inspected)
-            item = AVPlayerItem(asset: avAsset)
-            // Preserve genuine multichannel / Dolby Atmos tracks untouched by the stereo DSP tap.
-            if !asset.isHLS && !passthrough, let mix = await AudioDSPProcessor.shared.makeAudioMix(for: avAsset) {
-                item.audioMix = mix
+            avAsset = AVURLAsset(url: playbackURL)
+        }
+        let item = AVPlayerItem(asset: avAsset)
+        var loadedAudioTrack: AVAssetTrack?
+        if !asset.isHLS {
+            let mimePassthrough = dolbyAtmosMode != .off && LiveAudioFormat.isMultichannelMime(asset.mimeType)
+            if !mimePassthrough, let audioTrack = try? await avAsset.loadTracks(withMediaType: .audio).first {
+                loadedAudioTrack = audioTrack
+                // Preserve genuine multichannel / Dolby Atmos tracks untouched by the stereo DSP tap.
+                if let mix = AudioDSPProcessor.shared.makeAudioMix(for: audioTrack) {
+                    item.audioMix = mix
+                }
             }
         }
         item.allowedAudioSpatializationFormats = dolbyAtmosMode.spatializationFormats
-        let pendingFormat = PendingAudioFormat.from(inspected: inspected, passthrough: passthrough)
         if asset.isHLS {
             item.preferredPeakBitRate = effectiveAudioQuality.hlsPeakBitRate
         }
@@ -83,7 +82,29 @@ extension DualDeckAudioEngine {
         if let seconds = asset.durationSeconds {
             item.forwardPlaybackEndTime = CMTime(seconds: seconds, preferredTimescale: 600)
         }
-        return (item, pendingFormat)
+        return (item, avAsset, loadedAudioTrack, .empty)
+    }
+
+    func inspectAudioFormatAfterCommit(
+        for item: AVPlayerItem,
+        avAsset: AVURLAsset,
+        audioTrack: AVAssetTrack?,
+        generation: UInt64
+    ) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let inspected: LiveAudioFormat?
+            if let audioTrack {
+                inspected = await LiveAudioFormat.inspect(track: audioTrack)
+            } else {
+                inspected = await LiveAudioFormat.inspect(asset: avAsset)
+            }
+            guard !Task.isCancelled,
+                  generation == self.loadGeneration,
+                  self.activeDeck.currentItem === item else { return }
+            let passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: self.dolbyAtmosMode, format: inspected)
+            self.commitAudioFormat(PendingAudioFormat.from(inspected: inspected, passthrough: passthrough))
+        }
     }
 
     // MARK: - Scratch & Output Volume
@@ -179,7 +200,15 @@ extension DualDeckAudioEngine {
 
                 let prepared = await self.makePlayerItem(playbackURL: url, asset: asset)
                 guard self.standbyGeneration == gen, !Task.isCancelled else { return }
-                self.installStandbyItem(prepared.item, format: prepared.pendingFormat, track: nextTrack, asset: asset, gen: gen)
+                self.installStandbyItem(
+                    prepared.item,
+                    avAsset: prepared.avAsset,
+                    audioTrack: prepared.audioTrack,
+                    format: prepared.pendingFormat,
+                    track: nextTrack,
+                    asset: asset,
+                    gen: gen
+                )
             } catch {
                 if self.standbyGeneration == gen {
                     self.standbyPreparedForTrackId = nil
@@ -191,6 +220,8 @@ extension DualDeckAudioEngine {
 
     private func installStandbyItem(
         _ item: AVPlayerItem,
+        avAsset: AVURLAsset,
+        audioTrack: AVAssetTrack?,
         format: PendingAudioFormat,
         track: Track,
         asset: StreamAsset,
@@ -203,8 +234,23 @@ extension DualDeckAudioEngine {
         standbyTrack = track
         standbyAsset = asset
         standbyLoudnessDb = asset.loudnessDb
-        standbyAudioFormat = format
+        standbyAudioFormat = format.format != nil ? format : nil
         standbyReady = false
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let inspected: LiveAudioFormat?
+            if let audioTrack {
+                inspected = await LiveAudioFormat.inspect(track: audioTrack)
+            } else {
+                inspected = await LiveAudioFormat.inspect(asset: avAsset)
+            }
+            guard !Task.isCancelled,
+                  self.standbyGeneration == gen,
+                  self.standbyDeck.currentItem === item else { return }
+            let passthrough = LiveAudioFormat.shouldPassthroughAtmos(mode: self.dolbyAtmosMode, format: inspected)
+            self.standbyAudioFormat = PendingAudioFormat.from(inspected: inspected, passthrough: passthrough)
+        }
 
         let standbyItemId = ObjectIdentifier(item)
         standbyStatusObserver = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
@@ -329,7 +375,13 @@ extension DualDeckAudioEngine {
         currentTrack = track
         resetABLoopForTrackChange(to: track)
         currentAsset = asset
-        if let promotedFormat { commitAudioFormat(promotedFormat) }
+        liveAudioFormat = nil
+        liveSampleRateHz = 0
+        if let promotedFormat {
+            commitAudioFormat(promotedFormat)
+        } else if let promotedItem = activeDeck.currentItem, let promotedAsset = promotedItem.asset as? AVURLAsset {
+            inspectAudioFormatAfterCommit(for: promotedItem, avAsset: promotedAsset, audioTrack: nil, generation: loadGeneration)
+        }
         isLoading = false
         errorMessage = nil
         applyDeckVolumes()

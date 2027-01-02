@@ -305,73 +305,29 @@ struct RustGlassOpticalModifier<S: InsettableShape>: ViewModifier {
         }
     }
 
-    /// Implements `glass.wgsl` lines 367-403:
-    /// 1) Directional inner shade (near top-left) & focused caustic glow (far bottom-right)
-    /// 2) Soft dark turn line (`dark_edge`) inset 0.75pt inside the rim
-    /// 3) Uneven specular bevel rim (`rim` + `rim_base`) catching light from `(-0.55, -0.83)`
+    /// Single specular bevel rim catching light from `(-0.55, -0.83)`.
+    /// Redundant inner caustic and dark-turn `strokeBorder` passes are omitted because
+    /// `.glassEffect` already provides optical edge refraction.
     private var opticalBevelOverlay: some View {
         let contrastBoost = increaseContrast ? 1.35 : 1.0
         let rimPeak = min(1.0, material.rim * 0.56 * contrastBoost)
         let rimSide = min(1.0, material.rim * material.rimBase * 0.44 * contrastBoost)
         let rimFar = min(1.0, material.rim * (material.rimBase + 0.34) * 0.50 * contrastBoost)
-        let darkTurn = min(0.65, material.darkEdge * 0.36)
-        let causticGlow = min(0.32, material.innerGlow * 0.65)
-        let nearShade = min(0.22, material.innerShadow * 0.75)
 
-        return ZStack {
-            // Directional caustic inner glow & top-left shade
-            if causticGlow > 0.01 || nearShade > 0.01 {
-                shape
-                    .inset(by: 0.8)
-                    .strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.black.opacity(nearShade), location: 0.0),
-                                .init(color: .clear, location: 0.42),
-                                .init(color: Color.white.opacity(causticGlow * 0.45), location: 0.78),
-                                .init(color: Color.white.opacity(causticGlow), location: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1.6
-                    )
-            }
-
-            // Dark inner turn line (`dark_edge` just inside the specular rim)
-            if darkTurn > 0.01 {
-                shape
-                    .inset(by: material.rimWidth)
-                    .strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.black.opacity(darkTurn), location: 0.0),
-                                .init(color: Color.black.opacity(darkTurn * 0.65), location: 0.55),
-                                .init(color: Color.black.opacity(darkTurn * 0.12), location: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.65
-                    )
-            }
-
-            // Specular bevel rim (brightest upper-left, soft along sides, secondary focus lower-right)
-            shape
-                .strokeBorder(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color.white.opacity(rimPeak), location: 0.0),
-                            .init(color: Color.white.opacity(rimSide), location: 0.36),
-                            .init(color: Color.white.opacity(rimSide * 0.75), location: 0.66),
-                            .init(color: Color.white.opacity(rimFar), location: 1.0)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: increaseContrast ? max(1.1, material.rimWidth) : material.rimWidth
-                )
-        }
+        return shape
+            .strokeBorder(
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.white.opacity(rimPeak), location: 0.0),
+                        .init(color: Color.white.opacity(rimSide), location: 0.36),
+                        .init(color: Color.white.opacity(rimSide * 0.75), location: 0.66),
+                        .init(color: Color.white.opacity(rimFar), location: 1.0)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: increaseContrast ? max(1.1, material.rimWidth) : material.rimWidth
+            )
     }
 }
 
@@ -392,8 +348,6 @@ private struct RustGlassShadowModifier: ViewModifier {
                 return Color.black.opacity(opacity * 1.35)
             }()
             content
-                // Contact shadow (`glass.wgsl:273`) + light-transmitting drop shadow
-                .shadow(color: Color.black.opacity(opacity * 0.45), radius: 1.5, y: 1)
                 .shadow(color: shadowColor, radius: radius, y: y)
         } else {
             content
@@ -433,11 +387,9 @@ enum RustGlassInnerKind: Equatable {
     /// Active/selected or primary action fill (`accent` with specular rim).
     case prominent(Color)
 
-    /// A switch in the form of a button. On a touch screen the colour is behind the words, never in them:
-    /// a cover's colour on glass of the same colour cannot be read.
+    /// A switch in the form of a button.
     static func choice(isOn: Bool, accent: Color) -> RustGlassInnerKind {
-        guard isOn else { return .subtle }
-        return SystemDevice.isTouch ? .prominent(accent) : .filled
+        isOn ? .filled : .subtle
     }
 }
 

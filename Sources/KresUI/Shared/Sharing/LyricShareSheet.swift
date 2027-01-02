@@ -14,7 +14,6 @@ struct LyricShareSheet: View {
     let request: LyricShareRequest
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var snippet: LyricSnippet
     @State private var format = CardFormat.story
     @State private var background = CardBackground.cover
@@ -44,19 +43,9 @@ struct LyricShareSheet: View {
                     .foregroundStyle(RushTheme.secondaryText)
             }
 
-            Group {
-                // A phone is too narrow for two columns: the card goes over the lines.
-                if SystemDevice.isTouch && sizeClass == .compact {
-                    VStack(spacing: 14) {
-                        preview(height: 260)
-                        lineList
-                    }
-                } else {
-                    HStack(alignment: .top, spacing: 18) {
-                        lineList
-                        preview(height: 400)
-                    }
-                }
+            HStack(alignment: .top, spacing: 18) {
+                lineList
+                preview(height: 400)
             }
             .disabled(clipProgress != nil)
 

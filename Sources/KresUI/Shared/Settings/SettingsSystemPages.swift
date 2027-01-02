@@ -17,7 +17,7 @@ struct UpdateAvailableSettings: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 14) {
                     Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 32, weight: .semibold))
+                        .font(.kres(.title1, weight: .semibold))
                         .foregroundStyle(appState.accent)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: "KresMusic \(update.version) is Available")
@@ -82,7 +82,7 @@ struct PrivacySettings: View {
     let onClearHistory: () -> Void
 
     private var keptHere: LocalizedStringKey {
-        SystemDevice.isTouch ? "Kept only on this device, for Replay" : "Kept only on this Mac, for Replay"
+        "Kept only on this Mac, for Replay"
     }
 
     var body: some View {

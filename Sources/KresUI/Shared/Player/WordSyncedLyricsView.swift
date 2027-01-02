@@ -157,8 +157,8 @@ struct WordSyncedLyricsView: View {
                 }
                 .padding(.horizontal, compact ? 4 : 0)
             }
-            // Smooth scroll-edge dissolve so lyrics never clip sharply
-            .mask(scrollEdgeFadeMask)
+            // Native soft scroll-edge fade without an offscreen mask pass
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
             // The lines grow when their translation arrives, which would push the one being sung away.
             .onChange(of: extraLines) { _, _ in
                 guard let activeIndex, activeIndex < doc.lines.count else { return }
@@ -173,19 +173,6 @@ struct WordSyncedLyricsView: View {
         }
         // LyricLine.id is sequential (0, 1, 2...), so key the scroll container on doc to reset row state and scroll position on track changes.
         .id(doc)
-    }
-
-    private var scrollEdgeFadeMask: LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: .clear, location: 0.0),
-                .init(color: .black, location: compact ? 0.06 : 0.08),
-                .init(color: .black, location: compact ? 0.89 : 0.85),
-                .init(color: .clear, location: 1.0)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
     }
 
     private func lyricLineRowView(
@@ -276,7 +263,7 @@ struct WordSyncedLyricsView: View {
         let loop = appState.engine.abLoop
         return HStack(spacing: 8) {
             Image(systemName: "repeat")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.kres(.micro, weight: .semibold))
                 .foregroundStyle(appState.accent)
             if let range = loop.validRange {
                 Text(verbatim: "A \(formatTimeDuration(range.lowerBound)) – B \(formatTimeDuration(range.upperBound)) · #\(loop.completedLoops)")
@@ -332,12 +319,12 @@ struct WordSyncedLyricsView: View {
 
         // Capsules closer together than this would flow into one another.
         GlassEffectContainer(spacing: short ? 0 : 10) {
-            HStack(spacing: short ? (SystemDevice.isTouch ? 3 : 6) : 10) {
+            HStack(spacing: short ? 6 : 10) {
                 sourceAndActionsCapsule(doc: doc, short: short, showsSource: showsSource, tint: tint, canRead: canRead)
                 if compact {
                     shareAndMiniPlayerCapsule(tint: tint)
                 }
-                Spacer(minLength: SystemDevice.isTouch ? 0 : 4)
+                Spacer(minLength: 4)
             }
             .padding(.horizontal, compact ? 4 : 0)
             .padding(.bottom, 2)
@@ -362,7 +349,7 @@ struct WordSyncedLyricsView: View {
                 appState.refreshLyrics()
             } label: {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.kres(.caption, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.84))
                     .frame(width: 28, height: 28)
                     .contentShape(Circle())
@@ -393,7 +380,7 @@ struct WordSyncedLyricsView: View {
     @ViewBuilder
     private func sourceStatusLabel(doc: LyricDocument, short: Bool, showsSource: Bool) -> some View {
         Image(systemName: doc.isWordSynced ? "waveform" : "text.quote")
-            .font(.system(size: 10, weight: .semibold))
+            .font(.kres(.micro, weight: .semibold))
             .foregroundStyle(appState.accent)
             .help(Text(verbatim: doc.source.rawValue))
             .accessibilityLabel(Text(verbatim: doc.source.rawValue))
@@ -456,7 +443,7 @@ struct WordSyncedLyricsView: View {
 
     private func footerIcon(_ name: String, isOn: Bool) -> some View {
         Image(systemName: name)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.kres(.caption, weight: .semibold))
             // Dark on a white circle, because the accent can be close to the color of the glass.
             .foregroundStyle(isOn ? .black.opacity(0.82) : .white.opacity(0.84))
             .frame(width: 28, height: 28)

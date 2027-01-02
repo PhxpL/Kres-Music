@@ -11,10 +11,10 @@ struct OpaqueContentCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+        .kresContentSurface(
+            KresSurface.card,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            stroke: KresSurface.stroke
         )
     }
 }
@@ -28,10 +28,10 @@ private struct LazyOpaqueContentCard<Content: View>: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.5)
+        .kresContentSurface(
+            KresSurface.card,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
+            stroke: KresSurface.stroke
         )
     }
 }
@@ -121,7 +121,7 @@ struct DownloadsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 16))
+                    .font(.kres(.subhead))
                     .foregroundStyle(appState.accent)
                     .frame(width: 28)
 
@@ -338,7 +338,7 @@ private struct LocalTrackRow: View {
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: isCurrent ? (isActivePlaying ? "speaker.wave.2.fill" : "play.fill") : "waveform")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.kres(.body, weight: .semibold))
                         .foregroundStyle(isCurrent ? .white : appState.accent)
                         .frame(width: 28, height: 28)
                         .background(
@@ -362,16 +362,12 @@ private struct LocalTrackRow: View {
 
                     if let codec = track.codec?.uppercased() {
                         Text(codec)
-                            .font(.kres(10, weight: .semibold))
+                            .font(.kres(.micro, weight: .semibold))
                             .monospacedDigit()
                             .foregroundStyle(.white.opacity(0.76))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(Color.white.opacity(0.10), in: Capsule())
-                    }
-
-                    if SystemDevice.isTouch {
-                        Color.clear.frame(width: 28, height: 1)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -383,9 +379,6 @@ private struct LocalTrackRow: View {
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
             .onHover { hovering in withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) { isHovering = hovering } }
             .contextMenu { TrackContextMenu(track: playableTrack, queue: queue) }
-            .overlay(alignment: .trailing) {
-                if SystemDevice.isTouch { TrackMenuButton(track: playableTrack, queue: queue).padding(.trailing, 8) }
-            }
 
             if showDivider { Divider().opacity(0.14).padding(.leading, 54) }
         }
@@ -442,8 +435,8 @@ struct ReplayView: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Replay").font(RushTheme.pageTitle(28)).accessibilityAddTraits(.isHeader).foregroundStyle(.white)
-            Text(SystemDevice.isTouch ? "Your listening history. It stays on this device." : "Your listening history. It stays on this Mac.")
-                .font(.kres(13)).foregroundStyle(RushTheme.secondaryText)
+            Text("Your listening history. It stays on this Mac.")
+                .font(.kres(.body)).foregroundStyle(RushTheme.secondaryText)
         }
     }
 
@@ -475,17 +468,10 @@ struct ReplayView: View {
                         shareButton
                     }
                     VStack(alignment: .leading, spacing: 14) {
-                        if SystemDevice.isTouch {
-                            SideOrBelow(minimumText: textSize.isAccessibilitySize ? 400 : 130) {
-                                heading
-                                shareButton
-                            }
-                        } else {
-                            HStack(alignment: .firstTextBaseline) {
-                                heading
-                                Spacer()
-                                shareButton
-                            }
+                        HStack(alignment: .firstTextBaseline) {
+                            heading
+                            Spacer()
+                            shareButton
                         }
                         rangePicker
                     }

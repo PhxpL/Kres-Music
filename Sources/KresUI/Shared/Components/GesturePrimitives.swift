@@ -171,10 +171,10 @@ struct RushSwipeActionRow<Content: View>: View {
     private func actionPill(config: RushSwipeActionConfig, progress: CGFloat) -> some View {
         HStack(spacing: 5) {
             Image(systemName: config.systemImage)
-                .font(.system(size: 12, weight: .bold))
+                .font(.kres(.caption, weight: .bold))
             if progress > 0.55 {
                 Text(config.title)
-                    .font(.kres(11, weight: .semibold))
+                    .font(.kres(.micro, weight: .semibold))
                     .lineLimit(1)
             }
         }
@@ -229,31 +229,12 @@ struct RushSwipeActionRow<Content: View>: View {
     }
 }
 
-// MARK: - Player bar that makes room while a page scrolls
-
-private struct PagePosition: Equatable {
-    let offset: CGFloat
-    let furthest: CGFloat
-}
+// MARK: - Player bar scroll hook (no-op on macOS)
 
 private struct ShrinksPlayerBarModifier: ViewModifier {
-    @Environment(AppState.self) private var appState
-
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if SystemDevice.isTouch {
-            content.onScrollGeometryChange(for: PagePosition.self) { page in
-                PagePosition(
-                    offset: (page.contentOffset.y + page.contentInsets.top).rounded(),
-                    furthest: (page.contentSize.height + page.contentInsets.top + page.contentInsets.bottom - page.containerSize.height).rounded()
-                )
-            } action: { _, page in
-                appState.pageScrolled(to: page.offset, furthest: page.furthest)
-            }
-        } else {
-            // The player bar never shrinks on macOS, so skip per-frame scroll geometry observation.
-            content
-        }
+        // The player bar never shrinks on macOS, so skip per-frame scroll geometry observation.
+        content
     }
 }
 
@@ -392,7 +373,7 @@ private struct PullToRefreshPill: View {
                         .foregroundStyle(.white)
                 } else {
                     Image(systemName: "arrow.down")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.kres(.micro, weight: .bold))
                         .foregroundStyle(model.isArmed ? (hasSongColor ? appState.palette.accent : .white) : .white.opacity(0.80))
                         .rotationEffect(.degrees(model.isArmed ? 180 : 0))
                         .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.78), value: model.isArmed)

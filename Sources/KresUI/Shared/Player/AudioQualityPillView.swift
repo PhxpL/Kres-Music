@@ -35,7 +35,7 @@ struct AudioQualityPillView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: isAtmos ? "dot.radiowaves.left.and.right" : "waveform")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.kres(.micro, weight: .semibold))
                         .foregroundStyle(appState.accent)
                     Text(pillText)
                         .font(.kres(11, weight: isAtmos ? .bold : .medium))
@@ -44,7 +44,6 @@ struct AudioQualityPillView: View {
                 }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
-                .frame(minHeight: SystemDevice.isTouch ? 44 : nil)
                 .contentShape(Capsule())
             }
             .buttonStyle(RushPressStyle(pressedScale: 0.97))
@@ -58,7 +57,7 @@ struct AudioQualityPillView: View {
                 reduceTransparency: reduceTransparency,
                 castsShadow: false
             )
-            .popover(isPresented: $showStatsPopover, arrowEdge: SystemDevice.isTouch ? .top : .bottom) {
+            .popover(isPresented: $showStatsPopover, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Stats for nerds")
                         .font(.kres(13, weight: .semibold))

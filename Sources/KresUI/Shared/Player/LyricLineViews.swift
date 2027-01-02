@@ -128,12 +128,11 @@ private struct UnfocusedLyricBlur: ViewModifier {
     let isEnabled: Bool
     let isFocused: Bool
 
+    @Environment(\.colorSchemeContrast) private var contrast
+
     func body(content: Content) -> some View {
-        if isEnabled {
-            content.blur(radius: isFocused ? 0 : 1.8)
-        } else {
-            content
-        }
+        let attenuatedOpacity = contrast == .increased ? 0.88 : 0.76
+        content.opacity(isEnabled && !isFocused ? attenuatedOpacity : 1.0)
     }
 }
 
@@ -274,6 +273,10 @@ struct InstrumentalDotsView: View {
     }
 }
 
+struct SyllableRunAttribute: TextAttribute, Hashable, Sendable {
+    let syllableIndex: Int
+}
+
 struct WordSweepText: View {
     let line: LyricLine
     let currentMs: Int
@@ -287,141 +290,161 @@ struct WordSweepText: View {
 
     var body: some View {
         let baseFont = Font.system(size: fontSize, weight: .bold)
-        WrappingHStack(
-            horizontalSpacing: max(7, fontSize * 0.24),
-            verticalSpacing: max(4, fontSize * 0.13),
-            alignment: alignment,
-            contentKey: "\(fontSize) \(line.text)"
-        ) {
-            ForEach(Array(line.wordGroups.enumerated()), id: \.offset) { _, wordSyllables in
-                HStack(spacing: 0) {
-                    ForEach(wordSyllables) { syl in
-                        let progress = syl.progress(atMs: currentMs)
+        let frameAlignment = Alignment(horizontal: alignment, vertical: .center)
 
-                        if progress >= 1.0 {
-                            Text(syl.text)
-                                .font(baseFont)
-                                .foregroundStyle(.white)
-                        } else if progress <= 0.0 {
-                            Text(syl.text)
-                                .font(baseFont)
-                                .foregroundStyle(.white.opacity(unsungOpacity))
-                        } else {
-                            Text(syl.text)
-                                .font(baseFont)
-                                .foregroundStyle(.white.opacity(unsungOpacity))
-                                .overlay {
-                                    Text(syl.text)
-                                        .font(baseFont)
-                                        .foregroundStyle(.white)
-                                        .mask(alignment: .leading) {
-                                            Rectangle()
-                                                .scaleEffect(x: max(0.001, progress), y: 1, anchor: .leading)
-                                        }
-                                }
-                                .offset(y: reduceMotion ? 0 : -1.5)
-                        }
-                    }
-                }
-                .layoutValue(key: EndsWithSpace.self, value: wordSyllables.last?.trailingSpace ?? true)
+        Group {
+            if line.syllables.isEmpty {
+                Text(verbatim: line.text)
+                    .font(baseFont)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(alignment.textAlignment)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: frameAlignment)
+            } else {
+                let progresses = line.syllables.map { $0.progress(atMs: currentMs) }
+                unifiedSyllableText(for: line.syllables)
+                    .font(baseFont)
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(alignment.textAlignment)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: frameAlignment)
+                    .textRenderer(
+                        WordSweepTextRenderer(
+                            progresses: progresses,
+                            unsungOpacity: unsungOpacity,
+                            liftOffset: reduceMotion ? 0 : -1.5
+                        )
+                    )
             }
         }
         // VoiceOver reads the line, not one word after another.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: line.text))
     }
-}
 
-/// Thai, Chinese and Japanese words follow each other without a gap.
-private struct EndsWithSpace: LayoutValueKey {
-    static let defaultValue = true
-}
-
-private struct WrappingHStack: Layout {
-    var horizontalSpacing: CGFloat
-    var verticalSpacing: CGFloat
-    var alignment: HorizontalAlignment = .leading
-    /// What the word widths depend on. The sweep only recolours, so they stay measured.
-    var contentKey: String
-
-    struct CacheData {
-        var maxWidth: CGFloat = -1
-        var contentKey = ""
-        var sizes: [CGSize] = []
-    }
-
-    func makeCache(subviews: Subviews) -> CacheData {
-        CacheData()
-    }
-
-    // The default rebuilds the cache on every frame of the sweep.
-    func updateCache(_ cache: inout CacheData, subviews: Subviews) {}
-
-    private func measuredSizes(for subviews: Subviews, maxWidth: CGFloat, cache: inout CacheData) -> [CGSize] {
-        if cache.maxWidth == maxWidth && cache.contentKey == contentKey && cache.sizes.count == subviews.count {
-            return cache.sizes
-        }
-        let proposal = ProposedViewSize(width: maxWidth, height: nil)
-        var sizes: [CGSize] = []
-        sizes.reserveCapacity(subviews.count)
-        for subview in subviews {
-            sizes.append(subview.sizeThatFits(proposal))
-        }
-        cache.maxWidth = maxWidth
-        cache.contentKey = contentKey
-        cache.sizes = sizes
-        return sizes
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout CacheData) -> CGSize {
-        let maxWidth = proposal.width ?? 500
-        let sizes = measuredSizes(for: subviews, maxWidth: maxWidth, cache: &cache)
-        let rows = rows(of: subviews, sizes: sizes, maxWidth: maxWidth)
-        let height = rows.reduce(CGFloat(0)) { $0 + $1.height } + CGFloat(max(0, rows.count - 1)) * verticalSpacing
-        return CGSize(width: maxWidth, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout CacheData) {
-        let maxWidth = bounds.width
-        let sizes = measuredSizes(for: subviews, maxWidth: maxWidth, cache: &cache)
-        var y = bounds.minY
-        for row in rows(of: subviews, sizes: sizes, maxWidth: maxWidth) {
-            let spare = max(0, maxWidth - row.width)
-            var x = bounds.minX + (alignment == .trailing ? spare : (alignment == .center ? spare / 2 : 0))
-            for index in row.items {
-                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sizes[index]))
-                x += sizes[index].width + gap(after: subviews[index])
+    /// Reconstructs the display string with spaces inserted strictly where `trailingSpace` indicates,
+    /// keeping Thai/CJK syllables unspaced while separating spaced words.
+    static func renderedString(for line: LyricLine) -> String {
+        guard !line.syllables.isEmpty else { return line.text }
+        var output = ""
+        output.reserveCapacity(line.text.count)
+        for (index, syl) in line.syllables.enumerated() {
+            output.append(syl.text)
+            if syl.trailingSpace && index + 1 < line.syllables.count {
+                output.append(" ")
             }
-            y += row.height + verticalSpacing
         }
+        return output
     }
 
-    private struct Row {
-        var items: Range<Int>
-        var width: CGFloat
-        var height: CGFloat
+    private func unifiedSyllableText(for syllables: [LyricSyllable]) -> Text {
+        var parts: [Text] = []
+        parts.reserveCapacity(syllables.count * 2)
+        for (index, syl) in syllables.enumerated() {
+            parts.append(
+                Text(verbatim: syl.text)
+                    .customAttribute(SyllableRunAttribute(syllableIndex: index))
+            )
+            if syl.trailingSpace && index + 1 < syllables.count {
+                parts.append(Text(verbatim: " "))
+            }
+        }
+        return Self.joinTextParts(parts)
     }
 
-    private func gap(after subview: LayoutSubview) -> CGFloat {
-        subview[EndsWithSpace.self] ? horizontalSpacing : 0
+    private static func joinTextParts(_ parts: [Text]) -> Text {
+        guard !parts.isEmpty else { return Text(verbatim: "") }
+        var level = parts
+        while level.count > 1 {
+            var next: [Text] = []
+            next.reserveCapacity((level.count + 1) / 2)
+            var idx = 0
+            while idx < level.count {
+                if idx + 1 < level.count {
+                    next.append(Text("\(level[idx])\(level[idx + 1])"))
+                } else {
+                    next.append(level[idx])
+                }
+                idx += 2
+            }
+            level = next
+        }
+        return level[0]
+    }
+}
+
+struct WordSweepTextRenderer: TextRenderer {
+    let progresses: [Double]
+    let unsungOpacity: Double
+    let liftOffset: CGFloat
+
+    var displayPadding: EdgeInsets {
+        EdgeInsets(top: 3, leading: 0, bottom: 2, trailing: 0)
     }
 
-    private func rows(of subviews: Subviews, sizes: [CGSize], maxWidth: CGFloat) -> [Row] {
-        var rows: [Row] = []
-        for index in subviews.indices {
-            let size = sizes[index]
-            if var row = rows.last {
-                let width = row.width + gap(after: subviews[index - 1]) + size.width
-                if width <= maxWidth {
-                    row.items = row.items.lowerBound..<(index + 1)
-                    row.width = width
-                    row.height = max(row.height, size.height)
-                    rows[rows.count - 1] = row
-                    continue
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        for line in layout {
+            for run in line {
+                let progress: Double
+                if let syllableIndex = run[SyllableRunAttribute.self]?.syllableIndex,
+                   progresses.indices.contains(syllableIndex) {
+                    progress = progresses[syllableIndex]
+                } else {
+                    progress = 0
+                }
+
+                if progress >= 1.0 {
+                    var copy = ctx
+                    copy.opacity = 1.0
+                    copy.draw(run)
+                } else if progress <= 0.0 {
+                    var copy = ctx
+                    copy.opacity = unsungOpacity
+                    copy.draw(run)
+                } else {
+                    var lifted = ctx
+                    if liftOffset != 0 {
+                        lifted.translateBy(x: 0, y: liftOffset * sin(progress * .pi))
+                    }
+
+                    let rect = run.typographicBounds.rect
+                    let splitX = rect.minX + rect.width * CGFloat(progress)
+                    let verticalPad: CGFloat = 32
+                    let horizontalPad: CGFloat = 16
+                    let clipMinY = rect.minY - verticalPad
+                    let clipHeight = rect.height + verticalPad * 2
+
+                    var sung = lifted
+                    let sungLeft = rect.minX - horizontalPad
+                    sung.clip(
+                        to: Path(
+                            CGRect(
+                                x: sungLeft,
+                                y: clipMinY,
+                                width: max(0, splitX - sungLeft),
+                                height: clipHeight
+                            )
+                        )
+                    )
+                    sung.opacity = 1.0
+                    sung.draw(run)
+
+                    var unsung = lifted
+                    let unsungRight = rect.maxX + horizontalPad
+                    unsung.clip(
+                        to: Path(
+                            CGRect(
+                                x: splitX,
+                                y: clipMinY,
+                                width: max(0, unsungRight - splitX),
+                                height: clipHeight
+                            )
+                        )
+                    )
+                    unsung.opacity = unsungOpacity
+                    unsung.draw(run)
                 }
             }
-            rows.append(Row(items: index..<(index + 1), width: size.width, height: size.height))
         }
-        return rows
     }
 }

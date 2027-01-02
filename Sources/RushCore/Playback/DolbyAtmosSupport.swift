@@ -185,8 +185,13 @@ public struct LiveAudioFormat: Equatable, Sendable {
 
     public static func inspect(asset: AVAsset) async -> LiveAudioFormat? {
         guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
-              let first = tracks.first,
-              let descs = try? await first.load(.formatDescriptions),
+              let first = tracks.first
+        else { return nil }
+        return await inspect(track: first)
+    }
+
+    public nonisolated(nonsending) static func inspect(track: AVAssetTrack) async -> LiveAudioFormat? {
+        guard let descs = try? await track.load(.formatDescriptions),
               let desc = descs.first
         else { return nil }
         let subType = CMFormatDescriptionGetMediaSubType(desc)

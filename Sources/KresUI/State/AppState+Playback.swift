@@ -7,6 +7,7 @@ extension AppState {
             self?.handleTrackChanged(track)
         }
         engine.onPlaybackStateChanged = { [weak self] track, isPlaying, pos, dur in
+            self?.syncTrackRowPlaybackState(currentTrackId: track?.id, isPlaying: isPlaying)
             self?.handlePlaybackStateChanged(track: track, isPlaying: isPlaying, position: pos, duration: dur)
         }
         engine.onTrackRepeated = { [weak self] in
@@ -117,6 +118,7 @@ extension AppState {
     func restorePlayback() async {
         let last = await PlaybackStore.shared.load()
         if let last, engine.restore(last.queue, at: last.spot), let track = engine.currentTrack {
+            syncTrackRowPlaybackState(currentTrackId: track.id, isPlaying: engine.isPlaying)
             loadPalette(for: track)
             loadLyrics(for: track)
         }
@@ -224,6 +226,7 @@ extension AppState {
     }
 
     func handleTrackChanged(_ track: Track?) {
+        syncTrackRowPlaybackState(currentTrackId: track?.id, isPlaying: engine.isPlaying)
         flushTrackedPlay()
 
         if currentLyrics != nil { currentLyrics = nil }

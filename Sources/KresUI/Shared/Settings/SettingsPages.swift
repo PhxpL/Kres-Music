@@ -34,22 +34,13 @@ struct AccountSettings: View {
         CookieSignIn()
     }
 
-    @ViewBuilder
     private var accountRow: some View {
-        if SystemDevice.isTouch {
-            SideOrBelow(minimumText: 210) {
-                accountName
-                accountButtons
-            }
-            .controlSize(.small)
-        } else {
-            HStack(spacing: 12) {
-                accountName
-                Spacer()
-                accountButtons
-            }
-            .controlSize(.small)
+        HStack(spacing: 12) {
+            accountName
+            Spacer()
+            accountButtons
         }
+        .controlSize(.small)
     }
 
     private var accountName: some View {
@@ -111,7 +102,7 @@ struct AccountSettings: View {
                 Spacer()
                 if isActive {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 16))
+                        .font(.kres(.title3, weight: .regular))
                         .foregroundStyle(appState.accent)
                 }
             }
@@ -162,7 +153,7 @@ private struct CookieSignIn: View {
                     SettingsField("Cookie Header", text: $cookie, isSecret: true)
                     FieldRow {
                         SettingsField("AuthUser (default 0)", text: $authUser, kind: .number)
-                            .frame(maxWidth: SystemDevice.isTouch ? nil : 160)
+                            .frame(maxWidth: 160)
                         SettingsField("Brand Page ID (optional)", text: $pageId)
                         Button("Sign In", action: signIn)
                             .buttonStyle(.rushProminent)
@@ -252,13 +243,11 @@ struct GeneralSettings: View {
                 "Language",
                 subtitle: language == Self.languageAtLaunch
                     ? nil
-                    : (SystemDevice.isTouch
-                        ? "The new language takes effect the next time KresMusic opens."
-                        : "Quit and reopen KresMusic to use the new language."),
+                    : "Quit and reopen KresMusic to use the new language.",
                 icon: "globe"
             ) {
                 Picker("Language", selection: $language) {
-                    Text(SystemDevice.isTouch ? "Same as This Device" : "Same as This Mac").tag(String?.none)
+                    Text("Same as This Mac").tag(String?.none)
                     Divider()
                     ForEach(AppLanguage.choices, id: \.code) { choice in
                         Text(verbatim: choice.name).tag(String?.some(choice.code))

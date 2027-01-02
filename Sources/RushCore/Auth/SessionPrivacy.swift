@@ -15,6 +15,7 @@ public enum SessionPrivacy {
             "Caches/\(bundleID)/Cache.db-shm",
             "Caches/\(bundleID)/fsCachedData",
             "Caches/\(earlierBundleID)",
+            "HTTPStorages/\(bundleID)",
             "HTTPStorages/\(bundleID).binarycookies",
             "HTTPStorages/\(earlierBundleID)",
             "HTTPStorages/\(earlierBundleID).binarycookies"

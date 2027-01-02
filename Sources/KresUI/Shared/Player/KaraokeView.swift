@@ -161,7 +161,7 @@ struct KaraokeView: View {
                 }
             }
             .foregroundStyle(.white)
-            .lineLimit(SystemDevice.isTouch ? 2 : 1)
+            .lineLimit(1)
             .opacity(isShown ? 1 : 0)
             Spacer()
             Button {
@@ -180,8 +180,7 @@ struct KaraokeView: View {
             }
             .buttonStyle(.plain)
             .help("Leave Karaoke")
-            // The way out is always there on a touch screen.
-            .opacity(isShown || SystemDevice.isTouch ? 1 : 0)
+            .opacity(isShown ? 1 : 0)
         }
     }
 
@@ -217,7 +216,7 @@ struct KaraokeView: View {
                 engine.togglePlayPause()
             } label: {
                 Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.kres(.title3, weight: .bold))
                     .foregroundStyle(.black)
                     .frame(width: 42, height: 42)
                     .background(.white, in: Circle())

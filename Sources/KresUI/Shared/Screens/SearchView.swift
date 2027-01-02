@@ -18,11 +18,9 @@ private enum SearchIndexSync {
 struct SearchView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @FocusState private var searchFieldFocused: Bool
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     private var hasSongColor: Bool {
         appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
@@ -51,7 +49,7 @@ struct SearchView: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 22) {
-                // Header, Idle-Now-Playing-Matched Liquid Glass Search Input & Filter Pills
+                // Header, Opaque Content Search Input & Filter Pills
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Search")
                         .font(RushTheme.pageTitle(28))
@@ -62,7 +60,7 @@ struct SearchView: View {
                         let searchShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
-                                .font(.system(size: 14, weight: .medium))
+                                .font(.kres(.body, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.76))
 
                             TextField(
@@ -73,7 +71,7 @@ struct SearchView: View {
                                 )
                             )
                                 .textFieldStyle(.plain)
-                                .font(.kres(15, weight: .regular))
+                                .font(.kres(.subhead, weight: .regular))
                                 .foregroundStyle(.white)
                                 .focused($searchFieldFocused)
                                 .submitLabel(.search)
@@ -86,7 +84,7 @@ struct SearchView: View {
                                     appState.updateSearchQuery("")
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 14))
+                                        .font(.kres(.body))
                                         .foregroundStyle(.white.opacity(0.76))
                                         .frame(minWidth: 24, minHeight: 24)
                                         .contentShape(Rectangle())
@@ -101,65 +99,45 @@ struct SearchView: View {
                         // The whole box takes the tap, not only the line of text.
                         .contentShape(searchShape)
                         .onTapGesture { searchFieldFocused = true }
-                        .rustGlassMaterial(
-                            hasSongColor ? .regular : .clear,
+                        .kresContentSurface(
+                            KresSurface.card,
                             in: searchShape,
-                            tint: hasSongColor ? appState.palette.subtleGlassTint : nil,
-                            interactive: false,
-                            reduceTransparency: reduceTransparency,
-                            castsShadow: false
+                            stroke: searchFieldFocused ? appState.accent.opacity(0.65) : KresSurface.stroke
                         )
 
                         ScrollView(.horizontal, showsIndicators: false) {
-                            GlassEffectContainer(spacing: 8) {
-                                HStack(spacing: 8) {
-                                    ForEach(SearchFilter.allCases) { filter in
-                                        let selected = state.searchFilter == filter
-                                        Button {
-                                            withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                                                state.searchFilter = filter
-                                            }
-                                            if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                                appState.performImmediateSearch()
-                                            }
-                                        } label: {
-                                            Text(LocalizedStringKey(filter.rawValue))
-                                                .font(.kres(12, weight: selected ? .semibold : .medium))
-                                                .foregroundStyle(selected ? appState.onAccent : .white.opacity(0.84))
-                                                .padding(.horizontal, 14)
-                                                .padding(.vertical, SystemDevice.isTouch ? 9 : 7)
-                                                .background {
-                                                    if selected {
-                                                        Capsule()
-                                                            .fill(
-                                                                hasSongColor
-                                                                    ? appState.accentFill
-                                                                    : Color.white.opacity(0.22)
-                                                            )
-                                                            .overlay {
-                                                                Capsule()
-                                                                    .strokeBorder(Color.white.opacity(0.38), lineWidth: 0.7)
-                                                            }
-                                                    }
-                                                }
-                                                .rustGlassMaterial(
-                                                    hasSongColor ? .regular : .clear,
-                                                    in: Capsule(),
-                                                    tint: selected
-                                                        ? (hasSongColor ? appState.accent.opacity(0.28) : Color.white.opacity(0.10))
-                                                        : (hasSongColor ? appState.palette.subtleGlassTint : nil),
-                                                    interactive: false,
-                                                    reduceTransparency: reduceTransparency,
-                                                    castsShadow: false
-                                                )
-                                                .contentShape(Capsule())
+                            HStack(spacing: 8) {
+                                ForEach(SearchFilter.allCases) { filter in
+                                    let selected = state.searchFilter == filter
+                                    Button {
+                                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                                            state.searchFilter = filter
                                         }
-                                        .buttonStyle(RushPressStyle())
-                                        .accessibilityAddTraits(selected ? .isSelected : [])
+                                        if !state.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                            appState.performImmediateSearch()
+                                        }
+                                    } label: {
+                                        Text(LocalizedStringKey(filter.rawValue))
+                                            .font(.kres(.caption, weight: selected ? .semibold : .medium))
+                                            .foregroundStyle(selected ? appState.onAccent : .white.opacity(0.84))
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 7)
+                                            .kresContentSurface(
+                                                selected
+                                                    ? (hasSongColor ? appState.accentFill : KresSurface.selected)
+                                                    : KresSurface.card,
+                                                in: Capsule(),
+                                                stroke: selected
+                                                    ? (hasSongColor ? appState.accent.opacity(0.55) : KresSurface.strokeStrong)
+                                                    : KresSurface.stroke
+                                            )
+                                            .contentShape(Capsule())
                                     }
+                                    .buttonStyle(RushPressStyle())
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
                                 }
-                                .padding(.vertical, SystemDevice.isTouch ? 5 : 2)
                             }
+                            .padding(.vertical, 2)
                         }
                         // A chip that runs past the gutter shows up to the edge of the page.
                         .scrollClipDisabled()
@@ -223,8 +201,7 @@ struct SearchView: View {
             .padding(.bottom, 36)
         }
         .background(Color.clear)
-        // A phone's keyboard would cover the recent searches, so only a Mac starts in the field.
-        .task { if !SystemDevice.isTouch { searchFieldFocused = true } }
+        .task { searchFieldFocused = true }
         .task(id: songIndexSyncKey) {
             let key = songIndexSyncKey
             guard SearchIndexSync.lastKey != key else { return }
@@ -233,17 +210,16 @@ struct SearchView: View {
             SearchIndexSync.lastKey = key
         }
         .onChange(of: appState.searchFocusRequest) {
-            if !SystemDevice.isTouch { searchFieldFocused = true }
+            searchFieldFocused = true
         }
     }
 
-    /// Rows are content, so they get a light fill and no glass. The song's color shows through it,
-    /// as on the cards in Settings.
+    /// Rows are content, so they use a crisp opaque surface with no glass.
     private func searchSurface(cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return shape
-            .fill(reduceTransparency ? RushTheme.elevatedSurface : RushTheme.insetFill)
-            .overlay { shape.strokeBorder(RushTheme.hairline, lineWidth: RushTheme.hairlineWidth) }
+            .fill(KresSurface.card)
+            .overlay { shape.strokeBorder(KresSurface.stroke, lineWidth: RushTheme.hairlineWidth) }
     }
 
     @ViewBuilder
@@ -298,7 +274,7 @@ struct SearchView: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 14))
+                            .font(.kres(.body))
                             .foregroundStyle(.white.opacity(0.65))
                         Text(query)
                             .font(.kres(14, weight: .medium))
@@ -313,7 +289,7 @@ struct SearchView: View {
                     appState.removeRecentSearch(query)
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.kres(.micro, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.65))
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
@@ -383,10 +359,10 @@ struct SearchView: View {
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 12))
+                            .font(.kres(.caption))
                             .foregroundStyle(.white.opacity(0.65))
                         Text(suggestion)
-                            .font(.kres(13, weight: .medium))
+                            .font(.kres(.body, weight: .medium))
                             .foregroundStyle(.white)
                         Spacer()
                     }
@@ -398,7 +374,7 @@ struct SearchView: View {
                     appState.updateSearchQuery(suggestion)
                 } label: {
                     Image(systemName: "arrow.up.left")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.kres(.caption, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.65))
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())

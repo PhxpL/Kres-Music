@@ -19,7 +19,7 @@ struct PlayerPill: View {
 
     /// The small player lies over the right end of the rows while the page is read, so their "more" button steps aside.
     /// The Mac keeps the long bar.
-    static func rowRoom(isSmall: Bool, isTouch: Bool = SystemDevice.isTouch) -> CGFloat {
+    static func rowRoom(isSmall: Bool, isTouch: Bool = false) -> CGFloat {
         isTouch && isSmall ? metrics(.bottom).size.width : 0
     }
 
@@ -59,7 +59,7 @@ struct PlayerPill: View {
                         .controlSize(.small)
                         .frame(width: 38, height: 38)
                 } else {
-                    icon(engine.isPlaying ? "pause.fill" : "play.fill", size: 19, isOn: false)
+                    icon(engine.isPlaying ? "pause.fill" : "play.fill", style: .title2, isOn: false)
                 }
             }
 
@@ -90,9 +90,9 @@ struct PlayerPill: View {
         }
     }
 
-    private func icon(_ symbol: String, size: CGFloat = 16, isOn: Bool) -> some View {
+    private func icon(_ symbol: String, style: KresType = .title3, isOn: Bool) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: size, weight: .semibold))
+            .font(.kres(style, weight: .semibold))
             .foregroundStyle(isOn ? appState.accent : .white.opacity(0.88))
             .frame(width: 38, height: 38)
             .contentShape(Circle())
@@ -112,7 +112,7 @@ struct PlayerVolumePopover: View {
                 RushHaptics.alignment()
             } label: {
                 Image(systemName: engine.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.kres(.body, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.88))
                     .frame(width: 38, height: 38)
                     .contentShape(Circle())

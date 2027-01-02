@@ -29,11 +29,12 @@ public enum KeychainStore {
     @discardableResult
     public static func saveData(_ data: Data, forAccount account: String) -> Bool {
         do {
+            try SecureFileStore.ensureDirectory(directoryURL, excludeFromBackup: true)
             let url = fileURL(forAccount: account)
             try SecureFileStore.writeAtomic(data, to: url)
             return true
         } catch {
-            logger.error("Failed to save credential: \(error.localizedDescription, privacy: .public)")
+            logger.error("Failed to save credential: \(error.localizedDescription, privacy: .private)")
             return false
         }
     }
@@ -65,7 +66,7 @@ public enum KeychainStore {
         } catch let error as CocoaError where error.code == .fileNoSuchFile {
             return
         } catch {
-            logger.error("Failed to delete credential: \(error.localizedDescription, privacy: .public)")
+            logger.error("Failed to delete credential: \(error.localizedDescription, privacy: .private)")
         }
     }
 }

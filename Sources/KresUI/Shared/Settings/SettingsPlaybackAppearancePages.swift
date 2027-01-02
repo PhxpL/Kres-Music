@@ -19,6 +19,17 @@ struct AppearanceSettings: View {
         @Bindable var extras = appState.extras
         @Bindable var custom = appState.customization
 
+        SettingsGroup("Layout") {
+            SettingsChoice(
+                "Interface Density",
+                subtitle: "Adjusts row padding, section spacing, and card gaps across lists and shelves.",
+                icon: "list.bullet.indent",
+                options: UIDensity.allCases,
+                selection: $state.uiDensity,
+                name: \.name
+            )
+        }
+
         if AppFeature.visualizer.isAvailable() {
             SettingsGroup("Full-Screen Player") {
                 SettingsChoice(
@@ -56,10 +67,8 @@ struct AppearanceSettings: View {
             SettingsToggle("Blur Unfocused Lyrics", icon: "drop", isOn: $custom.blurUnfocusedLyrics)
         }
 
-        if !SystemDevice.isTouch {
-            SettingsGroup {
-                SettingsToggle("Explicit Badges", icon: "e.square", isOn: $custom.showExplicitBadges)
-            }
+        SettingsGroup {
+            SettingsToggle("Explicit Badges", icon: "e.square", isOn: $custom.showExplicitBadges)
         }
 
         SettingsGroup("Glass") {

@@ -177,15 +177,8 @@ struct YouTubeLoginSheet: View {
             .accessibilityHidden(mode != .web)
 
             if mode == .manualCookie {
-                // The keyboard takes half of a phone, so there the form scrolls under the header.
-                if SystemDevice.isTouch {
-                    ScrollView { manualCookieImportView }
-                        .scrollDismissesKeyboard(.interactively)
-                        .background(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
-                } else {
-                    manualCookieImportView
-                        .background(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
-                }
+                manualCookieImportView
+                    .background(Color(red: 11 / 255, green: 11 / 255, blue: 13 / 255))
             }
         }
     }
@@ -199,10 +192,7 @@ struct YouTubeLoginSheet: View {
                 Text("Sign In with a Cookie")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                // A phone or tablet browser has no developer tools.
-                Text(SystemDevice.isTouch
-                    ? "On a computer, open music.youtube.com while signed in, copy the Cookie header from the developer tools, then paste it below."
-                    : "Open music.youtube.com in your browser while signed in, copy the Cookie header from the developer tools and paste it below.")
+                Text("Open music.youtube.com in your browser while signed in, copy the Cookie header from the developer tools and paste it below.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -221,12 +211,6 @@ struct YouTubeLoginSheet: View {
                         .font(.caption2)
                         .foregroundStyle(hasSigningCookie ? .green : .orange)
                     }
-                    // Return starts a new line here, so the keyboard needs its own way out.
-                    if SystemDevice.isTouch && isTypingCookie {
-                        Button("Done") { isTypingCookie = false }
-                            .buttonStyle(.rush)
-                            .controlSize(.small)
-                    }
                     Button("Paste") {
                         if let clip = Clipboard.text {
                             pastedCookie = clip
@@ -241,7 +225,7 @@ struct YouTubeLoginSheet: View {
                     .focused($isTypingCookie)
                     .typed(.plain)
                     .accessibilityLabel("Cookie Header")
-                    .font(.system(.caption, design: .monospaced))
+                    .font(.kres(.caption, design: .monospaced))
                     .scrollContentBackground(.hidden)
                     .padding(10)
                     .frame(minHeight: 170, maxHeight: 240)
@@ -262,11 +246,6 @@ struct YouTubeLoginSheet: View {
                     .accessibilityLabel("AuthUser index (optional):")
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 72)
-                if SystemDevice.isTouch && isTypingAuthUser {
-                    Button("Done") { isTypingAuthUser = false }
-                        .buttonStyle(.rush)
-                        .controlSize(.small)
-                }
                 Spacer()
             }
 

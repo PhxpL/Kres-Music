@@ -5,12 +5,8 @@ struct LibraryView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var textSize
     @Namespace private var sortNamespace
-
-    /// An iPhone, or a small window on an iPad.
-    private var isNarrow: Bool { SystemDevice.isTouch && sizeClass == .compact }
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -21,38 +17,25 @@ struct LibraryView: View {
             onRefresh: { appState.refreshCurrentPage() }
         ) {
             VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center) {
-                        Text("Library")
-                            .font(RushTheme.pageTitle(28))
-                            .accessibilityAddTraits(.isHeader)
-                            .foregroundStyle(.white)
+                HStack(alignment: .center) {
+                    Text("Library")
+                        .font(RushTheme.pageTitle(28))
+                        .accessibilityAddTraits(.isHeader)
+                        .foregroundStyle(.white)
 
-                        Spacer()
+                    Spacer()
 
-                        if isNarrow {
-                            Button {
-                                appState.showImportSheet = true
-                            } label: {
-                                Image(systemName: "square.and.arrow.down")
-                            }
-                            .buttonStyle(.rushIcon)
-                            .iconHelp("Import from Apple Music or Spotify")
-                        } else {
-                            Button("Import from Apple Music or Spotify", systemImage: "square.and.arrow.down") {
-                                appState.showImportSheet = true
-                            }
-                            .buttonStyle(.rush)
-                            if appState.isSignedIn { sortPicker }
-                        }
+                    Button("Import from Apple Music or Spotify", systemImage: "square.and.arrow.down") {
+                        appState.showImportSheet = true
                     }
-                    if isNarrow, appState.isSignedIn { sortPicker }
+                    .buttonStyle(.rush)
+                    if appState.isSignedIn { sortPicker }
                 }
                 .padding(.horizontal, RushTheme.pageGutter)
                 .padding(.top, 16)
 
                 // Quick Links
-                (isNarrow ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))) {
+                HStack(spacing: 14) {
                     libraryShortcutCard(
                         title: "Liked Music",
                         subtitle: likedMusicSubtitle,
@@ -150,12 +133,8 @@ struct LibraryView: View {
         .background(Color.clear)
     }
 
-    /// Two covers in a row on an iPhone, and bigger ones on an iPad.
     private var albumColumn: GridItem {
-        guard SystemDevice.isTouch else { return GridItem(.adaptive(minimum: 156, maximum: 192), spacing: 16) }
-        return isNarrow
-            ? GridItem(.adaptive(minimum: 130, maximum: 192), spacing: 16)
-            : GridItem(.adaptive(minimum: 196, maximum: 240), spacing: 16)
+        GridItem(.adaptive(minimum: 156, maximum: 192), spacing: 16)
     }
 
     private var sortPicker: some View {
@@ -218,16 +197,16 @@ struct LibraryView: View {
                         )
                         .frame(width: 44, height: 44)
                     Image(systemName: systemImage)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.kres(.title3, weight: .semibold))
                         .foregroundStyle(tint)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.kres(15, weight: .semibold))
+                        .font(.kres(.subhead, weight: .semibold))
                         .foregroundStyle(.white)
                     Text(subtitle)
-                        .font(.kres(12))
+                        .font(.kres(.caption))
                         .monospacedDigit()
                         .foregroundStyle(.white.opacity(0.68))
                 }
@@ -235,7 +214,7 @@ struct LibraryView: View {
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.kres(.caption, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.55))
             }
             .padding(RushTheme.heroCardPadding)
@@ -252,15 +231,12 @@ struct ArtistDetailView: View {
     let isLoading: Bool
 
     @Environment(AppState.self) private var appState
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showsFullAbout = false
     @State private var cachedArtworkURL: URL?
     @State private var cachedTopTracks: [Track] = []
     @State private var cachedTopColumns: [[Track]] = []
 
-    private var coverSide: CGFloat {
-        SystemDevice.isTouch ? TouchDesign.coverSide(isWide: sizeClass == .regular) : 156
-    }
+    private let coverSide: CGFloat = 156
 
     var body: some View {
         RushPullToRefreshScrollView(
@@ -274,9 +250,8 @@ struct ArtistDetailView: View {
 
                 VStack(alignment: .leading, spacing: 26) {
                     // Solid elevated artist header (ZERO gradients)
-                    let isNarrow = SystemDevice.isTouch && sizeClass == .compact
-                    let side: CGFloat = isNarrow ? 112 : 144
-                    (isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 24))) {
+                    let side: CGFloat = 144
+                    HStack(spacing: 24) {
                         ArtworkImage(url: cachedArtworkURL, cornerRadius: side / 2, targetSize: side)
                             .frame(width: side, height: side)
                             .clipShape(Circle())
@@ -285,7 +260,7 @@ struct ArtistDetailView: View {
 
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Artist")
-                                .font(.kres(12, weight: .semibold))
+                                .font(.kres(.caption, weight: .semibold))
                                 .foregroundStyle(appState.accent)
 
                             Text(detail.title.isEmpty ? data.summary.title : detail.title)
@@ -298,7 +273,7 @@ struct ArtistDetailView: View {
                                // An artist opened by name carries only the word already shown above.
                                sub != "Artist", sub != String(localized: "Artist") {
                                 Text(sub)
-                                    .font(.kres(13, weight: .medium))
+                                    .font(.kres(.body, weight: .medium))
                                     .foregroundStyle(RushTheme.secondaryText)
                             }
 
@@ -330,7 +305,7 @@ struct ArtistDetailView: View {
                             }
                         }
 
-                        if !isNarrow { Spacer() }
+                        Spacer()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(22)

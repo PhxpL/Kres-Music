@@ -59,7 +59,7 @@ struct SettingsSidebarView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, SystemDevice.isTouch ? 12 : 42)
+        .padding(.top, 42)
         .padding(.horizontal, isNarrow ? 6 : 12)
         .padding(.bottom, 12)
         .frame(width: isNarrow ? 56 : 252)
@@ -172,7 +172,7 @@ struct SettingsProfileHeader: View {
                             .foregroundStyle(appState.onAccent)
                     } else {
                         Image(systemName: "person.fill")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.kres(.subhead, weight: .semibold))
                             .foregroundStyle(appState.onAccent)
                     }
                 }
@@ -186,7 +186,7 @@ struct SettingsSearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.kres(.body, weight: .semibold))
                 .foregroundStyle(RushTheme.tertiaryText)
             TextField("Search Settings", text: $query)
                 .textFieldStyle(.plain)
@@ -231,7 +231,7 @@ struct SettingsSidebarRow: View {
         Button(action: action) {
             HStack(spacing: 11) {
                 Image(systemName: item.symbol)
-                    .font(.system(size: 15.5, weight: isUpdateItem ? .semibold : .medium))
+                    .font(.kres(.subhead, weight: isUpdateItem ? .semibold : .medium))
                     .foregroundStyle(iconColor)
                     .frame(width: 22)
                 if !isNarrow {
@@ -252,7 +252,7 @@ struct SettingsSidebarRow: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: isNarrow ? (SystemDevice.isTouch ? TouchDesign.fingerSize : 38) : 36)
+            .frame(height: isNarrow ? 38 : 36)
             .background(rowBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
                 if isUpdateItem {
@@ -275,7 +275,7 @@ struct SettingsSectionHeader: View {
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: item.symbol)
-                .font(.system(size: 19, weight: .semibold))
+                .font(.kres(.title3, weight: .semibold))
                 .foregroundStyle(appState.accent)
                 .frame(width: 42, height: 42)
                 .background(appState.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))

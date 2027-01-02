@@ -340,7 +340,7 @@ extension RootSplitView {
     }
 
     private var collapsedIconShape: AnyShape {
-        SystemDevice.isTouch ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     var compactSidebarFooter: some View {

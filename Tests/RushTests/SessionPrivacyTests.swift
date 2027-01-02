@@ -79,6 +79,31 @@ struct SessionPrivacyTests {
         #expect(doomed.filter(exists) == [])
         #expect(kept.filter(exists) == kept)
     }
+
+    @Test("Purging removes the current bundle's macOS 12+ HTTPStorages sqlite directory")
+    func testPurgeRemovesCurrentBundleHTTPStoragesDirectory() throws {
+        let fm = FileManager.default
+        let library = fm.temporaryDirectory.appendingPathComponent("privacy-httpstorages-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: library) }
+        let doomed = [
+            "HTTPStorages/app.id/httpstorages.sqlite",
+            "HTTPStorages/app.id/httpstorages.sqlite-wal",
+            "HTTPStorages/app.id/httpstorages.sqlite-shm"
+        ]
+        let kept = ["HTTPStorages/other.app/httpstorages.sqlite"]
+        for path in doomed + kept {
+            let url = library.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+        }
+
+        SessionPrivacy.purgeSavedCopies(library: library, bundleID: "app.id")
+
+        let exists = { fm.fileExists(atPath: library.appendingPathComponent($0).path) }
+        #expect(doomed.filter(exists) == [])
+        #expect(!exists("HTTPStorages/app.id"))
+        #expect(kept.filter(exists) == kept)
+    }
 }
 
 @Suite("Sign-out removes the sign-in", .serialized)

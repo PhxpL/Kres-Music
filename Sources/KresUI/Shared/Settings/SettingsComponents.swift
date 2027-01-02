@@ -62,7 +62,7 @@ private struct SettingsRowIcon: View {
 
     var body: some View {
         Image(systemName: systemImage)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.kres(.subhead, weight: .semibold))
             .foregroundStyle(appState.accent)
             .frame(width: 30, height: 30)
             .background(appState.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -102,22 +102,13 @@ struct SettingsRow<Control: View>: View {
             .modifier(OptionalHelpModifier(help: help))
     }
 
-    @ViewBuilder
     private var rowContent: some View {
-        if SystemDevice.isTouch {
-            SideOrBelow {
-                names
-                fixedControl
-            }
-            .frame(minHeight: 24)
-        } else {
-            HStack(spacing: 16) {
-                names
-                Spacer(minLength: 0)
-                fixedControl
-            }
-            .frame(minHeight: 24)
+        HStack(spacing: 16) {
+            names
+            Spacer(minLength: 0)
+            fixedControl
         }
+        .frame(minHeight: 24)
     }
 
     private var fixedControl: some View {
@@ -224,11 +215,7 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
 
     var body: some View {
         Group {
-            if SystemDevice.isTouch {
-                SettingsRow(title, subtitle: subtitle, icon: icon, help: help) {
-                    pillStrip
-                }
-            } else if subtitle != nil && options.count <= 4 {
+            if subtitle != nil && options.count <= 4 {
                 VStack(alignment: .leading, spacing: 10) {
                     namesLabel
                     pillStrip
@@ -399,7 +386,7 @@ struct SettingsField: View {
         .font(.kres(13))
         .foregroundStyle(.white)
         .padding(.horizontal, 11)
-        .frame(minHeight: SystemDevice.isTouch ? 44 : 30)
+        .frame(minHeight: 30)
         .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .rushHairlineBorder(RoundedRectangle(cornerRadius: 8, style: .continuous), color: RushTheme.strongHairline)
         // The whole box takes the touch, not only the line of text in it.
@@ -441,7 +428,7 @@ struct SettingsDisclosure<Content: View>: View {
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.kres(.micro, weight: .semibold))
                         .foregroundStyle(.white.opacity(contrast == .increased ? 0.80 : 0.58))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }

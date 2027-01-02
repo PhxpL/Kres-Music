@@ -199,12 +199,87 @@ enum RushTheme {
     static let headline = Font.kres(15, weight: .semibold)
     static let title = Font.kres(22, weight: .bold)
 
-    static let cardTitle = Font.kres(13, weight: .semibold)
-    static let cardSubtitle = Font.kres(12)
-    /// Song names are the text people read most, so on a touch screen they get the full reading size.
-    static let rowTitle = SystemDevice.isTouch ? Font.body.weight(.medium) : Font.system(size: 14, weight: .medium)
-    static let rowTitleActive = SystemDevice.isTouch ? Font.body.weight(.semibold) : Font.system(size: 14, weight: .semibold)
-    static let rowSubtitle = SystemDevice.isTouch ? Font.subheadline : Font.system(size: 12, weight: .regular)
+    static let cardTitle = Font.kres(.body, weight: .semibold)
+    static let cardSubtitle = Font.kres(.caption)
+    static let rowTitle = Font.kres(.body, weight: .medium)
+    static let rowTitleActive = Font.kres(.body, weight: .semibold)
+    static let rowSubtitle = Font.kres(.caption)
+}
+
+// MARK: - Canonical 7-Step Typography Scale
+
+/// Canonical 7-step macOS typography scale (`11, 12, 13, 15, 17, 22, 26pt`).
+public enum KresType: Sendable, CaseIterable, Equatable {
+    case micro
+    case caption
+    case body
+    case subhead
+    case title3
+    case title2
+    case title1
+
+    public var size: CGFloat {
+        switch self {
+        case .micro: 11
+        case .caption: 12
+        case .body: 13
+        case .subhead: 15
+        case .title3: 17
+        case .title2: 22
+        case .title1: 26
+        }
+    }
+
+    public var defaultWeight: Font.Weight {
+        switch self {
+        case .micro: .medium
+        case .caption: .regular
+        case .body: .regular
+        case .subhead: .semibold
+        case .title3: .semibold
+        case .title2: .bold
+        case .title1: .bold
+        }
+    }
+}
+
+public extension Font {
+    /// Returns a font on the canonical 7-step `KresType` scale.
+    static func kres(
+        _ style: KresType,
+        weight: Font.Weight? = nil,
+        design: Font.Design = .default
+    ) -> Font {
+        .system(size: style.size, weight: weight ?? style.defaultWeight, design: design)
+    }
+}
+
+// MARK: - Two-Layer Material Discipline (Opaque Content Surfaces)
+
+/// Opaque solid surfaces and crisp strokes for scrollable content regions.
+/// Enforces Two-Layer Material Discipline: Liquid Glass belongs strictly on functional chrome;
+/// content cards, rows, pills, and canvases stay opaque for legibility and frame stability.
+public enum KresSurface {
+    /// Primary content canvas (`#0B0B0D`)
+    public static let canvas = Color(red: 11.0 / 255.0, green: 11.0 / 255.0, blue: 13.0 / 255.0)
+
+    /// Standard opaque card / list container (`#16161A`)
+    public static let card = Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0)
+
+    /// Elevated opaque panel / inset surface (`#1C1C21`)
+    public static let elevated = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 33.0 / 255.0)
+
+    /// Opaque hover state for interactive content rows and cards (`#222228`)
+    public static let hover = Color(red: 34.0 / 255.0, green: 34.0 / 255.0, blue: 40.0 / 255.0)
+
+    /// Opaque selected state for active content rows and chips (`#282830`)
+    public static let selected = Color(red: 40.0 / 255.0, green: 40.0 / 255.0, blue: 48.0 / 255.0)
+
+    /// Subtle 0.5pt hairline border for opaque content surfaces
+    public static let stroke = Color.white.opacity(0.10)
+
+    /// Higher-contrast 0.5pt border for focused/selected content cards
+    public static let strokeStrong = Color.white.opacity(0.18)
 }
 
 // MARK: - Apple Fluid Motion & Accessibility Springs
@@ -308,6 +383,16 @@ extension View {
     func rushContentControlSurface<S: InsettableShape>(in shape: S) -> some View {
         background(RushTheme.surfaceCard, in: shape)
             .rushHairlineBorder(shape, color: RushTheme.hairline)
+    }
+
+    /// Opaque content surface with hairline border (Two-Layer Material Discipline — never Liquid Glass on content).
+    func kresContentSurface<S: InsettableShape>(
+        _ fill: Color = KresSurface.card,
+        in shape: S,
+        stroke: Color = KresSurface.stroke
+    ) -> some View {
+        background(fill, in: shape)
+            .rushHairlineBorder(shape, color: stroke)
     }
 
     /// Exterior macOS keyboard focus ring for interactive cards and tiles,

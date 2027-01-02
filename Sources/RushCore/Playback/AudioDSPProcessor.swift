@@ -152,6 +152,10 @@ public final class AudioDSPProcessor: @unchecked Sendable {
 
     public func makeAudioMix(for asset: AVAsset) async -> AVAudioMix? {
         guard let audioTrack = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
+        return makeAudioMix(for: audioTrack)
+    }
+
+    public func makeAudioMix(for audioTrack: AVAssetTrack) -> AVAudioMix? {
         let context = TapContext(processor: self)
         let retainedContext = Unmanaged.passRetained(context).toOpaque()
         var callbacks = MTAudioProcessingTapCallbacks(
