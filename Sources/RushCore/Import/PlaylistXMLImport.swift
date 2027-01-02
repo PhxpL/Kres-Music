@@ -5,8 +5,8 @@ enum PlaylistXMLImport {
 
     static func parseXSPF(_ text: String, title: String = "Imported Playlist") throws -> ImportedAlbum {
         let stripped = PlaylistFileParser.strippingBOM(text)
-        let upper = stripped.uppercased()
-        if upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY") {
+        if stripped.range(of: "<!DOCTYPE", options: .caseInsensitive) != nil
+            || stripped.range(of: "<!ENTITY", options: .caseInsensitive) != nil {
             throw PlaylistFileImportError.malformedXML
         }
         let data = Data(stripped.utf8)
@@ -14,7 +14,7 @@ enum PlaylistXMLImport {
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
-        guard parser.parse() else {
+        guard parser.parse(), !delegate.exceededLimits else {
             throw PlaylistFileImportError.malformedXML
         }
         guard !delegate.tracks.isEmpty else {
@@ -24,8 +24,13 @@ enum PlaylistXMLImport {
     }
 
     private final class XSPFParserDelegate: NSObject, XMLParserDelegate {
+        private static let maxDepth = 64
+        private static let maxTracks = 10_000
+        private static let maxTextBytes = 8_192
+
         var playlistTitle: String
         var tracks: [ImportedTrack] = []
+        var exceededLimits = false
 
         private var elementStack: [String] = []
         private var currentText = ""
@@ -33,7 +38,7 @@ enum PlaylistXMLImport {
         private var trackTitle = ""
         private var trackCreator = ""
         private var trackAlbum = ""
-        private var trackDurationMs: Double?
+        private var trackDurationSeconds: TimeInterval?
 
         init(defaultTitle: String) {
             self.playlistTitle = defaultTitle
@@ -46,20 +51,37 @@ enum PlaylistXMLImport {
             qualifiedName qName: String?,
             attributes attributeDict: [String: String] = [:]
         ) {
+            guard elementStack.count < Self.maxDepth else {
+                exceededLimits = true
+                parser.abortParsing()
+                return
+            }
             let name = elementName.lowercased()
             elementStack.append(name)
             currentText = ""
             if name == "track" && elementStack.dropLast().last == "tracklist" {
+                guard tracks.count < Self.maxTracks else {
+                    exceededLimits = true
+                    parser.abortParsing()
+                    return
+                }
                 insideTrack = true
                 trackTitle = ""
                 trackCreator = ""
                 trackAlbum = ""
-                trackDurationMs = nil
+                trackDurationSeconds = nil
             }
         }
 
         func parser(_ parser: XMLParser, foundCharacters string: String) {
-            currentText.append(string)
+            var bytesUsed = currentText.utf8.count
+            guard bytesUsed < Self.maxTextBytes else { return }
+            for scalar in string.unicodeScalars {
+                let scalarBytes = scalar.utf8.count
+                guard bytesUsed + scalarBytes <= Self.maxTextBytes else { break }
+                currentText.unicodeScalars.append(scalar)
+                bytesUsed += scalarBytes
+            }
         }
 
         func parser(
@@ -79,7 +101,7 @@ enum PlaylistXMLImport {
                 case "title": trackTitle = trimmed
                 case "creator": trackCreator = trimmed
                 case "album": trackAlbum = trimmed
-                case "duration": trackDurationMs = Double(trimmed).flatMap { $0 > 0 ? $0 : nil }
+                case "duration": trackDurationSeconds = PlaylistFileParser.boundedDuration(Double(trimmed).map { $0 / 1000.0 })
                 default: break
                 }
             } else if insideTrack && name == "track" && parent == "tracklist" {
@@ -89,7 +111,7 @@ enum PlaylistXMLImport {
                         title: trackTitle,
                         artist: trackCreator,
                         album: trackAlbum,
-                        durationSeconds: trackDurationMs.map { $0 / 1000.0 },
+                        durationSeconds: trackDurationSeconds,
                         isExplicit: false
                     ))
                 }
@@ -105,8 +127,8 @@ enum PlaylistXMLImport {
     // MARK: - Apple Music Library XML
 
     private static let safePlistDoctypePattern =
-        #"<!DOCTYPE\s+plist\s+PUBLIC\s+"-//Apple(?: Computer)?//DTD PLIST 1\.0//EN"\s+"#
-        + #""https?://www\.apple\.com/DTDs/PropertyList-1\.0\.dtd"\s*>"#
+        #"^<!DOCTYPE\s+plist\s+PUBLIC\s+"-//Apple(?: Computer)?//DTD PLIST 1\.0//EN"\s+"#
+        + #""https?://www\.apple\.com/DTDs/PropertyList-1\.0\.dtd"\s*>$"#
 
     static func parseAppleMusicXML(_ text: String, title: String = "Apple Music Library") throws -> ImportedAlbum {
         let stripped = PlaylistFileParser.strippingBOM(text)
@@ -193,8 +215,8 @@ enum PlaylistXMLImport {
         let album = (entry["Album"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         let durationSeconds: TimeInterval?
-        if let totalMs = entry["Total Time"] as? NSNumber, totalMs.doubleValue > 0 {
-            durationSeconds = totalMs.doubleValue / 1000.0
+        if let totalMs = entry["Total Time"] as? NSNumber {
+            durationSeconds = PlaylistFileParser.boundedDuration(totalMs.doubleValue / 1000.0)
         } else {
             durationSeconds = nil
         }

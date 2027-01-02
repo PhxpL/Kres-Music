@@ -238,6 +238,34 @@
   .q-item.drop-above { box-shadow: inset 0 2px 0 rgba(255,255,255,0.85); }
   .q-item.drop-below { box-shadow: inset 0 -2px 0 rgba(255,255,255,0.85); }
 
+  /* Owner-only Practice A-B Loop & Output Device badge */
+  .meta-strip {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 12px; flex-wrap: wrap;
+  }
+  .device-badge {
+    max-width: 100%; font-size: 11px; color: rgba(255,255,255,0.88);
+  }
+  .ab-loop-bar {
+    margin-top: 12px; padding: 10px 12px; border-radius: 16px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .ab-loop-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12px;
+  }
+  .ab-loop-status {
+    font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .ab-loop-status.active { color: #ff8a9b; font-weight: 600; }
+  .ab-loop-actions {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+  }
+  .ab-loop-actions .glass-btn {
+    padding: 7px 4px; font-size: 11px; font-weight: 600; min-height: 36px;
+  }
+
   /* Pairing Modal */
   .pair-box { display: flex; gap: 8px; margin-top: 10px; }
   .pair-box input {
@@ -304,6 +332,23 @@
       <div class="slider-block" style="margin-top:14px;">
         <div class="time-row"><span>Volume</span><span id="volLabel">85%</span></div>
         <input type="range" id="volSlider" min="0" max="1" value="0.85" step="0.01" aria-label="Volume">
+      </div>
+
+      <div class="meta-strip" id="ownerMetaStrip" style="display:none;">
+        <span class="glass-badge device-badge" id="deviceBadge" style="display:none;"></span>
+      </div>
+
+      <div class="ab-loop-bar" id="abLoopBar">
+        <div class="ab-loop-head">
+          <span style="font-weight:600;">A–B Practice Loop</span>
+          <span class="ab-loop-status" id="abLoopStatus">Off</span>
+        </div>
+        <div class="ab-loop-actions" dir="ltr">
+          <button class="glass-btn" id="abSetABtn" type="button" aria-label="Set A">Set A</button>
+          <button class="glass-btn" id="abSetBBtn" type="button" aria-label="Set B">Set B</button>
+          <button class="glass-btn" id="abToggleBtn" type="button" aria-label="Pause or Resume Loop" disabled>Resume</button>
+          <button class="glass-btn" id="abClearBtn" type="button" aria-label="Clear Loop" disabled>Clear</button>
+        </div>
       </div>
     </section>
 
@@ -512,6 +557,36 @@
     if (typeof state.volume === 'number') {
       $('volSlider').value = state.volume;
       $('volLabel').textContent = `${Math.round(state.volume * 100)}%`;
+    }
+    const dev = state.outputDevice;
+    if (dev && dev.name) {
+      const label = dev.transportLabel ? `${dev.name} · ${dev.transportLabel}` : dev.name;
+      $('deviceBadge').textContent = label;
+      $('deviceBadge').style.display = 'inline-flex';
+      $('ownerMetaStrip').style.display = 'flex';
+    } else {
+      $('deviceBadge').style.display = 'none';
+      $('ownerMetaStrip').style.display = 'none';
+    }
+    const loop = state.abLoop;
+    const hasStart = loop && typeof loop.startSeconds === 'number';
+    const hasEnd = loop && typeof loop.endSeconds === 'number';
+    const isLoopActive = !!(loop && loop.isActive);
+    $('abSetABtn').classList.toggle('active', !!hasStart);
+    $('abSetBBtn').classList.toggle('active', !!hasEnd);
+    $('abToggleBtn').disabled = !(hasStart && hasEnd);
+    $('abToggleBtn').classList.toggle('active', isLoopActive);
+    $('abToggleBtn').textContent = tr(isLoopActive ? 'Pause' : 'Resume');
+    $('abClearBtn').disabled = !(hasStart || hasEnd);
+    const statusEl = $('abLoopStatus');
+    statusEl.classList.toggle('active', isLoopActive);
+    if (hasStart && hasEnd) {
+      const mode = isLoopActive ? `${tr('Active')} · #${loop.completedLoops || 0}` : tr('Paused');
+      statusEl.textContent = `${fmt(loop.startSeconds)} – ${fmt(loop.endSeconds)} · ${mode}`;
+    } else if (hasStart) {
+      statusEl.textContent = `A ${fmt(loop.startSeconds)} · ${tr('Set B')}`;
+    } else {
+      statusEl.textContent = tr('Off');
     }
     highlightLyric(state.position || 0);
   }
@@ -1105,6 +1180,10 @@
   $('shuffleBtn').onclick = () => send({ action: 'shuffle' });
   $('repeatBtn').onclick = () => send({ action: 'repeat' });
   $('likeBtn').onclick = () => send({ action: 'toggle-like' });
+  $('abSetABtn').onclick = () => send({ action: 'ab-loop-set-a' });
+  $('abSetBBtn').onclick = () => send({ action: 'ab-loop-set-b' });
+  $('abToggleBtn').onclick = () => send({ action: 'ab-loop-toggle' });
+  $('abClearBtn').onclick = () => send({ action: 'ab-loop-clear' });
   $('seekSlider').oninput = e => { isSeeking = true; $('posLabel').textContent = fmt(Number(e.target.value)); };
   $('seekSlider').onchange = e => { isSeeking = false; send({ action: 'seek', time: Number(e.target.value) }); };
   $('volSlider').oninput = e => {

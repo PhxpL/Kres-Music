@@ -205,10 +205,10 @@ public enum PlaylistFileParser {
             let albumName = cell(row, at: albumIdx)
 
             let duration: TimeInterval?
-            if let msRaw = Double(cell(row, at: durationMsIdx)), msRaw > 0 {
-                duration = msRaw / 1000.0
-            } else if let secRaw = Double(cell(row, at: durationSecIdx)), secRaw > 0 {
-                duration = secRaw
+            if let msRaw = Double(cell(row, at: durationMsIdx)), let bounded = Self.boundedDuration(msRaw / 1000.0) {
+                duration = bounded
+            } else if let secRaw = Double(cell(row, at: durationSecIdx)), let bounded = Self.boundedDuration(secRaw) {
+                duration = bounded
             } else {
                 duration = nil
             }
@@ -368,7 +368,7 @@ public enum PlaylistFileParser {
         let rawDuration = parts.first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
         // `#EXTINF:180 tvg-id="...",Artist - Title` can include attributes after the seconds.
         let durationToken = rawDuration.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
-        let parsedDuration = Double(durationToken).flatMap { $0 > 0 ? $0 : nil }
+        let parsedDuration = PlaylistFileParser.boundedDuration(Double(durationToken))
         let display = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let split = splitArtistTitle(display)
         return (split.artist, split.title, parsedDuration)
@@ -396,7 +396,7 @@ public enum PlaylistFileParser {
             } else if key.hasPrefix("title"), let idx = Int(key.dropFirst(5)) {
                 entries[idx, default: Entry()].title = value
             } else if key.hasPrefix("length"), let idx = Int(key.dropFirst(6)) {
-                entries[idx, default: Entry()].length = Double(value).flatMap { $0 > 0 ? $0 : nil }
+                entries[idx, default: Entry()].length = Self.boundedDuration(Double(value))
             }
         }
 
@@ -440,6 +440,13 @@ public enum PlaylistFileParser {
     }
 
     // MARK: - Helpers
+
+    static let maxTrackDurationSeconds: TimeInterval = 7 * 86_400
+
+    static func boundedDuration(_ seconds: Double?) -> TimeInterval? {
+        guard let seconds, seconds.isFinite, seconds > 0, seconds <= maxTrackDurationSeconds else { return nil }
+        return seconds
+    }
 
     static func strippingBOM(_ text: String) -> String {
         text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text

@@ -141,6 +141,7 @@ extension AppState {
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
         engine.sleepFadeGain = 1
+        AmbientSoundscapeEngine.shared.sleepFadeGain = 1
 
         sleepTimerSelection = selection
         engine.pauseAtTrackEnd = selection == -1
@@ -164,12 +165,14 @@ extension AppState {
 
                 if tick.shouldPause {
                     self.engine.pause()
+                    AmbientSoundscapeEngine.shared.stop()
                     self.engine.sleepFadeGain = 1
                     self.sleepTimerSelection = 0
                     self.sleepTimerRemainingSecs = 0
                     break
                 } else {
                     self.engine.sleepFadeGain = tick.gain
+                    AmbientSoundscapeEngine.shared.sleepFadeGain = tick.gain
                 }
             }
         }

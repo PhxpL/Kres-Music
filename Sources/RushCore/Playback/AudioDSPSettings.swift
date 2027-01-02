@@ -194,12 +194,14 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
     /// needs it asks for it.
     public var keepsSound: Bool = false
     public static let maxKeyShift = PitchShifter.maxSemitones
+    /// Headphone crossfeed (BS2B).
+    public var crossfeed: CrossfeedPreset = .off
     /// The name of a `HeadphoneCorrection`.
     public var headphones: String?
 
     private enum CodingKeys: String, CodingKey {
         case isEQEnabled, preset, bandGains, vibrantBass, autoHeadroomComp
-        case isSpatialEnabled, spatialPreset, nightMode, customIRPath, headphones
+        case isSpatialEnabled, spatialPreset, nightMode, customIRPath, crossfeed, headphones
     }
 
     public init() {}
@@ -215,13 +217,14 @@ public struct AudioDSPSettings: Codable, Equatable, Sendable {
         spatialPreset = try container.decodeIfPresent(SpatialPreset.self, forKey: .spatialPreset) ?? .studio
         nightMode = try container.decodeIfPresent(NightModePreset.self, forKey: .nightMode) ?? .off
         customIRPath = try container.decodeIfPresent(String.self, forKey: .customIRPath)
+        crossfeed = try container.decodeIfPresent(CrossfeedPreset.self, forKey: .crossfeed) ?? .off
         headphones = try container.decodeIfPresent(String.self, forKey: .headphones)
     }
 
     public var isAnyProcessingActive: Bool {
         let eqActive = isEQEnabled && (bandGains.contains { abs($0) > 0.05 } || vibrantBass > 0.05)
         let spatialActive = isSpatialEnabled && spatialPreset != .off
-        return eqActive || spatialActive || nightMode != .off || reducesVocals || keyShift != 0 || headphones != nil
+        return eqActive || spatialActive || nightMode != .off || crossfeed != .off || reducesVocals || keyShift != 0 || headphones != nil
     }
 
     /// Whether the sound has to pass through the processor at all, which streams in pieces cannot do.
@@ -349,6 +352,7 @@ final class CompiledTapConfig: @unchecked Sendable {
     let irVersion: UInt64
     let isAnyProcessingActive: Bool
     let isSpatialEnabled: Bool
+    let crossfeed: CrossfeedPreset
     let nightMode: NightModePreset
     let reducesVocals: Bool
     let keyShift: Int
@@ -373,6 +377,7 @@ final class CompiledTapConfig: @unchecked Sendable {
         self.irVersion = spec.irVersion
         self.isAnyProcessingActive = spec.settings.isAnyProcessingActive
         self.isSpatialEnabled = spec.settings.isSpatialEnabled
+        self.crossfeed = spec.settings.crossfeed
         self.nightMode = spec.settings.nightMode
         self.reducesVocals = spec.settings.reducesVocals
         self.keyShift = spec.settings.keyShift

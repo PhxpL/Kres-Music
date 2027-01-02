@@ -204,13 +204,18 @@ public final class AudioDeviceProfileManager {
     public func recordSettingsChange(_ settings: AudioDSPSettings) {
         guard isEnabled, !isApplyingProfile, let device = activeDevice else { return }
         let sanitized = Self.strippingTransientFlags(settings)
-        let existingAuto = profiles[device.id]?.autoMatchedHeadphones
+        let existing = profiles[device.id]
+        if let existing, existing.settings == sanitized {
+            return
+        }
         let profile = SavedAudioDeviceProfile(
             deviceId: device.id,
             deviceName: device.name,
             transport: device.transport,
             settings: sanitized,
-            autoMatchedHeadphones: existingAuto,
+            autoMatchedHeadphones: existing?.autoMatchedHeadphones,
+            maxVolume: existing?.maxVolume,
+            preampDb: existing?.preampDb,
             updatedAt: Date()
         )
         profiles[device.id] = profile
@@ -227,12 +232,15 @@ public final class AudioDeviceProfileManager {
         let merged = Self.mergingTransientFlags(base, from: currentSettings)
 
         if isEnabled {
+            let existing = profiles[device.id]
             let profile = SavedAudioDeviceProfile(
                 deviceId: device.id,
                 deviceName: device.name,
                 transport: device.transport,
                 settings: Self.strippingTransientFlags(merged),
                 autoMatchedHeadphones: matched?.name,
+                maxVolume: existing?.maxVolume,
+                preampDb: existing?.preampDb,
                 updatedAt: Date()
             )
             profiles[device.id] = profile
@@ -275,10 +283,11 @@ public final class AudioDeviceProfileManager {
             next.headphones = matched.name
             autoMatchedName = matched.name
         } else if device.isSpeakerLike {
-            if next.headphones != nil {
+            if next.headphones != nil || next.crossfeed != .off {
                 guardTriggered = true
             }
             next.headphones = nil
+            next.crossfeed = .off
         }
 
         let profile = SavedAudioDeviceProfile(
@@ -333,8 +342,11 @@ public final class AudioDeviceProfileManager {
 
     public func setSafetyLimits(maxVolume: Double?, preampDb: Double?, for deviceId: String) {
         guard var saved = profiles[deviceId] else { return }
-        saved.maxVolume = SavedAudioDeviceProfile.clampedMaxVolume(maxVolume)
-        saved.preampDb = SavedAudioDeviceProfile.clampedPreampDb(preampDb)
+        let nextMax = SavedAudioDeviceProfile.clampedMaxVolume(maxVolume)
+        let nextPreamp = SavedAudioDeviceProfile.clampedPreampDb(preampDb)
+        guard saved.maxVolume != nextMax || saved.preampDb != nextPreamp else { return }
+        saved.maxVolume = nextMax
+        saved.preampDb = nextPreamp
         saved.updatedAt = Date()
         profiles[deviceId] = saved
         pruneAndPersistProfiles()

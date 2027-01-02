@@ -55,7 +55,11 @@ brew install --cask phxpl/tap/kresmusic
 
 ## Support (Optional)
 
-KresMusic is completely free under the [MIT License](LICENSE). If you would like to support the project, you can star the repository or [leave a voluntary tip](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04).
+KresMusic is completely free under the [MIT License](LICENSE). If you would like to support ongoing maintenance:
+
+- **Star** the repository or share feedback in [Issues](https://github.com/PhxpL/Kres-Music/issues/new/choose)
+- [**GitHub Sponsors**](https://github.com/sponsors/PhxpL) — monthly or one-time (0% platform fee, includes Sponsor badge)
+- [**Stripe**](https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04) — one-time voluntary tip (Card / Link / **PromptPay**, no GitHub account needed)
 
 ---
 

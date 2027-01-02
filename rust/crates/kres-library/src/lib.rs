@@ -36,6 +36,12 @@ impl LibraryService {
         store: &KresStore,
         req: &DownloadRequest<'_>,
     ) -> Result<DownloadRecord, CoreError> {
+        if !req.stream_url.starts_with("https://") && !req.stream_url.starts_with("http://") {
+            return Err(CoreError::Network(
+                "Only http:// and https:// stream URLs are supported.".into(),
+            ));
+        }
+
         tokio::fs::create_dir_all(req.dest_dir)
             .await
             .map_err(|e| CoreError::Storage(format!("Failed to create downloads dir: {e}")))?;
@@ -270,8 +276,8 @@ fn is_supported_audio_ext(ext: &str) -> bool {
 }
 
 fn sanitize_filename(name: &str) -> String {
-    let mut clean = String::with_capacity(name.len());
-    for c in name.chars() {
+    let mut clean = String::with_capacity(name.len().min(128));
+    for c in name.chars().take(128) {
         clean.push(if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
             c
         } else {

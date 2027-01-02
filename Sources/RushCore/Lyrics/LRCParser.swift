@@ -1,10 +1,13 @@
 import Foundation
 
 public enum LRCParser {
-    private static let leadingTagRegex = try? NSRegularExpression(pattern: #"^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]"#)
+    public static let maxPayloadBytes = 512 * 1024
+    public static let maxLines = 4_000
+    private static let leadingTagRegex = try? NSRegularExpression(pattern: #"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]"#)
     private static let wordRegex = try? NSRegularExpression(pattern: #"<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>\s*([^<]*)"#)
 
     public static func parse(_ lrc: String) -> [LyricLine] {
+        guard lrc.utf8.count <= maxPayloadBytes else { return [] }
         var rawEntries = extractRawEntries(from: lrc)
         rawEntries.sort { $0.startMs < $1.startMs }
 
@@ -20,7 +23,9 @@ public enum LRCParser {
     }
 
     public static func parsePlain(_ text: String) -> [LyricLine] {
-        text.components(separatedBy: .newlines)
+        guard text.utf8.count <= maxPayloadBytes else { return [] }
+        return text.split(whereSeparator: \.isNewline)
+            .prefix(maxLines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .enumerated()
             .filter { !$0.element.isEmpty }
@@ -32,22 +37,24 @@ public enum LRCParser {
     private static func extractRawEntries(from lrc: String) -> [(startMs: Int, body: String)] {
         guard let leadingTagRegex else { return [] }
         var rawEntries: [(startMs: Int, body: String)] = []
-        for rawLine in lrc.components(separatedBy: .newlines) {
-            var remaining = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        for rawLine in lrc.split(whereSeparator: \.isNewline).prefix(maxLines) {
+            let remaining = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !remaining.isEmpty else { continue }
 
             var timestamps: [Int] = []
-            while !remaining.isEmpty {
-                let ns = remaining as NSString
-                guard let match = leadingTagRegex.firstMatch(in: remaining, range: NSRange(location: 0, length: ns.length)) else {
+            let ns = remaining as NSString
+            var offset = 0
+            while offset < ns.length {
+                let searchRange = NSRange(location: offset, length: ns.length - offset)
+                guard let match = leadingTagRegex.firstMatch(in: remaining, options: .anchored, range: searchRange) else {
                     break
                 }
                 timestamps.append(parseTimestampMs(from: ns, match: match))
-                remaining = ns.substring(from: match.range.length)
+                offset += match.range.length
             }
 
             guard !timestamps.isEmpty else { continue }
-            let body = remaining.trimmingCharacters(in: .whitespaces)
+            let body = ns.substring(from: offset).trimmingCharacters(in: .whitespaces)
             for startMs in timestamps {
                 rawEntries.append((startMs, body))
             }

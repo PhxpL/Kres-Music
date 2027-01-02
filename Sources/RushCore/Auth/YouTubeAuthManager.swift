@@ -743,7 +743,7 @@ public actor YouTubeAuthManager {
             guard parts.count == 2 else { continue }
             let name = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
             let value = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
-            if !name.isEmpty && !value.isEmpty {
+            if !name.isEmpty && !value.isEmpty && !containsControlScalar(name) && !containsControlScalar(value) {
                 jar[name] = value
             }
         }
@@ -764,7 +764,7 @@ public actor YouTubeAuthManager {
             guard parts.count == 2 else { continue }
             let name = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
             let value = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, !value.isEmpty else { continue }
+            guard !name.isEmpty, !value.isEmpty, !containsControlScalar(name), !containsControlScalar(value) else { continue }
             if jar[name] == nil {
                 orderedNames.append(name)
             }
@@ -972,6 +972,10 @@ public actor YouTubeAuthManager {
 
     private nonisolated static func sha256Prefix(_ value: String) -> String {
         String(value.sha256Hex.prefix(24))
+    }
+
+    private nonisolated static func containsControlScalar(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
     }
 
     private nonisolated static func stripCookieHeaderPrefix(_ raw: String) -> String {

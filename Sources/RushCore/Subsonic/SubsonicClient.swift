@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Network
 import os
 
 /// Configuration for a Subsonic / OpenSubsonic / Navidrome server.
@@ -33,23 +34,22 @@ public struct SubsonicServerConfig: Codable, Equatable, Sendable {
     }
 
     public static func isPrivateOrLocalHost(_ host: String) -> Bool {
-        let lower = host.lowercased()
-        if lower == "localhost"
-            || lower == "127.0.0.1"
-            || lower == "::1"
-            || lower.hasSuffix(".local")
-            || lower.hasPrefix("10.")
-            || lower.hasPrefix("192.168.") {
+        var lower = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.hasPrefix("["), lower.hasSuffix("]") {
+            lower = String(lower.dropFirst().dropLast())
+        }
+        if lower == "localhost" || lower == "::1" || lower.hasSuffix(".local") {
             return true
         }
-        // RFC 1918 172.16.0.0/12 (Docker / homelab LANs)
-        if lower.hasPrefix("172.") {
-            let octets = lower.split(separator: ".")
-            if octets.count == 4, let second = Int(octets[1]), (16...31).contains(second) {
-                return true
-            }
-        }
-        return false
+        guard let ipv4 = IPv4Address(lower) else { return false }
+        let bytes = Array(ipv4.rawValue)
+        guard bytes.count == 4 else { return false }
+        // Loopback 127.0.0.0/8, RFC 1918 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, link-local 169.254.0.0/16.
+        return bytes[0] == 127
+            || bytes[0] == 10
+            || (bytes[0] == 172 && (16...31).contains(bytes[1]))
+            || (bytes[0] == 192 && bytes[1] == 168)
+            || (bytes[0] == 169 && bytes[1] == 254)
     }
 }
 

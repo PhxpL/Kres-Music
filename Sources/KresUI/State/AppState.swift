@@ -169,6 +169,7 @@ final class AppState {
     var searchSuggestions: [String] = []
     var searchResults: SearchResults = SearchResults()
     var searchError: String?
+    var resolvedLinkBanner: String?
     var isSearching: Bool = false
     var recentSearches: [String] = []
     var myMatches: [Track] = []

@@ -263,8 +263,11 @@ public actor DiscordIPCClient {
         endMs: Int64?,
         statusDisplay: DiscordStatusDisplay = .artist
     ) -> [String: Any] {
-        let encodedId = track.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? track.id
-        let trackURL = (track.isLocalFile || track.isSubsonicTrack) ? nil : "https://music.youtube.com/watch?v=\(encodedId)"
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let encodedId = track.id.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+        let trackURL = (track.isLocalFile || track.isSubsonicTrack || encodedId.isEmpty)
+            ? nil
+            : "https://music.youtube.com/watch?v=\(encodedId)"
         let safeArtwork = track.highResArtworkURL.flatMap { url -> String? in
             url.scheme?.lowercased() == "https" ? url.absoluteString : nil
         }

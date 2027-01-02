@@ -82,15 +82,25 @@ public final class AmbientSoundscapeEngine {
             syncState()
         }
     }
+    /// Extra output gain applied during the sleep-timer fade-out; keeps `volume` untouched.
+    public var sleepFadeGain: Float = 1.0 {
+        didSet {
+            let clamped = sleepFadeGain.isFinite ? min(max(sleepFadeGain, 0), 1) : 1.0
+            if clamped != sleepFadeGain { sleepFadeGain = clamped; return }
+            syncState()
+        }
+    }
 
     private struct ControlState: Sendable {
         var mode: AmbientSoundMode = .off
         var volume: Float = 0.25
+        var sleepFadeGain: Float = 1.0
     }
 
     private final class RenderScratch: @unchecked Sendable {
         var mode: AmbientSoundMode = .off
         var volume: Float = 0.25
+        var sleepFadeGain: Float = 1.0
         var left = AmbientDSPGenerator(seed: 0xA5A5_1234_5678_9ABC)
         var right = AmbientDSPGenerator(seed: 0x5A5A_9876_5432_1DEF)
     }
@@ -102,15 +112,18 @@ public final class AmbientSoundscapeEngine {
     public init() {}
 
     public func stop() {
+        sleepFadeGain = 1.0
         mode = .off
     }
 
     private func syncState() {
         let currentMode = mode
         let currentVolume = volume
+        let currentFade = sleepFadeGain
         controlLock.withLock {
             $0.mode = currentMode
             $0.volume = currentVolume
+            $0.sleepFadeGain = currentFade
         }
         if currentMode == .off {
             audioEngine?.pause()
@@ -137,9 +150,10 @@ public final class AmbientSoundscapeEngine {
                 if let latest = lock.withLockIfAvailable({ $0 }) {
                     scratch.mode = latest.mode
                     scratch.volume = latest.volume
+                    scratch.sleepFadeGain = latest.sleepFadeGain
                 }
                 let mode = scratch.mode
-                let gain = scratch.volume * 0.25
+                let gain = scratch.volume * scratch.sleepFadeGain * 0.25
                 for i in 0..<Int(frameCount) {
                     leftChannel[i] = scratch.left.nextSample(mode: mode) * gain
                     rightChannel[i] = scratch.right.nextSample(mode: mode) * gain
