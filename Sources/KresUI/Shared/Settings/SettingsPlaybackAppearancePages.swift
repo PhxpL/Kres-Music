@@ -93,12 +93,21 @@ struct AppearanceSettings: View {
 
         SettingsGroup(AppFeature.seeThroughWindow.isAvailable() ? "Window" : nil) {
             if AppFeature.seeThroughWindow.isAvailable() {
-                SettingsToggle(
-                    "See-Through Window",
+                SettingsChoice(
+                    "Window Material",
+                    subtitle: state.windowMaterialMode.detailDescription,
                     icon: "macwindow",
-                    isOn: $state.translucentWindowEnabled
+                    options: WindowMaterialMode.allCases,
+                    selection: $state.windowMaterialMode,
+                    name: \.name
                 )
-                if state.translucentWindowEnabled {
+                SettingsToggle(
+                    "Smart Auto Material",
+                    subtitle: "Step down automatically when unfocused or in Battery Saver.",
+                    icon: "leaf",
+                    isOn: $state.windowMaterialSmartAuto
+                )
+                if state.windowMaterialMode != .solid {
                     SettingsSlider(
                         title: "Transparency",
                         value: Text(verbatim: percent(state.backdropTransparency)),

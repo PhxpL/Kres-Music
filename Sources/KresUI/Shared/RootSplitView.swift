@@ -90,6 +90,8 @@ struct RootSplitView: View {
         let showExpanded = userToggledSidebar ? isSidebarExpanded : !isCompactWidth && !sidebarCoversPage
         let sidebarWidth: CGFloat = showExpanded ? RushTheme.sidebarWidth : RushTheme.collapsedSidebarWidth
         let isPageCovered = showExpanded && sidebarCoversPage
+        let effectiveMode = appState.effectiveWindowMaterialMode(reduceTransparency: reduceTransparency)
+        let chromeVeilOpacity = WindowMaterialMode.darkVeilOpacity(for: appState.backdropTransparency)
 
         ZStack {
             SongReactiveTranslucentBackdrop()
@@ -103,12 +105,12 @@ struct RootSplitView: View {
                         .chromeTextSize()
                         .frame(width: sidebarWidth)
                         .background {
-                            ZStack {
-                                Color.black.opacity(reduceTransparency ? 0.55 : 0.24)
-                                if !reduceTransparency, appState.followsSongColor {
-                                    appState.palette.subtleGlassTint.opacity(0.18)
-                                }
-                            }
+                            chromeBackdrop(
+                                mode: effectiveMode,
+                                veilOpacity: chromeVeilOpacity,
+                                showsSongTint: appState.followsSongColor,
+                                palette: appState.palette
+                            )
                             .ignoresSafeArea(edges: .top)
                         }
                         .overlay(alignment: .trailing) {
@@ -123,17 +125,43 @@ struct RootSplitView: View {
 
                 if playerBarPlace == .top {
                     // Keep the glass player bar in its own non-overlapping header band above the
-                    // ScrollView on macOS (mirroring BitChord's layout). Otherwise macOS 26 Liquid
-                    // Glass re-samples and refracts moving album covers under the full-width bar
-                    // on every single scroll frame, causing visible stutter even at 60 Hz.
+                    // ScrollView on macOS so Liquid Glass never re-samples moving album artwork
+                    // under the full-width bar during scrolling.
                     VStack(spacing: 0) {
                         FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight)
                             .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
+                            .background {
+                                chromeBackdrop(
+                                    mode: effectiveMode,
+                                    veilOpacity: chromeVeilOpacity,
+                                    showsSongTint: appState.followsSongColor,
+                                    palette: appState.palette,
+                                    opaqueWhenSolid: true,
+                                    clearWhenFullWindow: true
+                                )
+                                .ignoresSafeArea(edges: .top)
+                            }
+                            .overlay(alignment: .bottom) {
+                                if effectiveMode != .fullWindow {
+                                    Rectangle()
+                                        .fill(RushTheme.hairline)
+                                        .frame(height: 0.5)
+                                }
+                            }
                             .zIndex(2)
 
                         detailContent
                             .accessibilityHidden(isPageCovered)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background {
+                                if effectiveMode != .fullWindow {
+                                    OpaqueContentBackdrop(
+                                        palette: appState.palette,
+                                        showsSongTint: appState.followsSongColor,
+                                        reduceMotion: reduceMotion
+                                    )
+                                }
+                            }
                             .clipped()
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -358,6 +386,45 @@ struct RootSplitView: View {
         .tint(appState.accent)
         .onKeyPress(.escape) {
             handleEscapeKey() ? .handled : .ignored
+        }
+    }
+
+    @ViewBuilder
+    private func chromeBackdrop(
+        mode: WindowMaterialMode,
+        veilOpacity: Double,
+        showsSongTint: Bool,
+        palette: ArtworkPalette,
+        opaqueWhenSolid: Bool = true,
+        clearWhenFullWindow: Bool = false
+    ) -> some View {
+        switch mode {
+        case .solid:
+            if opaqueWhenSolid {
+                ZStack {
+                    RushTheme.baseBackground
+                    if showsSongTint {
+                        palette.subtleGlassTint.opacity(0.10)
+                    }
+                }
+            }
+        case .chromeGlass:
+            ZStack {
+                ChromeGlassBlurView(material: .hudWindow)
+                Color.black.opacity(veilOpacity)
+                if showsSongTint {
+                    palette.subtleGlassTint.opacity(0.18)
+                }
+            }
+        case .fullWindow:
+            if !clearWhenFullWindow {
+                ZStack {
+                    Color.black.opacity(0.24)
+                    if showsSongTint {
+                        palette.subtleGlassTint.opacity(0.18)
+                    }
+                }
+            }
         }
     }
 

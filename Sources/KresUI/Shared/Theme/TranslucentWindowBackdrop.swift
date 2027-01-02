@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Semi-transparent main window backdrop that stays translucent while smoothly
-/// shifting its ambient color wash to match the currently playing song's artwork palette.
+/// Configures the host window material and renders a tiny GPU-stretched `32x32` ambient mesh
+/// backdrop that shifts smoothly with the currently playing track's artwork palette.
 struct SongReactiveTranslucentBackdrop: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
@@ -12,82 +12,74 @@ struct SongReactiveTranslucentBackdrop: View {
 
     var body: some View {
         let hasTrack = appState.engine.currentTrack != nil
-        let useTranslucent = appState.translucentWindowEnabled && !reduceTransparency && AppFeature.seeThroughWindow.isAvailable()
-        // Higher backdropTransparency => more see-through (lighter veil); lower => deeper tint
-        let seeThrough = min(max(appState.backdropTransparency, 0.15), 0.85)
-        let darkVeilOpacity = 0.72 - (seeThrough * 0.48) // 0.65 down to ~0.31
-        let colorWashStrength = appState.songReactiveBackdropEnabled && hasTrack
-            ? (0.34 - (seeThrough * 0.14)) // ~0.22 to ~0.32 — rich color, still semi-transparent
-            : 0.0
+        let effectiveMode = appState.effectiveWindowMaterialMode(reduceTransparency: reduceTransparency)
+        let darkVeilOpacity = WindowMaterialMode.darkVeilOpacity(for: appState.backdropTransparency)
+        let colorWashOpacity = WindowMaterialMode.ambientWashOpacity(
+            for: appState.backdropTransparency,
+            hasTrack: hasTrack,
+            reactiveEnabled: appState.songReactiveBackdropEnabled
+        )
 
         ZStack {
-            WindowBackdrop(isTranslucent: useTranslucent)
+            WindowBackdrop(
+                isTranslucent: effectiveMode.requiresNonOpaqueWindow,
+                showsFullWindowBlur: effectiveMode.usesFullWindowBlur
+            )
 
-            if useTranslucent {
-                // Soft dark readability veil so text stays legible over bright wallpapers
+            if effectiveMode.usesFullWindowBlur {
+                // Soft dark readability veil so text stays legible over bright wallpapers.
                 Color.black.opacity(darkVeilOpacity)
                     .ignoresSafeArea()
 
-                // Song-reactive semi-transparent ambient color wash
-                if appState.songReactiveBackdropEnabled && hasTrack {
-                    ZStack {
-                        LinearGradient(
-                            colors: [
-                                appState.palette.accent.opacity(colorWashStrength * 1.05),
-                                appState.palette.secondaryAccent.opacity(colorWashStrength * 0.80),
-                                (appState.palette.meshColors.last ?? appState.palette.accent).opacity(colorWashStrength * 0.65)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-
-                        RadialGradient(
-                            colors: [
-                                appState.palette.accent.opacity(colorWashStrength * 0.90),
-                                Color.clear
-                            ],
-                            center: .topLeading,
-                            startRadius: 20,
-                            endRadius: 680
-                        )
-
-                        RadialGradient(
-                            colors: [
-                                appState.palette.secondaryAccent.opacity(colorWashStrength * 0.75),
-                                Color.clear
-                            ],
-                            center: .bottomTrailing,
-                            startRadius: 20,
-                            endRadius: 640
-                        )
-                    }
-                    .drawingGroup()
-                    .ignoresSafeArea()
-                    .transition(.opacity)
+                if colorWashOpacity > 0 {
+                    TinyAmbientMeshView(palette: appState.palette)
+                        .opacity(colorWashOpacity)
+                        .transition(.opacity)
                 }
-            } else {
-                // Solid fallback when Reduce Transparency or Translucent Backdrop is disabled
+            } else if effectiveMode == .solid {
+                // Solid opaque base for zero behind-window blending.
                 RushTheme.baseBackground
                     .ignoresSafeArea()
 
                 if appState.songReactiveBackdropEnabled && hasTrack {
-                    LinearGradient(
-                        colors: [
-                            appState.palette.accent.opacity(0.18),
-                            appState.palette.secondaryAccent.opacity(0.10),
-                            Color.clear
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .ignoresSafeArea()
+                    TinyAmbientMeshView(palette: appState.palette)
+                        .opacity(0.68)
+                        .transition(.opacity)
                 }
+            } else {
+                // Chrome Glass: chrome regions mount their own scoped blur; keep root clear
+                // while RootSplitView paints an opaque surface strictly behind the scrolling feed.
+                Color.clear
+                    .ignoresSafeArea()
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeInOut(duration: 0.9), value: appState.palette)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.35), value: hasTrack)
         .animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.2), value: appState.backdropTransparency)
-        .animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.25), value: appState.translucentWindowEnabled)
+        .animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.25), value: effectiveMode)
         .animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.25), value: appState.songReactiveBackdropEnabled)
+    }
+}
+
+/// Opaque background placed behind the scrolling content area in `Solid` and `Chrome Glass` modes
+/// so macOS WindowServer skips desktop blur re-compositing on every scroll frame.
+struct OpaqueContentBackdrop: View {
+    let palette: ArtworkPalette
+    let showsSongTint: Bool
+    var reduceMotion: Bool = false
+
+    var body: some View {
+        ZStack {
+            RushTheme.baseBackground
+
+            if showsSongTint {
+                TinyAmbientMeshView(palette: palette)
+                    .opacity(0.72)
+                    .transition(.opacity)
+            }
+        }
+        .ignoresSafeArea()
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeInOut(duration: 0.9), value: palette)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.35), value: showsSongTint)
     }
 }

@@ -47,18 +47,28 @@ enum FilePanel {
     }
 }
 
-/// Lets the desktop show softly through the window.
+/// Configures window opacity and optionally mounts full-window behind-window vibrancy.
 struct WindowBackdrop: View {
     let isTranslucent: Bool
+    var showsFullWindowBlur: Bool = true
 
     var body: some View {
         TranslucentWindowConfigurator(isTranslucent: isTranslucent)
             .frame(width: 0, height: 0)
 
-        if isTranslucent {
+        if isTranslucent && showsFullWindowBlur {
             NativeBehindWindowBlur(material: .hudWindow, blendingMode: .behindWindow)
                 .ignoresSafeArea()
         }
+    }
+}
+
+/// Scoped behind-window vibrancy layer placed exclusively behind chrome regions (sidebar and player bar).
+struct ChromeGlassBlurView: View {
+    var material: NSVisualEffectView.Material = .hudWindow
+
+    var body: some View {
+        NativeBehindWindowBlur(material: material, blendingMode: .behindWindow)
     }
 }
 

@@ -251,8 +251,31 @@ final class AppState {
     var glassTintLevel: Double {
         didSet { UserDefaults.standard.set(glassTintLevel, forKey: "rush.glassTintLevel") }
     }
+    var windowMaterialMode: WindowMaterialMode {
+        didSet {
+            UserDefaults.standard.set(windowMaterialMode.rawValue, forKey: WindowMaterialMode.storageKey)
+            let legacyEnabled = windowMaterialMode != .solid
+            if UserDefaults.standard.object(forKey: WindowMaterialMode.legacyTranslucentKey) as? Bool != legacyEnabled {
+                UserDefaults.standard.set(legacyEnabled, forKey: WindowMaterialMode.legacyTranslucentKey)
+            }
+        }
+    }
+    var windowMaterialSmartAuto: Bool {
+        didSet { UserDefaults.standard.set(windowMaterialSmartAuto, forKey: WindowMaterialMode.smartAutoStorageKey) }
+    }
+    /// Compatibility wrapper synced with `windowMaterialMode != .solid`.
     var translucentWindowEnabled: Bool {
-        didSet { UserDefaults.standard.set(translucentWindowEnabled, forKey: "rush.translucentWindow") }
+        get { windowMaterialMode != .solid }
+        set { windowMaterialMode = newValue ? .chromeGlass : .solid }
+    }
+    func effectiveWindowMaterialMode(reduceTransparency: Bool) -> WindowMaterialMode {
+        windowMaterialMode.effectiveMode(
+            reduceTransparency: reduceTransparency,
+            batterySaver: isBatterySaverActive,
+            isAppActive: AppFocusObserver.shared.isAppActive,
+            smartAuto: windowMaterialSmartAuto,
+            isAvailable: AppFeature.seeThroughWindow.isAvailable()
+        )
     }
     var songReactiveBackdropEnabled: Bool {
         didSet { UserDefaults.standard.set(songReactiveBackdropEnabled, forKey: "rush.songReactiveBackdrop") }
@@ -439,7 +462,8 @@ final class AppState {
         self.defaultLyricsOffsetSeconds = savedOffset
         self.lyricsOffsetSeconds = savedOffset
         self.glassTintLevel = UserDefaults.standard.object(forKey: "rush.glassTintLevel") as? Double ?? RustGlassMaterial.defaultGlassTint
-        self.translucentWindowEnabled = UserDefaults.standard.object(forKey: "rush.translucentWindow") as? Bool ?? true
+        self.windowMaterialMode = WindowMaterialMode.loadInitial()
+        self.windowMaterialSmartAuto = UserDefaults.standard.object(forKey: WindowMaterialMode.smartAutoStorageKey) as? Bool ?? true
         self.songReactiveBackdropEnabled = UserDefaults.standard.object(forKey: "rush.songReactiveBackdrop") as? Bool ?? true
         self.backdropTransparency = UserDefaults.standard.object(forKey: "rush.backdropTransparency") as? Double ?? 0.42
         self.reduceTransparencyOverride = UserDefaults.standard.bool(forKey: "rush.reduceTransparency")

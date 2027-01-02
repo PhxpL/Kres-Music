@@ -394,7 +394,8 @@ extension AppState {
         extras.karaokeDuet = false
 
         glassTintLevel = RustGlassMaterial.defaultGlassTint
-        translucentWindowEnabled = true
+        windowMaterialMode = .chromeGlass
+        windowMaterialSmartAuto = true
         songReactiveBackdropEnabled = true
         backdropTransparency = 0.42
         reduceTransparencyOverride = false

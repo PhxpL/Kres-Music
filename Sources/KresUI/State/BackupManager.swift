@@ -91,6 +91,8 @@ enum BackupManager {
         "rush.filterNonMusicLocalAudio",
         "rush.autoPlayEnabled",
         "rush.glassTintLevel",
+        "rush.windowMaterialMode",
+        "rush.windowMaterialSmartAuto",
         "rush.translucentWindow",
         "rush.songReactiveBackdrop",
         "rush.movingCovers",

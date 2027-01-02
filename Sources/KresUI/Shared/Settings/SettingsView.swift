@@ -150,7 +150,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
              "Hide Volume Bar", "Hide Lyrics Preview", "Blur Unfocused Lyrics",
              "Station Live Video Background",
              "Glass Strength", "Follow the Song's Color", "Reduce Transparency", "Reduce Motion", "Explicit Badges"]
-                + only(.seeThroughWindow, ["See-Through Window"]) + only(.visualizer, ["Visualizer", "Turntable"])
+                + only(.seeThroughWindow, ["Window Material", "Solid", "Chrome Glass", "Full Window", "Smart Auto Material", "Transparency"]) + only(.visualizer, ["Visualizer", "Turntable"])
         case .playback:
             ["Streaming Quality", "Crossfade", "Dolby Atmos", "Even Out Volume", "Skip Silence",
              "Fade Out Before Pausing", "Don't Repeat in Session", "AutoPlay", "Mix Album Tracks",

@@ -135,6 +135,8 @@ struct FloatingGlassPlayerBar: View {
     private func surface(isSmall: Bool, fullWidth: CGFloat, size: CGSize) -> some View {
         let engine = appState.engine
         let hasTrack = engine.currentTrack != nil
+        let effectiveMode = appState.effectiveWindowMaterialMode(reduceTransparency: reduceTransparency)
+        let barOpaque = reduceTransparency || effectiveMode == .solid
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         let pill = PlayerPill.metrics(place)
         // The corner that stays put, or nearly so.
@@ -169,7 +171,7 @@ struct FloatingGlassPlayerBar: View {
                     in: shape,
                     tint: hasTrack ? appState.palette.subtleGlassTint : nil,
                     interactive: false,
-                    reduceTransparency: reduceTransparency,
+                    reduceTransparency: barOpaque,
                     castsShadow: true
                 )
                 .animation(reduceMotion ? .easeOut(duration: 0.18) : .easeInOut(duration: 0.65), value: appState.palette)
