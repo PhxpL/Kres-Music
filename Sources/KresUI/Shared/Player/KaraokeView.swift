@@ -103,24 +103,42 @@ struct KaraokeView: View {
 
     @ViewBuilder
     private func line(_ line: LyricLine, isActive: Bool, fontSize: CGFloat) -> some View {
-        if isActive {
-            LiveLyricLine(
-                line: line,
-                engine: appState.engine,
-                offsetSeconds: appState.sungOffsetSeconds,
-                isPlaying: appState.engine.isPlaying,
-                fontSize: fontSize,
-                alignment: .center,
-                reduceMotion: reduceMotion
-            )
-        } else if line.alignment == .instrumental {
-            InstrumentalDotsView(startMs: line.startMs, endMs: line.endMs, currentMs: 0, isActive: false)
-        } else {
-            Text(verbatim: line.text)
-                .font(.system(size: fontSize * 0.62, weight: .bold))
-                .foregroundStyle(.white.opacity(contrast == .increased ? 0.75 : 0.56))
-                .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-                .multilineTextAlignment(.center)
+        let bgFontSize = max(16, (isActive ? fontSize * 0.42 : fontSize * 0.34).rounded())
+        VStack(alignment: .center, spacing: line.isBackgroundOnly ? 0 : max(2, fontSize * 0.08)) {
+            if !line.isBackgroundOnly {
+                if isActive {
+                    LiveLyricLine(
+                        line: line,
+                        engine: appState.engine,
+                        offsetSeconds: appState.sungOffsetSeconds,
+                        isPlaying: appState.engine.isPlaying,
+                        fontSize: fontSize,
+                        alignment: .center,
+                        reduceMotion: reduceMotion
+                    )
+                } else if line.alignment == .instrumental {
+                    InstrumentalDotsView(startMs: line.startMs, endMs: line.endMs, currentMs: 0, isActive: false)
+                } else {
+                    Text(verbatim: line.text)
+                        .font(.system(size: fontSize * 0.62, weight: .bold))
+                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.75 : 0.56))
+                        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                        .multilineTextAlignment(.center)
+                }
+            }
+
+            if let bg = line.displayBackgroundText {
+                // Same small, thin, parenthesis-free backing vocal system used in the main lyrics view.
+                Text(verbatim: bg)
+                    .font(.system(size: bgFontSize, weight: isActive ? .regular : .light))
+                    .foregroundStyle(.white.opacity(
+                        isActive
+                            ? (contrast == .increased ? 0.88 : 0.70)
+                            : (contrast == .increased ? 0.68 : 0.44)
+                    ))
+                    .shadow(color: .black.opacity(0.30), radius: 4, y: 1)
+                    .multilineTextAlignment(.center)
+            }
         }
     }
 

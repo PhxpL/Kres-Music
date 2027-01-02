@@ -5,6 +5,16 @@ public enum LRCParser {
     public static let maxLines = 4_000
     private static let leadingTagRegex = try? NSRegularExpression(pattern: #"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]"#)
     private static let wordRegex = try? NSRegularExpression(pattern: #"<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>\s*([^<]*)"#)
+    private static let trailingBackgroundRegex = try? NSRegularExpression(
+        pattern: #"^(.+?)\s*[(\（]([^()（）]+)[)\）]\s*$"#
+    )
+    private static let standaloneBackgroundRegex = try? NSRegularExpression(
+        pattern: #"^\s*[(\（]([^()（）]+)[)\）]\s*$"#
+    )
+    private static let nonVocalMarkerRegex = try? NSRegularExpression(
+        pattern: #"^(?:x\s*\d+|\d+\s*x|×\s*\d+|intro|outro|verse(?:\s+\d+)?|pre-?\s*chorus(?:\s+\d+)?|chorus(?:\s+\d+)?|post-?\s*chorus(?:\s+\d+)?|bridge(?:\s+\d+)?|hook(?:\s+\d+)?|refrain|solo|(?:guitar|piano|drum|bass|sax|synth|violin)\s+solo|instrumental|inst\.?|interlude|breakdown|break|repeat(?:\s+\d+x?|(?:\s+x\d+))?|fade\s*out|end|music|beat\s+drop|drop|(?:feat|ft|prod|with)\.?\s+.+)$"#,
+        options: [.caseInsensitive]
+    )
 
     public static func parse(_ lrc: String) -> [LyricLine] {
         guard lrc.utf8.count <= maxPayloadBytes else { return [] }
@@ -30,7 +40,8 @@ public enum LRCParser {
             .enumerated()
             .filter { !$0.element.isEmpty }
             .map { idx, line in
-                LyricLine(id: idx, startMs: 0, endMs: 0, text: line)
+                let split = splitBackgroundVocal(line)
+                return LyricLine(id: idx, startMs: 0, endMs: 0, text: split.main, backgroundText: split.background)
             }
     }
 
@@ -71,7 +82,14 @@ public enum LRCParser {
         let wordMatches = wordRegex?.matches(in: entry.body, range: NSRange(location: 0, length: nsBody.length)) ?? []
         guard !wordMatches.isEmpty else {
             guard !entry.body.isEmpty else { return nil }
-            return LyricLine(id: id, startMs: entry.startMs, endMs: nextStart, text: entry.body)
+            let split = splitBackgroundVocal(entry.body)
+            return LyricLine(
+                id: id,
+                startMs: entry.startMs,
+                endMs: nextStart,
+                text: split.main,
+                backgroundText: split.background
+            )
         }
 
         var syllables: [LyricSyllable] = []
@@ -93,7 +111,85 @@ public enum LRCParser {
 
         let joined = cleanWords.joined(separator: " ")
         guard !joined.isEmpty else { return nil }
-        return LyricLine(id: id, startMs: entry.startMs, endMs: nextStart, text: joined, syllables: syllables)
+        let split = splitBackgroundVocal(joined)
+        let mainSyllables = trimTrailingBackgroundSyllables(from: syllables, expectedBackground: split.background)
+        return LyricLine(
+            id: id,
+            startMs: entry.startMs,
+            endMs: nextStart,
+            text: split.main,
+            syllables: mainSyllables,
+            backgroundText: split.background
+        )
+    }
+
+    /// Separates trailing or standalone parenthetical backing vocals (e.g. `ได้มั้ยยย (ได้ม้ายย--)`)
+    /// into `background` without parentheses, ignoring metadata tags like `(x2)` or `(Intro)`.
+    static func splitBackgroundVocal(_ raw: String) -> (main: String, background: String?) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ("", nil) }
+
+        let ns = trimmed as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+
+        if let standalone = standaloneBackgroundRegex?.firstMatch(in: trimmed, range: fullRange) {
+            let inner = ns.substring(with: standalone.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if isLikelyBackgroundVocal(inner) {
+                return ("", inner)
+            }
+            return (trimmed, nil)
+        }
+
+        if let trailing = trailingBackgroundRegex?.firstMatch(in: trimmed, range: fullRange) {
+            let main = ns.substring(with: trailing.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let inner = ns.substring(with: trailing.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !main.isEmpty && isLikelyBackgroundVocal(inner) {
+                return (main, inner)
+            }
+        }
+
+        return (trimmed, nil)
+    }
+
+    private static func isLikelyBackgroundVocal(_ inner: String) -> Bool {
+        let candidate = inner.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard candidate.count >= 2 else { return false }
+        // Must contain at least one letter (skip pure punctuation / numbers).
+        guard candidate.unicodeScalars.contains(where: { CharacterSet.letters.contains($0) }) else {
+            return false
+        }
+        let ns = candidate as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        if nonVocalMarkerRegex?.firstMatch(in: candidate, range: range) != nil {
+            return false
+        }
+        return true
+    }
+
+    private static func trimTrailingBackgroundSyllables(
+        from syllables: [LyricSyllable],
+        expectedBackground: String?
+    ) -> [LyricSyllable] {
+        guard let bg = expectedBackground, !syllables.isEmpty else { return syllables }
+        let normalizedBg = bg.replacingOccurrences(of: " ", with: "")
+        var endIdx = syllables.count
+        var collected = ""
+        while endIdx > 0 {
+            let word = syllables[endIdx - 1].text
+            collected = word + collected
+            let stripped = collected
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "()（）"))
+                .replacingOccurrences(of: " ", with: "")
+            endIdx -= 1
+            if stripped == normalizedBg {
+                return Array(syllables.prefix(endIdx))
+            }
+            if stripped.count > normalizedBg.count {
+                break
+            }
+        }
+        return syllables
     }
 
     private static func parseTimestampMs(from ns: NSString, match: NSTextCheckingResult) -> Int {

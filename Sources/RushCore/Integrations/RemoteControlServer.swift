@@ -212,7 +212,19 @@ public actor RemoteControlServer {
         latestLyricsJSON = [
             "source": doc.source.rawValue,
             "isSynced": doc.isSynced,
-            "lines": doc.lines.map { ["time": Double($0.startMs) / 1000.0, "text": $0.text] }
+            "lines": doc.lines.map { line -> [String: Any] in
+                var item: [String: Any] = [
+                    "time": Double(line.startMs) / 1000.0,
+                    "text": line.text
+                ]
+                if let bg = line.displayBackgroundText {
+                    item["background"] = bg
+                }
+                if line.isBackgroundOnly {
+                    item["backgroundOnly"] = true
+                }
+                return item
+            }
         ]
     }
 

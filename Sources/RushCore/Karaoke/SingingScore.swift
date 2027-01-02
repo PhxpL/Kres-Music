@@ -4,11 +4,11 @@ import Foundation
 public enum DuetParts {
     /// The lyrics may say so themselves. Otherwise the two take turns, two lines each.
     public static func singers(for lines: [LyricLine]) -> [Int] {
-        let sung = lines.filter { $0.alignment != .instrumental }
+        let sung = lines.filter { $0.alignment != .instrumental && !$0.isBackgroundOnly }
         let isMarked = sung.contains { $0.alignment == .trailing } && sung.contains { $0.alignment == .leading }
         var turn = 0
         return lines.map { line in
-            guard line.alignment != .instrumental else { return (turn / 2) % 2 }
+            guard line.alignment != .instrumental, !line.isBackgroundOnly else { return (turn / 2) % 2 }
             if isMarked { return line.alignment == .trailing ? 1 : 0 }
             defer { turn += 1 }
             return (turn / 2) % 2
@@ -48,7 +48,7 @@ public struct SingingScore: Sendable, Equatable {
     public mutating func hear(note: Double?, at time: TimeInterval, line: LyricLine?, index: Int?, singer: Int) {
         if take?.index != index {
             finishLine()
-            if let line, let index, line.alignment != .instrumental, line.endMs > line.startMs {
+            if let line, let index, line.alignment != .instrumental, !line.isBackgroundOnly, line.endMs > line.startMs {
                 take = Take(index: index, singer: singer, start: Double(line.startMs) / 1000, end: Double(line.endMs) / 1000)
             }
         }

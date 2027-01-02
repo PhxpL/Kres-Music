@@ -25,7 +25,7 @@ struct LyricLineRow: View {
 
     private var fontSize: CGFloat { ((compact ? 21 : 30) * textScale).rounded() }
     private var extraFontSize: CGFloat { ((compact ? 13 : 17) * textScale).rounded() }
-    private var backingFontSize: CGFloat { ((compact ? 14 : 18) * textScale).rounded() }
+    private var backingFontSize: CGFloat { ((compact ? 12.5 : 15.5) * textScale).rounded() }
 
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -47,24 +47,40 @@ struct LyricLineRow: View {
         let horizontalAlignment: HorizontalAlignment = line.alignment == .trailing ? .trailing : .leading
         let frameAlignment: Alignment = line.alignment == .trailing ? .trailing : .leading
 
-        VStack(alignment: horizontalAlignment, spacing: 6) {
-            if isActive {
-                LiveLyricLine(
-                    line: line,
-                    engine: engine,
-                    offsetSeconds: offsetSeconds,
-                    isPlaying: isPlaying,
-                    fontSize: fontSize,
-                    alignment: horizontalAlignment,
-                    reduceMotion: reduceMotion
-                )
-            } else if line.alignment == .instrumental {
-                InstrumentalDotsView(startMs: line.startMs, endMs: line.endMs, currentMs: 0, isActive: false)
-            } else {
-                Text(line.text)
-                    .font(.system(size: fontSize, weight: .bold))
-                    .foregroundStyle(.white.opacity(focusOpacity))
+        VStack(alignment: horizontalAlignment, spacing: line.isBackgroundOnly ? 0 : 2) {
+            if !line.isBackgroundOnly {
+                if isActive {
+                    LiveLyricLine(
+                        line: line,
+                        engine: engine,
+                        offsetSeconds: offsetSeconds,
+                        isPlaying: isPlaying,
+                        fontSize: fontSize,
+                        alignment: horizontalAlignment,
+                        reduceMotion: reduceMotion
+                    )
+                } else if line.alignment == .instrumental {
+                    InstrumentalDotsView(startMs: line.startMs, endMs: line.endMs, currentMs: 0, isActive: false)
+                } else {
+                    Text(line.text)
+                        .font(.system(size: fontSize, weight: .bold))
+                        .foregroundStyle(.white.opacity(focusOpacity))
+                        .multilineTextAlignment(line.alignment == .trailing ? .trailing : .leading)
+                }
+            }
+
+            if let bg = line.displayBackgroundText {
+                // Small, thin, parenthesis-free backing vocal tucked between main lyric lines.
+                Text(bg)
+                    .font(.system(size: backingFontSize, weight: isActive ? .regular : .light))
+                    .foregroundStyle(.white.opacity(
+                        isActive
+                            ? (contrast == .increased ? 0.86 : 0.68)
+                            : (contrast == .increased ? 0.70 : max(0.36, focusOpacity * 0.74))
+                    ))
                     .multilineTextAlignment(line.alignment == .trailing ? .trailing : .leading)
+                    .padding(.top, line.isBackgroundOnly ? 0 : 1)
+                    .padding(.leading, horizontalAlignment == .leading && !line.isBackgroundOnly ? 2 : 0)
             }
 
             if !extra.isEmpty {
@@ -81,13 +97,7 @@ struct LyricLineRow: View {
                 // Small text needs more contrast than the large line above it.
                 .foregroundStyle(.white.opacity(isActive ? 0.9 : (contrast == .increased ? 0.9 : 0.78)))
                 .multilineTextAlignment(line.alignment == .trailing ? .trailing : .leading)
-            }
-
-            if let bg = line.backgroundText, !bg.isEmpty {
-                Text(bg)
-                    .font(.system(size: backingFontSize, weight: .semibold))
-                    .foregroundStyle(.white.opacity(isActive ? 0.72 : (contrast == .increased ? 0.7 : 0.45)))
-                    .multilineTextAlignment(line.alignment == .trailing ? .trailing : .leading)
+                .padding(.top, 3)
             }
         }
         .frame(maxWidth: .infinity, alignment: frameAlignment)

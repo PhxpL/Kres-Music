@@ -220,6 +220,7 @@ struct WordSyncedLyricsView: View {
             loopAccent: appState.accent
         )
         .id(line.id)
+        .padding(.vertical, line.isBackgroundOnly ? -(compact ? 9 : 13) : 0)
         .contentShape(Rectangle())
         // One stop for VoiceOver per line.
         .accessibilityElement(children: .combine)

@@ -50,6 +50,48 @@ public struct LyricLine: Sendable, Hashable, Identifiable {
         !syllables.isEmpty
     }
 
+    /// Background vocal formatted for display with outer parentheses stripped
+    /// so it renders cleanly as small, thin text tucked between main lines.
+    public var displayBackgroundText: String? {
+        guard let raw = backgroundText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        let cleaned = Self.stripOuterParentheses(from: raw)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// True when the entire line is a standalone background vocal (e.g. a timed `(ได้ม้ายย--)` line).
+    public var isBackgroundOnly: Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && displayBackgroundText != nil
+    }
+
+    private static func stripOuterParentheses(from raw: String) -> String {
+        var result = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while result.count >= 2 {
+            let pairs: [(Character, Character)] = [("(", ")"), ("（", "）")]
+            guard let first = result.first, let last = result.last,
+                  pairs.contains(where: { $0.0 == first && $0.1 == last }) else {
+                break
+            }
+            // Ensure the opening paren actually closes at the very end (avoid stripping "(a) (b)").
+            var depth = 0
+            var closesAtEnd = false
+            for (offset, ch) in result.enumerated() {
+                if ch == first { depth += 1 }
+                else if ch == last {
+                    depth -= 1
+                    if depth == 0 {
+                        closesAtEnd = (offset == result.count - 1)
+                        break
+                    }
+                }
+            }
+            guard closesAtEnd else { break }
+            result = String(result.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return result
+    }
+
     public init(
         id: Int,
         startMs: Int,
