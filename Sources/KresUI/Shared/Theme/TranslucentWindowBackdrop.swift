@@ -3,6 +3,11 @@ import SwiftUI
 /// Configures the host window material and renders a tiny GPU-stretched `32x32` ambient mesh
 /// backdrop that shifts smoothly with the currently playing track's artwork palette.
 struct SongReactiveTranslucentBackdrop: View {
+    /// Only the main split view passes `true` because it mounts scoped chrome blur and an opaque
+    /// content backing separately. Secondary windows and sheets default to `false` so they are
+    /// always legible in every window material mode (never raw `Color.clear`).
+    var allowsClearRoot: Bool = false
+
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
     @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
@@ -23,7 +28,7 @@ struct SongReactiveTranslucentBackdrop: View {
         ZStack {
             WindowBackdrop(
                 isTranslucent: effectiveMode.requiresNonOpaqueWindow,
-                showsFullWindowBlur: effectiveMode.usesFullWindowBlur
+                showsFullWindowBlur: effectiveMode.usesFullWindowBlur || (effectiveMode == .chromeGlass && !allowsClearRoot)
             )
 
             if effectiveMode.usesFullWindowBlur {
@@ -37,19 +42,17 @@ struct SongReactiveTranslucentBackdrop: View {
                         .transition(.opacity)
                 }
             } else if effectiveMode == .solid {
-                // Solid opaque base for zero behind-window blending.
+                // Strictly one uniform solid dark surface — zero song tint, zero behind-window blending.
                 RushTheme.baseBackground
                     .ignoresSafeArea()
-
-                if appState.songReactiveBackdropEnabled && hasTrack {
-                    TinyAmbientMeshView(palette: appState.palette)
-                        .opacity(0.68)
-                        .transition(.opacity)
-                }
-            } else {
-                // Chrome Glass: chrome regions mount their own scoped blur; keep root clear
-                // while RootSplitView paints an opaque surface strictly behind the scrolling feed.
+            } else if allowsClearRoot {
+                // Chrome Glass inside RootSplitView: chrome regions mount scoped blur while
+                // RootSplitView paints OpaqueContentBackdrop strictly behind the scrolling feed.
                 Color.clear
+                    .ignoresSafeArea()
+            } else {
+                // Secondary windows/sheets in Chrome Glass stay frosted and clearly readable.
+                Color.black.opacity(max(0.68, darkVeilOpacity))
                     .ignoresSafeArea()
             }
         }
@@ -74,7 +77,7 @@ struct OpaqueContentBackdrop: View {
 
             if showsSongTint {
                 TinyAmbientMeshView(palette: palette)
-                    .opacity(0.72)
+                    .opacity(0.24)
                     .transition(.opacity)
             }
         }

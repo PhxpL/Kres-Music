@@ -41,9 +41,71 @@ public struct ArtworkPalette: Sendable, Equatable {
         accent.opacity(0.20)
     }
 
-    static func luminance(of color: Color) -> Float {
-        let rgb = color.resolve(in: EnvironmentValues())
+    static func luminance(of color: Color, environment: EnvironmentValues = EnvironmentValues()) -> Float {
+        let rgb = color.resolve(in: environment)
         return 0.2126 * rgb.linearRed + 0.7152 * rgb.linearGreen + 0.0722 * rgb.linearBlue
+    }
+
+    /// Computes the WCAG relative contrast ratio between two colors (1.0 to 21.0).
+    public static func contrastRatio(
+        _ foreground: Color,
+        _ background: Color,
+        environment: EnvironmentValues = EnvironmentValues()
+    ) -> Float {
+        let l1 = luminance(of: foreground, environment: environment)
+        let l2 = luminance(of: background, environment: environment)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    /// Nudges `foreground` toward white or black (whichever yields greater contrast on `background`)
+    /// until the pair meets `minimumRatio`.
+    public static func ensuringContrast(
+        _ foreground: Color,
+        on background: Color,
+        minimumRatio: Float = 4.5,
+        environment: EnvironmentValues = EnvironmentValues()
+    ) -> Color {
+        if contrastRatio(foreground, background, environment: environment) >= minimumRatio {
+            return foreground
+        }
+        let bgLum = luminance(of: background, environment: environment)
+        let target: Float = bgLum < 0.5 ? 1.0 : 0.0
+        let fg = foreground.resolve(in: environment)
+
+        var low: Float = 0.0
+        var high: Float = 1.0
+        for _ in 0..<12 {
+            let mid = (low + high) * 0.5
+            let candidate = Color(
+                .sRGBLinear,
+                red: Double(fg.linearRed + (target - fg.linearRed) * mid),
+                green: Double(fg.linearGreen + (target - fg.linearGreen) * mid),
+                blue: Double(fg.linearBlue + (target - fg.linearBlue) * mid),
+                opacity: 1.0
+            )
+            if contrastRatio(candidate, background, environment: environment) >= minimumRatio {
+                high = mid
+            } else {
+                low = mid
+            }
+        }
+        return Color(
+            .sRGBLinear,
+            red: Double(fg.linearRed + (target - fg.linearRed) * high),
+            green: Double(fg.linearGreen + (target - fg.linearGreen) * high),
+            blue: Double(fg.linearBlue + (target - fg.linearBlue) * high),
+            opacity: 1.0
+        )
+    }
+
+    /// Returns a readable primary accent/text tone with at least 6:1 contrast on `background`.
+    public func readablePrimary(on background: Color) -> Color {
+        Self.ensuringContrast(accent, on: background, minimumRatio: 6.0)
+    }
+
+    /// Returns a readable secondary accent/text tone with at least 4.5:1 contrast on `background`.
+    public func readableSecondary(on background: Color) -> Color {
+        Self.ensuringContrast(secondaryAccent, on: background, minimumRatio: 4.5)
     }
 
     public var subtleGlassTint: Color {

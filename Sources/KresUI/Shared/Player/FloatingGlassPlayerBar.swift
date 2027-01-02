@@ -169,7 +169,7 @@ struct FloatingGlassPlayerBar: View {
                 .rustGlassMaterial(
                     .regular,
                     in: shape,
-                    tint: hasTrack ? appState.palette.subtleGlassTint : nil,
+                    tint: barOpaque ? nil : (hasTrack && appState.followsSongColor ? appState.palette.subtleGlassTint : nil),
                     interactive: false,
                     reduceTransparency: barOpaque,
                     castsShadow: true

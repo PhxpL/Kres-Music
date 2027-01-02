@@ -17,8 +17,8 @@ private struct MoodGradientCardModel: Identifiable {
             subtitle: "Upbeat & driven",
             icon: "bolt.fill",
             mood: .energize,
-            topColor: Color(red: 0.72, green: 0.22, blue: 0.28),
-            bottomColor: Color(red: 0.32, green: 0.09, blue: 0.14)
+            topColor: RushTheme.MoodPalette.energy.top,
+            bottomColor: RushTheme.MoodPalette.energy.bottom
         ),
         MoodGradientCardModel(
             id: "chill",
@@ -26,8 +26,8 @@ private struct MoodGradientCardModel: Identifiable {
             subtitle: "Slow down & unwind",
             icon: "wind",
             mood: .relax,
-            topColor: Color(red: 0.14, green: 0.34, blue: 0.44),
-            bottomColor: Color(red: 0.07, green: 0.15, blue: 0.23)
+            topColor: RushTheme.MoodPalette.chill.top,
+            bottomColor: RushTheme.MoodPalette.chill.bottom
         ),
         MoodGradientCardModel(
             id: "focus",
@@ -35,8 +35,8 @@ private struct MoodGradientCardModel: Identifiable {
             subtitle: "Deep work flow",
             icon: "sparkles",
             mood: .focus,
-            topColor: Color(red: 0.24, green: 0.22, blue: 0.56),
-            bottomColor: Color(red: 0.10, green: 0.09, blue: 0.26)
+            topColor: RushTheme.MoodPalette.focus.top,
+            bottomColor: RushTheme.MoodPalette.focus.bottom
         ),
         MoodGradientCardModel(
             id: "late-night",
@@ -44,8 +44,8 @@ private struct MoodGradientCardModel: Identifiable {
             subtitle: "Soft & atmospheric",
             icon: "moon.stars.fill",
             mood: .sleep,
-            topColor: Color(red: 0.22, green: 0.14, blue: 0.34),
-            bottomColor: Color(red: 0.08, green: 0.06, blue: 0.14)
+            topColor: RushTheme.MoodPalette.lateNight.top,
+            bottomColor: RushTheme.MoodPalette.lateNight.bottom
         ),
         MoodGradientCardModel(
             id: "workout",
@@ -53,8 +53,8 @@ private struct MoodGradientCardModel: Identifiable {
             subtitle: "High tempo push",
             icon: "flame.fill",
             mood: .workout,
-            topColor: Color(red: 0.64, green: 0.16, blue: 0.22),
-            bottomColor: Color(red: 0.22, green: 0.07, blue: 0.12)
+            topColor: RushTheme.MoodPalette.workout.top,
+            bottomColor: RushTheme.MoodPalette.workout.bottom
         ),
         MoodGradientCardModel(
             id: "feel-good",
@@ -62,8 +62,8 @@ private struct MoodGradientCardModel: Identifiable {
             subtitle: "Bright & uplifting",
             icon: "sun.max.fill",
             mood: .feelGood,
-            topColor: Color(red: 0.12, green: 0.40, blue: 0.34),
-            bottomColor: Color(red: 0.06, green: 0.17, blue: 0.16)
+            topColor: RushTheme.MoodPalette.feelGood.top,
+            bottomColor: RushTheme.MoodPalette.feelGood.bottom
         ),
     ]
 }
@@ -100,7 +100,7 @@ struct TopPicksHeroShelf: View {
 struct TopPicksPortraitCard: View {
     static let width: CGFloat = 210
     static let height: CGFloat = 280
-    private static let radius: CGFloat = 16
+    private static let radius: CGFloat = RushTheme.heroCardRadius
 
     let item: HomeItem
     let sectionItems: [HomeItem]
@@ -176,13 +176,13 @@ struct TopPicksPortraitCard: View {
                 HStack(alignment: .bottom, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(eyebrow)
-                            .font(.kres(10, weight: .bold))
+                            .font(RushTheme.caption2.weight(.bold))
                             .tracking(0.8)
                             .foregroundStyle(Color.white.opacity(0.82))
                             .lineLimit(1)
 
                         Text(item.title)
-                            .font(.kres(16, weight: .bold))
+                            .font(.kres(17, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
@@ -204,10 +204,12 @@ struct TopPicksPortraitCard: View {
                             in: Circle()
                         )
                         .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
+                        .accessibilityHidden(true)
                 }
-                .padding(14)
+                .padding(RushTheme.heroCardPadding)
             }
             .frame(width: Self.width, height: Self.height)
+            .containerShape(shape)
             .clipShape(shape)
             .background {
                 shape
@@ -223,6 +225,10 @@ struct TopPicksPortraitCard: View {
             .contentShape(shape)
         }
         .buttonStyle(RushInteractiveCardStyle())
+        .rushCardFocusRing(shape: shape)
+        .accessibilityAction(named: "Play") {
+            activateItem()
+        }
         .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
@@ -421,7 +427,7 @@ private struct RecentGridTrackRow: View {
 struct FindYourMoodShelf: View {
     private static let cardWidth: CGFloat = 210
     private static let cardHeight: CGFloat = 124
-    private static let cardRadius: CGFloat = 16
+    private static let cardRadius: CGFloat = RushTheme.heroCardRadius
 
     let selectedMood: HomeMood?
     let onSelect: (HomeMood) -> Void
@@ -527,6 +533,7 @@ struct FindYourMoodShelf: View {
             .contentShape(shape)
         }
         .buttonStyle(RushInteractiveCardStyle())
+        .rushCardFocusRing(shape: shape)
         .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 hoveredID = hovering ? card.id : (hoveredID == card.id ? nil : hoveredID)
@@ -584,7 +591,7 @@ private struct MoodMotionGraphic: View {
                 .offset(x: active ? cfg.dx : -cfg.dx * 0.4, y: active ? cfg.dy : -cfg.dy * 0.4)
                 .scaleEffect(active ? cfg.scale : 0.98)
                 .rotationEffect(.degrees(active ? cfg.angle : -cfg.angle * 0.5))
-                .padding(14)
+                .padding(RushTheme.heroCardPadding)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .onAppear {
@@ -609,12 +616,43 @@ private struct MoodMotionGraphic: View {
 
 // MARK: - Station Editorial Cards Shelf
 
+enum StationPresentation {
+    private static let trailingPatterns: [String] = [
+        " | official youtube station",
+        " | official station",
+        " | youtube station",
+        " — the station",
+        " - the station",
+        " – the station",
+        " (official station)",
+        " (live station)"
+    ]
+
+    /// Removes noisy boilerplate suffixes from station titles for compact card presentation
+    /// while preserving the original string whenever stripping would leave it blank.
+    nonisolated static func displayTitle(for rawTitle: String, artist: String) -> String {
+        let trimmed = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return rawTitle }
+        let lowered = trimmed.lowercased()
+        for suffix in trailingPatterns {
+            if lowered.hasSuffix(suffix) {
+                let candidate = String(trimmed.dropLast(suffix.count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !candidate.isEmpty {
+                    return candidate
+                }
+            }
+        }
+        return trimmed
+    }
+}
+
 struct StationCardsShelf: View {
     let tracks: [Track]
 
     var body: some View {
         PagedHorizontalShelf(itemCount: tracks.count, alwaysShowArrows: true) {
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: RushTheme.shelfItemSpacing) {
                 ForEach(tracks.indices, id: \.self) { index in
                     StationCard(track: tracks[index], queue: tracks)
                         .id(index)
@@ -623,14 +661,17 @@ struct StationCardsShelf: View {
             .scrollTargetLayout()
             .padding(.horizontal, RushTheme.pageGutter)
         }
-        .frame(height: StationCard.height)
+        .frame(height: StationCard.totalHeight)
     }
 }
 
 private struct StationCard: View {
     static let width: CGFloat = 268
-    static let height: CGFloat = 152
-    private static let radius: CGFloat = 16
+    static let artworkHeight: CGFloat = 152
+    static let textHeight: CGFloat = 38
+    static let totalHeight: CGFloat = artworkHeight + RushTheme.spaceSM + textHeight
+    private static let radius: CGFloat = RushTheme.heroCardRadius
+    private static let contentPadding: CGFloat = RushTheme.heroCardPadding
 
     let track: Track
     let queue: [Track]
@@ -642,83 +683,96 @@ private struct StationCard: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var isCurrent: Bool { appState.engine.currentTrack?.id == track.id }
     private var isPlayingCurrent: Bool { isCurrent && appState.engine.isPlaying }
+    private var displayTitle: String {
+        StationPresentation.displayTitle(for: track.title, artist: track.artistDisplay)
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         Button {
             appState.engine.play(track: track, inQueue: queue)
         } label: {
-            ZStack {
-                ArtworkImage(url: track.cardArtworkURL ?? track.mediumArtworkURL, cornerRadius: 0, targetSize: Self.width)
-                    .frame(width: Self.width, height: Self.height)
-                    .scaleEffect(isHovering && !reduceMotion ? 1.03 : 1.0)
-                    .animation(.easeOut(duration: 0.25), value: isHovering)
+            VStack(alignment: .leading, spacing: RushTheme.spaceSM) {
+                ZStack {
+                    ArtworkImage(url: track.cardArtworkURL ?? track.mediumArtworkURL, cornerRadius: 0, targetSize: Self.width)
+                        .frame(width: Self.width, height: Self.artworkHeight)
+                        .scaleEffect(isHovering && !reduceMotion ? 1.03 : 1.0)
+                        .animation(.easeOut(duration: 0.25), value: isHovering)
 
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.18), location: 0.0),
-                        .init(color: .black.opacity(0.12), location: 0.35),
-                        .init(color: .black.opacity(0.60), location: 0.68),
-                        .init(color: .black.opacity(0.90), location: 1.0),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                    // Subtle top-edge tint so the badge reads cleanly on bright artwork without covering faces.
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black.opacity(0.26), location: 0.0),
+                            .init(color: .clear, location: 0.36),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
 
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Spacer()
-                        StationBadgePill(isLivePlaying: isPlayingCurrent && AppFocusObserver.shared.isAppActive && !reduceMotion)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    HStack(alignment: .bottom, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(track.title)
-                                .font(.kres(17, weight: .bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-
-                            Text(track.artistDisplay)
-                                .font(.kres(12, weight: .semibold))
-                                .foregroundStyle(Color.white.opacity(0.82))
-                                .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Spacer()
+                            StationBadgePill(isLivePlaying: isPlayingCurrent && AppFocusObserver.shared.isAppActive && !reduceMotion)
                         }
 
-                        Spacer(minLength: 0)
+                        Spacer(minLength: RushTheme.spaceSM)
 
-                        Image(systemName: isPlayingCurrent ? "speaker.wave.2.fill" : "play.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(
-                                (isHovering || isCurrent) ? appState.accentFill : Color.black.opacity(0.46),
-                                in: Circle()
-                            )
-                            .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
+                        if isHovering || isCurrent {
+                            HStack {
+                                Spacer()
+                                Image(systemName: isPlayingCurrent ? "speaker.wave.2.fill" : "play.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 34, height: 34)
+                                    .background(
+                                        (isHovering || isCurrent) ? appState.accentFill : Color.black.opacity(0.56),
+                                        in: Circle()
+                                    )
+                                    .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
+                                    .accessibilityHidden(true)
+                                    .transition(.scale(scale: 0.86).combined(with: .opacity))
+                            }
+                        }
                     }
+                    .padding(Self.contentPadding)
                 }
-                .padding(14)
-            }
-            .frame(width: Self.width, height: Self.height)
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(
-                    isCurrent ? appState.accent : (isHovering ? RushTheme.strongHairline : RushTheme.hairline),
-                    lineWidth: isCurrent ? 1.5 : RushTheme.hairlineWidth
+                .frame(width: Self.width, height: Self.artworkHeight)
+                .containerShape(shape)
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(
+                        isCurrent ? appState.accent : (isHovering ? RushTheme.strongHairline : RushTheme.hairline),
+                        lineWidth: isCurrent ? 1.5 : RushTheme.hairlineWidth
+                    )
+                }
+                .shadow(
+                    color: isHovering ? .black.opacity(0.40) : .clear,
+                    radius: isHovering ? 12 : 0,
+                    y: isHovering ? 5 : 0
                 )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(displayTitle)
+                        .font(.kres(15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+
+                    Text(track.artistDisplay)
+                        .font(RushTheme.cardSubtitle)
+                        .foregroundStyle(RushTheme.secondaryText)
+                        .lineLimit(1)
+                }
+                .frame(width: Self.width, height: Self.textHeight, alignment: .topLeading)
             }
-            .shadow(
-                color: isHovering ? .black.opacity(0.40) : .clear,
-                radius: isHovering ? 12 : 0,
-                y: isHovering ? 5 : 0
-            )
             .animation(RushMotion.hover(reduceMotion: reduceMotion), value: isHovering)
-            .contentShape(shape)
+            .contentShape(Rectangle())
         }
         .buttonStyle(RushInteractiveCardStyle())
+        .rushCardFocusRing(shape: shape)
+        .accessibilityLabel("\(displayTitle), \(track.artistDisplay), Station")
+        .accessibilityAction(named: "Play") {
+            appState.engine.play(track: track, inQueue: queue)
+        }
         .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering
@@ -734,9 +788,15 @@ private struct StationBadgePill: View {
     let isLivePlaying: Bool
 
     var body: some View {
+        // Concentric with the enclosing StationCard (20pt outer - 12pt padding = 8pt continuous corner).
+        let badgeShape = ConcentricRectangle(
+            corners: .concentric(minimum: .fixed(RushTheme.radiusSM)),
+            isUniform: true
+        )
+
         HStack(spacing: 6) {
             Circle()
-                .fill(Color(red: 1.0, green: 0.25, blue: 0.22))
+                .fill(RushTheme.destructive)
                 .frame(width: 7, height: 7)
                 .modifier(StationPulseModifier(active: isLivePlaying))
 
@@ -746,10 +806,11 @@ private struct StationBadgePill: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Color.black.opacity(0.68), in: Capsule())
-        .overlay(
-            Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
-        )
+        .background(Color.black.opacity(0.68), in: badgeShape)
+        .overlay {
+            badgeShape.stroke(RushTheme.strongHairline, lineWidth: RushTheme.hairlineWidth * 2)
+        }
+        .clipShape(badgeShape)
     }
 }
 

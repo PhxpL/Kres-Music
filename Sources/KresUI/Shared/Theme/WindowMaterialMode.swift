@@ -101,7 +101,7 @@ public enum WindowMaterialMode: String, CaseIterable, Identifiable, Sendable {
     public static func ambientWashOpacity(for backdropTransparency: Double, hasTrack: Bool, reactiveEnabled: Bool) -> Double {
         guard hasTrack, reactiveEnabled else { return 0.0 }
         let seeThrough = min(max(backdropTransparency, 0.15), 0.85)
-        return 0.56 - (seeThrough * 0.22)
+        return 0.36 - (seeThrough * 0.16)
     }
 }
 

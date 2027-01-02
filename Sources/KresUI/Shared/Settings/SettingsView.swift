@@ -297,6 +297,15 @@ struct SettingsView: View {
                 }
                 sections(visiblePages: currentVisible, matchingPages: matchingPages)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if appState.effectiveWindowMaterialMode(reduceTransparency: reduceTransparency) == .solid {
+                    RushTheme.baseBackground.ignoresSafeArea()
+                } else {
+                    Color.black.opacity(0.28).ignoresSafeArea()
+                }
+            }
+            .clipped()
         }
         .buttonStyle(.rush)
         .tint(appState.accent)

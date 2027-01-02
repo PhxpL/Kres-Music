@@ -159,40 +159,38 @@ struct LibraryView: View {
     }
 
     private var sortPicker: some View {
-        GlassEffectContainer(spacing: 4) {
-            HStack(spacing: 2) {
-                ForEach(LibrarySortMode.allCases) { mode in
-                    let selected = appState.librarySortMode == mode
-                    Button {
-                        withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
-                            appState.librarySortMode = mode
-                        }
-                    } label: {
-                        Text(LocalizedStringKey(mode.rawValue))
-                            .font(.kres(12, weight: selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? .white : .white.opacity(0.70))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background {
-                                if selected {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.18))
-                                        .overlay(
-                                            Capsule()
-                                                .strokeBorder(RushTheme.strongHairline, lineWidth: RushTheme.hairlineWidth)
-                                        )
-                                        .matchedGeometryEffect(id: "librarySort", in: sortNamespace)
-                                }
-                            }
-                            .contentShape(Capsule())
+        HStack(spacing: 2) {
+            ForEach(LibrarySortMode.allCases) { mode in
+                let selected = appState.librarySortMode == mode
+                Button {
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                        appState.librarySortMode = mode
                     }
-                    .buttonStyle(RushPressStyle())
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                } label: {
+                    Text(LocalizedStringKey(mode.rawValue))
+                        .font(.kres(12, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? .white : .white.opacity(0.70))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(Color.white.opacity(0.18))
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(RushTheme.strongHairline, lineWidth: RushTheme.hairlineWidth)
+                                    )
+                                    .matchedGeometryEffect(id: "librarySort", in: sortNamespace)
+                            }
+                        }
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(RushPressStyle())
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            .padding(3)
-            .rushChromeGlass(in: Capsule(), reduceTransparency: reduceTransparency)
         }
+        .padding(3)
+        .rushContentControlSurface(in: Capsule())
     }
 
     private var likedMusicSubtitle: LocalizedStringKey {
@@ -208,13 +206,14 @@ struct LibraryView: View {
         tint: Color,
         action: @escaping () -> Void
     ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: RushTheme.heroCardRadius, style: .continuous)
         return Button(action: action) {
             HStack(spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: RushTheme.cardRadius, style: .continuous)
                         .fill(tint.opacity(tint == .white ? 0.12 : 0.16))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: RushTheme.cardRadius, style: .continuous)
                                 .strokeBorder(Color.white.opacity(0.10), lineWidth: RushTheme.hairlineWidth)
                         )
                         .frame(width: 44, height: 44)
@@ -225,7 +224,7 @@ struct LibraryView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.kres(14, weight: .semibold))
+                        .font(.kres(15, weight: .semibold))
                         .foregroundStyle(.white)
                     Text(subtitle)
                         .font(.kres(12))
@@ -239,10 +238,11 @@ struct LibraryView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.55))
             }
-            .padding(12)
-            .rushElevatedCard(cornerRadius: 20)
+            .padding(RushTheme.heroCardPadding)
+            .rushElevatedCard(cornerRadius: RushTheme.heroCardRadius)
         }
         .buttonStyle(RushPressStyle(pressedScale: 0.98))
+        .rushCardFocusRing(shape: shape)
     }
 }
 

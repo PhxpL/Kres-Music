@@ -228,6 +228,15 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
                 SettingsRow(title, subtitle: subtitle, icon: icon, help: help) {
                     pillStrip
                 }
+            } else if subtitle != nil && options.count <= 4 {
+                VStack(alignment: .leading, spacing: 10) {
+                    namesLabel
+                    pillStrip
+                        .controlSize(.regular)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(OptionalHelpModifier(help: help))
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 16) {
@@ -308,7 +317,7 @@ struct SettingsChoice<Option: Identifiable & Equatable>: View {
                 }
             }
         }
-        .fixedSize(horizontal: true, vertical: true)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

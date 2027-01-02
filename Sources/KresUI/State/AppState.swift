@@ -115,7 +115,7 @@ final class AppState {
     var accent: Color { followsSongColor ? palette.accent : RushTheme.playingAccent }
     var onAccent: Color { followsSongColor ? palette.onAccent : .white }
     var accentFill: Color { followsSongColor ? palette.accentFill : ArtworkPalette.default.accentFill }
-    var followsSongColor: Bool { songReactiveBackdropEnabled && engine.currentTrack != nil }
+    var followsSongColor: Bool { songReactiveBackdropEnabled && engine.currentTrack != nil && windowMaterialMode != .solid }
 
     // Browse Data
     var homeSections: [HomeSection] = []

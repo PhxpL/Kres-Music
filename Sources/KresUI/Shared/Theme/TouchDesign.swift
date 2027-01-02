@@ -27,11 +27,13 @@ enum TouchDesign {
 }
 
 extension Font {
-    /// The app's text: this exact size on a Mac, and a style that follows the text size setting on iPhone and iPad.
+    /// The app's text: snapped to the canonical 7-step integer scale (11pt floor) on a Mac,
+    /// and a Dynamic Type style on touch devices.
     static func kres(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-        SystemDevice.isTouch
-            ? .system(TouchDesign.textStyle(forMacSize: size), design: design, weight: weight)
-            : .system(size: size, weight: weight, design: design)
+        let normalized = RushTheme.snappedFontSize(size)
+        return SystemDevice.isTouch
+            ? .system(TouchDesign.textStyle(forMacSize: normalized), design: design, weight: weight)
+            : .system(size: normalized, weight: weight, design: design)
     }
 }
 

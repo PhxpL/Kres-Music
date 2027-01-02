@@ -94,7 +94,7 @@ struct RootSplitView: View {
         let chromeVeilOpacity = WindowMaterialMode.darkVeilOpacity(for: appState.backdropTransparency)
 
         ZStack {
-            SongReactiveTranslucentBackdrop()
+            SongReactiveTranslucentBackdrop(allowsClearRoot: true)
                 .ignoresSafeArea()
                 .opacity(isPageHidden ? 0 : 1)
                 .animation(nil, value: isPageHidden)
@@ -157,7 +157,7 @@ struct RootSplitView: View {
                                 if effectiveMode != .fullWindow {
                                     OpaqueContentBackdrop(
                                         palette: appState.palette,
-                                        showsSongTint: appState.followsSongColor,
+                                        showsSongTint: effectiveMode == .chromeGlass && appState.followsSongColor,
                                         reduceMotion: reduceMotion
                                     )
                                 }
@@ -401,19 +401,14 @@ struct RootSplitView: View {
         switch mode {
         case .solid:
             if opaqueWhenSolid {
-                ZStack {
-                    RushTheme.baseBackground
-                    if showsSongTint {
-                        palette.subtleGlassTint.opacity(0.10)
-                    }
-                }
+                RushTheme.baseBackground
             }
         case .chromeGlass:
             ZStack {
                 ChromeGlassBlurView(material: .hudWindow)
                 Color.black.opacity(veilOpacity)
                 if showsSongTint {
-                    palette.subtleGlassTint.opacity(0.18)
+                    palette.subtleGlassTint.opacity(0.10)
                 }
             }
         case .fullWindow:
@@ -421,7 +416,7 @@ struct RootSplitView: View {
                 ZStack {
                     Color.black.opacity(0.24)
                     if showsSongTint {
-                        palette.subtleGlassTint.opacity(0.18)
+                        palette.subtleGlassTint.opacity(0.10)
                     }
                 }
             }

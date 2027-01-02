@@ -60,6 +60,37 @@ enum RushTheme {
     static let radiusXL: CGFloat = 20
     static let radius2XL: CGFloat = 24
 
+    // MARK: - Shared Card & Shelf Metrics
+
+    /// Standard media card corner radius (albums, playlists, tracks).
+    static let cardRadius: CGFloat = radiusMD
+    /// Featured editorial / hero card corner radius (Top Picks, Moods, Stations).
+    /// Paired with `heroCardPadding` (12pt), nested concentric badges resolve cleanly to `radiusSM` (8pt).
+    static let heroCardRadius: CGFloat = radiusXL
+    static let heroCardPadding: CGFloat = spaceMD
+    static let shelfItemSpacing: CGFloat = spaceLG
+
+    // MARK: - Canonical Typography Scale (11pt floor, integer steps)
+
+    static let typeScale: [CGFloat] = [11, 12, 13, 15, 17, 20, 28]
+
+    /// Snaps UI font sizes (`<= 30pt`) onto the canonical 7-step integer scale with an 11pt floor.
+    /// Larger display numerals (e.g. Lock Screen clocks) keep their exact requested size.
+    nonisolated static func snappedFontSize(_ size: CGFloat) -> CGFloat {
+        guard size <= 30 else { return size }
+        if size <= typeScale[0] { return typeScale[0] }
+        var best = typeScale[0]
+        var bestDistance = abs(size - best)
+        for candidate in typeScale.dropFirst() {
+            let distance = abs(size - candidate)
+            if distance <= bestDistance {
+                best = candidate
+                bestDistance = distance
+            }
+        }
+        return best
+    }
+
     // MARK: - Text & Semantic Colors
 
     static let primaryText = Color.white
@@ -74,6 +105,64 @@ enum RushTheme {
 
     static func tertiaryText(contrast: ColorSchemeContrast) -> Color {
         contrast == .increased ? Color.white.opacity(0.78) : tertiaryText
+    }
+
+    /// System keyboard focus indicator color.
+    static var focusIndicatorColor: Color {
+        #if os(macOS)
+        Color(nsColor: .keyboardFocusIndicatorColor)
+        #else
+        playingAccent
+        #endif
+    }
+
+    /// Adjusts an accent color by mixing 25% toward white (dark mode) or black (light mode)
+    /// when Increase Contrast is enabled.
+    static func resolvedAccent(
+        _ color: Color,
+        colorScheme: ColorScheme = .dark,
+        contrast: ColorSchemeContrast,
+        environment: EnvironmentValues = EnvironmentValues()
+    ) -> Color {
+        guard contrast == .increased else { return color }
+        let base = color.resolve(in: environment)
+        let target: Float = colorScheme == .dark ? 1.0 : 0.0
+        let mix: Float = 0.25
+        return Color(
+            .sRGB,
+            red: Double(base.red + (target - base.red) * mix),
+            green: Double(base.green + (target - base.green) * mix),
+            blue: Double(base.blue + (target - base.blue) * mix),
+            opacity: Double(base.opacity)
+        )
+    }
+
+    /// Semantic mood card palettes (consolidating raw inline RGB literals).
+    enum MoodPalette {
+        static let energy = (
+            top: Color(red: 0.72, green: 0.22, blue: 0.28),
+            bottom: Color(red: 0.32, green: 0.09, blue: 0.14)
+        )
+        static let chill = (
+            top: Color(red: 0.14, green: 0.34, blue: 0.44),
+            bottom: Color(red: 0.07, green: 0.15, blue: 0.23)
+        )
+        static let focus = (
+            top: Color(red: 0.24, green: 0.22, blue: 0.56),
+            bottom: Color(red: 0.10, green: 0.09, blue: 0.26)
+        )
+        static let lateNight = (
+            top: Color(red: 0.22, green: 0.14, blue: 0.34),
+            bottom: Color(red: 0.08, green: 0.06, blue: 0.14)
+        )
+        static let workout = (
+            top: Color(red: 0.64, green: 0.16, blue: 0.22),
+            bottom: Color(red: 0.22, green: 0.07, blue: 0.12)
+        )
+        static let feelGood = (
+            top: Color(red: 0.12, green: 0.40, blue: 0.34),
+            bottom: Color(red: 0.06, green: 0.17, blue: 0.16)
+        )
     }
 
     /// Rose accent for what is playing (#FB4A62)
@@ -206,13 +295,25 @@ struct RushHairline: View {
 
 extension View {
     /// Solid elevated content card with 0.5pt hairline border (never frosted glass on content!).
-    func rushElevatedCard(cornerRadius: CGFloat = 12, fill: Color = RushTheme.elevatedSurface) -> some View {
+    func rushElevatedCard(cornerRadius: CGFloat = RushTheme.cardRadius, fill: Color = RushTheme.elevatedSurface) -> some View {
         self
             .background(fill, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(RushTheme.hairline, lineWidth: RushTheme.hairlineWidth)
             }
+    }
+
+    /// Standard non-glass surface for inline controls inside scrollable content regions.
+    func rushContentControlSurface<S: InsettableShape>(in shape: S) -> some View {
+        background(RushTheme.surfaceCard, in: shape)
+            .rushHairlineBorder(shape, color: RushTheme.hairline)
+    }
+
+    /// Exterior macOS keyboard focus ring for interactive cards and tiles,
+    /// preserving native button click, hover, Space, Return, and VoiceOver handling.
+    func rushCardFocusRing<S: InsettableShape>(shape: S) -> some View {
+        modifier(RushCardFocusRingModifier(shape: shape))
     }
 
     /// For a `ContentUnavailableView`: its own grays are hard to read on the dark and song-colored pages.
@@ -244,6 +345,25 @@ extension View {
         overlay {
             shape.strokeBorder(color, lineWidth: RushTheme.hairlineWidth)
         }
+    }
+}
+
+private struct RushCardFocusRingModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focusEffectDisabled()
+            .focused($isFocused)
+            .overlay {
+                if isFocused {
+                    shape
+                        .strokeBorder(RushTheme.focusIndicatorColor, lineWidth: 2)
+                        .padding(-2)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 

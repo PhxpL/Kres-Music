@@ -392,14 +392,14 @@ struct HomeAndExploreView: View {
                 }
             }
         }
-        .padding(14)
-        .rushElevatedCard(cornerRadius: 12, fill: RushTheme.insetFill)
+        .padding(RushTheme.spaceLG)
+        .rushElevatedCard(cornerRadius: RushTheme.cardRadius, fill: RushTheme.insetFill)
     }
 
     private var signInText: some View {
         HStack(spacing: 16) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: RushTheme.cardRadius, style: .continuous)
                     .fill(RushTheme.insetFill)
                     .frame(width: 42, height: 42)
                 Image(systemName: "person.crop.circle.badge.plus")
@@ -436,13 +436,13 @@ struct HomeAndExploreView: View {
                         .padding(.horizontal, RushTheme.pageGutter)
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 14) {
+                        HStack(spacing: RushTheme.shelfItemSpacing) {
                             ForEach(0..<5, id: \.self) { _ in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                VStack(alignment: .leading, spacing: RushTheme.spaceSM) {
+                                    RoundedRectangle(cornerRadius: RushTheme.cardRadius, style: .continuous)
                                         .fill(RushTheme.elevatedSurface)
                                         .frame(width: 160, height: 160)
-                                        .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .rushHairlineBorder(RoundedRectangle(cornerRadius: RushTheme.cardRadius, style: .continuous))
                                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                                         .fill(RushTheme.elevatedSurface)
                                         .frame(width: 120, height: 12)
@@ -601,14 +601,12 @@ private struct HomeSectionView: View {
     }
 
     private var layoutModePicker: some View {
-        GlassEffectContainer(spacing: 4) {
-            HStack(spacing: 2) {
-                layoutModeButton(icon: "list.bullet", isList: true)
-                layoutModeButton(icon: "square.grid.2x2", isList: false)
-            }
-            .padding(3)
-            .rushChromeGlass(in: Capsule(), reduceTransparency: reduceTransparency)
+        HStack(spacing: 2) {
+            layoutModeButton(icon: "list.bullet", isList: true)
+            layoutModeButton(icon: "square.grid.2x2", isList: false)
         }
+        .padding(3)
+        .rushContentControlSurface(in: Capsule())
     }
 
     private func layoutModeButton(icon: String, isList: Bool) -> some View {
@@ -830,16 +828,17 @@ private struct HomeCardView: View {
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
 
     var body: some View {
+        let artworkShape = RoundedRectangle(cornerRadius: RushTheme.cardRadius, style: .continuous)
         Button {
             activateItem()
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: RushTheme.spaceSM) {
                 ZStack(alignment: .bottomTrailing) {
-                    ArtworkImage(url: item.artworkURL, cornerRadius: 10, targetSize: size.side)
+                    ArtworkImage(url: item.artworkURL, cornerRadius: RushTheme.cardRadius, targetSize: size.side)
                         .frame(width: size.side, height: size.side)
                         .background {
-                            // Cast the shadow only on hover so resting cards inside LazyHStack skip blur passes while scrolling.
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            // Cast the shadow only on hover so resting cards inside horizontal shelves skip blur passes while scrolling.
+                            artworkShape
                                 .fill(RushTheme.elevatedSurface)
                                 .shadow(
                                     color: isHovering ? .black.opacity(0.42) : .clear,
@@ -847,7 +846,7 @@ private struct HomeCardView: View {
                                     y: isHovering ? 6 : 0
                                 )
                         }
-                        .rushHairlineBorder(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .rushHairlineBorder(artworkShape)
 
                     if isHovering {
                         Image(systemName: "play.fill")
@@ -856,7 +855,8 @@ private struct HomeCardView: View {
                             .frame(width: 34, height: 34)
                             .background(Color.black.opacity(0.66), in: Circle())
                             .rushHairlineBorder(Circle(), color: RushTheme.strongHairline)
-                            .padding(9)
+                            .padding(RushTheme.spaceSM)
+                            .accessibilityHidden(true)
                             .transition(.scale(scale: 0.85).combined(with: .opacity))
                     }
                 }
@@ -879,6 +879,10 @@ private struct HomeCardView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RushInteractiveCardStyle())
+        .rushCardFocusRing(shape: artworkShape)
+        .accessibilityAction(named: "Play") {
+            activateItem()
+        }
         .onDelayedHover { hovering in
             withAnimation(RushMotion.hover(reduceMotion: reduceMotion)) {
                 isHovering = hovering

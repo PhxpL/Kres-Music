@@ -127,9 +127,14 @@ struct AppearanceSettings: View {
             }
             SettingsToggle(
                 "Follow the Song's Color",
+                subtitle: state.windowMaterialMode == .solid
+                    ? "Off in Solid mode to keep a single uniform background color."
+                    : nil,
                 icon: "paintpalette",
                 isOn: $state.songReactiveBackdropEnabled
             )
+            .disabled(state.windowMaterialMode == .solid)
+            .opacity(state.windowMaterialMode == .solid ? 0.55 : 1.0)
             SettingsToggle(
                 "Moving Covers",
                 icon: "film",

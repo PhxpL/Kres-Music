@@ -64,13 +64,18 @@ struct SettingsSidebarView: View {
         .padding(.bottom, 12)
         .frame(width: isNarrow ? 56 : 252)
         .background {
-            ZStack {
-                Color.black.opacity(reduceTransparency ? 0.36 : 0.18)
-                if appState.followsSongColor {
-                    appState.palette.subtleGlassTint.opacity(0.28)
+            if appState.windowMaterialMode == .solid {
+                RushTheme.baseBackground
+                    .ignoresSafeArea()
+            } else {
+                ZStack {
+                    Color.black.opacity(reduceTransparency ? 0.36 : 0.18)
+                    if appState.followsSongColor {
+                        appState.palette.subtleGlassTint.opacity(0.14)
+                    }
                 }
+                .ignoresSafeArea()
             }
-            .ignoresSafeArea()
         }
     }
 
