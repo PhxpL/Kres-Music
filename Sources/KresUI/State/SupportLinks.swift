@@ -6,6 +6,9 @@ import Observation
 @MainActor
 @Observable
 final class SupportLinks {
+    /// Public GitHub Sponsors profile (0% platform fee, monthly or one-time).
+    nonisolated static let githubSponsorsURL = URL(string: "https://github.com/sponsors/PhxpL")!
+
     /// Optional voluntary donation link (Stripe Payment Link: Support KresMusic, Card/Link/PromptPay).
     nonisolated static let defaultDonateURL: URL? = URL(string: "https://buy.stripe.com/00w4gA3ft8c8b7Y4so5os04")!
 
