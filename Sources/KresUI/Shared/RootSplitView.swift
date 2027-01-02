@@ -121,21 +121,34 @@ struct RootSplitView: View {
                         .zIndex(1)
                 }
 
-                detailContent
-                    // The open sidebar covers the page on a touch screen: VoiceOver stays in the menu.
-                    .accessibilityHidden(isPageCovered)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    // The room for the bar stays when the bar is small, so the page never jumps.
-                    .safeAreaInset(edge: playerBarPlace == .top ? .top : .bottom, spacing: 0) {
-                        Color.clear
+                if playerBarPlace == .top {
+                    // Keep the glass player bar in its own non-overlapping header band above the
+                    // ScrollView on macOS (mirroring BitChord's layout). Otherwise macOS 26 Liquid
+                    // Glass re-samples and refracts moving album covers under the full-width bar
+                    // on every single scroll frame, causing visible stutter even at 60 Hz.
+                    VStack(spacing: 0) {
+                        FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight)
                             .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
-                            .allowsHitTesting(false)
+                            .zIndex(2)
+
+                        detailContent
+                            .accessibilityHidden(isPageCovered)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
                     }
-                    .overlay {
-                        if playerBarPlace == .top {
-                            FloatingGlassPlayerBar(namespace: playerNamespace, barHeight: $playerBarHeight)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    detailContent
+                        // The open sidebar covers the page on a touch screen: VoiceOver stays in the menu.
+                        .accessibilityHidden(isPageCovered)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // The room for the bar stays when the bar is small, so the page never jumps.
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            Color.clear
+                                .frame(height: FloatingGlassPlayerBar.room(barHeight: playerBarReach))
+                                .allowsHitTesting(false)
                         }
-                    }
+                }
             }
             .overlay {
                 if playerBarPlace == .bottom {
@@ -490,11 +503,9 @@ struct FadesUnderPlayerBar: ViewModifier {
                 }
             }
         } else {
-            // On macOS, a full-window dynamic `.mask` forces an offscreen alpha-mask pass over the
-            // entire NSScrollView on every scroll frame. Use the native hardware-accelerated soft
-            // scroll edge effect instead so 120/144 Hz trackpad scrolling stays completely smooth.
+            // On macOS, the player bar now lives in its own header band above the ScrollView,
+            // so no fade mask or scroll-edge blur pass is needed over scrolling content.
             content
-                .scrollEdgeEffectStyle(.soft, for: place == .top ? .top : .bottom)
         }
     }
 

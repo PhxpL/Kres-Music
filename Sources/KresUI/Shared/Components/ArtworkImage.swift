@@ -83,10 +83,6 @@ struct ArtworkImage: View {
             if exactCached != nil {
                 return
             }
-            // Brief fling debounce: cards scrolled past in a fast flick cancel before hitting
-            // disk, network, or the image decoder.
-            try? await Task.sleep(for: .milliseconds(60))
-            guard !Task.isCancelled else { return }
             let fetched = await ImageCache.shared.image(for: targetURL, maxPixelSize: key.pixelSize)
             guard !Task.isCancelled else { return }
             loadedImage = fetched

@@ -61,6 +61,7 @@ struct SongReactiveTranslucentBackdrop: View {
                             endRadius: 640
                         )
                     }
+                    .drawingGroup()
                     .ignoresSafeArea()
                     .transition(.opacity)
                 }
