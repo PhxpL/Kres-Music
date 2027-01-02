@@ -647,8 +647,13 @@ final class ShelfPaging {
 
     func update(shown indexes: [Int]) {
         // Between two wide items neither is fully on screen, so the last answer stands.
-        guard let first = indexes.min(), let last = indexes.max() else { return }
-        shown = first...last
+        guard var low = indexes.first else { return }
+        var high = low
+        for idx in indexes.dropFirst() {
+            if idx < low { low = idx }
+            if idx > high { high = idx }
+        }
+        shown = low...high
     }
 
     var canGoBack: Bool { (shown?.lowerBound ?? 0) > 0 }
@@ -686,13 +691,15 @@ struct PagedHorizontalShelf<Content: View>: View {
                 content()
             }
             .scrollPosition($scrollPos)
-            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.95) { shown in
-                paging.update(shown: shown)
-                // Only a change at either end redraws the row, not every card that goes by.
-                if canGoBack != paging.canGoBack { canGoBack = paging.canGoBack }
-                let hasMore = paging.canGoForward(count: itemCount)
-                if canGoForward != hasMore { canGoForward = hasMore }
-            }
+            .modifier(
+                ShelfVisibilityTracker(
+                    enabled: itemCount > 1 && (alwaysShowArrows || isHovering),
+                    itemCount: itemCount,
+                    paging: paging,
+                    canGoBack: $canGoBack,
+                    canGoForward: $canGoForward
+                )
+            )
 
             if (isHovering || alwaysShowArrows) && itemCount > 1 {
                 HStack {
@@ -736,6 +743,29 @@ struct PagedHorizontalShelf<Content: View>: View {
         }
         .buttonStyle(RushPressStyle())
         .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+    }
+}
+
+private struct ShelfVisibilityTracker: ViewModifier {
+    let enabled: Bool
+    let itemCount: Int
+    let paging: ShelfPaging
+    @Binding var canGoBack: Bool
+    @Binding var canGoForward: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.95) { shown in
+                paging.update(shown: shown)
+                // Only a change at either end redraws the row, not every card that goes by.
+                if canGoBack != paging.canGoBack { canGoBack = paging.canGoBack }
+                let hasMore = paging.canGoForward(count: itemCount)
+                if canGoForward != hasMore { canGoForward = hasMore }
+            }
+        } else {
+            content
+        }
     }
 }
 

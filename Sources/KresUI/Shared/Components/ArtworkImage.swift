@@ -34,24 +34,13 @@ struct ArtworkImage: View {
         targetSize ?? measuredPointSide
     }
 
-    private var targetPixelSize: Int {
-        let base = ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)
-        return isDataSaver ? min(base, 256) : base
-    }
-
-    private var fetchURL: URL? {
-        guard isDataSaver, let url else { return url }
-        return ArtworkURLHelper.upgrade(url, size: 300) ?? url
-    }
-
-    private var currentKey: LoadKey {
-        LoadKey(url: url, pixelSize: targetPixelSize)
-    }
-
     var body: some View {
-        let key = currentKey
-        let fullCached = isDataSaver ? ImageCache.shared.cachedImage(for: url, maxPixelSize: ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)) : nil
-        let exactCached = fullCached ?? ImageCache.shared.cachedImage(for: fetchURL, maxPixelSize: key.pixelSize)
+        let basePixelSize = ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)
+        let targetPixelSize = isDataSaver ? min(basePixelSize, 256) : basePixelSize
+        let key = LoadKey(url: url, pixelSize: targetPixelSize)
+        let resolvedFetchURL: URL? = isDataSaver ? (ArtworkURLHelper.upgrade(url, size: 300) ?? url) : url
+        let fullCached = isDataSaver ? ImageCache.shared.cachedImage(for: url, maxPixelSize: basePixelSize) : nil
+        let exactCached = fullCached ?? ImageCache.shared.cachedImage(for: resolvedFetchURL, maxPixelSize: key.pixelSize)
         // Hold the previous loadedImage briefly while the next song's cover fetches to avoid placeholder flashes.
         let activeImage = exactCached
             ?? (loadedKey == key ? loadedImage : nil)
@@ -78,7 +67,7 @@ struct ArtworkImage: View {
         }
         .modifier(OptionalSideMeasurementModifier(enabled: targetSize == nil, measuredSide: $measuredPointSide))
         .task(id: key) {
-            guard let url else {
+            guard let targetURL = resolvedFetchURL else {
                 if loadedImage != nil || loadedKey != key {
                     loadedImage = nil
                     loadedKey = key
@@ -91,9 +80,7 @@ struct ArtworkImage: View {
             }
             // Skip state writes when the memory cache already satisfied the frame synchronously,
             // avoiding redundant view invalidations during scrolling.
-            let targetURL = fetchURL ?? url
-            if ImageCache.shared.cachedImage(for: url, maxPixelSize: ImageCache.bucketPixelSize(for: effectivePointSize, scale: displayScale)) != nil
-                || ImageCache.shared.cachedImage(for: targetURL, maxPixelSize: key.pixelSize) != nil {
+            if exactCached != nil {
                 return
             }
             // Brief fling debounce: cards scrolled past in a fast flick cancel before hitting

@@ -361,15 +361,8 @@ public enum ArtworkURLHelper {
         guard let url else { return nil }
         let s = url.absoluteString
         if s.contains(".googleusercontent.com") || s.contains("yt3.ggpht.com") {
-            if let match = s.firstMatch(of: /=w\d+-h\d+[^\/\s]*/) {
-                var replaced = s
-                replaced.replaceSubrange(match.range, with: "=w\(size)-h\(size)-l90-rj")
-                return URL(string: replaced) ?? url
-            }
-            if let match = s.firstMatch(of: /=s\d+[^\/\s]*/) {
-                var replaced = s
-                replaced.replaceSubrange(match.range, with: "=s\(size)-c")
-                return URL(string: replaced) ?? url
+            if let upgraded = replaceGoogleSizeToken(in: s, size: size) {
+                return upgraded == s ? url : (URL(string: upgraded) ?? url)
             }
         }
         if s.contains("i.ytimg.com/vi/") {
@@ -382,5 +375,75 @@ public enum ArtworkURLHelper {
             }
         }
         return url
+    }
+
+    /// Scans UTF-8 bytes directly for Google image sizing suffixes (`=w<digits>-h<digits>...`
+    /// or `=s<digits>...`) without constructing or running a `Regex`.
+    private static func replaceGoogleSizeToken(in string: String, size: Int) -> String? {
+        let bytes = Array(string.utf8)
+        let count = bytes.count
+        var wRange: Range<Int>?
+        var sRange: Range<Int>?
+
+        var i = 0
+        while i < count {
+            if bytes[i] == 0x3D /* '=' */, i + 1 < count {
+                let kind = bytes[i + 1]
+                if kind == 0x77 /* 'w' */ && wRange == nil {
+                    var j = i + 2
+                    let wStart = j
+                    while j < count && isASCIIDigit(bytes[j]) { j += 1 }
+                    if j > wStart && j + 1 < count && bytes[j] == 0x2D /* '-' */ && bytes[j + 1] == 0x68 /* 'h' */ {
+                        j += 2
+                        let hStart = j
+                        while j < count && isASCIIDigit(bytes[j]) { j += 1 }
+                        if j > hStart {
+                            while j < count && !isTokenStop(bytes[j]) { j += 1 }
+                            wRange = i..<j
+                            break
+                        }
+                    }
+                } else if kind == 0x73 /* 's' */ && sRange == nil {
+                    var j = i + 2
+                    let sStart = j
+                    while j < count && isASCIIDigit(bytes[j]) { j += 1 }
+                    if j > sStart {
+                        while j < count && !isTokenStop(bytes[j]) { j += 1 }
+                        sRange = i..<j
+                    }
+                }
+            }
+            i += 1
+        }
+
+        let matchRange: Range<Int>
+        let replacement: String
+        if let wRange {
+            matchRange = wRange
+            replacement = "=w\(size)-h\(size)-l90-rj"
+        } else if let sRange {
+            matchRange = sRange
+            replacement = "=s\(size)-c"
+        } else {
+            return nil
+        }
+
+        let repBytes = Array(replacement.utf8)
+        if bytes[matchRange].elementsEqual(repBytes) {
+            return string
+        }
+        var out = bytes
+        out.replaceSubrange(matchRange, with: repBytes)
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    @inline(__always)
+    private static func isASCIIDigit(_ byte: UInt8) -> Bool {
+        byte >= 0x30 && byte <= 0x39
+    }
+
+    @inline(__always)
+    private static func isTokenStop(_ byte: UInt8) -> Bool {
+        byte == 0x2F /* '/' */ || byte == 0x20 /* ' ' */ || byte == 0x09 /* '\t' */ || byte == 0x0A /* '\n' */ || byte == 0x0D /* '\r' */
     }
 }

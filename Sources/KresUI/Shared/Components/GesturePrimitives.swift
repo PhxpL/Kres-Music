@@ -2,34 +2,69 @@ import SwiftUI
 
 // MARK: - Delayed Hover (avoids hover animation storms while scrolling past cards on macOS)
 
+/// Coalesces hover dwell timers across scrolling cards into a single reusable `DispatchWorkItem`,
+/// avoiding per-card Swift concurrency `Task` allocations and clock timer churn during fast scrolls.
+@MainActor
+private final class DelayedHoverCoordinator {
+    static let shared = DelayedHoverCoordinator()
+
+    private var pendingID: UUID?
+    private var pendingWork: DispatchWorkItem?
+
+    func schedule(id: UUID, delayMs: Int, action: @escaping @MainActor () -> Void) {
+        pendingWork?.cancel()
+        pendingID = id
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.pendingID == id else { return }
+                self.pendingID = nil
+                self.pendingWork = nil
+                action()
+            }
+        }
+        pendingWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delayMs), execute: work)
+    }
+
+    func cancel(id: UUID) {
+        guard pendingID == id else { return }
+        pendingWork?.cancel()
+        pendingWork = nil
+        pendingID = nil
+    }
+}
+
+@MainActor
+private final class HoverStateBox {
+    let id = UUID()
+    var isActive = false
+}
+
 private struct DelayedHoverModifier: ViewModifier {
     let delayMs: Int
     let action: (Bool) -> Void
-    @State private var hoverTask: Task<Void, Never>?
-    @State private var isActive = false
+    @State private var box = HoverStateBox()
 
     func body(content: Content) -> some View {
         content
             .onHover { hovering in
-                hoverTask?.cancel()
-                hoverTask = nil
                 if hovering {
-                    hoverTask = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(delayMs))
-                        guard !Task.isCancelled else { return }
-                        isActive = true
+                    DelayedHoverCoordinator.shared.schedule(id: box.id, delayMs: delayMs) {
+                        box.isActive = true
                         action(true)
                     }
-                } else if isActive {
-                    isActive = false
-                    action(false)
+                } else {
+                    DelayedHoverCoordinator.shared.cancel(id: box.id)
+                    if box.isActive {
+                        box.isActive = false
+                        action(false)
+                    }
                 }
             }
             .onDisappear {
-                hoverTask?.cancel()
-                hoverTask = nil
-                if isActive {
-                    isActive = false
+                DelayedHoverCoordinator.shared.cancel(id: box.id)
+                if box.isActive {
+                    box.isActive = false
                     action(false)
                 }
             }
@@ -231,6 +266,17 @@ extension View {
 
 // MARK: - Native macOS Pull-to-Refresh ScrollView
 
+/// Isolated observable state so pull-to-refresh updates re-render ONLY the floating pill,
+/// never the `ScrollView` or its page content.
+@MainActor
+@Observable
+private final class PullToRefreshModel {
+    var pullDistance: CGFloat = 0
+    var isArmed = false
+    var showRefreshingPill = false
+    @ObservationIgnored var isInteracting = false
+}
+
 /// ScrollView with native macOS overscroll pull-to-refresh, Liquid Glass status pill,
 /// and Force Touch haptic detent when pulled past the refresh threshold.
 struct RushPullToRefreshScrollView<Content: View>: View {
@@ -240,113 +286,68 @@ struct RushPullToRefreshScrollView<Content: View>: View {
 
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
 
-    @State private var pullDistance: CGFloat = 0
-    @State private var isArmed: Bool = false
-    @State private var isInteracting: Bool = false
-    @State private var showRefreshingPill: Bool = false
+    @State private var model = PullToRefreshModel()
 
     private let threshold: CGFloat = 20
     private let pillRevealDeadzone: CGFloat = 6
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
-    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     var body: some View {
-        let hasSongColor = appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
-        let progress = min(1.0, max(0.0, pullDistance / threshold))
-        let visible = showRefreshingPill || isRefreshing || pullDistance > pillRevealDeadzone
-
-        ZStack(alignment: .top) {
-            ScrollView {
-                content()
-            }
-            .shrinksPlayerBar()
-            .onScrollGeometryChange(for: CGFloat.self) { geo in
-                let rawPull = -(geo.contentOffset.y + geo.contentInsets.top)
-                // Collapse micro-bounce noise into 0 so normal scrolling triggers zero state updates.
-                return rawPull <= pillRevealDeadzone ? 0 : rawPull.rounded()
-            } action: { _, newPull in
-                guard pullDistance != newPull else { return }
-                pullDistance = newPull
-                if !isRefreshing && !showRefreshingPill {
-                    if newPull >= threshold && !isArmed {
-                        isArmed = true
-                        RushHaptics.alignment()
-                    } else if newPull < threshold * 0.65 && isArmed {
-                        if isInteracting {
-                            // User pulled back up before releasing — disarm cleanly
-                            isArmed = false
-                        } else {
-                            // Fallback trigger for devices/gestures that spring back without an `.interacting` phase
-                            triggerRefresh()
-                        }
-                    }
-                }
-            }
-            .onScrollPhaseChange { oldPhase, newPhase in
-                isInteracting = (newPhase == .interacting)
-                if oldPhase == .interacting && newPhase != .interacting && isArmed && !isRefreshing {
-                    triggerRefresh()
-                } else if newPhase == .idle && !isRefreshing {
-                    isArmed = false
-                }
-            }
-
-            if visible {
-                HStack(spacing: 8) {
-                    if isRefreshing || showRefreshingPill {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.82)
-                        Text("Refreshing…")
-                            .font(.kres(12, weight: .semibold))
-                            .foregroundStyle(.white)
+        ScrollView {
+            content()
+        }
+        .shrinksPlayerBar()
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            let rawPull = -(geo.contentOffset.y + geo.contentInsets.top)
+            // Collapse micro-bounce noise into 0 so normal scrolling triggers zero state updates.
+            return rawPull <= pillRevealDeadzone ? 0 : rawPull.rounded()
+        } action: { _, newPull in
+            guard model.pullDistance != newPull else { return }
+            model.pullDistance = newPull
+            if !isRefreshing && !model.showRefreshingPill {
+                if newPull >= threshold && !model.isArmed {
+                    model.isArmed = true
+                    RushHaptics.alignment()
+                } else if newPull < threshold * 0.65 && model.isArmed {
+                    if model.isInteracting {
+                        model.isArmed = false
                     } else {
-                        Image(systemName: "arrow.down")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(isArmed ? (hasSongColor ? appState.palette.accent : .white) : .white.opacity(0.80))
-                            .rotationEffect(.degrees(isArmed ? 180 : 0))
-                            .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.78), value: isArmed)
-
-                        Text(isArmed ? "Release to refresh" : "Pull to refresh")
-                            .font(.kres(12, weight: .medium))
-                            .foregroundStyle(.white.opacity(isArmed ? 0.96 : 0.78))
+                        triggerRefresh()
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .rustGlassMaterial(
-                    hasSongColor ? .regular : .clear,
-                    in: Capsule(),
-                    tint: hasSongColor ? appState.palette.subtleGlassTint : nil,
-                    interactive: false,
-                    reduceTransparency: reduceTransparency,
-                    castsShadow: true
-                )
-                .padding(.top, 10)
-                .chromeTextSize()
-                .scaleEffect((isRefreshing || showRefreshingPill) ? 1.0 : (0.86 + 0.14 * progress))
-                .opacity((isRefreshing || showRefreshingPill) ? 1.0 : Double(min(1.0, progress * 1.35)))
-                .allowsHitTesting(false)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-                .zIndex(5)
             }
         }
+        .onScrollPhaseChange { oldPhase, newPhase in
+            model.isInteracting = (newPhase == .interacting)
+            if oldPhase == .interacting && newPhase != .interacting && model.isArmed && !isRefreshing {
+                triggerRefresh()
+            } else if newPhase == .idle && !isRefreshing {
+                model.isArmed = false
+            }
+        }
+        .overlay(alignment: .top) {
+            PullToRefreshPill(
+                model: model,
+                isRefreshing: isRefreshing,
+                threshold: threshold,
+                deadzone: pillRevealDeadzone
+            )
+        }
         .onChange(of: isRefreshing) { _, refreshing in
-            if !refreshing && showRefreshingPill {
+            if !refreshing && model.showRefreshingPill {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.30, dampingFraction: 0.85)) {
-                    showRefreshingPill = false
+                    model.showRefreshingPill = false
                 }
             }
         }
     }
 
     private func triggerRefresh() {
-        isArmed = false
+        model.isArmed = false
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.28, dampingFraction: 0.82)) {
-            showRefreshingPill = true
+            model.showRefreshingPill = true
         }
         RushHaptics.generic()
         onRefresh()
@@ -355,9 +356,68 @@ struct RushPullToRefreshScrollView<Content: View>: View {
             try? await Task.sleep(for: .milliseconds(650))
             if !isRefreshing {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.30, dampingFraction: 0.85)) {
-                    showRefreshingPill = false
+                    model.showRefreshingPill = false
                 }
             }
+        }
+    }
+}
+
+private struct PullToRefreshPill: View {
+    let model: PullToRefreshModel
+    let isRefreshing: Bool
+    let threshold: CGFloat
+    let deadzone: CGFloat
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+
+    private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
+
+    var body: some View {
+        let visible = model.showRefreshingPill || isRefreshing || model.pullDistance > deadzone
+        if visible {
+            let hasSongColor = appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
+            let progress = min(1.0, max(0.0, model.pullDistance / threshold))
+
+            HStack(spacing: 8) {
+                if isRefreshing || model.showRefreshingPill {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.82)
+                    Text("Refreshing…")
+                        .font(.kres(12, weight: .semibold))
+                        .foregroundStyle(.white)
+                } else {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(model.isArmed ? (hasSongColor ? appState.palette.accent : .white) : .white.opacity(0.80))
+                        .rotationEffect(.degrees(model.isArmed ? 180 : 0))
+                        .animation(reduceMotion ? .none : .spring(response: 0.24, dampingFraction: 0.78), value: model.isArmed)
+
+                    Text(model.isArmed ? "Release to refresh" : "Pull to refresh")
+                        .font(.kres(12, weight: .medium))
+                        .foregroundStyle(.white.opacity(model.isArmed ? 0.96 : 0.78))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .rustGlassMaterial(
+                hasSongColor ? .regular : .clear,
+                in: Capsule(),
+                tint: hasSongColor ? appState.palette.subtleGlassTint : nil,
+                interactive: false,
+                reduceTransparency: reduceTransparency,
+                castsShadow: true
+            )
+            .padding(.top, 10)
+            .chromeTextSize()
+            .scaleEffect((isRefreshing || model.showRefreshingPill) ? 1.0 : (0.86 + 0.14 * progress))
+            .opacity((isRefreshing || model.showRefreshingPill) ? 1.0 : Double(min(1.0, progress * 1.35)))
+            .allowsHitTesting(false)
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 }
