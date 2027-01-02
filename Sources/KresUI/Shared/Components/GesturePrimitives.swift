@@ -204,14 +204,20 @@ private struct PagePosition: Equatable {
 private struct ShrinksPlayerBarModifier: ViewModifier {
     @Environment(AppState.self) private var appState
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content.onScrollGeometryChange(for: PagePosition.self) { page in
-            PagePosition(
-                offset: (page.contentOffset.y + page.contentInsets.top).rounded(),
-                furthest: (page.contentSize.height + page.contentInsets.top + page.contentInsets.bottom - page.containerSize.height).rounded()
-            )
-        } action: { _, page in
-            appState.pageScrolled(to: page.offset, furthest: page.furthest)
+        if SystemDevice.isTouch {
+            content.onScrollGeometryChange(for: PagePosition.self) { page in
+                PagePosition(
+                    offset: (page.contentOffset.y + page.contentInsets.top).rounded(),
+                    furthest: (page.contentSize.height + page.contentInsets.top + page.contentInsets.bottom - page.containerSize.height).rounded()
+                )
+            } action: { _, page in
+                appState.pageScrolled(to: page.offset, furthest: page.furthest)
+            }
+        } else {
+            // The player bar never shrinks on macOS, so skip per-frame scroll geometry observation.
+            content
         }
     }
 }
@@ -242,6 +248,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
     @State private var showRefreshingPill: Bool = false
 
     private let threshold: CGFloat = 20
+    private let pillRevealDeadzone: CGFloat = 6
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
     private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
@@ -249,7 +256,7 @@ struct RushPullToRefreshScrollView<Content: View>: View {
     var body: some View {
         let hasSongColor = appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
         let progress = min(1.0, max(0.0, pullDistance / threshold))
-        let visible = showRefreshingPill || isRefreshing || pullDistance > 3
+        let visible = showRefreshingPill || isRefreshing || pullDistance > pillRevealDeadzone
 
         ZStack(alignment: .top) {
             ScrollView {
@@ -257,8 +264,11 @@ struct RushPullToRefreshScrollView<Content: View>: View {
             }
             .shrinksPlayerBar()
             .onScrollGeometryChange(for: CGFloat.self) { geo in
-                max(0, -(geo.contentOffset.y + geo.contentInsets.top))
+                let rawPull = -(geo.contentOffset.y + geo.contentInsets.top)
+                // Collapse micro-bounce noise into 0 so normal scrolling triggers zero state updates.
+                return rawPull <= pillRevealDeadzone ? 0 : rawPull.rounded()
             } action: { _, newPull in
+                guard pullDistance != newPull else { return }
                 pullDistance = newPull
                 if !isRefreshing && !showRefreshingPill {
                     if newPull >= threshold && !isArmed {

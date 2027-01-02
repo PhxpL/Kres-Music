@@ -507,10 +507,29 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
     let onBack: () -> Void
     let onForward: () -> Void
 
+    @MainActor
+    private final class ShelfRoomCache {
+        var checked = false
+        var room = HorizontalScrollRoom()
+
+        func reset() {
+            checked = false
+            room = HorizontalScrollRoom()
+        }
+
+        func resolve(for event: NSEvent) -> HorizontalScrollRoom {
+            if !checked {
+                checked = true
+                room = HorizontalScrollRoom(under: event.locationInWindow, in: event.window?.contentView)
+            }
+            return room
+        }
+    }
+
     @State private var isHovered = false
     @State private var rawDeltaX: CGFloat = 0
     @State private var crossedThreshold = false
-    @State private var shelfRoom = HorizontalScrollRoom()
+    @State private var shelfRoomCache = ShelfRoomCache()
     @State private var handlerID = UUID()
 
     private let triggerThreshold: CGFloat = 78
@@ -576,9 +595,11 @@ private struct TrackpadSwipeNavigateModifier: ViewModifier {
             case .began:
                 rawDeltaX = 0
                 crossedThreshold = false
-                shelfRoom = HorizontalScrollRoom(under: event.locationInWindow, in: event.window?.contentView)
+                // Defer the NSView hierarchy walk until we actually detect a horizontal swipe.
+                shelfRoomCache.reset()
             case .changed:
                 guard abs(dx) > abs(dy) * 1.6 || abs(rawDeltaX) > 14 else { return event }
+                let shelfRoom = shelfRoomCache.resolve(for: event)
                 let candidate = rawDeltaX + dx
                 // A shelf that can still scroll that way owns the swipe.
                 if (candidate > 0 && canGoBack && !shelfRoom.towardStart)

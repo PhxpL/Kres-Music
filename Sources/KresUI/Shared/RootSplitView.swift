@@ -468,24 +468,33 @@ struct FadesUnderPlayerBar: ViewModifier {
     let reduceMotion: Bool
     @Environment(AppState.self) private var appState
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content.mask {
-            GeometryReader { area in
-                let isSmall = appState.isPlayerBarSmall
-                let room = FloatingGlassPlayerBar.room(barHeight: barHeight)
-                let top = area.safeAreaInsets.top
-                VStack(spacing: 0) {
-                    fade(from: .top, to: .bottom, halfAt: 0.80)
-                        .frame(height: max(0, place == .top && isSmall ? top - room + 44 : top))
-                    Color.black
-                    if place == .bottom {
-                        fade(from: .bottom, to: .top, halfAt: 0.88)
-                            .frame(height: isSmall ? 0 : area.safeAreaInsets.bottom + 24)
+        if SystemDevice.isTouch {
+            content.mask {
+                GeometryReader { area in
+                    let isSmall = appState.isPlayerBarSmall
+                    let room = FloatingGlassPlayerBar.room(barHeight: barHeight)
+                    let top = area.safeAreaInsets.top
+                    VStack(spacing: 0) {
+                        fade(from: .top, to: .bottom, halfAt: 0.80)
+                            .frame(height: max(0, place == .top && isSmall ? top - room + 44 : top))
+                        Color.black
+                        if place == .bottom {
+                            fade(from: .bottom, to: .top, halfAt: 0.88)
+                                .frame(height: isSmall ? 0 : area.safeAreaInsets.bottom + 24)
+                        }
                     }
+                    .ignoresSafeArea()
+                    .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
                 }
-                .ignoresSafeArea()
-                .animation(FloatingGlassPlayerBar.shapeChange(reduceMotion: reduceMotion), value: appState.isPlayerBarSmall)
             }
+        } else {
+            // On macOS, a full-window dynamic `.mask` forces an offscreen alpha-mask pass over the
+            // entire NSScrollView on every scroll frame. Use the native hardware-accelerated soft
+            // scroll edge effect instead so 120/144 Hz trackpad scrolling stays completely smooth.
+            content
+                .scrollEdgeEffectStyle(.soft, for: place == .top ? .top : .bottom)
         }
     }
 
