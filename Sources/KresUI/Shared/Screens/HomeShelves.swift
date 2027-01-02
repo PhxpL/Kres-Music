@@ -83,7 +83,7 @@ struct TopPicksHeroShelf: View {
                 .padding(.horizontal, RushTheme.pageGutter)
 
             PagedHorizontalShelf(itemCount: section.items.count, alwaysShowArrows: true) {
-                LazyHStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .top, spacing: 16) {
                     ForEach(section.items.indices, id: \.self) { itemIndex in
                         TopPicksPortraitCard(item: section.items[itemIndex], sectionItems: section.items)
                             .id(itemIndex)
@@ -162,8 +162,6 @@ struct TopPicksPortraitCard: View {
                     }
                 }
                 .frame(width: Self.width, height: Self.height)
-                .clipped()
-                .clipShape(shape)
 
                 LinearGradient(
                     stops: [
@@ -174,7 +172,6 @@ struct TopPicksPortraitCard: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .clipShape(shape)
 
                 HStack(alignment: .bottom, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -282,11 +279,17 @@ struct TopPicksPortraitCard: View {
 // MARK: - Recents Compact 4-Column Grid
 
 struct HomeRecentsGridSection: View {
+    private static let rowHeight: CGFloat = 56
+    private static let rowSpacing: CGFloat = 6
+
     let tracks: [Track]
     @State private var columnCount: Int = 4
 
     var body: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 16), count: columnCount)
+        let cols = max(1, columnCount)
+        let rowCount = (tracks.count + cols - 1) / cols
+        let gridHeight = CGFloat(rowCount) * Self.rowHeight + CGFloat(max(0, rowCount - 1)) * Self.rowSpacing
+
         VStack(alignment: .leading, spacing: 12) {
             Text("Recents")
                 .font(RushTheme.sectionTitle(20))
@@ -295,11 +298,26 @@ struct HomeRecentsGridSection: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, RushTheme.pageGutter)
 
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
-                ForEach(tracks) { track in
-                    RecentGridTrackRow(track: track, queue: tracks)
+            // Eager fixed-height rows instead of a LazyVGrid nested inside LazyVStack,
+            // so the outer ScrollView never re-measures grid height while scrolling vertically.
+            VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                ForEach(0..<rowCount, id: \.self) { row in
+                    HStack(spacing: 16) {
+                        ForEach(0..<cols, id: \.self) { col in
+                            let index = row * cols + col
+                            if index < tracks.count {
+                                RecentGridTrackRow(track: tracks[index], queue: tracks)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                Color.clear
+                                    .frame(maxWidth: .infinity, maxHeight: Self.rowHeight)
+                            }
+                        }
+                    }
+                    .frame(height: Self.rowHeight)
                 }
             }
+            .frame(height: gridHeight)
             .padding(.horizontal, RushTheme.pageGutter)
             .onGeometryChange(for: Int.self) { proxy in
                 let width = proxy.size.width - RushTheme.pageGutter * 2
@@ -428,7 +446,7 @@ struct FindYourMoodShelf: View {
                 .padding(.horizontal, RushTheme.pageGutter)
 
             PagedHorizontalShelf(itemCount: cards.count) {
-                LazyHStack(spacing: 16) {
+                HStack(spacing: 16) {
                     ForEach(cards.indices, id: \.self) { cardIndex in
                         let card = cards[cardIndex]
                         moodCard(card)
@@ -596,7 +614,7 @@ struct StationCardsShelf: View {
 
     var body: some View {
         PagedHorizontalShelf(itemCount: tracks.count, alwaysShowArrows: true) {
-            LazyHStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 16) {
                 ForEach(tracks.indices, id: \.self) { index in
                     StationCard(track: tracks[index], queue: tracks)
                         .id(index)
@@ -685,7 +703,6 @@ private struct StationCard: View {
                 .padding(14)
             }
             .frame(width: Self.width, height: Self.height)
-            .clipped()
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(

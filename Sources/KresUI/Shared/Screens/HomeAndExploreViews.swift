@@ -533,7 +533,7 @@ private struct HomeSectionView: View {
 
     private var cards: some View {
         PagedHorizontalShelf(itemCount: section.items.count) {
-            LazyHStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 16) {
                 ForEach(section.items.indices, id: \.self) { idx in
                     HomeCardView(item: section.items[idx], sectionItems: section.items, size: cardSize)
                         .id(idx)
@@ -573,12 +573,29 @@ private struct HomeSectionView: View {
             .frame(height: rows * CompactTrackRowView.height(for: textSize) * max(1, textScale) + (rows - 1) * 2)
         } else {
             let columnCount = tracks.count >= 12 ? 4 : (tracks.count >= 6 ? 2 : 1)
-            let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 16), count: columnCount)
-            LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 6) {
-                ForEach(tracks) { track in
-                    CompactTrackRowView(track: track, queue: tracks)
+            let rowCount = (tracks.count + columnCount - 1) / columnCount
+            let rowHeight = CompactTrackRowView.height(for: textSize) * max(1, textScale)
+            let gridHeight = CGFloat(rowCount) * rowHeight + CGFloat(max(0, rowCount - 1)) * 6
+
+            // Eager fixed-height rows instead of LazyVGrid nested inside LazyVStack.
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(0..<rowCount, id: \.self) { row in
+                    HStack(spacing: 16) {
+                        ForEach(0..<columnCount, id: \.self) { col in
+                            let index = row * columnCount + col
+                            if index < tracks.count {
+                                CompactTrackRowView(track: tracks[index], queue: tracks)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                Color.clear
+                                    .frame(maxWidth: .infinity, maxHeight: rowHeight)
+                            }
+                        }
+                    }
+                    .frame(height: rowHeight)
                 }
             }
+            .frame(height: gridHeight)
             .padding(.horizontal, RushTheme.pageGutter)
         }
     }
