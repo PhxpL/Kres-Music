@@ -20,13 +20,14 @@ struct AppearanceSettings: View {
         @Bindable var custom = appState.customization
 
         SettingsGroup("Layout") {
-            SettingsChoice(
+            SettingsCardChoice(
                 "Interface Density",
                 subtitle: "Adjusts row padding, section spacing, and card gaps across lists and shelves.",
-                icon: "list.bullet.indent",
                 options: UIDensity.allCases,
                 selection: $state.uiDensity,
-                name: \.name
+                icon: Self.densityIcon(for:),
+                name: \.name,
+                detail: Self.densityDetail(for:)
             )
         }
 
@@ -102,13 +103,14 @@ struct AppearanceSettings: View {
 
         SettingsGroup(AppFeature.seeThroughWindow.isAvailable() ? "Window" : nil) {
             if AppFeature.seeThroughWindow.isAvailable() {
-                SettingsChoice(
+                SettingsCardChoice(
                     "Window Material",
                     subtitle: state.windowMaterialMode.detailDescription,
-                    icon: "macwindow",
                     options: WindowMaterialMode.allCases,
                     selection: $state.windowMaterialMode,
-                    name: \.name
+                    icon: Self.materialIcon(for:),
+                    name: \.name,
+                    detail: Self.materialDetail(for:)
                 )
                 SettingsToggle(
                     "Smart Auto Material",
@@ -173,6 +175,140 @@ struct AppearanceSettings: View {
 
     private func percent(_ value: Double) -> String {
         value.formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    private static func densityIcon(for density: UIDensity) -> String {
+        switch density {
+        case .crate: "rectangle.grid.1x2"
+        case .studio: "list.bullet.indent"
+        case .lounge: "square.grid.2x2"
+        }
+    }
+
+    private static func densityDetail(for density: UIDensity) -> LocalizedStringKey {
+        switch density {
+        case .crate: "Compact rows"
+        case .studio: "Balanced default"
+        case .lounge: "Spacious & airy"
+        }
+    }
+
+    private static func materialIcon(for mode: WindowMaterialMode) -> String {
+        switch mode {
+        case .solid: "rectangle.fill"
+        case .chromeGlass: "sidebar.left"
+        case .fullWindow: "macwindow"
+        }
+    }
+
+    private static func materialDetail(for mode: WindowMaterialMode) -> LocalizedStringKey {
+        switch mode {
+        case .solid: "Opaque window"
+        case .chromeGlass: "Glass chrome only"
+        case .fullWindow: "Full translucency"
+        }
+    }
+}
+
+/// 3-column selectable layout card group using existing Settings colors (no new palette).
+private struct SettingsCardChoice<Option: Identifiable & Equatable>: View {
+    let title: LocalizedStringKey
+    var subtitle: LocalizedStringKey?
+    let options: [Option]
+    @Binding var selection: Option
+    let icon: (Option) -> String
+    let name: (Option) -> LocalizedStringKey
+    let detail: (Option) -> LocalizedStringKey
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(
+        _ title: LocalizedStringKey,
+        subtitle: LocalizedStringKey? = nil,
+        options: [Option],
+        selection: Binding<Option>,
+        icon: @escaping (Option) -> String,
+        name: @escaping (Option) -> LocalizedStringKey,
+        detail: @escaping (Option) -> LocalizedStringKey
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.options = options
+        _selection = selection
+        self.icon = icon
+        self.name = name
+        self.detail = detail
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.kres(14.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.kres(12.5))
+                        .foregroundStyle(.white.opacity(contrast == .increased ? 0.86 : 0.72))
+                }
+            }
+
+            HStack(spacing: 10) {
+                ForEach(options) { option in
+                    let isSelected = selection == option
+                    let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    Button {
+                        let reduce = sysReduceMotion || appState.reduceMotionOverride
+                        withAnimation(RushMotion.ui(reduceMotion: reduce)) {
+                            selection = option
+                        }
+                        RushHaptics.alignment()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Image(systemName: icon(option))
+                                    .font(.kres(.subhead, weight: .semibold))
+                                    .foregroundStyle(isSelected ? appState.accent : .white.opacity(0.76))
+                                Spacer()
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.kres(.caption, weight: .semibold))
+                                        .foregroundStyle(appState.accent)
+                                }
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name(option))
+                                    .font(.kres(13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Text(detail(option))
+                                    .font(.kres(11.5))
+                                    .foregroundStyle(.white.opacity(contrast == .increased ? 0.78 : 0.62))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            isSelected ? appState.accent.opacity(0.14) : Color.white.opacity(0.045),
+                            in: shape
+                        )
+                        .overlay {
+                            shape.strokeBorder(
+                                isSelected ? appState.accent.opacity(0.55) : Color.white.opacity(contrast == .increased ? 0.22 : 0.10),
+                                lineWidth: isSelected ? 1.25 : 0.75
+                            )
+                        }
+                        .contentShape(shape)
+                    }
+                    .buttonStyle(RushPressStyle(pressedScale: 0.985))
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

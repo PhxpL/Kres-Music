@@ -27,7 +27,7 @@ cp "$BIN_DIR/Rush" "$CONTENTS_DIR/MacOS/Rush"
 cp "$BIN_DIR/KresWidget" "$WIDGET_DIR/Contents/MacOS/KresWidget"
 cp -R "$ROOT_DIR/WebRemote" "$RESOURCES_DIR/WebRemote"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
-for logo in KresLogoWhite.png KresLogoBlack.png KresLogoTemplate.png; do
+for logo in KresMusic_Full.svg KresLogoWhite.svg KresLogoBlack.svg KresLogoTemplate.svg KresLogoWhite.png KresLogoBlack.png KresLogoTemplate.png; do
     if [ -f "$ROOT_DIR/Resources/$logo" ]; then
         cp "$ROOT_DIR/Resources/$logo" "$RESOURCES_DIR/$logo"
     fi

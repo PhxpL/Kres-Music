@@ -4,20 +4,23 @@ import SwiftUI
 import AppKit
 #endif
 
-/// Loads the bundled monochrome KresMusic outline logo (`KresLogoWhite`, `KresLogoBlack`, `KresLogoTemplate`).
+/// Loads the bundled KresMusic vector logo (`KresMusic_Full.svg`).
 enum KresBrandLogoAssets {
-    static let whiteName = "KresLogoWhite"
-    static let blackName = "KresLogoBlack"
-    static let templateName = "KresLogoTemplate"
+    static let fullLogoName = "KresMusic_Full"
+    static let whiteName = fullLogoName
+    static let blackName = fullLogoName
+    static let templateName = fullLogoName
 
     #if os(macOS)
     private static func loadNSImage(named name: String, isTemplate: Bool = false) -> NSImage? {
         let bundles = [Bundle.main, Bundle(for: BundleAnchor.self)]
         for bundle in bundles {
-            if let url = bundle.url(forResource: name, withExtension: "png"),
-               let image = NSImage(contentsOf: url) {
-                image.isTemplate = isTemplate
-                return image
+            for ext in ["svg", "png"] {
+                if let url = bundle.url(forResource: name, withExtension: ext),
+                   let image = NSImage(contentsOf: url) {
+                    image.isTemplate = isTemplate
+                    return image
+                }
             }
         }
         return nil

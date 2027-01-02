@@ -24,6 +24,14 @@ public enum UIDensity: String, CaseIterable, Sendable, Identifiable {
         LocalizedStringKey(title)
     }
 
+    public var shortName: LocalizedStringKey {
+        switch self {
+        case .crate: "Crate"
+        case .studio: "Studio"
+        case .lounge: "Lounge"
+        }
+    }
+
     public var rowVerticalPadding: CGFloat {
         switch self {
         case .crate: 6

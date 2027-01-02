@@ -508,8 +508,8 @@ struct FindYourMoodShelf: View {
                 )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    KresBrandLogo(size: 13, variant: .white)
-                        .opacity(0.68)
+                    KresBrandLogo(size: 30, variant: .white)
+                        .opacity(0.85)
                     Spacer(minLength: 0)
                     Text(card.title)
                         .font(.kres(18, weight: .bold))

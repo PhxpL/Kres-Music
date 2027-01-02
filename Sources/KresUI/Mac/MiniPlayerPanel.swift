@@ -48,7 +48,7 @@ final class MiniPlayerWindowController {
             .environment(appState)
             .preferredColorScheme(.dark)
 
-        let hosting = NSHostingView(rootView: contentView)
+        let hosting = DraggableMiniPlayerHostingView(rootView: contentView)
         // Borderless panel prevents macOS from drawing a metallic titled-window bezel around the card.
         let newPanel = NSPanel(
             contentRect: NSRect(origin: .zero, size: initialSize),
@@ -98,6 +98,23 @@ final class MiniPlayerWindowController {
         frame.size = target
         frame.origin = NSPoint(x: right - target.width, y: bottom)
         panel.setFrame(frame, display: true, animate: animated)
+    }
+}
+
+/// Enables dragging a borderless `NSPanel` from any non-interactive area of its SwiftUI content.
+private final class DraggableMiniPlayerHostingView<Content: View>: NSHostingView<Content> {
+    override var mouseDownCanMoveWindow: Bool { true }
+}
+
+private struct MiniPlayerDragHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
     }
 }
 
@@ -210,6 +227,10 @@ private struct MiniPlayerContentView: View {
                 .frame(height: 170)
             }
             .allowsHitTesting(false)
+
+            // Drag handle covers the artwork and empty card surface behind interactive buttons/slider.
+            MiniPlayerDragHandle()
+                .frame(width: size.width, height: size.height)
 
             // Foreground controls overlay
             VStack(spacing: 0) {

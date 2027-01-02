@@ -103,14 +103,14 @@ extension RootSplitView {
     @ViewBuilder
     func collapsibleSidebar(isExpanded: Bool) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                KresBrandLogo(size: isExpanded ? 18 : 20, variant: .auto)
-                    .opacity(0.90)
+            HStack(spacing: 10) {
+                KresBrandLogo(size: isExpanded ? 28 : 26, variant: .auto)
+                    .opacity(0.95)
                 if isExpanded {
                     Text(verbatim: "KresMusic")
-                        .font(.kres(13.5, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.90))
-                        .tracking(-0.2)
+                        .font(.kres(18, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .tracking(-0.3)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }

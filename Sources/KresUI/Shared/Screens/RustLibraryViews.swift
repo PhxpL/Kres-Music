@@ -11,10 +11,8 @@ struct OpaqueContentCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .kresContentSurface(
-            KresSurface.card,
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-            stroke: KresSurface.stroke
+        .kresAdaptiveContentSurface(
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
     }
 }
@@ -28,10 +26,8 @@ private struct LazyOpaqueContentCard<Content: View>: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             content()
         }
-        .kresContentSurface(
-            KresSurface.card,
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-            stroke: KresSurface.stroke
+        .kresAdaptiveContentSurface(
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
     }
 }

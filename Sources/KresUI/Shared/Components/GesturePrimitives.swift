@@ -120,16 +120,20 @@ struct RushSwipeActionRow<Content: View>: View {
 
     var body: some View {
         ZStack {
-            // Revealed action backdrop
+            // Revealed action backdrop — strictly clipped to the sliding gap so it never overlaps row content.
             HStack(spacing: 0) {
                 if let leading, offsetX > 2 {
                     actionPill(config: leading, progress: min(1, offsetX / triggerThreshold))
                         .padding(.leading, 8)
+                        .frame(width: max(0, offsetX), alignment: .leading)
+                        .clipped()
                 }
                 Spacer(minLength: 0)
                 if let trailing, offsetX < -2 {
                     actionPill(config: trailing, progress: min(1, -offsetX / triggerThreshold))
                         .padding(.trailing, 8)
+                        .frame(width: max(0, -offsetX), alignment: .trailing)
+                        .clipped()
                 }
             }
 
@@ -172,7 +176,7 @@ struct RushSwipeActionRow<Content: View>: View {
         HStack(spacing: 5) {
             Image(systemName: config.systemImage)
                 .font(.kres(.caption, weight: .bold))
-            if progress > 0.55 {
+            if progress >= 1.0 && abs(offsetX) >= 84 {
                 Text(config.title)
                     .font(.kres(.micro, weight: .semibold))
                     .lineLimit(1)

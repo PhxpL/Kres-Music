@@ -18,9 +18,11 @@ private enum SearchIndexSync {
 struct SearchView: View {
     @Environment(AppState.self) private var appState
     @Environment(\.accessibilityReduceMotion) private var sysReduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
     @FocusState private var searchFieldFocused: Bool
 
     private var reduceMotion: Bool { sysReduceMotion || appState.reduceMotionOverride }
+    private var reduceTransparency: Bool { sysReduceTransparency || appState.reduceTransparencyOverride }
 
     private var hasSongColor: Bool {
         appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
@@ -48,13 +50,26 @@ struct SearchView: View {
                 }
             }
         ) {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 16) {
                 // Header, Opaque Content Search Input & Filter Pills
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Search")
-                        .font(RushTheme.pageTitle(28))
-                        .accessibilityAddTraits(.isHeader)
-                        .foregroundStyle(.white)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 16) {
+                            Text("Search")
+                                .font(RushTheme.pageTitle(28))
+                                .accessibilityAddTraits(.isHeader)
+                                .foregroundStyle(.white)
+                            Spacer(minLength: 12)
+                            densitySwitcher
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Search")
+                                .font(RushTheme.pageTitle(28))
+                                .accessibilityAddTraits(.isHeader)
+                                .foregroundStyle(.white)
+                            densitySwitcher
+                        }
+                    }
 
                     VStack(alignment: .leading, spacing: 12) {
                         let searchShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -99,11 +114,11 @@ struct SearchView: View {
                         // The whole box takes the tap, not only the line of text.
                         .contentShape(searchShape)
                         .onTapGesture { searchFieldFocused = true }
-                        .kresContentSurface(
-                            KresSurface.card,
+                        .kresAdaptiveContentSurface(
                             in: searchShape,
-                            stroke: searchFieldFocused ? appState.accent.opacity(0.65) : KresSurface.stroke
+                            stroke: searchFieldFocused ? appState.accent.opacity(0.65) : nil
                         )
+                        .frame(maxWidth: 576)
 
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
@@ -122,14 +137,13 @@ struct SearchView: View {
                                             .foregroundStyle(selected ? appState.onAccent : .white.opacity(0.84))
                                             .padding(.horizontal, 14)
                                             .padding(.vertical, 7)
-                                            .kresContentSurface(
-                                                selected
-                                                    ? (hasSongColor ? appState.accentFill : KresSurface.selected)
-                                                    : KresSurface.card,
-                                                in: Capsule(),
-                                                stroke: selected
-                                                    ? (hasSongColor ? appState.accent.opacity(0.55) : KresSurface.strokeStrong)
-                                                    : KresSurface.stroke
+                                            .modifier(
+                                                FilterPillSurface(
+                                                    selected: selected,
+                                                    hasSongColor: hasSongColor,
+                                                    accentFill: appState.accentFill,
+                                                    accent: appState.accent
+                                                )
                                             )
                                             .contentShape(Capsule())
                                     }
@@ -214,12 +228,9 @@ struct SearchView: View {
         }
     }
 
-    /// Rows are content, so they use a crisp opaque surface with no glass.
     private func searchSurface(cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return shape
-            .fill(KresSurface.card)
-            .overlay { shape.strokeBorder(KresSurface.stroke, lineWidth: RushTheme.hairlineWidth) }
+        return Color.clear.kresAdaptiveContentSurface(in: shape)
     }
 
     @ViewBuilder
@@ -393,37 +404,71 @@ struct SearchView: View {
         }
     }
 
+    private var densitySwitcher: some View {
+        HStack(spacing: 2) {
+            Text("Density:")
+                .font(.kres(.caption, weight: .medium))
+                .foregroundStyle(.white.opacity(0.62))
+                .padding(.leading, 8)
+                .padding(.trailing, 4)
+
+            ForEach(UIDensity.allCases) { mode in
+                let isSelected = appState.uiDensity == mode
+                Button {
+                    withAnimation(RushMotion.ui(reduceMotion: reduceMotion)) {
+                        appState.uiDensity = mode
+                    }
+                    RushHaptics.alignment()
+                } label: {
+                    Text(mode.shortName)
+                        .font(.kres(.caption, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? appState.onAccent : .white.opacity(0.76))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(isSelected ? appState.accentFill : Color.clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(RushPressStyle())
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .kresAdaptiveContentSurface(in: Capsule())
+        .fixedSize()
+    }
+
     @ViewBuilder
     private var resultsSections: some View {
-        if appState.searchFilter == .all,
-           let topTrack = SearchRanking.topResult(
-               for: appState.searchQuery, mine: appState.myMatches, online: appState.searchResults.tracks
-           ) {
-            topResultCard(track: topTrack)
-                .padding(.horizontal, RushTheme.pageGutter)
-        }
-
         let online = onlineTracks
-        if !online.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Songs")
-                    .font(RushTheme.sectionTitle(20))
-                    .accessibilityAddTraits(.isHeader)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, RushTheme.pageGutter)
+        let topTrack: Track? = appState.searchFilter == .all
+            ? SearchRanking.topResult(
+                for: appState.searchQuery, mine: appState.myMatches, online: appState.searchResults.tracks
+            )
+            : nil
 
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(online.enumerated()), id: \.element.id) { idx, track in
-                        TrackRowView(
-                            track: track,
-                            queue: online,
-                            index: nil,
-                            showZebra: true,
-                            showHairline: idx < online.count - 1
-                        )
-                    }
+        if let topTrack, !online.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 24) {
+                    topResultCard(track: topTrack, vertical: true)
+                        .frame(width: 300)
+                    songsListSection(online: online, embedded: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, RushTheme.pageGutter)
+
+                VStack(alignment: .leading, spacing: 16) {
+                    topResultCard(track: topTrack, vertical: false)
+                        .padding(.horizontal, RushTheme.pageGutter)
+                    songsListSection(online: online, embedded: false)
+                }
+            }
+        } else {
+            if let topTrack {
+                topResultCard(track: topTrack, vertical: false)
+                    .padding(.horizontal, RushTheme.pageGutter)
+            }
+            if !online.isEmpty {
+                songsListSection(online: online, embedded: false)
             }
         }
 
@@ -440,25 +485,92 @@ struct SearchView: View {
         }
     }
 
-    private func topResultCard(track: Track) -> some View {
+    private func songsListSection(online: [Track], embedded: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Songs")
+                    .font(RushTheme.sectionTitle(20))
+                    .accessibilityAddTraits(.isHeader)
+                    .foregroundStyle(.white)
+                Spacer()
+                Text("\(online.count) matching tracks")
+                    .font(.kres(12, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(RushTheme.secondaryText)
+            }
+            .padding(.horizontal, embedded ? 0 : RushTheme.pageGutter)
+
+            LazyVStack(spacing: 0) {
+                ForEach(Array(online.enumerated()), id: \.element.id) { idx, track in
+                    TrackRowView(
+                        track: track,
+                        queue: online,
+                        index: idx,
+                        showZebra: true,
+                        showHairline: idx < online.count - 1
+                    )
+                }
+            }
+            .padding(.horizontal, embedded ? 6 : 12)
+            .padding(.vertical, embedded ? 6 : 0)
+            .background {
+                if embedded {
+                    searchSurface(cornerRadius: 16)
+                }
+            }
+        }
+    }
+
+    private func topResultCard(track: Track, vertical: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Top Result")
                 .font(RushTheme.sectionTitle(20))
                 .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(.white)
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    topResultSong(track)
-                    topResultButtons(track)
-                }
-                // A phone has no room for the buttons beside the title.
-                VStack(alignment: .leading, spacing: 12) {
-                    topResultSong(track)
-                    topResultButtons(track)
+            Group {
+                if vertical {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ArtworkImage(url: track.highResArtworkURL ?? track.mediumArtworkURL, cornerRadius: 12, targetSize: 180)
+                            .frame(width: 168, height: 168)
+                            .rushHairlineBorder(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Text(track.title)
+                                    .font(.kres(20, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                if track.isExplicit {
+                                    ExplicitBadge(style: .compact)
+                                }
+                            }
+                            let albumText = track.album?.name.isEmpty == false ? track.album?.name : nil
+                            Text(albumText.map { "\(track.artistDisplay) · \($0)" } ?? "Song • \(track.artistDisplay)")
+                                .font(.kres(13, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.72))
+                                .lineLimit(1)
+                        }
+
+                        topResultButtons(track)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(18)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) {
+                            topResultSong(track)
+                            topResultButtons(track)
+                        }
+                        // A phone has no room for the buttons beside the title.
+                        VStack(alignment: .leading, spacing: 12) {
+                            topResultSong(track)
+                            topResultButtons(track)
+                        }
+                    }
+                    .padding(14)
                 }
             }
-            .padding(14)
             .background {
                 searchSurface(cornerRadius: 20)
             }
@@ -497,8 +609,12 @@ struct SearchView: View {
             .buttonStyle(.rushProminent)
             .iconHelp("Play Top Result")
 
-            Button("Play Next", systemImage: "text.insert") {
-                appState.playNext(track)
+            Button("Shuffle", systemImage: "shuffle") {
+                let online = appState.searchResults.tracks
+                let isListed = online.contains { $0.id == track.id }
+                let queue = isListed ? online : [track] + online
+                appState.engine.isShuffleEnabled = true
+                appState.engine.play(track: track, inQueue: queue)
             }
             .buttonStyle(.rush)
         }
@@ -609,6 +725,25 @@ private struct SearchSummaryCarousel: View {
                 .scrollTargetLayout()
                 .padding(.horizontal, RushTheme.pageGutter)
             }
+        }
+    }
+}
+
+private struct FilterPillSurface: ViewModifier {
+    let selected: Bool
+    let hasSongColor: Bool
+    let accentFill: Color
+    let accent: Color
+
+    func body(content: Content) -> some View {
+        if selected {
+            content.kresContentSurface(
+                hasSongColor ? accentFill : KresSurface.selected,
+                in: Capsule(),
+                stroke: hasSongColor ? accent.opacity(0.55) : KresSurface.strokeStrong
+            )
+        } else {
+            content.kresAdaptiveContentSurface(in: Capsule())
         }
     }
 }

@@ -395,6 +395,15 @@ extension View {
             .rushHairlineBorder(shape, color: stroke)
     }
 
+    /// Content surface that stays crisp and opaque in Solid mode, and blends softly with the
+    /// reactive backdrop in Chrome Glass / Full Window modes without adding Liquid Glass.
+    func kresAdaptiveContentSurface<S: InsettableShape>(
+        in shape: S,
+        stroke: Color? = nil
+    ) -> some View {
+        modifier(AdaptiveContentSurfaceModifier(shape: shape, stroke: stroke))
+    }
+
     /// Exterior macOS keyboard focus ring for interactive cards and tiles,
     /// preserving native button click, hover, Space, Return, and VoiceOver handling.
     func rushCardFocusRing<S: InsettableShape>(shape: S) -> some View {
@@ -470,4 +479,41 @@ func formatTimeDuration(_ seconds: TimeInterval?) -> String {
         return String(format: "%d:%02d:%02d", hours, mins, secs)
     }
     return String(format: "%d:%02d", mins, secs)
+}
+
+private struct AdaptiveContentSurfaceModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let stroke: Color?
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.accessibilityReduceTransparency) private var sysReduceTransparency
+
+    func body(content: Content) -> some View {
+        let reduceTransparency = sysReduceTransparency || appState.reduceTransparencyOverride
+        let effectiveMode = appState.effectiveWindowMaterialMode(reduceTransparency: reduceTransparency)
+        let hasSongColor = appState.engine.currentTrack != nil && appState.songReactiveBackdropEnabled
+
+        switch effectiveMode {
+        case .solid:
+            content
+                .background(KresSurface.card, in: shape)
+                .rushHairlineBorder(shape, color: stroke ?? KresSurface.stroke)
+        case .chromeGlass, .fullWindow:
+            let baseOpacity = effectiveMode == .fullWindow ? 0.055 : 0.07
+            let tintOpacity = effectiveMode == .fullWindow ? 0.55 : 0.35
+            let borderColor = stroke ?? Color.white.opacity(effectiveMode == .fullWindow ? 0.13 : 0.11)
+            content
+                .background {
+                    ZStack {
+                        shape.fill(Color.white.opacity(baseOpacity))
+                        if hasSongColor {
+                            shape.fill(appState.palette.subtleGlassTint.opacity(tintOpacity))
+                        }
+                    }
+                }
+                .overlay {
+                    shape.strokeBorder(borderColor, lineWidth: 0.75)
+                }
+        }
+    }
 }
