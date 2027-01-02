@@ -87,8 +87,7 @@ struct PlaylistDetailView: View {
             onRefresh: { appState.refreshCurrentPage() },
             content: {
                 if isLoading && detail == nil {
-                    ProgressView("Loading…")
-                        .frame(maxWidth: .infinity, minHeight: 360)
+                    PlaylistDetailSkeleton()
                 } else if let detail {
                     collectionContent(detail: detail)
                 } else {

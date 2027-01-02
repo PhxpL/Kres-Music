@@ -192,8 +192,7 @@ struct SearchView: View {
                     }
 
                     if appState.isSearching && appState.searchResults.isEmpty {
-                        ProgressView("Searching YouTube Music…")
-                            .frame(maxWidth: .infinity, minHeight: 220)
+                        SearchResultsSkeleton()
                     } else if let searchError = appState.searchError, appState.searchResults.isEmpty {
                         ContentUnavailableView {
                             Label("Couldn't Search", systemImage: "exclamationmark.triangle")

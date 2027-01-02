@@ -46,7 +46,18 @@ extension AppState {
 
     // MARK: - Collection & Artist Details
 
-    func loadCollectionDetail(_ summary: PlaylistSummary) {
+    private static let detailCacheTTL: TimeInterval = 300
+    private static let detailCacheLimit = 15
+
+    func loadCollectionDetail(_ summary: PlaylistSummary, force: Bool = false) {
+        if !force, let cached = collectionDetailCache[summary.browseId],
+           Date().timeIntervalSince(cached.loadedAt) < Self.detailCacheTTL {
+            collectionTask?.cancel()
+            activePlaylistDetail = cached.detail
+            isLoadingPlaylist = false
+            loadingPlaylistId = nil
+            return
+        }
         if isLoadingPlaylist && loadingPlaylistId == summary.browseId { return }
         collectionTask?.cancel()
         activePlaylistDetail = nil
@@ -61,6 +72,7 @@ extension AppState {
             }
             if let detail = try? await InnerTubeClient.shared.browsePlaylist(id: summary.browseId),
                !Task.isCancelled {
+                storeCollectionCache(id: summary.browseId, detail: detail)
                 activePlaylistDetail = detail
                 isLoadingPlaylist = false
                 loadingPlaylistId = nil
@@ -68,7 +80,10 @@ extension AppState {
                 async let artwork: Void = prefetchArtworkIfAllowed(urls: urls, maxPixelSize: 128)
                 _ = await InnerTubeClient.shared.loadRemainingPages(of: detail) { grown in
                     await MainActor.run {
-                        if !Task.isCancelled { self.activePlaylistDetail = grown }
+                        if !Task.isCancelled {
+                            self.storeCollectionCache(id: summary.browseId, detail: grown)
+                            self.activePlaylistDetail = grown
+                        }
                     }
                 }
                 await artwork
@@ -76,7 +91,23 @@ extension AppState {
         }
     }
 
-    func loadArtistDetail(_ summary: PlaylistSummary) {
+    private func storeCollectionCache(id: String, detail: PlaylistDetail) {
+        if collectionDetailCache.count >= Self.detailCacheLimit, collectionDetailCache[id] == nil,
+           let oldestKey = collectionDetailCache.min(by: { $0.value.loadedAt < $1.value.loadedAt })?.key {
+            collectionDetailCache.removeValue(forKey: oldestKey)
+        }
+        collectionDetailCache[id] = (detail, Date())
+    }
+
+    func loadArtistDetail(_ summary: PlaylistSummary, force: Bool = false) {
+        if !force, let cached = artistDetailCache[summary.browseId],
+           Date().timeIntervalSince(cached.loadedAt) < Self.detailCacheTTL {
+            artistTask?.cancel()
+            activeArtistData = cached.data
+            isLoadingArtist = false
+            loadingArtistId = nil
+            return
+        }
         if isLoadingArtist && loadingArtistId == summary.browseId { return }
         artistTask?.cancel()
         activeArtistData = nil
@@ -99,11 +130,18 @@ extension AppState {
             )
             let albums = (try? await albumsReq)?.albums ?? []
             guard !Task.isCancelled else { return }
-            activeArtistData = ArtistPageData(summary: summary, detail: detail, albums: albums)
+            let pageData = ArtistPageData(summary: summary, detail: detail, albums: albums)
+            if artistDetailCache.count >= Self.detailCacheLimit, artistDetailCache[summary.browseId] == nil,
+               let oldestKey = artistDetailCache.min(by: { $0.value.loadedAt < $1.value.loadedAt })?.key {
+                artistDetailCache.removeValue(forKey: oldestKey)
+            }
+            artistDetailCache[summary.browseId] = (pageData, Date())
+            activeArtistData = pageData
             let trackURLs = detail.tracks.prefix(16).compactMap(\.mediumArtworkURL)
             let albumURLs = albums.prefix(8).compactMap(\.highResArtworkURL)
-            await prefetchArtworkIfAllowed(urls: trackURLs, maxPixelSize: 128)
-            await prefetchArtworkIfAllowed(urls: albumURLs, maxPixelSize: 512)
+            async let trackPrefetch: Void = prefetchArtworkIfAllowed(urls: trackURLs, maxPixelSize: 128)
+            async let albumPrefetch: Void = prefetchArtworkIfAllowed(urls: albumURLs, maxPixelSize: 512)
+            _ = await (trackPrefetch, albumPrefetch)
         }
     }
 
@@ -286,8 +324,8 @@ extension AppState {
         case .library, .likedMusic: Task { await loadUserLibrary() }
         case .downloads, .localLibrary, .mediaServer, .replay: rustLibraryRefreshToken &+= 1
         case .party: Task { await refreshPartyNetwork() }
-        case .playlist(let summary), .album(let summary): loadCollectionDetail(summary)
-        case .artist(let summary): loadArtistDetail(summary)
+        case .playlist(let summary), .album(let summary): loadCollectionDetail(summary, force: true)
+        case .artist(let summary): loadArtistDetail(summary, force: true)
         }
     }
 

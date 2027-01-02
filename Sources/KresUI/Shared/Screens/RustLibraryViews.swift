@@ -494,8 +494,7 @@ struct ReplayView: View {
                 if hasPages { pagePicker }
 
                 if summary == nil {
-                    ProgressView("Loading…")
-                        .frame(maxWidth: .infinity, minHeight: 280)
+                    TrackListSkeleton(rowCount: 6)
                 } else if page == .habits {
                     HabitsPage(habits: ListeningHabits(history, dayCount: windowDays == 0 ? nil : Int(windowDays), now: Date()))
                 } else if page == .timeMachine {

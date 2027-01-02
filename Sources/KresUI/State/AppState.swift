@@ -406,6 +406,8 @@ final class AppState {
     @ObservationIgnored var authSwitchGeneration: UInt64 = 0
     @ObservationIgnored var collectionTask: Task<Void, Never>?
     @ObservationIgnored var artistTask: Task<Void, Never>?
+    @ObservationIgnored var collectionDetailCache: [String: (detail: PlaylistDetail, loadedAt: Date)] = [:]
+    @ObservationIgnored var artistDetailCache: [String: (data: ArtistPageData, loadedAt: Date)] = [:]
     @ObservationIgnored var sleepTimerTask: Task<Void, Never>?
     @ObservationIgnored var loadingPlaylistId: String?
     @ObservationIgnored var loadingArtistId: String?

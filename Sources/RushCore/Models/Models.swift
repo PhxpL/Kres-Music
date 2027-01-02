@@ -74,12 +74,12 @@ public struct Track: Sendable, Codable, Hashable, Identifiable {
     public let isExplicit: Bool
     public let setVideoId: String?
 
-    /// Precomputed display strings and upgraded artwork URLs to avoid repeated
-    /// regex matching and array joins inside SwiftUI `body`.
+    /// Precomputed display string to avoid repeated array joins inside SwiftUI `body`.
     public let artistDisplay: String
-    public let highResArtworkURL: URL?
-    public let mediumArtworkURL: URL?
-    public let cardArtworkURL: URL?
+    /// Computed lazily on access so parsing large feeds skips 3 eager `URL` allocations per track.
+    public var highResArtworkURL: URL? { ArtworkURLHelper.upgrade(artworkURL, size: 1200) }
+    public var mediumArtworkURL: URL? { ArtworkURLHelper.upgrade(artworkURL, size: 300) }
+    public var cardArtworkURL: URL? { ArtworkURLHelper.upgrade(artworkURL, size: 512) }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, artists, album, durationSeconds, artworkURL, isExplicit, setVideoId
@@ -105,9 +105,6 @@ public struct Track: Sendable, Codable, Hashable, Identifiable {
         self.setVideoId = setVideoId
         let joined = artists.lazy.map(\.name).filter { !$0.isEmpty }.joined(separator: ", ")
         self.artistDisplay = joined.isEmpty ? String(localized: "Unknown Artist") : joined
-        self.highResArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 1200)
-        self.mediumArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 300)
-        self.cardArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 512)
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,8 +129,9 @@ public struct PlaylistSummary: Sendable, Codable, Hashable, Identifiable {
     public let artworkURL: URL?
     public let isAlbum: Bool
     public let browseId: String
-    public let highResArtworkURL: URL?
-    public let cardArtworkURL: URL?
+    /// Computed lazily on access so parsing feeds skips 2 eager `URL` allocations per collection.
+    public var highResArtworkURL: URL? { ArtworkURLHelper.upgrade(artworkURL, size: 1200) }
+    public var cardArtworkURL: URL? { ArtworkURLHelper.upgrade(artworkURL, size: 512) }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, subtitle, artworkURL, isAlbum, browseId
@@ -153,8 +151,6 @@ public struct PlaylistSummary: Sendable, Codable, Hashable, Identifiable {
         self.artworkURL = artworkURL
         self.isAlbum = isAlbum
         self.browseId = browseId ?? id
-        self.highResArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 1200)
-        self.cardArtworkURL = ArtworkURLHelper.upgrade(artworkURL, size: 512)
     }
 
     public init(from decoder: Decoder) throws {

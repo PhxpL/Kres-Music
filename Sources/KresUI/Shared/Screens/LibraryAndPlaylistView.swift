@@ -268,8 +268,7 @@ struct ArtistDetailView: View {
             onRefresh: { appState.refreshCurrentPage() }
         ) {
             if isLoading && data == nil {
-                ProgressView("Loading…")
-                    .frame(maxWidth: .infinity, minHeight: 360)
+                ArtistDetailSkeleton()
             } else if let data {
                 let detail = data.detail
 
